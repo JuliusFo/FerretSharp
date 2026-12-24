@@ -63,6 +63,112 @@ public sealed class CachedFileReadTests : IDisposable
         Assert.Equal(2, _reads);
     }
 
+    /// <summary>C3: another text of the same length is another file (AUDIT_ → HISTO_).</summary>
+    [Fact]
+    public void A_change_of_the_same_length_is_read()
+    {
+        var cache = Cache();
+        Write("eins", new DateTime(2026, 10, 1, 8, 0, 0, DateTimeKind.Utc));
+        cache.Get(File1);
+        _clock.Advance(CachedFileRead<string>.Fresh);
+        Write("zwei", new DateTime(2026, 10, 1, 9, 0, 0, DateTimeKind.Utc));
+
+        Assert.Equal("zwei", cache.Get(File1));
+    }
+
+    /// <summary>
+    /// A36: a share behind a silent VPN. The UI thread waits a moment once, then takes what is known, and hears when the answer came.
+    /// </summary>
+    [Fact]
+    public async Task The_ui_thread_does_not_wait_for_a_file_that_does_not_answer()
+    {
+        using var answers = new ManualResetEventSlim(true);
+        var text = "eins";
+        var cache = new CachedFileRead<string>((_, _) =>
+        {
+            answers.Wait(TestContext.Current.CancellationToken);
+            return new FileRead<string>(text, Reuse: false);
+        }, (_, ex) => "error: " + ex.Message, _clock);
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cache.Changed += () => changed.TrySetResult();
+        Assert.Equal("eins", cache.Get(File1)); // no UI thread: read here
+
+        var before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new SynchronizationContext());
+        try
+        {
+            answers.Reset();
+            text = "zwei";
+            _clock.Advance(CachedFileRead<string>.Fresh);
+            Assert.Equal("eins", cache.Get(File1)); // the last result
+            Assert.Contains("antwortet noch nicht", cache.Get(_folder.Combine("other.txt")), StringComparison.Ordinal);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < 20; i++)
+            {
+                Assert.Equal("eins", cache.Get(File1)); // renders meanwhile do not wait again
+            }
+
+            Assert.True(watch.Elapsed < 10 * CachedFileRead<string>.Patience, watch.Elapsed.ToString());
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+
+        answers.Set();
+        await changed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await Task.Run(async () =>
+        {
+            for (var i = 0; i < 100 && cache.Get(File1) != "zwei"; i++)
+            {
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal("zwei", cache.Get(File1));
+    }
+
+    /// <summary>
+    /// Code review of R19, 2: after writing the file nothing was known any more, and a slow share left the UI thread without display
+    /// columns until the next poll. And a look begun before the write does not bring back the old text.
+    /// </summary>
+    [Fact]
+    public async Task What_was_known_stays_after_a_write_until_the_file_answers()
+    {
+        using var answers = new ManualResetEventSlim(true);
+        using var asked = new SemaphoreSlim(0);
+        var text = "eins";
+        var cache = new CachedFileRead<string>((_, _) =>
+        {
+            var now = text;
+            asked.Release();
+            answers.Wait(TestContext.Current.CancellationToken);
+            return new FileRead<string>(now);
+        }, (_, ex) => "error: " + ex.Message, _clock);
+        Assert.Equal("eins", cache.Get(File1));
+        await asked.WaitAsync(TestContext.Current.CancellationToken);
+
+        answers.Reset();
+        cache.Forget();
+        var old = Task.Run(() => cache.Get(File1), TestContext.Current.CancellationToken); // reads "eins" and hangs
+        await asked.WaitAsync(TestContext.Current.CancellationToken);
+        text = "zwei";
+        cache.Forget(); // written meanwhile
+        var before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new SynchronizationContext());
+        try
+        {
+            Assert.Equal("eins", cache.Get(File1)); // not "does not answer"
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+
+        answers.Set();
+        await old;
+        Assert.Equal("zwei", await Task.Run(() => cache.Get(File1), TestContext.Current.CancellationToken));
+    }
+
     /// <summary>The audit template kept a failed read until the file changed: a file locked for a moment stayed "unreadable".</summary>
     [Fact]
     public void A_failed_read_is_tried_again_at_the_next_look()

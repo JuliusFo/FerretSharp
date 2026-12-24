@@ -42,7 +42,7 @@ else
         <div class="ddl-actions">
             @Actions(close: false)
             <span class="spacer"></span>
-            <button class="btn ghost" disabled="@_busy" @onclick="OnClose">@CommonText.Close</button>
+            <button class="btn ghost" disabled="@Run.Busy" @onclick="OnClose">@CommonText.Close</button>
         </div>
     </div>
 }
@@ -62,28 +62,19 @@ else
 
     private sealed record Confirmation(IReadOnlyList<DdlStep> Steps, IReadOnlyList<string> Notes);
 
-    private string? _running;
-
-    /// <summary>The statements are through, the schema is being read again: nothing to cancel any more (A16).</summary>
-    private bool _reading;
-
     /// <summary>The panel went away while statements ran – its tab was closed; not when the reload afterwards builds the tab anew.</summary>
     private bool _closedMeanwhile;
 
     private bool _disposed;
 
-    /// <summary>
-    /// From the confirmation until the caller has followed the run – also while the open write transaction is rolled back first,
-    /// before any statement (<see cref="_running"/> is set only then; review WP-83: Close was free during the rollback), and
-    /// while the caller works out what is left: "Run" was free with the whole old plan (review 3.83.0 table-design, A2).
-    /// </summary>
-    private bool _busy;
-
-    /// <summary>The open write transaction is rolled back before the DDL; <see cref="_running"/> holds the text shown.</summary>
-    private bool _rollingBack;
-    private DateTimeOffset _started;
     private DdlRunResult? _result;
-    private CancellationTokenSource? _cts;
+    private readonly DdlRunState _own = new();
+
+    /// <summary>How far the run is; the caller's own if it must outlive this panel (<see cref="DdlRunState"/>).</summary>
+    [Parameter]
+    public DdlRunState? State { get; set; }
+
+    private DdlRunState Run => State ?? _own;
     private ElementReference _head;
     private bool _headShared;
     private DomModule? _dom;
@@ -264,22 +255,22 @@ else
         }
         @if (close)
         {
-            <button class="btn" disabled="@_busy" @onclick="OnClose">@CommonText.Close</button>
+            <button class="btn" disabled="@Run.Busy" @onclick="OnClose">@CommonText.Close</button>
         }
     </span>;
 
     /// <summary>The statement running, or how the last run failed.</summary>
     private RenderFragment RunState() => @<text>
-        @if (_reading)
+        @if (Run.Reading)
         {
             <p class="hint"><span class="spinner"></span> @SchemaViewText.Ddl_ReadingSchema</p>
         }
-        else if (_running is { } running)
+        else if (Run.Running is { } running)
         {
             @* Cancelling the rollback lets it finish – half a rollback would leave the transaction unclear – and runs no DDL
                after it; a rollback that hangs offers "Disconnect session" like any statement. *@
-            <RunProgress WorkspaceId="WorkspaceId" Title="@(_rollingBack ? "ROLLBACK" : SqlScript.Analyze(running).FirstWord)" Detail="@running" Started="_started"
-                         Hint="@(_rollingBack ? null : SqlEditorText.Run_DdlWaiting)" MayWaitForLock="@(!_rollingBack)" OnCancel="Cancel" />
+            <RunProgress WorkspaceId="WorkspaceId" Title="@(Run.RollingBack ? "ROLLBACK" : SqlScript.Analyze(running).FirstWord)" Detail="@running" Started="Run.Started"
+                         Hint="@(Run.RollingBack ? null : SqlEditorText.Run_DdlWaiting)" MayWaitForLock="@(!Run.RollingBack)" OnCancel="Run.Cancel" />
         }
         else if ((_result ?? Earlier) is { Succeeded: false } result)
         {
@@ -305,7 +296,7 @@ else
     /// </summary>
     private string Script => DdlScript.Render(Steps);
 
-    private bool CanRun => FerretSharp.Core.Design.DesignPlan.Runnable(Steps, Problems) && !_busy && Workspaces.IsWritable(WorkspaceId);
+    private bool CanRun => FerretSharp.Core.Design.DesignPlan.Runnable(Steps, Problems) && !Run.Busy && Workspaces.IsWritable(WorkspaceId);
 
     private string? RunBlocked => Problems.Count > 0 ? Problems[0] : !Workspaces.IsWritable(WorkspaceId) ? SchemaViewText.Ddl_WorkspaceLocked : null;
 
@@ -316,7 +307,7 @@ else
     private async Task RunAsync(WorkspaceTabs? discard)
     {
         // A second click before the dialog is gone (A15): it was refused, but took the progress and "Cancel" of the first run with it.
-        if (_confirming is not { } confirmed || _busy)
+        if (_confirming is not { } confirmed || Run.Busy)
         {
             return;
         }
@@ -329,12 +320,12 @@ else
         }
 
         _result = null;
-        using var cts = _cts = new CancellationTokenSource();
+        var state = Run; // the caller's outlives this panel
         using var run = Shell.Work.BeginRun(WorkspaceId); // moving the tab or its connection would build the panel anew
-        _busy = true;
+        var token = state.Begin();
         if (discard is not null)
         {
-            (_running, _started, _rollingBack) = (SchemaViewText.Ddl_RollingBack, DateTimeOffset.Now, true);
+            state.Show(SchemaViewText.Ddl_RollingBack, rollingBack: true);
         }
 
         Running?.Invoke(true);
@@ -342,9 +333,9 @@ else
         {
             _result = await Lifecycle.Statements.RunDdlAsync(WorkspaceId, confirmed.Steps, discard, statement =>
             {
-                (_running, _started, _rollingBack) = (statement, DateTimeOffset.Now, false); // the progress shows the statement at hand
+                state.Show(statement); // the progress shows the statement at hand
                 StateHasChanged();
-            }, OnEnded, cts.Token);
+            }, OnEnded, token);
             if (_closedMeanwhile && !_result.Succeeded)
             {
                 // Nobody sees the panel any more: what stayed and what did not run is said all the same (A17).
@@ -363,15 +354,17 @@ else
         }
         finally
         {
-            (_running, _rollingBack, _reading, _busy) = (null, false, false, false);
-            _cts = null;
-            Running?.Invoke(false);
+            // The caller may have ended it and another run begun, while this one was still followed up (code review of R19, 5).
+            if (state.End(token))
+            {
+                Running?.Invoke(false);
+            }
         }
     }
 
     private void OnEnded(DdlRunResult result)
     {
-        (_running, _rollingBack, _reading) = (null, false, true);
+        Run.StatementsOver();
         _closedMeanwhile = _disposed && StopsWhenClosed;
         Ended?.Invoke(result);
         if (!_disposed)
@@ -379,8 +372,6 @@ else
             StateHasChanged();
         }
     }
-
-    private void Cancel() => _cts?.Cancel();
 
     /// <summary>
     /// The head stays in view while the designer scrolls, and the head row of its columns sticks right below it: dom.js
@@ -403,7 +394,7 @@ else
         _disposed = true;
         if (StopsWhenClosed)
         {
-            Cancel();
+            Run.Cancel();
         }
 
         await Dom.DisposeAsync();

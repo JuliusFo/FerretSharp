@@ -73,7 +73,7 @@
     <value>{0} nimmt keine Optionen.</value>
   </data>
   <data name="LoopOptionUnknown" xml:space="preserve">
-    <value>Unbekannte Option „{0}“: Eine Spaltenschleife nimmt comparable oder incomparable und sep="…".</value>
+    <value>Unbekannte Option „{0}“: Eine Spaltenschleife nimmt comparable, incomparable oder text und sep="…".</value>
   </data>
   <data name="LoopOptionRepeated" xml:space="preserve">
     <value>Die Option {0} steht mehr als einmal da.</value>
@@ -148,7 +148,7 @@
     <value>Der Trigger {0} ist ausgeschaltet; neu geschrieben wird er wieder eingeschaltet, sobald er kompiliert.</value>
   </data>
   <data name="LoopFilterTwice" xml:space="preserve">
-    <value>Eine Spaltenschleife nimmt entweder comparable oder incomparable.</value>
+    <value>Eine Spaltenschleife nimmt nur eines von comparable, incomparable und text.</value>
   </data>
   <data name="TemplateFileMissing" xml:space="preserve">
     <value>Die Audit-Vorlage {0} gibt es nicht.</value>
@@ -209,5 +209,32 @@
   </data>
   <data name="ColumnNameControl" xml:space="preserve">
     <value>Der Name der Spalte {0} enthält einen Zeilenumbruch oder ein anderes Steuerzeichen; dafür wird kein Trigger geschrieben.</value>
+  </data>
+  <data name="ColumnTwice" xml:space="preserve">
+    <value>{0} kommt in der Tabelle {1} mehrfach vor.</value>
+  </data>
+  <data name="NameControl" xml:space="preserve">
+    <value>Der Name {0} enthält einen Zeilenumbruch oder ein anderes Steuerzeichen; dafür wird kein Trigger geschrieben.</value>
+  </data>
+  <data name="NameInLiteral" xml:space="preserve">
+    <value>Die Vorlage setzt den Namen {0} in ein Textliteral; sein ' würde das Literal beenden. Dort {1} schreiben.</value>
+  </data>
+  <data name="TriggerStatesItself" xml:space="preserve">
+    <value>Der Kopf des Triggers sagt {0}: weglassen. FerretSharp legt den Trigger ausgeschaltet an und schaltet ihn ein, wenn er kompiliert ist.</value>
+  </data>
+  <data name="TriggerOnFixedTable" xml:space="preserve">
+    <value>Der Trigger liegt für jede Tabelle auf {0}: ON {1} schreiben.</value>
+  </data>
+  <data name="TemplateFileTooLarge" xml:space="preserve">
+    <value>{0} ist keine Audit-Vorlage: Die Datei ist größer als {1} KB.</value>
+  </data>
+  <data name="TemplateFileNotUtf8" xml:space="preserve">
+    <value>{0} ist nicht als UTF-8 gespeichert: Umlaute kämen verstümmelt in die Datenbank. Als UTF-8 speichern.</value>
+  </data>
+  <data name="PlanNotFilled" xml:space="preserve">
+    <value>{0} in {1} ({2}) ist Pflicht, und der Trigger der Vorlage lässt die Spalte weg ({3}): Jede DML auf der Tabelle würde scheitern (ORA-01400). Die Audit-Tabelle stammt vermutlich aus einer anderen Vorlage. Die Spalte von Hand nullable machen oder den Audit-Haken nicht setzen.</value>
+  </data>
+  <data name="PlanNotWritable" xml:space="preserve">
+    <value>{0} in {1} ({2}) nimmt keine Werte an, aber der Trigger schreibt sie: Jede DML auf der Tabelle scheitert. Die Audit-Spalte von Hand durch eine normale ersetzen oder den Audit-Haken nicht setzen.</value>
   </data>
 </root>

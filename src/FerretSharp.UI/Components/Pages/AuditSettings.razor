@@ -100,7 +100,14 @@
 
     private DomModule? _dom;
 
-    protected override void OnInitialized() => _auditPath = Settings.Current.AuditTemplatePath;
+    protected override void OnInitialized()
+    {
+        _auditPath = Settings.Current.AuditTemplatePath;
+        AuditTemplates.Changed += OnTemplateAnswered;
+    }
+
+    /// <summary>A template on a share answered after the page was drawn.</summary>
+    private void OnTemplateAnswered() => _ = InvokeAsync(StateHasChanged);
 
     private Task SetAuditTemplateAsync(string? path)
     {
@@ -139,6 +146,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        AuditTemplates.Changed -= OnTemplateAnswered;
         if (_dom is not null)
         {
             await _dom.DisposeAsync();

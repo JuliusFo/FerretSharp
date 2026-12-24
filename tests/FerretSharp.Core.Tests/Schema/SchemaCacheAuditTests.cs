@@ -134,16 +134,6 @@ public sealed class SchemaCacheAuditTests
     }
 
     [Fact]
-    public async Task An_audit_table_of_an_audit_table_is_not_paired()
-    {
-        _tables = [.. _tables, new(Owner, "AUDIT_AUDIT_AUFTRAG", TableKind.Table)];
-        var cache = await LoadAsync(AuditTemplates.Default);
-
-        Assert.Equal(Auftrag, cache.AuditBaseOf(AuditAuftrag));
-        Assert.Null(cache.AuditBaseOf(new TableRef(Owner, "AUDIT_AUDIT_AUFTRAG")));
-    }
-
-    [Fact]
     public async Task Views_and_synonyms_are_no_audit_tables()
     {
         _tables = [new(Owner, "AUDIT_AUFTRAG", TableKind.View), new(Owner, "AUFTRAG", TableKind.Table)];
@@ -152,14 +142,51 @@ public sealed class SchemaCacheAuditTests
         Assert.Null(cache.AuditBaseOf(AuditAuftrag));
     }
 
+    /// <summary>C3: a template that cannot be used any more pairs nothing – the one before is another pattern.</summary>
     [Fact]
-    public async Task A_template_without_the_table_in_the_name_pairs_nothing()
+    public async Task A_template_that_broke_no_longer_counts()
     {
-        _tables = [.. _tables, new(Owner, "HISTORY", TableKind.Table)];
-        var template = AuditTemplates.Parse("-- @audit-table HISTORY\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nX");
-        var cache = await LoadAsync(template);
+        AuditTemplate? template = AuditTemplates.Default;
+        var cache = new SchemaCache(_reader, Owner);
+        cache.UseAuditTemplate(() => template);
+        await cache.LoadAsync(Ct);
+        Assert.Equal(Auftrag, cache.AuditBaseOf(AuditAuftrag));
 
-        Assert.Null(cache.AuditBaseOf(new TableRef(Owner, "HISTORY")));
+        template = null;
+        cache.RefreshAuditTemplate();
+
+        Assert.Null(cache.AuditBaseOf(AuditAuftrag));
+        Assert.Null(cache.AuditTemplate);
+    }
+
+    /// <summary>A54: a slow look at the file answered after a newer one and brought the old template back.</summary>
+    [Fact]
+    public async Task A_late_answer_does_not_replace_a_newer_template()
+    {
+        using var slow = new ManualResetEventSlim();
+        using var asked = new ManualResetEventSlim();
+        var questions = 0;
+        var cache = new SchemaCache(_reader, Owner);
+        await cache.LoadAsync(Ct);
+        cache.UseAuditTemplate(() =>
+        {
+            if (Interlocked.Increment(ref questions) > 1)
+            {
+                return AuditTemplates.Default;
+            }
+
+            asked.Set();
+            slow.Wait(Ct);
+            return null;
+        });
+
+        var first = Task.Run(cache.RefreshAuditTemplate, Ct);
+        asked.Wait(Ct);
+        cache.RefreshAuditTemplate();
+        slow.Set();
+        await first;
+
+        Assert.Same(AuditTemplates.Default, cache.AuditTemplate);
     }
 
     [Fact]

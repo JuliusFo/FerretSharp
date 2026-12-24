@@ -15,6 +15,9 @@ internal enum AuditPlaceholder
     Column,
     Type,
 
+    /// <summary>The table's dictionary name for a string literal (<c>'</c> doubled), without owner, e.g. <c>VALUES ('{table_name}', …)</c>.</summary>
+    TableName,
+
     /// <summary>The column's dictionary name for a string literal (<c>'</c> doubled), e.g. <c>UPDATING('{name}')</c>.</summary>
     Name,
 }
@@ -29,6 +32,12 @@ internal enum AuditLoopFilter
 
     /// <summary>Only the others (LOBs, XMLTYPE …): their change shows through <c>UPDATING('{name}')</c>.</summary>
     Incomparable,
+
+    /// <summary>
+    /// Only text, for a comparison byte by byte (<c>NLSSORT(…, 'NLS_SORT=BINARY')</c>): with <c>NLS_COMP=LINGUISTIC</c> in the
+    /// session of the application, <c>&lt;&gt;</c> takes 'a' for 'A' (review 3.83.0 schema-compare-audit, A29).
+    /// </summary>
+    Text,
 }
 
 /// <summary>A piece of a parsed pattern: text, a placeholder or a loop over the base columns.</summary>
@@ -44,7 +53,7 @@ internal sealed record PlaceholderPart(AuditPlaceholder Placeholder) : PatternPa
 internal sealed record LoopPart(int Line, AuditLoopFilter Filter, string? Separator, IReadOnlyList<PatternPart> Body) : PatternPart;
 
 /// <summary>
-/// The minimal template syntax of WP-26: <c>{table}</c> placeholders, <c>{each [comparable | incomparable] [sep="…"]}…{end}</c> loops over
+/// The minimal template syntax of WP-26: <c>{table}</c> placeholders, <c>{each [comparable | incomparable | text] [sep="…"]}…{end}</c> loops over
 /// the base columns (not nested), <c>{{</c> and <c>}}</c> for literal braces. Parsing collects errors with line numbers;
 /// rendering asks the caller for the values.
 /// </summary>
@@ -53,6 +62,7 @@ internal static class AuditPattern
     private static readonly Dictionary<string, AuditPlaceholder> Names = new(StringComparer.Ordinal)
     {
         ["table"] = AuditPlaceholder.Table,
+        ["table_name"] = AuditPlaceholder.TableName,
         ["audit_table"] = AuditPlaceholder.AuditTable,
         ["trigger"] = AuditPlaceholder.Trigger,
         ["owner"] = AuditPlaceholder.Owner,
@@ -60,6 +70,9 @@ internal static class AuditPattern
         ["type"] = AuditPlaceholder.Type,
         ["name"] = AuditPlaceholder.Name,
     };
+
+    /// <summary>After this many errors the rest is not looked at: a wrong file (an SQL dump) had one for each line (review 3.83.0 schema-compare-audit, A46).</summary>
+    public const int MaxErrors = 50;
 
     /// <summary>The placeholder as written in a template, for messages.</summary>
     public static string Written(string name) => "{" + name + "}";
@@ -82,8 +95,10 @@ internal static class AuditPattern
         string? separator = null;
         var literal = new StringBuilder();
 
+        var (lineAt, lineThere) = (0, firstLine); // counted on from the last one: from the start each time took minutes for a large file (A46)
+
         var i = 0;
-        while (i < text.Length)
+        while (i < text.Length && errors.Count < MaxErrors)
         {
             var c = text[i];
             if (c is '{' or '}' && At(text, i + 1) == c)
@@ -196,16 +211,20 @@ internal static class AuditPattern
 
         int LineAt(int at)
         {
-            var line = firstLine;
-            for (var k = 0; k < at; k++)
+            if (at < lineAt)
             {
-                if (DirectiveLines.IsLineBreak(text[k]))
+                (lineAt, lineThere) = (0, firstLine);
+            }
+
+            for (; lineAt < at; lineAt++)
+            {
+                if (DirectiveLines.IsLineBreak(text[lineAt]))
                 {
-                    line++;
+                    lineThere++;
                 }
             }
 
-            return line;
+            return lineThere;
         }
 
         void Error(int at, string message) => errors.Add(new(LineAt(at), TextFormat.Format(message)));
@@ -298,7 +317,7 @@ internal static class AuditPattern
         return (-1, quoted);
     }
 
-    /// <summary><c>comparable</c> or <c>incomparable</c>, and <c>sep="…"</c> with the escapes <c>\n \t \" \\</c>.</summary>
+    /// <summary><c>comparable</c>, <c>incomparable</c> or <c>text</c>, and <c>sep="…"</c> with the escapes <c>\n \t \" \\</c>.</summary>
     private static (AuditLoopFilter Filter, string? Separator) LoopOptions(string options, int line, List<LineError> errors)
     {
         var filter = AuditLoopFilter.All;
@@ -356,15 +375,14 @@ internal static class AuditPattern
             }
 
             var word = options[i..end];
-            if (word is "comparable" or "incomparable")
+            if (word switch { "comparable" => AuditLoopFilter.Comparable, "incomparable" => AuditLoopFilter.Incomparable, "text" => AuditLoopFilter.Text, _ => (AuditLoopFilter?)null } is { } named)
             {
                 if (filter != AuditLoopFilter.All)
                 {
-                    var same = (filter == AuditLoopFilter.Comparable) == (word == "comparable");
-                    errors.Add(new(line, same ? TextFormat.Format(AuditText.LoopOptionRepeated, word) : AuditText.LoopFilterTwice));
+                    errors.Add(new(line, filter == named ? TextFormat.Format(AuditText.LoopOptionRepeated, word) : AuditText.LoopFilterTwice));
                 }
 
-                filter = word == "comparable" ? AuditLoopFilter.Comparable : AuditLoopFilter.Incomparable;
+                filter = named;
             }
             else
             {

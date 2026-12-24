@@ -141,6 +141,48 @@ public sealed class AuditTests(OracleContainerFixture oracle) : IAsyncLifetime
         await connection.Editor.CommitAsync(Ct);
     }
 
+    /// <summary>
+    /// Changes <c>&lt;&gt;</c> does not see (review 3.83.0 schema-compare-audit, A29): another zone of the same instant, and another
+    /// letter case where the application set NLS_COMP=LINGUISTIC. An update that changes nothing still writes nothing.
+    /// </summary>
+    [Fact]
+    public async Task The_built_in_trigger_records_what_compares_equal_and_is_not()
+    {
+        await RawAsync("CREATE TABLE AUD_ZEIT (ID NUMBER PRIMARY KEY, W TIMESTAMP WITH TIME ZONE, N VARCHAR2(4000), NN NVARCHAR2(50))");
+        var (connection, schema) = await OpenAsync("Audit zones");
+        await using (connection)
+        {
+            await SyncAsync(connection, schema, AuditTemplates.Default, "AUD_ZEIT");
+        }
+
+        await using var raw = new OracleConnection(oracle.RequireConnectionString());
+        await raw.OpenAsync(Ct);
+        async Task<decimal> AfterAsync(string sql)
+        {
+            foreach (var one in new[] { sql, "SELECT COUNT(*) FROM AUDIT_AUD_ZEIT" })
+            {
+                await using var command = raw.CreateCommand();
+                command.CommandText = one;
+                if (one != sql)
+                {
+                    return Convert.ToDecimal(await command.ExecuteScalarAsync(Ct), System.Globalization.CultureInfo.InvariantCulture);
+                }
+
+                await command.ExecuteNonQueryAsync(Ct);
+            }
+
+            return 0;
+        }
+
+        Assert.Equal(1, await AfterAsync("INSERT INTO AUD_ZEIT VALUES (1, TIMESTAMP '2026-01-01 10:00:00 +02:00', RPAD('x', 3999, 'x') || 'a', N'ä')"));
+        Assert.Equal(2, await AfterAsync("UPDATE AUD_ZEIT SET W = TIMESTAMP '2026-01-01 08:00:00 +00:00'"));
+        await AfterAsync("ALTER SESSION SET NLS_COMP = LINGUISTIC NLS_SORT = BINARY_CI");
+        Assert.Equal(3, await AfterAsync("UPDATE AUD_ZEIT SET N = RPAD('x', 3999, 'x') || 'A'"));
+        Assert.Equal(4, await AfterAsync("UPDATE AUD_ZEIT SET NN = N'Ä'"));
+        Assert.Equal(4, await AfterAsync("UPDATE AUD_ZEIT SET N = N, NN = NN"));
+        Assert.Equal(5, await AfterAsync("UPDATE AUD_ZEIT SET N = NULL"));
+    }
+
     [Fact]
     public async Task The_company_template_audits_and_follows_new_and_dropped_columns()
     {

@@ -1,5 +1,6 @@
 using System.Text;
 using FerretSharp.Core.IO;
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -186,6 +187,8 @@ public sealed record AuditTemplate
         var problems = names.Problems.ToList();
         var own = ColumnsBefore.Concat(ColumnsAfter).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         problems.AddRange(copies.Where(c => own.Contains(c.Name)).Select(c => TextFormat.Format(AuditText.ColumnClash, c.Name, table.Name)));
+        // While a name is typed in the designer it may be another column's for a moment (review 3.83.0 schema-compare-audit, A1).
+        problems.AddRange(copies.GroupBy(c => c.Name, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => TextFormat.Format(AuditText.ColumnTwice, g.Key, table.Name)));
 
         var columns = ColumnsBefore.Concat(copies).Concat(ColumnsAfter).Select((c, i) => c with { Position = i + 1 }).ToList();
         var comment = TableCommentPattern is null
@@ -205,35 +208,33 @@ public sealed record AuditTemplate
         var names = NamesFor(table);
         var usable = Usable(baseColumns);
         var warnings = LongWarnings(baseColumns);
+        var loops = AuditPattern.Loops(TriggerSource).ToList();
+
+        // Two times of the same instant in other zones are equal to <> (measured, A29). Where the template looks at what cannot be
+        // compared, they go there; a template without such a loop keeps them, or their changes would show nowhere.
+        var zonesApart = loops.Any(l => l.Filter == AuditLoopFilter.Incomparable);
+        bool Comparable(ColumnInfo c) => OracleTypes.IsComparable(c.DataType) && !(zonesApart && OracleTypes.HasTimeZone(c.DataType));
         IReadOnlyList<ColumnInfo> ColumnsOf(LoopPart loop) => loop.Filter switch
         {
-            AuditLoopFilter.Comparable => usable.Where(c => OracleTypes.IsComparable(c.DataType)).ToList(),
-            AuditLoopFilter.Incomparable => usable.Where(c => !OracleTypes.IsComparable(c.DataType)).ToList(),
+            AuditLoopFilter.Comparable => usable.Where(Comparable).ToList(),
+            AuditLoopFilter.Incomparable => usable.Where(c => !Comparable(c)).ToList(),
+            AuditLoopFilter.Text => usable.Where(c => OracleTypes.IsCharacter(c.DataType) && c.Length <= MaxSortedText).ToList(),
             _ => usable,
         };
 
-        var loops = AuditPattern.Loops(TriggerSource).ToList();
-        var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var loop in loops)
         {
             var columns = ColumnsOf(loop);
 
-            // What ALL_TRIGGER_COLS will list: only columns read as :new/:old (not those only in a column list or an
-            // UPDATING('{name}')), or the trigger would look outdated for ever (R5 review).
-            if (loop.Body.OfType<LiteralPart>().Any(l => l.Text.Contains(":new.", StringComparison.OrdinalIgnoreCase) || l.Text.Contains(":old.", StringComparison.OrdinalIgnoreCase)))
-            {
-                used.UnionWith(columns.Select(c => c.Name));
-            }
-
-            // Most tables have no LOB: an empty "incomparable" loop is the normal case.
-            if (columns.Count == 0 && loop.Filter != AuditLoopFilter.Incomparable)
+            // Most tables have no LOB, some no text: an empty loop over those is the normal case.
+            if (columns.Count == 0 && loop.Filter is not (AuditLoopFilter.Incomparable or AuditLoopFilter.Text))
             {
                 warnings.Add(TextFormat.Format(AuditText.LoopEmpty, loop.Line));
             }
 
             // Skipped columns matter only if no other loop looks at them (UPDATING('{name}')).
-            if (loop.Filter == AuditLoopFilter.Comparable && loops.All(l => l.Filter != AuditLoopFilter.Incomparable)
-                && usable.Where(c => !OracleTypes.IsComparable(c.DataType)).Select(c => c.Name).ToList() is { Count: > 0 } skipped)
+            if (loop.Filter == AuditLoopFilter.Comparable && !zonesApart
+                && usable.Where(c => !Comparable(c)).Select(c => c.Name).ToList() is { Count: > 0 } skipped)
             {
                 warnings.Add(TextFormat.Format(AuditText.NotComparable, loop.Line, string.Join(", ", skipped)));
             }
@@ -247,11 +248,16 @@ public sealed record AuditTemplate
             AuditPlaceholder.Owner => Identifier(table.Owner),
             AuditPlaceholder.Column => Identifier(column!.Name),
             AuditPlaceholder.Type => OracleTypes.DdlType(column!),
+            AuditPlaceholder.TableName => OracleLiteral.Escape(table.Name),
             AuditPlaceholder.Name => OracleLiteral.Escape(column!.Name), // the template writes the quotes
             _ => throw new ArgumentOutOfRangeException(nameof(placeholder)),
         };
 
         var sql = AuditPattern.Render(TriggerSource, Value, ColumnsOf);
+
+        // What ALL_TRIGGER_COLS will list, read from the trigger itself: guessed from ":new." in the template, one with REFERENCING
+        // looked outdated for ever, whatever was written (review 3.83.0 schema-compare-audit, A28).
+        var used = TriggerDdl.ColumnsOf(sql);
         return new AuditTrigger(
             table.Owner, names.Trigger, sql, usable.Where(c => used.Contains(c.Name)).Select(c => c.Name).ToList(), warnings.Distinct().ToList())
         {
@@ -260,9 +266,36 @@ public sealed record AuditTemplate
                 .. names.Problems,
                 // In a "--" comment of the template the rest of such a name would be PL/SQL of the trigger (review 3.83.0 table-design, A41).
                 .. usable.Where(c => c.Name.Any(char.IsControl)).Select(c => TextFormat.Format(AuditText.ColumnNameControl, c.Name.ReplaceLineEndings(" "))),
+                .. new[] { table.Owner, table.Name, names.AuditTable.Name, names.Trigger }.Concat(usable.Select(c => c.DataType)).Where(n => n.Any(char.IsControl)).Distinct()
+                    .Select(n => TextFormat.Format(AuditText.NameControl, n.ReplaceLineEndings(" "))),
+                .. QuotesInLiterals(table, names).Select(n => TextFormat.Format(AuditText.NameInLiteral, n, AuditPattern.Written("table_name"))),
                 .. SourceProblems(sql, table.Owner, names.Trigger),
             ],
         };
+    }
+
+    /// <summary>The longest text a <c>text</c> loop compares: NLSSORT returns at most 32767 bytes.</summary>
+    private const int MaxSortedText = 4000;
+
+    /// <summary>
+    /// Names with a <c>'</c> whose placeholder the template puts into a string literal: <c>'{table}'</c> ends inside of
+    /// <c>"O'NEIL"</c>, and the rest is code (review 3.83.0 schema-compare-audit, A32). <c>{table_name}</c> and <c>{name}</c> double it.
+    /// </summary>
+    private IEnumerable<string> QuotesInLiterals(TableRef table, AuditNames names)
+    {
+        var named = new Dictionary<AuditPlaceholder, string>
+        {
+            [AuditPlaceholder.Table] = table.Name, [AuditPlaceholder.Owner] = table.Owner, [AuditPlaceholder.AuditTable] = names.AuditTable.Name, [AuditPlaceholder.Trigger] = names.Trigger,
+        };
+        if (!named.Values.Any(n => n.Contains('\'', StringComparison.Ordinal)))
+        {
+            return [];
+        }
+
+        // Each placeholder as a word of its own: where it lands in a literal, the literal holds that word.
+        var marked = AuditPattern.Render(TriggerSource, (p, _) => $"FS_{p}_FS", _ => []);
+        var literals = SqlTokenizer.Tokenize(marked).Where(t => t.Kind == SqlTokenKind.Text).Select(t => marked.Substring(t.Start, t.Length)).ToList();
+        return named.Where(n => n.Value.Contains('\'', StringComparison.Ordinal) && literals.Any(l => l.Contains($"FS_{n.Key}_FS", StringComparison.Ordinal))).Select(n => n.Value).Distinct();
     }
 
     /// <summary>
@@ -275,7 +308,7 @@ public sealed record AuditTemplate
         {
             yield return TextFormat.Format(AuditText.TriggerSourceRefused, refused);
         }
-        else if (Ddl.TriggerDdl.NameOf(sql) is { } created && ((created.Owner ?? owner) != owner || created.Name != trigger))
+        else if (TriggerDdl.NameOf(sql) is { } created && ((created.Owner ?? owner) != owner || created.Name != trigger))
         {
             yield return TextFormat.Format(AuditText.TriggerNameDiffers, created.Owner is null ? created.Name : $"{created.Owner}.{created.Name}", $"{owner}.{trigger}");
         }

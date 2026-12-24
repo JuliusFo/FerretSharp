@@ -9,6 +9,9 @@ public enum AuditChangeKind
     /// <summary>NOT NULL is taken away: the table no longer has the column, or allows NULL in it.</summary>
     BecomesNullable,
 
+    /// <summary>The column gets the default the template relies on: its trigger leaves the column out.</summary>
+    Default,
+
     /// <summary>The column comment follows the table's (or the template's).</summary>
     Comment,
 

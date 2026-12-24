@@ -59,6 +59,67 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.Equal((520, true), (tab.Loaded.Count, tab.Loaded.AllLoaded));
     }
 
+    /// <summary>
+    /// The versions of an audit table (review 3.83.0 schema-compare-audit, C8, A37): asked again after a commit, off for the tab once
+    /// it failed – planned anew with every filter it held the session again each time –, never on a time travel.
+    /// </summary>
+    [Fact]
+    public async Task An_audit_table_is_compared_again_after_a_reload_and_not_any_more_once_that_failed()
+    {
+        var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        js.Mode = JSRuntimeMode.Loose;
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 9);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var template = Core.Audit.AuditTemplates.Default;
+        var audit = new Core.Schema.TableSummary("APP_USER", "AUDIT_KUNDEN", Core.Schema.TableKind.Table);
+        var details = new Core.Schema.TableDetails(audit, template.TableFor(TestApp.Kunden.Ref, App.KundenDetails.Columns).Columns, [], [], false);
+        App.Tables = [TestApp.Kunden, audit];
+        App.PrimaryKeys = [new Core.Schema.PrimaryKeyInfo(TestApp.Kunden.Ref, [App.KundenDetails.Columns[0].Name])];
+        App.OtherDetails[audit.Name] = details;
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenTable(audit)!;
+        var data = await scope.Workspaces.GetDataAsync(tab.WorkspaceId, Ct);
+        IRenderedComponent<FerretGrid> Grid(TableTab of) => Render<FerretGrid>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(c => c.Tab, of).Add(c => c.Details, details));
+        var view = Grid(tab);
+        await Wait.UntilAsync(() => js.Invocations["create"].Count == 1, "the grid created"); // only then is anything marked
+        var row = new RowData(new RowKey.RowId("A"), [.. details.Columns.Select((_, i) => (object?)(decimal)i)]);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(new RowPage([row], true, TimeSpan.Zero));
+        var asked = 0;
+        Exception? fails = null;
+        data.ReadAuditChangesAsync(default!, default!, default!, default, Ct).ReturnsForAnyArgs(_ =>
+        {
+            Interlocked.Increment(ref asked);
+            return fails is null ? Task.FromResult<IReadOnlyList<Core.Audit.AuditRowChange>>([]) : Task.FromException<IReadOnlyList<Core.Audit.AuditRowChange>>(fails);
+        });
+        async Task ReadAsync()
+        {
+            await view.InvokeAsync(() => view.Instance.RefreshAsync()); // as a filter, a sort, F5
+            await view.InvokeAsync(() => view.Instance.GetRows(0, 500, []));
+        }
+
+        await ReadAsync();
+        await Wait.UntilAsync(() => Volatile.Read(ref asked) == 1, "the first question");
+        await view.InvokeAsync(() => view.Instance.ReloadAsync()); // commit, rollback: the versions may differ now
+        await view.InvokeAsync(() => view.Instance.GetRows(0, 500, []));
+        await Wait.UntilAsync(() => Volatile.Read(ref asked) == 2, "asked again after the reload");
+        fails = new Core.Connections.DatabaseException("ORA-00932: inconsistent datatypes", "ORA-00932");
+        await ReadAsync();
+        await Wait.UntilAsync(() => tab.AuditChangesOff is not null, "the switch-off");
+        var before = asked;
+
+        await ReadAsync(); // a filter, F5
+        await ReadAsync();
+        Assert.Equal(before, asked);
+
+        fails = null;
+        await scope.Active.Schema!.LoadAsync(Ct); // something may have changed: an index, the template
+        await ReadAsync();
+        await Wait.UntilAsync(() => asked > before, "asked again with another schema");
+    }
+
     [Fact]
     public async Task A_block_of_a_query_before_changes_nothing()
     {

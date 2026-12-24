@@ -216,8 +216,8 @@ public static partial class OracleTypes
     public static bool IsComparable(string dataType) =>
         IsCharacter(dataType)
         || dataType is "NUMBER" or "FLOAT" or "BINARY_FLOAT" or "BINARY_DOUBLE" or "DATE" or "RAW" or "ROWID" or "UROWID" or "BOOLEAN"
-        || IsTimestamp(dataType)
-        || IsInterval(dataType);
+        || IsTimestamp(dataType) && TimestampType().IsMatch(dataType) // TIMESTAMP_T is an object type (review 3.83.0 schema-compare-audit, A51)
+        || IsInterval(dataType) && IntervalType().IsMatch(dataType);
 
     /// <summary>
     /// Reads a type as written in DDL (<c>NUMBER(12,2)</c>, <c>VARCHAR2(30 CHAR)</c>, <c>TIMESTAMP</c>, <c>INTEGER</c> …) into the
@@ -497,6 +497,18 @@ public static partial class OracleTypes
                 : ValueFit.Lossy;
         }
 
+        if (IsDecimalNumber(column.DataType) && IsDecimalNumber(value.DataType) && ChangeOf(value, column) is not (ColumnTypeChange.Same or ColumnTypeChange.Free))
+        {
+            // An INSERT rounds what the scale (or the binary precision of FLOAT) does not hold; only digits before the point are
+            // refused (ORA-01438). "Every DML fails" was wrong (measured; review 3.83.0 schema-compare-audit, A48).
+            return column.DataType == "FLOAT" || IntegerDigits(column) >= IntegerDigits(value) ? ValueFit.Lossy : ValueFit.Partial;
+        }
+
+        if (column.DataType == "BINARY_FLOAT" && value.DataType == "BINARY_DOUBLE")
+        {
+            return ValueFit.Lossy;
+        }
+
         // Text padded with blanks (VARCHAR2 → CHAR) goes in; date and time types are decided above.
         return ChangeOf(value, column) switch
         {
@@ -523,6 +535,15 @@ public static partial class OracleTypes
     {
         ArgumentNullException.ThrowIfNull(column);
         ArgumentNullException.ThrowIfNull(value);
+        if (IsNumber(column.DataType) && IsNumber(value.DataType) && FitOf(column, value) is ValueFit.Lossy or ValueFit.Partial)
+        {
+            // Digits before the point and scale of whichever has more (NUMBER(10) for NUMBER(10,2) → NUMBER(12,2)); NUMBER beyond 38.
+            var scale = Math.Max(column.Scale ?? 0, value.Scale ?? 0);
+            var precision = Math.Max(IntegerDigits(column), IntegerDigits(value)) + scale;
+            var limited = value.Precision is not null && column.Precision is not null && precision is > 0 and <= 38;
+            return column with { Precision = limited ? precision : null, Scale = limited ? scale : null };
+        }
+
         if (FitOf(column, value) != ValueFit.Partial || column.Length is not { } own || value.Length is not { } other)
         {
             return null;
@@ -561,9 +582,11 @@ public static partial class OracleTypes
             return ColumnTypeChange.NeedsEmptyColumn; // binary precision or no limit before: Oracle refuses to narrow
         }
 
-        int Integer(ColumnInfo c) => (c.Precision ?? 38) - (c.Scale ?? 0);
-        return Integer(to) >= Integer(from) && (to.Scale ?? 0) >= (from.Scale ?? 0) ? ColumnTypeChange.Free : ColumnTypeChange.NeedsEmptyColumn;
+        return IntegerDigits(to) >= IntegerDigits(from) && (to.Scale ?? 0) >= (from.Scale ?? 0) ? ColumnTypeChange.Free : ColumnTypeChange.NeedsEmptyColumn;
     }
+
+    /// <summary>Digits before the decimal point a NUMBER takes.</summary>
+    private static int IntegerDigits(ColumnInfo number) => (number.Precision ?? 38) - (number.Scale ?? 0);
 
     private static ColumnTypeChange DateTimeChange(string from, string to)
     {

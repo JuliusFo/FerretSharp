@@ -58,6 +58,13 @@ public sealed record AuditView(TableRef BaseTable, AuditVersions? Versions, int 
             return null;
         }
 
+        // The rows hold seven digits of a second: a key with eight or nine found no version, and nothing was highlighted without a
+        // word – nothing is asked then (review 3.83.0 schema-compare-audit, A50).
+        if (key.Any(i => OracleTypes.FractionOf(audit.Columns[i].DataType) > 7))
+        {
+            return null;
+        }
+
         var compared = audit.Columns
             .Select((c, i) => (Column: c, Index: i))
             .Where(c => !template.IsOwnColumn(c.Column.Name) && !key.Contains(c.Index)

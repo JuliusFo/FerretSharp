@@ -211,7 +211,7 @@ public sealed class SinceLastVisitService(
             if (entry.Models.State is { Phase: not ClrModelPhase.Loading, Mapping: { } mapping })
             {
                 entry.StopWatchingModel();
-                Take(entry, mapping);
+                _ = TakeAsync(entry, mapping);
             }
         }
 
@@ -219,12 +219,14 @@ public sealed class SinceLastVisitService(
         OnModelChanged();
     }
 
-    private void Take(Entry entry, ClrModelMapping mapping)
+    private async Task TakeAsync(Entry entry, ClrModelMapping mapping)
     {
         IReadOnlyList<ModelIssue> issues;
         try
         {
-            issues = ModelReportIssues.Of(ModelReport.Build(mapping, entry.Schema, exceptions.For(entry.Profile).Exceptions));
+            // Not on the UI thread: it does not wait for a file on a slow share, and without its exceptions what the report
+            // reports was kept as seen (code review of R19, 2).
+            issues = await Task.Run(() => ModelReportIssues.Of(ModelReport.Build(mapping, entry.Schema, exceptions.For(entry.Profile).Exceptions)));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

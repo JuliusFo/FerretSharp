@@ -6,6 +6,7 @@ using FerretSharp.Core.Settings;
 using FerretSharp.Testing;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -23,7 +24,7 @@ public sealed class SchemaCompareServiceTests : IDisposable
     private readonly TestFolder _folder = new();
     private readonly InMemorySecretStore _secrets = new();
     private readonly IDatabaseConnector _connector = Substitute.For<IDatabaseConnector>();
-    private readonly ConnectionProfile _dev = TestApp.Profile("ERP Dev", ConnectionKind.Dev);
+    private readonly ConnectionProfile _dev = TestApp.Profile("ERP Dev", ConnectionKind.Dev) with { Address = new HostPortAddress("db02.example.com", 1521, "ORCLPDB", null) };
     private readonly ConnectionProfile _test = TestApp.Profile("ERP Test") with { Group = "Kunde A" };
     private ConnectionManager _connections = null!;
 
@@ -621,6 +622,369 @@ public sealed class SchemaCompareServiceTests : IDisposable
 
         Assert.Equal("ERP Test", service.ChoiceLabel(_test));
         Assert.Equal("ERP Test · APP_USER", service.Label(new CompareSide(_test.Id)));
+    }
+
+    [Fact]
+    public async Task An_uncertain_first_statement_reads_the_target_again()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev, ["A"]);
+        Opens(_test, [], ["A"]);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        service.OpenDdl();
+        service.RequestRun(true);
+        await service.RanAsync(new DdlRunResult([], "CREATE TABLE A", null, null, Cancelled: true) { Uncertain = true });
+        await _connector.Received(2).OpenAsync(_test, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_run_that_lost_its_target_still_says_what_ran()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev, ["A", "B"]);
+        Opens(_test, []);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        service.OpenDdl();
+        service.RequestRun(true);
+        _connector.OpenAsync(_test, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("lost", "ORA-12170"));
+        await service.RanAsync(new DdlRunResult(["CREATE TABLE A"], "CREATE TABLE B", new DatabaseException("lost", "ORA-03113"), null) { Uncertain = true });
+
+        // The matrix and the dialog are gone; what ran stays with the side (A20).
+        Assert.Null(service.Ddl);
+        Assert.Equal(["CREATE TABLE A"], service.Sides[1].LastRun!.Ran);
+        await service.CompareAsync();
+        Assert.Null(service.Sides[1].LastRun);
+    }
+
+    [Fact]
+    public async Task A_run_on_a_second_target_leaves_the_first_in_the_matrix()
+    {
+        var prod = TestApp.Profile("ERP Prod", ConnectionKind.Prod);
+        foreach (var id in new[] { _dev.Id, _test.Id, prod.Id })
+        {
+            _secrets.SetPassword(id, "pw");
+        }
+
+        Opens(_dev, ["A"]);
+        Opens(_test, []);
+        Opens(prod, []);
+        var service = await ServiceAsync([prod]);
+        SetSides(service, _dev.Id, _test.Id, prod.Id);
+        await service.CompareAsync();
+        var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _connector.OpenAsync(_test, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            opening.TrySetResult();
+            await Task.Delay(Timeout.Infinite, call.ArgAt<CancellationToken>(3));
+            return FakeDatabase.Connection();
+        });
+        var first = service.CompareSideAsync(1);
+        await opening.Task.WaitAsync(Wait.Limit, Ct);
+        await service.CompareSideAsync(2).WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal([0, 1, 2], service.ResultSides); // read on, with the old snapshot until then (A22)
+        Assert.True(service.Sides[1].Loading);
+        Assert.False(service.Sides[2].Loading);
+        service.Cancel();
+        await first.WaitAsync(Wait.Limit, Ct);
+        Assert.Equal([0, 2], service.ResultSides);
+    }
+
+    /// <summary>
+    /// Code review of R19, 4: from another window, comparing anew closed the dialog of a run, and other sides ended "running" while it
+    /// went on – no "Cancel", no question before quitting, the target not read again.
+    /// </summary>
+    [Fact]
+    public async Task While_ddl_runs_no_window_compares_or_changes_the_sides()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev, ["A"]);
+        Opens(_test, []);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        service.OpenDdl();
+        service.SetRunning(true);
+        var (sides, ddl, current) = (service.Sides, service.Ddl, service.Current);
+
+        await service.CompareAsync();
+        service.RemoveSide(0);
+        service.SetSides([new CompareSide(_test.Id)], null);
+        service.New();
+        service.Open(new SavedComparison(Guid.NewGuid(), "Anderer", [new CompareSide(_test.Id)]));
+        await service.SetOptionsAsync(1, columnOrder: true, onlyDifferences: current.OnlyDifferences, kinds: current.Kinds);
+
+        Assert.True(service.DdlRunning);
+        Assert.Same(sides, service.Sides);
+        Assert.Same(ddl, service.Ddl);
+        Assert.Equal((current.Id, current.Reference, false), (service.Current.Id, service.Current.Reference, service.Current.ColumnOrder));
+        service.SetRunning(false);
+        service.RemoveSide(0);
+        Assert.Single(service.Sides);
+    }
+
+    /// <summary>Third code review of R19, 5: a run that ended without a result left the matrix with the side that had dropped out.</summary>
+    [Fact]
+    public async Task The_matrix_that_waited_for_a_run_comes_however_it_ends()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev, ["A"]);
+        Opens(_test, []);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        service.OpenDdl();
+        service.SetRunning(true);
+        _connector.OpenAsync(_dev, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IDatabaseConnection>>(_ => throw new DatabaseException("ORA-12541: TNS:no listener", "ORA-12541"));
+        await service.CompareSideAsync(0);
+        Assert.Equal([0, 1], service.ResultSides);
+
+        service.SetRunning(false); // as the panel does after an unexpected exception
+
+        await Wait.UntilAsync(() => service.ResultSides is [1], "the new matrix");
+        Assert.Null(service.Ddl);
+    }
+
+    [Fact]
+    public async Task The_label_names_the_schema_that_was_read()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev, ["A"]);
+        Opens(_test, []);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        await _connections.SaveAsync(_test with { DefaultSchema = "OTHER" }, null, Ct);
+        Assert.Equal("Kunde A › ERP Test · APP_USER", service.LabelOf(1));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[null]")]
+    public async Task Null_sides_in_the_file_do_not_break_the_page(string sides)
+    {
+        await File.WriteAllTextAsync(StoreFile, $$"""{ "version": 1, "comparisons": [ { "id": "{{Guid.NewGuid()}}", "name": "X", "sides": {{sides}} } ] }""", Ct);
+        var service = await ServiceAsync();
+        Assert.Null(service.StoreError);
+        service.Open(service.Saved[0]);
+        Assert.All(service.Sides, s => service.Label(s.Side));
+    }
+
+    [Fact]
+    public async Task A_failed_delete_leaves_the_comparison_saved()
+    {
+        var service = await ServiceAsync();
+        await service.SaveAsync("X", asNew: false);
+        await using (new FileStream(StoreFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await service.DeleteAsync(service.Current.Id);
+        }
+        Assert.NotNull(service.StoreError);
+        Assert.True(service.IsSaved);
+    }
+
+    /// <summary>A3: read with the edited profile, run on the connection still open as it was – or the other way round.</summary>
+    [Fact]
+    public async Task A_proposal_only_meets_the_database_it_was_made_for()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev);
+        Opens(_test);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        var elsewhere = _test with { User = "OTHER" };
+
+        Assert.Equal(CompareMismatch.None, service.MismatchOf(1, null));
+        Assert.Equal(CompareMismatch.None, service.MismatchOf(1, _test with { Name = "Umbenannt", Group = null }));
+        Assert.Equal(CompareMismatch.OpenElsewhere, service.MismatchOf(1, elsewhere));
+
+        await _connections.SaveAsync(elsewhere, null, Ct);
+        Assert.Equal(CompareMismatch.ProfileChanged, service.MismatchOf(1, null));
+        Assert.Equal(CompareMismatch.None, service.MismatchOf(0, null));
+    }
+
+    /// <summary>C2: a side that fails moves the columns; the reference stays the side the user marked.</summary>
+    [Fact]
+    public async Task The_reference_stays_its_side_when_one_before_it_fails()
+    {
+        var prod = TestApp.Profile("ERP Prod", ConnectionKind.Prod);
+        _secrets.SetPassword(_test.Id, "pw");
+        _secrets.SetPassword(prod.Id, "pw");
+        Opens(_test, ["A"]);
+        Opens(prod, []);
+        var service = await ServiceAsync([prod]);
+        SetSides(service, _dev.Id, _test.Id, prod.Id);
+        await service.SetOptionsAsync(1, columnOrder: false, onlyDifferences: true, kinds: null);
+        await service.CompareAsync(); // dev has no password
+
+        Assert.Equal([1, 2], service.ResultSides);
+        Assert.Equal(0, service.Result!.Options.Reference);
+
+        service.RemoveSide(0);
+        Assert.Equal((0, 2), (service.Current.Reference, service.Sides.Count));
+        service.RemoveSide(0);
+        Assert.Null(service.Current.Reference);
+    }
+
+    /// <summary>C2: what the first comparison still brings is not wanted, neither on its sides nor as a matrix.</summary>
+    [Fact]
+    public async Task A_second_comparison_while_the_first_reads_is_the_one_that_counts()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        var first = new TaskCompletionSource<SchemaSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<SchemaSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        var reader = Substitute.For<ISchemaReader>();
+        reader.ReadSnapshotAsync(default!, default, Ct).ReturnsForAnyArgs(_ => Interlocked.Increment(ref reads) == 1 ? first.Task : second.Task);
+        var connection = FakeDatabase.Connection(reader);
+        _connector.OpenAsync(_dev, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(connection);
+        Opens(_test);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+
+        var one = service.CompareAsync();
+        await Wait.UntilAsync(() => Volatile.Read(ref reads) == 1, "the first read");
+        var two = service.CompareAsync();
+        await Wait.UntilAsync(() => Volatile.Read(ref reads) == 2, "the second read");
+        first.SetResult(new SchemaSnapshot("APP_USER", DateTimeOffset.Now, [new ObjectSnapshot("OLD", TableKind.Table, [], [], [])]));
+        await one.WaitAsync(Wait.Limit, Ct);
+
+        Assert.True(service.Loading);
+        Assert.True(service.Sides[0].Loading); // the first run does not end the second one's sides
+        Assert.Null(service.Result);
+
+        second.SetResult(new SchemaSnapshot("APP_USER", DateTimeOffset.Now, [new ObjectSnapshot("NEW", TableKind.Table, [], [], [])]));
+        await two.WaitAsync(Wait.Limit, Ct);
+        Assert.Equal(["NEW"], service.Result!.Objects.Select(o => o.Name));
+        Assert.False(service.Loading);
+    }
+
+    /// <summary>A52: an error nobody expected leaves neither the old matrix nor a side that loads for ever.</summary>
+    [Fact]
+    public async Task An_unexpected_error_on_reading_again_drops_the_snapshot_of_before()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev);
+        Opens(_test);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        _connector.OpenAsync(_test, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("driver"));
+
+        await service.CompareSideAsync(1);
+
+        Assert.Equal([0], service.ResultSides);
+        Assert.Equal((false, "driver"), (service.Sides[1].Loading, service.Sides[1].Error?.Message));
+    }
+
+    /// <summary>A56: the owner and a reader of one schema: both sides show what a run changed.</summary>
+    [Fact]
+    public async Task A_run_reads_every_side_of_the_same_schema_again()
+    {
+        var reader = _test with { Id = Guid.NewGuid(), Name = "ERP Test (lesen)", User = "LESER", DefaultSchema = "APP_USER" };
+        foreach (var id in new[] { _dev.Id, _test.Id, reader.Id })
+        {
+            _secrets.SetPassword(id, "pw");
+        }
+
+        Opens(_dev, ["A"]);
+        Opens(_test, [], ["A"]);
+        Opens(reader, [], ["A"]);
+        var service = await ServiceAsync([reader]);
+        service.SetSides([new CompareSide(_dev.Id, "DEV"), new CompareSide(_test.Id), new CompareSide(reader.Id)], 0);
+        await service.CompareAsync();
+        service.OpenDdl();
+        service.RequestRun(true);
+        service.SetRunning(true);
+
+        await service.RanAsync(new DdlRunResult(["CREATE TABLE A"], null, null, null));
+
+        Assert.False(service.Result!.Objects.Single().HasDifferences);
+    }
+
+    /// <summary>A9: warnings of steps called safe were left out, among them the triggers a replaced view loses.</summary>
+    [Fact]
+    public void The_confirmation_repeats_every_warning_of_what_runs_once()
+    {
+        DdlStep Step(string? warning, DdlRisk risk = DdlRisk.Safe) => new("V", DdlStepKind.CreateView, "x", risk, warning);
+
+        Assert.Equal(["Trigger weg (2-mal)", "Schema", "Zeilen"],
+            SchemaCompareService.RunNotes(new DdlProposal(0, 1, []) { TargetOwner = "ERP", Partial = [0] }, // the reference's gaps change nothing that runs
+                [Step("Trigger weg"), Step("Trigger weg\nSchema"), Step(null), Step("Zeilen", DdlRisk.MayFailOnValues), Step("läuft nie", DdlRisk.NotExecutable)]));
+    }
+
+    /// <summary>Code review of R19, 11: CREATE TABLE for one the reader cannot see.</summary>
+    [Fact]
+    public void The_confirmation_says_that_the_target_may_have_more()
+    {
+        var note = Assert.Single(SchemaCompareService.RunNotes(new DdlProposal(0, 1, []) { TargetOwner = "ERP", Partial = [1] }, [new("T", DdlStepKind.CreateTable, "x")]));
+        Assert.StartsWith("ERP", note, StringComparison.Ordinal);
+        Assert.Contains("nicht jedes Objekt", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>A56: one window's dialog; another one cannot take it over while it runs.</summary>
+    [Fact]
+    public async Task The_dialog_belongs_to_the_window_that_opened_it()
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        Opens(_dev, ["A"]);
+        Opens(_test);
+        var service = await ServiceAsync();
+        SetSides(service, _dev.Id, _test.Id);
+        await service.CompareAsync();
+        var (one, two) = (new object(), new object());
+        service.OpenDdl(one);
+        service.SetDdlColumns(1, 0);
+        Assert.Same(one, service.Ddl!.Window);
+        service.SetRunning(true);
+        service.OpenDdl(two);
+        Assert.Same(one, service.Ddl!.Window);
+    }
+
+    /// <summary>C9: Oracle's message may quote a value; the log of a Prod side names the code.</summary>
+    [Fact]
+    public async Task The_log_of_a_prod_side_holds_no_message()
+    {
+        var prod = TestApp.Profile("ERP Prod", ConnectionKind.Prod);
+        _secrets.SetPassword(prod.Id, "pw");
+        _connector.OpenAsync(prod, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("Wert 'Müller' passt nicht", "ORA-12899"));
+        var log = new ListLogger();
+        await ServiceAsync([prod]);
+        var service = new SchemaCompareService(new ComparisonStore(StoreFile), new SchemaCompareLoader(_connections, _connector), _connections,
+            new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default), new TypedLogger(log));
+        await service.EnsureLoadedAsync();
+        SetSides(service, prod.Id);
+
+        await service.CompareAsync();
+
+        var line = Assert.Single(log.Lines);
+        Assert.Contains("ORA-12899", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("Müller", line, StringComparison.Ordinal);
+    }
+
+    private sealed class TypedLogger(ILogger log) : ILogger<SchemaCompareService>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            log.Log(logLevel, eventId, state, exception, formatter);
     }
 
     public void Dispose() => _folder.Dispose();

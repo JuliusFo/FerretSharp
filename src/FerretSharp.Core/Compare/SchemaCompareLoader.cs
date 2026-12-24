@@ -8,6 +8,9 @@ namespace FerretSharp.Core.Compare;
 public sealed record SideResult(SchemaSnapshot? Snapshot, DatabaseException? Error = null, bool NeedsPassword = false)
 {
     public bool Loaded => Snapshot is not null;
+
+    /// <summary>The profile it was read with; null if the connection is gone.</summary>
+    public ConnectionProfile? ReadWith { get; init; }
 }
 
 /// <summary>
@@ -61,7 +64,7 @@ public sealed class SchemaCompareLoader(ConnectionManager connections, IDatabase
 
         if (!connections.HasPassword(connectionId))
         {
-            FailAll(new SideResult(null, new MissingPasswordException(profile), NeedsPassword: true));
+            FailAll(new SideResult(null, new MissingPasswordException(profile), NeedsPassword: true) { ReadWith = profile });
             return;
         }
 
@@ -79,7 +82,7 @@ public sealed class SchemaCompareLoader(ConnectionManager connections, IDatabase
         catch (DatabaseException ex)
         {
             // A wrong password typed for this run is forgotten (OwnSession) and asked for again (A12), as when connecting.
-            FailAll(new SideResult(null, ex, NeedsPassword: !connections.HasPassword(connectionId)));
+            FailAll(new SideResult(null, ex, NeedsPassword: !connections.HasPassword(connectionId)) { ReadWith = profile });
             return;
         }
 
@@ -92,17 +95,17 @@ public sealed class SchemaCompareLoader(ConnectionManager connections, IDatabase
                 {
                     var snapshot = await session.Schema.ReadSnapshotAsync(
                         side.OwnerFor(profile), new SyncProgress<string>(step => progress?.Invoke(index, step)), ct);
-                    results[index] = new SideResult(snapshot);
+                    results[index] = new SideResult(snapshot) { ReadWith = profile };
                 }
                 catch (DatabaseException ex)
                 {
-                    results[index] = new SideResult(null, ex);
+                    results[index] = new SideResult(null, ex) { ReadWith = profile };
                     if (ex.IsConnectionLost)
                     {
                         // The session is gone: the remaining sides of this connection cannot be read either.
                         foreach (var (_, rest) in sides.Where(s => results[s.Index] is null))
                         {
-                            results[rest] = new SideResult(null, ex);
+                            results[rest] = new SideResult(null, ex) { ReadWith = profile };
                         }
 
                         return false;

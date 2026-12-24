@@ -89,7 +89,7 @@
     <comment>{0}: placeholder, e.g. {table}</comment>
   </data>
   <data name="LoopOptionUnknown" xml:space="preserve">
-    <value>Unknown option “{0}”: a column loop takes comparable or incomparable, and sep="…".</value>
+    <value>Unknown option “{0}”: a column loop takes comparable, incomparable or text, and sep="…".</value>
     <comment>{0}: the option as written</comment>
   </data>
   <data name="LoopOptionRepeated" xml:space="preserve">
@@ -186,7 +186,7 @@
     <comment>{0}: trigger name</comment>
   </data>
   <data name="LoopFilterTwice" xml:space="preserve">
-    <value>A column loop takes either comparable or incomparable.</value>
+    <value>A column loop takes one of comparable, incomparable and text.</value>
   </data>
   <data name="TemplateFileMissing" xml:space="preserve">
     <value>The audit template {0} does not exist.</value>
@@ -266,5 +266,41 @@
   <data name="ColumnNameControl" xml:space="preserve">
     <value>The name of the column {0} contains a line break or another control character; no trigger is written for it.</value>
     <comment>{0}: column</comment>
+  </data>
+  <data name="ColumnTwice" xml:space="preserve">
+    <value>{0} appears more than once in table {1}.</value>
+    <comment>{0} = column, {1} = table</comment>
+  </data>
+  <data name="NameControl" xml:space="preserve">
+    <value>The name {0} contains a line break or another control character; no trigger is written for it.</value>
+    <comment>{0} = a table, trigger or type</comment>
+  </data>
+  <data name="NameInLiteral" xml:space="preserve">
+    <value>The template puts the name {0} into a string literal, where its ' would end the literal. Write {1} there.</value>
+    <comment>{0} = name, {1} = placeholder</comment>
+  </data>
+  <data name="TriggerStatesItself" xml:space="preserve">
+    <value>The head of the trigger says {0}: leave it out. FerretSharp creates the trigger disabled and enables it once it has compiled.</value>
+    <comment>{0} = ENABLE or DISABLE</comment>
+  </data>
+  <data name="TriggerOnFixedTable" xml:space="preserve">
+    <value>The trigger is on {0} for every table: write ON {1}.</value>
+    <comment>{0} = table, {1} = placeholder</comment>
+  </data>
+  <data name="TemplateFileTooLarge" xml:space="preserve">
+    <value>{0} is no audit template: it is larger than {1} KB.</value>
+    <comment>{0} = path, {1} = limit</comment>
+  </data>
+  <data name="TemplateFileNotUtf8" xml:space="preserve">
+    <value>{0} is not saved as UTF-8: umlauts would go into the database garbled. Save it as UTF-8.</value>
+    <comment>{0} = path</comment>
+  </data>
+  <data name="PlanNotFilled" xml:space="preserve">
+    <value>{0} in {1} ({2}) is mandatory, and the template’s trigger leaves it out ({3}): every DML on the table would fail (ORA-01400). The audit table probably comes from another template. Make the column nullable by hand, or leave the audit box off.</value>
+    <comment>{0} = column, {1} = audit table, {2} = its type, {3} = the template’s</comment>
+  </data>
+  <data name="PlanNotWritable" xml:space="preserve">
+    <value>{0} in {1} ({2}) takes no values, but the trigger writes it: every DML on the table fails. Replace the audit column by an ordinary one by hand, or leave the audit box off.</value>
+    <comment>{0} = column, {1} = audit table, {2} = its type ({3} = the values’ type)</comment>
   </data>
 </root>

@@ -248,6 +248,9 @@ public class ViewDefinitionTests
         Assert.Equal([CellState.Unknown, CellState.Unknown], definition.Cells.Select(c => c.State));
         Assert.False(definition.Differs);
         Assert.Empty(SchemaDdl.Align(comparison, 1, 0).Steps); // the readable side is the reference here: no CREATE OR REPLACE over the cut one
+        var chosen = SchemaDdl.Align(comparison, 1, 0, comparison.Objects);
+        Assert.Contains("Nicht verglichen", Assert.Single(chosen.Steps).Warning, StringComparison.Ordinal);
+        Assert.Empty(chosen.Unchanged); // chosen for another side: not "alike" here
     }
 
     /// <summary>Review WP-82: other refresh options alone need no DROP – ALTER keeps the rows.</summary>
@@ -271,7 +274,7 @@ public class ViewDefinitionTests
         Assert.StartsWith("CREATE OR REPLACE VIEW", Assert.Single(renamed.Steps).Sql);
 
         var retyped = Align([View("V", "select id, name from kunde")], [View("V", "select id, name from kunde", [Id, Column("NAME", "VARCHAR2", length: 80)])]);
-        Assert.Empty(retyped.Steps);
+        Assert.Contains("Eine View übernimmt sie", Assert.Single(retyped.Steps, s => !s.IsExecutable).Warning, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -433,4 +433,34 @@
     <value>Switch to {0}</value>
     <comment>Button. {0} = label of the target side</comment>
   </data>
+  <data name="CompareDdl_NoteTimes" xml:space="preserve">
+    <value>{0} ({1} times)</value>
+    <comment>{0} = a warning, {1} = how many statements have it</comment>
+  </data>
+  <data name="CompareDdl_ProfileChanged" xml:space="preserve">
+    <value>The connection {0} was changed since its schema was read. Compare again before anything runs there.</value>
+    <comment>{0} = connection and schema</comment>
+  </data>
+  <data name="CompareDdl_OpenElsewhere" xml:space="preserve">
+    <value>{0} is still open with its address or user of before the change; the comparison read the new one. Reconnect it before anything runs there.</value>
+    <comment>{0} = connection and schema</comment>
+  </data>
+  <data name="CompareDdl_Stopped" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>{0} = connection and schema, {1} = how the run ended</comment>
+  </data>
+  <data name="Compare_LastRun" xml:space="preserve">
+    <value>Last run: {0}</value>
+    <comment>{0} = how it ended</comment>
+  </data>
+  <data name="Compare_Partial" xml:space="preserve">
+    <value>may not show everything</value>
+    <comment>Beside the number of objects read</comment>
+  </data>
+  <data name="Compare_PartialTitle" xml:space="preserve">
+    <value>Read by a user who is not the owner and may not read every table: an object missing here may exist all the same.</value>
+  </data>
+  <data name="Compare_ProfileChanged" xml:space="preserve">
+    <value>connection changed: compare again</value>
+  </data>
 </root>

@@ -148,7 +148,7 @@
                             @switch (mode)
                             {
                                 case TabMode.Structure:
-                                    <ColumnsView @ref="_columns" Details="_details" WorkspaceId="Tab.WorkspaceId" Tab="Tab" Shown="IsShown(TabMode.Structure)" OnSchemaChanged="() => _version++" />
+                                    <ColumnsView @ref="_columns" Details="_details" Version="_version" WorkspaceId="Tab.WorkspaceId" Tab="Tab" Shown="IsShown(TabMode.Structure)" OnSchemaChanged="() => _version++" />
                                     break;
                                 case TabMode.Constraints:
                                     <ConstraintsView Details="_details" Version="_version" WorkspaceId="Tab.WorkspaceId" OnEdit="() => OpenDesigner(DesignerSection.Constraints)"

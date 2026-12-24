@@ -121,6 +121,7 @@ public sealed class GridAuditChangesTests
         Assert.Single(_asked);
         Assert.False(audit.Compares);
         Assert.Contains("10 s", Assert.Single(_grid.Notices));
+        Assert.Equal(1, _grid.Off); // the grid keeps that for the tab (review 3.83.0 schema-compare-audit, A37)
     }
 
     /// <summary>
@@ -252,6 +253,26 @@ public sealed class GridAuditChangesTests
         Assert.False(plain.ContainsKey("__c") || plain.ContainsKey("__a"));
     }
 
+    /// <summary>A55: scrolled fast, the block in view came last, after all the ones long gone.</summary>
+    [Fact]
+    public async Task The_newest_block_is_asked_first_and_one_the_grid_dropped_not_at_all()
+    {
+        var audit = Create();
+        audit.Queue([Row("A", "U", 1m)]);
+        audit.Queue([Row("B", "U", 2m)]);
+        audit.Queue([Row("C", "U", 3m)]);
+        audit.Queue([Row("D", "U", 4m)]);
+        _grid.Held = [new RowKey.RowId("B"), new RowKey.RowId("D")];
+
+        for (var i = 0; i < 3; i++)
+        {
+            await AnswerAsync(Changes());
+        }
+
+        Assert.Equal(["A", "D", "B"], _asked.Select(rows => ((RowKey.RowId)rows[0].Key).Value)); // A ran already
+        Assert.Empty(_answers);
+    }
+
     private sealed class FakeGrid : IAuditChangesGrid
     {
         private readonly List<Task> _work = [];
@@ -275,6 +296,10 @@ public sealed class GridAuditChangesTests
         public void Fire(Func<Task> work) => _work.Add(work());
 
         public void Notify(string text, Exception? error = null) => Notices.Add(text);
+
+        public int Off { get; private set; }
+
+        public void SwitchedOff() => Off++;
 
         /// <summary>The fired work runs inline up to the next answer it waits for; a failure is thrown here.</summary>
         public async Task SettledAsync()

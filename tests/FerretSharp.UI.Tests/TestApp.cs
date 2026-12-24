@@ -309,6 +309,17 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>What the database lists as PL/SQL units (on connect and on a schema refresh).</summary>
     public IReadOnlyList<PlSqlObjectSummary> PlSqlObjects { get; set; } = [Rechnung];
 
+    /// <summary>The comment of every table.</summary>
+    public string? TableComment { get; set; }
+
+    public IReadOnlyList<PrimaryKeyInfo> PrimaryKeys { get; set; } = [];
+
+    /// <summary>What the dictionary says about a PL/SQL unit; may throw.</summary>
+    public Func<PlSqlObjectSummary, PlSqlObjectInfo> PlSqlInfo { get; set; } = unit => new PlSqlObjectInfo(unit.Status, null, null, null, null, null, null);
+
+    /// <summary><c>ALL_TRIGGER_COLS</c> of any trigger.</summary>
+    public IReadOnlyList<string> TriggerColumns { get; set; } = [];
+
     public static DatabaseException LostError() => new("ORA-03113: end-of-file on communication channel", "ORA-03113");
 
     /// <summary>Reading the schema's tables (connect, "Reload schema", the check of a cached schema) fails with what this returns; reads when null.</summary>
@@ -409,6 +420,10 @@ internal sealed class TestApp : IAsyncDisposable
             FailSchemaRead?.Invoke() is { } failure ? Task.FromException<IReadOnlyList<TableSummary>>(failure)
             : HoldTables is { } holdTables ? holdTables().ContinueWith(_ => Tables, TaskScheduler.Default) : Task.FromResult(Tables));
         reader.GetPlSqlObjectsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => PlSqlObjects);
+        reader.GetPlSqlInfoAsync(Arg.Any<PlSqlObjectSummary>(), Arg.Any<CancellationToken>()).Returns(call => PlSqlInfo(call.Arg<PlSqlObjectSummary>()));
+        reader.GetTriggerColumnsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => TriggerColumns);
+        reader.GetObjectInfoAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(_ => new ObjectInfo("VALID", null, null, TableComment, null, null, null, false, false));
+        reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(_ => PrimaryKeys);
         reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             var name = call.Arg<TableSummary>().Name;

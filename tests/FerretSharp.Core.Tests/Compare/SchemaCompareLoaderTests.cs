@@ -208,7 +208,7 @@ public sealed class SchemaCompareLoaderTests
         var saved = new SavedComparison(Guid.NewGuid(), "ERP: Dev/Test/Prod", [new CompareSide(_dev.Id), new CompareSide(_test.Id, "ERP")],
             Reference: 0, ColumnOrder: true, OnlyDifferences: false, Kinds: [CompareKind.Column, CompareKind.Index]);
 
-        await store.SaveAsync([saved], Ct);
+        await store.UpdateAsync(_ => [saved], Ct);
         var loaded = Assert.Single(await store.LoadAsync(Ct));
 
         Assert.Equal(saved with { Sides = loaded.Sides, Kinds = loaded.Kinds }, loaded);
@@ -266,7 +266,7 @@ public sealed class SchemaCompareLoaderTests
         var store = new ComparisonStore(file);
 
         var load = await Assert.ThrowsAsync<IOException>(() => store.LoadAsync(Ct));
-        var save = await Assert.ThrowsAsync<IOException>(() => store.SaveAsync([], Ct));
+        var save = await Assert.ThrowsAsync<IOException>(() => store.UpdateAsync(_ => [], Ct));
 
         Assert.Contains("neueren FerretSharp-Version", load.Message);
         Assert.Contains("nicht überschrieben", save.Message);

@@ -7,7 +7,7 @@ namespace FerretSharp.Core.Ddl;
 public static class DdlScript
 {
     /// <summary>
-    /// When a step of this kind runs. Constraints go first (a column of a dropped constraint may then be dropped), renamed
+    /// When a step of this kind runs. Constraints go first (a column of a dropped constraint may then be dropped), foreign keys before the keys they point to, renamed
     /// constraints and their indexes next (their old names become free), then dropped and renamed columns (their names
     /// become free), new tables, changed columns (by their new names), new columns, keys before checks before foreign keys
     /// (one may reference a key added just before), checks they replace, indexes, comments (all names exist by then), PL/SQL
@@ -16,23 +16,24 @@ public static class DdlScript
     /// </summary>
     public static int Stage(DdlStepKind kind) => kind switch
     {
-        DdlStepKind.DropConstraint => 0,
-        DdlStepKind.RenameConstraint or DdlStepKind.RenameIndex => 1,
-        DdlStepKind.DropColumn => 2,
-        DdlStepKind.RenameColumn => 3,
-        DdlStepKind.CreateTable => 4,
-        DdlStepKind.ModifyType or DdlStepKind.ModifyDefault or DdlStepKind.ModifyNull => 5,
-        DdlStepKind.AddColumn => 6,
-        DdlStepKind.MakeVisible => 7,
-        DdlStepKind.MakeInvisible => 8,
-        DdlStepKind.AddKey => 9,
-        DdlStepKind.AddCheck => 10,
-        DdlStepKind.AddForeignKey => 11,
-        DdlStepKind.ReplaceConstraint => 12,
-        DdlStepKind.DropIndex or DdlStepKind.CreateIndex => 13,
-        DdlStepKind.Comment => 14,
-        DdlStepKind.PlSqlObject or DdlStepKind.Synonym or DdlStepKind.Grant or DdlStepKind.CreateView or DdlStepKind.ViewComment => 15,
-        _ => 16,
+        DdlStepKind.DropForeignKey => 0,
+        DdlStepKind.DropConstraint => 1,
+        DdlStepKind.RenameConstraint or DdlStepKind.RenameIndex => 2,
+        DdlStepKind.DropColumn => 3,
+        DdlStepKind.RenameColumn => 4,
+        DdlStepKind.CreateTable => 5,
+        DdlStepKind.ModifyType or DdlStepKind.ModifyDefault or DdlStepKind.ModifyNull => 6,
+        DdlStepKind.AddColumn => 7,
+        DdlStepKind.MakeVisible => 8,
+        DdlStepKind.MakeInvisible => 9,
+        DdlStepKind.AddKey => 10,
+        DdlStepKind.AddCheck => 11,
+        DdlStepKind.AddForeignKey => 12,
+        DdlStepKind.ReplaceConstraint => 13,
+        DdlStepKind.DropIndex or DdlStepKind.CreateIndex => 14,
+        DdlStepKind.Comment => 15,
+        DdlStepKind.PlSqlObject or DdlStepKind.Synonym or DdlStepKind.Grant or DdlStepKind.CreateView or DdlStepKind.ViewComment => 16,
+        _ => 17,
     };
 
     /// <summary>The steps in the order they run: by <see cref="Stage"/>, then by object (ordinal), then as written.</summary>

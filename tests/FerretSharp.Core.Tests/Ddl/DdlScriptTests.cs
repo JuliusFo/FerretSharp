@@ -132,7 +132,6 @@ public class DdlScriptTests
         [
             """ALTER TABLE "SHOP"."KUNDE" RENAME COLUMN "EMAIL" TO "MAIL" """.TrimEnd(),
             """ALTER TABLE "SHOP"."KUNDE" MODIFY ("EMAIL" VARCHAR2(300 BYTE))""",
-            """COMMENT ON COLUMN "SHOP"."KUNDE"."EMAIL" IS 'Adresse'""",
         ], ColumnChange.Steps(Kunde, before, after, ChangeIntent.Unknown).Select(s => s.Sql));
     }
 

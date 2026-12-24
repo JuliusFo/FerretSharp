@@ -470,7 +470,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
     private async Task PlanAsync(ShellState shell, RolloutSession session, RolloutTarget target, ConnectionScope scope, SchemaCache schema, CancellationToken token)
     {
         var table = RolloutPlanner.TargetOf(session.Change, session.SourceSchema, schema.Owner);
-        var audit = session.Change.Audit ? audits.For(target.Profile) : null;
+        var audit = session.Change.Audit ? await Task.Run(() => audits.For(target.Profile), token) : null; // a file on a share: waited for, not on the UI thread
         var read = await shell.RunDbAsync(logger, scope.Active, () => ReadAsync(schema, session.Change, table, audit, token), token);
         if (read.Value is { } found)
         {

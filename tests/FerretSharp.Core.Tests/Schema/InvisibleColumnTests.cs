@@ -105,7 +105,8 @@ public sealed class InvisibleColumnTests
     public void A_change_of_visibility_is_a_statement_of_its_own(ChangeIntent intent)
     {
         var hide = Core.Ddl.ColumnChange.Steps(Ref, Betrag, Betrag with { IsInvisible = true, Precision = 10, Scale = 0, Comment = "x" }, intent);
-        Assert.Equal([DdlStepKind.ModifyType, DdlStepKind.MakeInvisible, DdlStepKind.Comment], hide.Select(s => s.Kind));
+        // Without knowing the intent no comment: the comparison does not show them (review 3.83.0 schema-compare-audit, A16).
+        Assert.Equal([DdlStepKind.ModifyType, DdlStepKind.MakeInvisible, .. intent == ChangeIntent.Known ? [DdlStepKind.Comment] : Array.Empty<DdlStepKind>()], hide.Select(s => s.Kind));
         Assert.Equal("ALTER TABLE \"APP\".\"KONTO\" MODIFY (\"BETRAG\" INVISIBLE)", hide[1].Sql);
 
         var show = Assert.Single(Core.Ddl.ColumnChange.Steps(Ref, Intern, Intern with { IsInvisible = false }, intent));

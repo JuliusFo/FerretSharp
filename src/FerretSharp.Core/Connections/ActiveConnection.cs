@@ -254,12 +254,24 @@ public sealed class ActiveConnection(
             await workspaces.OpenAheadAsync(profile, cts.Token);
             var schema = new SchemaCache(_explorer.Schema, profile.EffectiveSchema);
             schema.KeyNamedColumnsFailed += ex => KeyNamedColumnsFailed?.Invoke(ex);
+            var template = Task.CompletedTask;
             if (auditTemplates is not null)
             {
                 schema.UseAuditTemplate(() => auditTemplates.For(Profile).Template); // the profile as it is now: edited, it applies at once
+
+                // Looked at here, where waiting blocks nobody: from the UI thread a file on a slow share gave no template, and the
+                // audit tables had no relationships until the next read (code review of R19, 2).
+                template = Task.Run(() => auditTemplates.For(profile), CancellationToken.None);
+                await Task.WhenAny(template, Task.Delay(Audit.AuditTemplateSource.Fresh, cts.Token));
             }
 
+            var late = !template.IsCompleted; // asked before: it may answer while the schema loads, after that asked for it
             await FillOrLoadAsync(schema, profile.Id, cts.Token);
+            if (late)
+            {
+                _ = template.ContinueWith(_ => schema.RefreshAuditTemplate(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+            }
+
             StartStep(ConnectionText.Step_RestoringWorkspaces);
             await workspaces.AttachAsync(profile, cts.Token);
             Reads.Attach(profile);

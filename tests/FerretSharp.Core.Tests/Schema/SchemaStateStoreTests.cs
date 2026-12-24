@@ -115,15 +115,15 @@ public sealed class SchemaStateStoreTests : IDisposable
     /// reported as new.
     /// </summary>
     [Fact]
-    public async Task A_seen_state_without_invisible_columns_counts_as_nothing_seen()
+    public async Task A_seen_state_of_an_older_structure_counts_as_nothing_seen()
     {
         var store = Store();
         Assert.True(await store.SaveSeenAsync(Connection, Seen([]), Ct));
         var path = store.SeenPath(Connection);
         var text = await File.ReadAllTextAsync(path, Ct);
-        Assert.Contains("\"version\":2", text, StringComparison.Ordinal);
+        Assert.Contains("\"version\":3", text, StringComparison.Ordinal);
 
-        await File.WriteAllTextAsync(path, text.Replace("\"version\":2", "\"version\":1", StringComparison.Ordinal), Ct);
+        await File.WriteAllTextAsync(path, text.Replace("\"version\":3", "\"version\":2", StringComparison.Ordinal), Ct);
 
         Assert.Null(await store.ReadSeenAsync(Connection, Owner, Ct));
     }

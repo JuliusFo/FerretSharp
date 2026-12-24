@@ -63,4 +63,8 @@
     <value>filter preset</value>
     <comment>Fills ListFileInvalid: “… is not a valid filter preset file”</comment>
   </data>
+  <data name="FileNotAnswering" xml:space="preserve">
+    <value>the file does not answer yet (a share over a silent VPN?)</value>
+    <comment>Ends a sentence like "The file … cannot be read: …"</comment>
+  </data>
 </root>

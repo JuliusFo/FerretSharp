@@ -211,10 +211,10 @@
     <value>Oracle kann Spalten nicht umsortieren; nur über eine neu angelegte Tabelle.</value>
   </data>
   <data name="RecreateKey" xml:space="preserve">
-    <value>Wird gelöscht und neu angelegt. Verweisen Fremdschlüssel auf den Schlüssel, scheitert das Löschen (ORA-02273).</value>
+    <value>Wird gelöscht und neu angelegt. Verweisen Fremdschlüssel anderer Schemas auf den Schlüssel, scheitert das Löschen (ORA-02273); verstoßen Zeilen gegen den neuen, ist der alte schon weg.</value>
   </data>
   <data name="RecreateConstraint" xml:space="preserve">
-    <value>Wird gelöscht und neu angelegt; das Anlegen prüft die vorhandenen Zeilen.</value>
+    <value>Wird gelöscht und neu angelegt; das Anlegen prüft die vorhandenen Zeilen. Verstößt eine dagegen, ist der alte Constraint schon weg.</value>
   </data>
   <data name="ChecksExistingRows" xml:space="preserve">
     <value>Prüft die vorhandenen Zeilen und scheitert bei Verstößen.</value>
@@ -229,7 +229,7 @@
     <value>Diesen Index-Typ legt der Vorschlag nicht an: aus der DDL der Referenz übernehmen.</value>
   </data>
   <data name="RebuildIndex" xml:space="preserve">
-    <value>Wird gelöscht und neu aufgebaut. Stützt er einen Schlüssel, scheitert das Löschen (ORA-02429).</value>
+    <value>Wird gelöscht und neu aufgebaut.</value>
   </data>
   <data name="ColumnsAlreadyIndexed" xml:space="preserve">
     <value>Die Spalten sind im Ziel schon indiziert ({0}); einen zweiten Index darauf lehnt Oracle ab (ORA-01408).</value>
@@ -244,7 +244,7 @@
     <value>Identity {0}: Start und Schrittweite sind nicht bekannt – mit der DDL der Referenz abgleichen.</value>
   </data>
   <data name="ExpressionNamesReferenceSchema" xml:space="preserve">
-    <value>Der Ausdruck nennt das Schema der Referenz ({0}) – im Ziel anpassen.</value>
+    <value>Der Ausdruck nannte das Schema der Referenz ({0}); der Vorschlag schreibt stattdessen das des Ziels – das Objekt muss es dort geben.</value>
   </data>
   <data name="DropKey" xml:space="preserve">
     <value>Löscht den Schlüssel. Verweisen Fremdschlüssel darauf, lehnt Oracle das ab (ORA-02273).</value>
@@ -299,5 +299,89 @@
   </data>
   <data name="ViewSlashLine" xml:space="preserve">
     <value>Die Abfrage hat eine Zeile nur mit „/“, an der der SQL-Editor ein Statement beendet: aus der DDL-Ansicht der Referenz übernehmen und die Zeile mit der Nachbarzeile verbinden.</value>
+  </data>
+  <data name="RenameOtherName" xml:space="preserve">
+    <value>{0} hat in der Referenz bei gleichem Inhalt einen anderen Namen. Nur umbenennen, wenn etwas auf den Namen verweist.</value>
+  </data>
+  <data name="ReplaceCheck" xml:space="preserve">
+    <value>Ersetzt die Prüfung, sobald die neue steht: Verstößt eine Zeile gegen die neue, bleibt die alte.</value>
+  </data>
+  <data name="NullOnPrimaryKey" xml:space="preserve">
+    <value>Die Spalte gehört zum Primärschlüssel des Ziels. Solange sie das tut, lehnt Oracle das ab (ORA-01451); ohne den Schlüssel nur nötig, falls sie dann noch NOT NULL ist.</value>
+  </data>
+  <data name="KeyOfIndexTable" xml:space="preserve">
+    <value>Der Primärschlüssel einer indexorganisierten Tabelle lässt sich nicht löschen (ORA-25188): Tabelle neu anlegen und Daten kopieren.</value>
+  </data>
+  <data name="KeyReferenced" xml:space="preserve">
+    <value>Fremdschlüssel, die dieses Skript nicht löscht, verweisen auf den Schlüssel: {0}. Oracle lehnt das Löschen ab (ORA-02273) – erst sie löschen und danach neu anlegen.</value>
+  </data>
+  <data name="KeyIndexStays" xml:space="preserve">
+    <value>Der Index stützt den Schlüssel {0} des Ziels und lässt sich nicht löschen (ORA-02429): erst den Schlüssel löschen, dann beides neu anlegen.</value>
+  </data>
+  <data name="UniqueIndexFails" xml:space="preserve">
+    <value>Scheitert, wenn Zeilen gleiche Werte haben (ORA-01452).</value>
+  </data>
+  <data name="IndexTwinDiffers" xml:space="preserve">
+    <value>Der Index {0} des Ziels auf denselben Spalten ist ein anderer: {1}; die Referenz hat {2}. Einen zweiten Index darauf lehnt Oracle ab (ORA-01408).</value>
+  </data>
+  <data name="StatementRefused" xml:space="preserve">
+    <value>FerretSharp würde diese Anweisung ablehnen, deshalb läuft sie nicht: {0}</value>
+  </data>
+  <data name="OddLineEnd" xml:space="preserve">
+    <value>Ein „--“-Kommentar im Text enthält einen ungewöhnlichen Zeilenumbruch (CR, NEL, LS oder PS). Editoren brechen dort um, und der Rest des Kommentars liefe als SQL: aus dem DDL der Referenz übernehmen und den Kommentar entfernen.</value>
+  </data>
+  <data name="ViewFollowsTables" xml:space="preserve">
+    <value>Nur die Spaltentypen weichen ab: Eine View übernimmt sie von den Tabellen, aus denen sie liest. Diese angleichen und die View kompilieren.</value>
+  </data>
+  <data name="MaterializedViewColumnTypes" xml:space="preserve">
+    <value>Nur die Spaltentypen weichen ab. Eine Materialized View behält ihre eigenen Spalten, wenn sich eine Tabelle ändert: mit ALTER MATERIALIZED VIEW … MODIFY verbreitern oder neu anlegen.</value>
+  </data>
+  <data name="InvalidInReferenceOnly" xml:space="preserve">
+    <value>In der Referenz ungültig, im Ziel gültig: hier ist nichts zu tun, in der Referenz kompilieren.</value>
+  </data>
+  <data name="NotCompared" xml:space="preserve">
+    <value>Nicht verglichen: Ein Text der beiden Seiten ist gekürzt oder nicht sichtbar.</value>
+  </data>
+  <data name="ObjectNotAligned" xml:space="preserve">
+    <value>{0}: weicht ab, aber es gibt keine Anweisung dafür</value>
+  </data>
+  <data name="OrganizationExternal" xml:space="preserve">
+    <value>extern</value>
+  </data>
+  <data name="ExternalTable" xml:space="preserve">
+    <value>Eine externe Tabelle liest Dateien des Datenbankservers: aus dem DDL der Referenz anlegen, mit einem Verzeichnis des Ziels.</value>
+  </data>
+  <data name="ScriptPartial" xml:space="preserve">
+    <value>{0} wurde mit einem User gelesen, der womöglich nicht jedes Objekt des Schemas sieht: Was dort fehlt, kann es geben.</value>
+  </data>
+  <data name="ObjectNotCompared" xml:space="preserve">
+    <value>{0}: nicht verglichen</value>
+  </data>
+  <data name="BelongsToHint" xml:space="preserve">
+    <value>Gehört zu einer Anweisung, die nicht läuft: Allein würde sie nur etwas wegnehmen oder scheitern. Beide zusammen von Hand ausführen.</value>
+  </data>
+  <data name="ContentUnderOtherName" xml:space="preserve">
+    <value>Das Ziel hat denselben Inhalt schon als {0}: entscheiden, was bleibt, dann umbenennen oder löschen.</value>
+  </data>
+  <data name="KeyIndexNameTaken" xml:space="preserve">
+    <value>Der Index des Schlüssels heißt {0}, und so heißt im Ziel schon ein anderer. Erst diesen ersetzen, dann neu vergleichen.</value>
+  </data>
+  <data name="DefaultNotRead" xml:space="preserve">
+    <value>Der Default von {0} ließ sich nicht ganz lesen und fehlt hier: von Hand ergänzen.</value>
+  </data>
+  <data name="ExpressionNotRead" xml:space="preserve">
+    <value>Der Ausdruck der virtuellen Spalte {0} ließ sich nicht ganz lesen: die Tabelle aus dem DDL der Referenz anlegen.</value>
+  </data>
+  <data name="ColumnNotThere" xml:space="preserve">
+    <value>Das Ziel hat keine Spalte {0}, und keine Anweisung dieses Skripts legt sie an.</value>
+  </data>
+  <data name="ParentKeyMissing" xml:space="preserve">
+    <value>{0} hat im Ziel keinen aktiven Schlüssel auf ({1}), und keine Anweisung dieses Skripts legt ihn an: Oracle lehnt den Fremdschlüssel ab (ORA-02270).</value>
+  </data>
+  <data name="PlaceTaken" xml:space="preserve">
+    <value>{0} belegt im Ziel den Platz: dort {1}, in der Referenz {2}. Erst löschen, dann das andere anlegen.</value>
+  </data>
+  <data name="NameTaken" xml:space="preserve">
+    <value>Der Name {0} ist im Ziel schon vergeben, an {1}: erst den dort umbenennen oder löschen, dann neu vergleichen.</value>
   </data>
 </root>

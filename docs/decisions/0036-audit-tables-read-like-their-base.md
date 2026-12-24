@@ -24,3 +24,9 @@ Wünsche des Nutzers (2026-10-27): dieselben „Verlinkungen“ wie die Haupttab
 - LOBs, XMLTYPE, JSON und Objekttypen werden nicht verglichen (dieselbe Grenze wie `{each comparable}`), die Schlüsselspalten auch nicht.
 - Eine Basistabelle ohne Primärschlüssel: keine Versionen, kein Sprung zum Basisdatensatz – die Beziehungen der Basistabelle kommen trotzdem.
 - Ein Sprung von der Haupttabelle in ihren Verlauf (eingehend) ist bewusst nicht dabei; er steht im Backlog.
+
+## Nachtrag (2026-12-24, Tiefen-Review 3.83.0 Schema-Vergleich und Audit, A37, A50, A55)
+
+Entscheidung des Nutzers: Nach einem Fehler oder der Zeitgrenze bleibt die Hervorhebung **für den Tab** aus, bis sich Vorlage, Einstellung oder Schema ändert (`TableTab.AuditChangesOff`). Bisher plante jedes Lesen ab der ersten Zeile neu und belegte die Session mit jedem Filter wieder bis zur Zeitgrenze.
+
+Dazu, ohne eigene Entscheidung: Der zuletzt gelesene Block wird zuerst gefragt, ein aus dem Grid gefallener gar nicht mehr. Ein Basisschlüssel mit `TIMESTAMP(8)` oder `(9)` bekommt keine Hervorhebung.

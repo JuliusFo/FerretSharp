@@ -8,7 +8,14 @@ namespace FerretSharp.Core.Audit;
 /// <summary>A trigger of the template's name, as the dictionary has it.</summary>
 /// <param name="Table">The table it is on; null for a trigger on a schema or the database.</param>
 /// <param name="Columns">The columns of its table it references (<see cref="ISchemaReader.GetTriggerColumnsAsync"/>); empty while it is invalid.</param>
-public sealed record AuditTriggerState(TableRef? Table, bool Valid, bool Enabled, IReadOnlyList<string> Columns);
+public sealed record AuditTriggerState(TableRef? Table, bool Valid, bool Enabled, IReadOnlyList<string> Columns)
+{
+    /// <summary>
+    /// The reader may see that there is a trigger, but not whether it is valid and what it reads: a user with SELECT grants alone
+    /// (measured: <c>ALL_TRIGGERS</c> shows it, <c>ALL_OBJECTS</c> does not; review 3.83.0 schema-compare-audit, A30).
+    /// </summary>
+    public bool StateHidden { get; init; }
+}
 
 /// <summary>What the database has of a table's audit objects.</summary>
 /// <param name="AuditTable">The table of the template's audit table name; null if there is none.</param>
@@ -33,14 +40,18 @@ public static class AuditPlanner
         IReadOnlyDictionary<string, string>? renamed = null)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (state.AuditTable is not { } audit)
+        if (state.AuditTable is not { } audit || ProblemsOf(template, table, baseColumns).Count > 0)
         {
-            return [];
+            return []; // as Plan, which has no steps then: a name typed twice threw here (review 3.83.0 schema-compare-audit, A1)
         }
 
         var draft = Draft(template, table, baseColumns, audit, DataFacts.None, renamed, [], [], [], []);
         return [new DataQuestion(DataQuestionKind.Rows), .. TableDesign.Questions(audit, draft)];
     }
+
+    /// <summary>What keeps the template from fitting the table at all: names, columns, the trigger.</summary>
+    private static List<string> ProblemsOf(AuditTemplate template, TableRef table, IReadOnlyList<ColumnInfo> baseColumns) =>
+        [.. template.TableFor(table, baseColumns).Problems, .. template.TriggerFor(table, baseColumns).Problems];
 
     /// <summary>The DDL for the audit table and trigger of <paramref name="table"/>, and what speaks against it.</summary>
     /// <param name="baseColumns">The table's columns – in the designer the ones it will have after the draft ran.</param>
@@ -91,15 +102,18 @@ public static class AuditPlanner
     }
 
     /// <summary>
-    /// The base table's plan of the designer together with its audit plan: one script, ordered by <see cref="DdlScript.Order"/>
-    /// – by kind of step, then by table: which of the two goes first within a kind is their names' order, and does not matter;
-    /// the trigger comes last.
+    /// The base table's plan of the designer together with its audit plan: one script, ordered by <see cref="DdlScript.Order"/>.
+    /// Where a column changes or is added, the audit table goes first: a run that stops in between left a table taking values its
+    /// trigger could not write – every such DML failed, for tables whose name sorts before <c>AUDIT_</c> (review 3.83.0
+    /// schema-compare-audit, A27). The trigger comes last.
     /// </summary>
     public static DesignPlan Combine(DesignPlan table, DesignPlan audit)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(audit);
-        return new DesignPlan(DdlScript.Order([.. table.Steps, .. audit.Steps]), [.. table.Problems, .. audit.Problems.Except(table.Problems)],
+        var first = audit.Steps.Where(s => s.Kind is DdlStepKind.ModifyType or DdlStepKind.ModifyDefault or DdlStepKind.ModifyNull or DdlStepKind.AddColumn)
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        return new DesignPlan(DdlScript.Order([.. table.Steps, .. audit.Steps], s => first.Contains(s) ? 0 : 1), [.. table.Problems, .. audit.Problems.Except(table.Problems)],
             [.. table.Warnings, .. audit.Warnings.Except(table.Warnings)]);
     }
 
@@ -138,7 +152,7 @@ public static class AuditPlanner
     {
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(state);
-        if (state.AuditTable is not { } audit)
+        if (state.AuditTable is not { } audit || ProblemsOf(template, table, baseColumns).Count > 0)
         {
             return AuditReview.None;
         }
@@ -162,6 +176,7 @@ public static class AuditPlanner
         var wanted = shape.Columns.ToDictionary(c => c.Name, StringComparer.Ordinal);
         var own = template.ColumnsBefore.Concat(template.ColumnsAfter).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var has = audit.Columns.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var trigger = template.TriggerFor(table, baseColumns).Sql;
         var drafts = new List<ColumnDraft>();
         var matched = new HashSet<string>(StringComparer.Ordinal);
         foreach (var existing in audit.Columns)
@@ -169,7 +184,9 @@ public static class AuditPlanner
             // A column the designer renames in the table is renamed here too – unless the audit table has the new name
             // already (a swap, an old column of that name): then its history and the renamed column's would mix (R5 review).
             var name = existing.Name;
-            if (renamed?.GetValueOrDefault(existing.Name) is { } to && wanted.ContainsKey(to))
+            // Never a column of the template's own: AUDIT_USER went along with a column of the table of that name, and who had made
+            // the changes so far stood under the new name (review 3.83.0 schema-compare-audit, A25).
+            if (!own.Contains(existing.Name) && renamed?.GetValueOrDefault(existing.Name) is { } to && wanted.ContainsKey(to))
             {
                 if (has.Contains(to))
                 {
@@ -200,7 +217,12 @@ public static class AuditPlanner
                 target = target with { Comment = existing.Comment };
             }
 
-            var kept = Kept(existing, target, own.Contains(name), audit.Table.Name, warnings, problems, issues);
+            // NOT NULL stays on a key of the audit table: taking it away is refused (ORA-01451), and nothing else could be brought up
+            // to date any more (review 3.83.0 schema-compare-audit, A48). On any other column the template decides: a trigger that
+            // leaves it out for a delete made every DELETE fail (ORA-01400, code review of R19, 3).
+            var ofTemplate = own.Contains(name);
+            var kept = Kept(existing, audit.PrimaryKey.Contains(existing.Name, StringComparer.Ordinal) ? target with { Nullable = existing.Nullable } : target, ofTemplate,
+                TriggerDdl.Names(trigger, name), audit.Table.Name, warnings, problems, issues);
             Changed(existing, kept, changes);
             drafts.Add(new ColumnDraft(existing.Name, kept with { Name = name }));
         }
@@ -234,6 +256,11 @@ public static class AuditPlanner
             changes.Add(new AuditChange(before.Name, AuditChangeKind.BecomesNullable, null, null));
         }
 
+        if (!string.Equals(before.Default, after.Default, StringComparison.Ordinal))
+        {
+            changes.Add(new AuditChange(before.Name, AuditChangeKind.Default, before.Default, after.Default));
+        }
+
         if (!string.Equals(before.Comment, after.Comment, StringComparison.Ordinal))
         {
             changes.Add(new AuditChange(before.Name, AuditChangeKind.Comment, before.Comment, after.Comment));
@@ -255,13 +282,32 @@ public static class AuditPlanner
     /// the template's or the table's. Identity and virtual columns stay as they are.
     /// </summary>
     /// <param name="ofTemplate">The column is one of the template's own, not a copy of a column of the table.</param>
-    private static ColumnInfo Kept(ColumnInfo existing, ColumnInfo target, bool ofTemplate, string auditTable, List<string> warnings, List<string> problems,
+    /// <param name="written">The trigger of the template names the column, so it writes it.</param>
+    private static ColumnInfo Kept(ColumnInfo existing, ColumnInfo target, bool ofTemplate, bool written, string auditTable, List<string> warnings, List<string> problems,
         List<AuditColumnIssue> issues)
     {
         var kept = existing with { Comment = string.IsNullOrEmpty(target.Comment) ? existing.Comment : target.Comment };
         if (existing.IsIdentity || existing.IsVirtual)
         {
+            if (written && (existing.IsVirtual || existing.IdentityAlways))
+            {
+                Report(AuditColumnFit.NotWritable); // the trigger compiles, and every DML fails (measured, A31)
+            }
+
             return kept;
+        }
+
+        // The template leaves the column to an identity or a default, and the existing one has neither: with the trigger of this
+        // template every DML failed on it, while the line said "up to date" (measured; A2).
+        if (ofTemplate && !written && !existing.Nullable && !target.Nullable && OracleTypes.StoredDefault(existing) is null)
+        {
+            if (target.IsIdentity || OracleTypes.StoredDefault(target) is null)
+            {
+                Report(AuditColumnFit.NotFilled);
+                return kept;
+            }
+
+            kept = kept with { Default = target.Default };
         }
 
         if (!existing.Nullable && target.Nullable)
@@ -296,7 +342,7 @@ public static class AuditPlanner
 
         if (OracleTypes.Widened(existing, target) is { } widened)
         {
-            return kept with { Length = widened.Length, CharSemantics = widened.CharSemantics };
+            return kept with { Length = widened.Length, CharSemantics = widened.CharSemantics, Precision = widened.Precision, Scale = widened.Scale };
         }
 
         Report(fit switch
@@ -309,11 +355,15 @@ public static class AuditPlanner
 
         void Report(AuditColumnFit how)
         {
-            var issue = new AuditColumnIssue(existing.Name, how, ofTemplate, OracleTypes.DisplayType(existing), OracleTypes.DisplayType(target));
+            var issue = new AuditColumnIssue(existing.Name, how, ofTemplate, Describe(existing), Describe(target));
             issues.Add(issue);
             (issue.IsProblem ? problems : warnings).Add(issue.Message(auditTable));
         }
     }
+
+    /// <summary>The type, with what makes the column fill itself or refuse a value.</summary>
+    private static string Describe(ColumnInfo column) =>
+        OracleTypes.DisplayType(column) + (column.IsVirtual ? " VIRTUAL" : column.IsIdentity ? column.IdentityAlways ? " GENERATED ALWAYS" : " IDENTITY" : "");
 
     /// <summary>
     /// The trigger, if it is missing, invalid or outdated: it references other columns than the template's (columns of the
@@ -328,8 +378,8 @@ public static class AuditPlanner
             return null;
         }
 
-        var outdated = state is null || !state.Valid || rewrite
-                       || !state.Columns.ToHashSet(StringComparer.Ordinal).SetEquals(trigger.Columns);
+        var outdated = state is null || rewrite
+                       || !state.StateHidden && (!state.Valid || !state.Columns.ToHashSet(StringComparer.Ordinal).SetEquals(trigger.Columns));
         if (!outdated)
         {
             if (!state!.Enabled)

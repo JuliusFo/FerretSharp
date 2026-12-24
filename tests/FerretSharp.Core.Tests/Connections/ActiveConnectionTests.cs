@@ -67,6 +67,44 @@ public sealed class ActiveConnectionTests : IDisposable
 
         Assert.Same(Core.Audit.AuditTemplates.Default, active.Schema!.AuditTemplate);
         Assert.Equal(new TableRef("APP_USER", "KUNDEN"), active.Schema.AuditBaseOf(new TableRef("APP_USER", "AUDIT_KUNDEN")));
+
+        // Its own, not the global one (review 3.83.0 schema-compare-audit, C3): the group's, once it has one.
+        var file = _folder.Combine("werk.sql");
+        await File.WriteAllTextAsync(file, Core.Audit.AuditTemplates.DefaultText.Replace("AUDIT_{table}", "HISTO_{table}", StringComparison.Ordinal), Ct);
+        await settings.UpdateAsync(s => s with { AuditTemplateGroups = Core.Settings.SettingsMap.Empty.With("Werk", file) }, Ct);
+        active.UseSaved(_profile with { Group = "Werk" });
+        active.Schema.RefreshAuditTemplate();
+        Assert.Equal("HISTO_X", active.Schema.AuditTemplate!.NamesFor(new TableRef("APP_USER", "X")).AuditTable.Name);
+    }
+
+    /// <summary>
+    /// Code review of R19, 2: from the UI thread a template on a slow share was not waited for, and the audit tables had no relationships
+    /// until a grid read. One that does not answer in time is taken when it does.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_template_on_a_slow_share_counts_from_the_connect_on(bool silent)
+    {
+        var connector = FakeDatabase.Connector(FakeDatabase.Connection(FakeDatabase.Reader(new TableSummary("APP_USER", "KUNDEN", TableKind.Table))));
+        var settings = new Core.Settings.AppSettingsService(new Core.Settings.SettingsStore(_folder.Combine("settings.json")), Core.Settings.AppSettings.Default);
+        var connections = new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets);
+        var file = _folder.Combine("eigene.sql");
+        await File.WriteAllTextAsync(file, Core.Audit.AuditTemplates.DefaultText, Ct);
+        using var answers = new ManualResetEventSlim();
+        var templates = new Core.Audit.AuditTemplateSource(settings)
+        {
+            Looking = () => answers.Wait(silent ? Timeout.InfiniteTimeSpan : 2 * Core.IO.CachedFileRead<int>.Patience, Ct),
+        };
+        await using var active = new ActiveConnection(connections, connector, _recent, new WorkspaceManager(_workspaceStore, connections, connector), auditTemplates: templates);
+        using var ui = new UiThread();
+
+        await ui.RunAsync(() => active.ConnectAsync(_profile with { AuditTemplatePath = file }, Ct));
+
+        Assert.Equal(ConnectionStatus.Connected, active.Status);
+        Assert.Equal(silent, active.Schema!.AuditTemplate is null);
+        answers.Set();
+        await Wait.UntilAsync(() => active.Schema.AuditTemplate is not null, "the template");
     }
 
     /// <summary>A colleague's connect seemed to hang (2026-10-14): each step is shown while it runs and kept with its duration.</summary>

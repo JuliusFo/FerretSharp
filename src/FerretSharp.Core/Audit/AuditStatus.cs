@@ -10,6 +10,9 @@ public enum AuditHealth
     None,
     UpToDate,
 
+    /// <summary>Nothing speaks against it, but the reader may not see whether the trigger is valid and fills every column.</summary>
+    Unknown,
+
     /// <summary>Audit table or trigger do not match the table (<see cref="AuditStatus.Reasons"/>): changes are audited incompletely.</summary>
     Outdated,
 }
@@ -33,6 +36,12 @@ public sealed record AuditStatus(AuditHealth Health, AuditNames Names, IReadOnly
 
     /// <summary>What "Bring up to date" changes without touching values: types that grow, NOT NULL taken away, comments.</summary>
     public IReadOnlyList<AuditChange> Changes { get; init; } = [];
+
+    /// <summary>
+    /// Audit columns that take the values only with a loss (fractional seconds, time zone): up to date all the same, for nothing can
+    /// be done about it here – but never without a word (review 3.83.0 schema-compare-audit, A26).
+    /// </summary>
+    public IReadOnlyList<AuditColumnIssue> Losses { get; init; } = [];
 
     /// <summary>The trigger is there but the audit table is not: "Bring up to date" would create it.</summary>
     public bool TableMissing { get; init; }
@@ -72,10 +81,12 @@ public sealed record AuditStatus(AuditHealth Health, AuditNames Names, IReadOnly
             case { Table: var on } when on != table:
                 reasons.Add(TextFormat.Format(AuditText.StatusTriggerOnOtherTable, names.Trigger, on is null ? "–" : $"{on.Owner}.{on.Name}"));
                 break;
-            case { Valid: false }:
+            case { StateHidden: true, Enabled: true }:
+                break;
+            case { StateHidden: false, Valid: false }:
                 reasons.Add(TextFormat.Format(AuditText.StatusTriggerInvalid, names.Trigger));
                 break;
-            case var existing when !existing.Columns.ToHashSet(StringComparer.Ordinal).SetEquals(trigger.Columns):
+            case { StateHidden: false } existing when !existing.Columns.ToHashSet(StringComparer.Ordinal).SetEquals(trigger.Columns):
                 reasons.Add(TextFormat.Format(AuditText.StatusTriggerOutdated, names.Trigger));
                 break;
             case { Enabled: false }:
@@ -106,11 +117,12 @@ public sealed record AuditStatus(AuditHealth Health, AuditNames Names, IReadOnly
         }
 
         var upToDate = reasons.Count == 0 && missing.Count == 0 && issues.Count == 0 && review.Changes.Count == 0;
-        return new AuditStatus(upToDate ? AuditHealth.UpToDate : AuditHealth.Outdated, names, reasons)
+        return new AuditStatus(!upToDate ? AuditHealth.Outdated : state.Trigger is { StateHidden: true } ? AuditHealth.Unknown : AuditHealth.UpToDate, names, reasons)
         {
             MissingColumns = missing,
             ColumnIssues = issues,
             Changes = review.Changes,
+            Losses = review.Issues.Where(i => i.Fit == AuditColumnFit.Lossy).ToList(),
             TableMissing = state.AuditTable is null,
         };
     }

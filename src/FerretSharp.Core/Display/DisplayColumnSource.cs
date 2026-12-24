@@ -46,8 +46,12 @@ public sealed class DisplayColumnSource : IDisposable
     private readonly TimeProvider _clock;
     private readonly Lock _lock = new();
 
-    /// <summary>One look at the file and its report at a time (watcher, poll, settings, writes): never an older read last.</summary>
-    private readonly Lock _reporting = new();
+    /// <summary>Looks at the file begun, and the latest of them that was reported (watcher, poll, settings, writes): never an older read last.</summary>
+    private int _asked;
+    private int _taken;
+
+    /// <summary>1 while the poll waits for the file: behind a silent VPN each poll would take a pool thread more.</summary>
+    private int _polling;
 
     private readonly SemaphoreSlim _writing = new(1, 1);
     private readonly QuietTimer _quiet;
@@ -66,15 +70,27 @@ public sealed class DisplayColumnSource : IDisposable
         _clock = clock ?? TimeProvider.System;
         _file = new(Read, Unreadable, _clock);
         _quiet = new QuietTimer(Quiet, Reload, _clock);
-        _reported = (PathOf(settings.Current), settings.Current.ShowDisplayNames, Load(PathOf(settings.Current)));
+        _file.Changed += Report; // a file on a share answered late
+        var first = (PathOf(settings.Current), settings.Current.ShowDisplayNames, Load(PathOf(settings.Current)));
+        lock (_lock)
+        {
+            _reported = _taken == 0 ? first : _reported;
+        }
+
         Watching = watch;
         if (watch)
         {
             Watch(_reported.Path);
-            _poll = new Timer(_ => Report(), null, PollInterval, PollInterval);
+            _poll = new Timer(_ => Poll(), null, PollInterval, PollInterval);
         }
 
         _settings.Changed += OnSettingsChanged;
+    }
+
+    /// <inheritdoc cref="CachedFileRead{T}.Looking"/>
+    internal Action? Looking
+    {
+        set => _file.Looking = value;
     }
 
     private bool Watching { get; }
@@ -176,7 +192,7 @@ public sealed class DisplayColumnSource : IDisposable
             _writing.Release();
         }
 
-        Reload();
+        await Task.Run(Reload, CancellationToken.None); // waits for the file, which the UI thread would not
     }
 
     /// <summary>Reads the file again and reports a change (the watcher calls it; tests too).</summary>
@@ -202,6 +218,10 @@ public sealed class DisplayColumnSource : IDisposable
         lock (_lock)
         {
             moved = path != _reported.Path;
+            if (!moved && _settings.Current.ShowDisplayNames == _reported.Enabled)
+            {
+                return; // another setting
+            }
         }
 
         if (moved && Watching)
@@ -212,26 +232,43 @@ public sealed class DisplayColumnSource : IDisposable
         Report();
     }
 
+    private void Poll()
+    {
+        if (Interlocked.Exchange(ref _polling, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            Report();
+        }
+        finally
+        {
+            Volatile.Write(ref _polling, 0);
+        }
+    }
+
     /// <summary>
-    /// Looks at the file and raises <see cref="Changed"/> if what views show differs from what was last reported. One at a
-    /// time, so a slower, older read never replaces a newer one.
+    /// Looks at the file and raises <see cref="Changed"/> if what views show differs from what was last reported. A slower, older
+    /// read never replaces a newer one. The file is read outside any lock: the poll, stuck behind a silent VPN, held up the UI
+    /// thread at the next change of any setting (second code review of R19, 4).
     /// </summary>
     private void Report()
     {
+        var asked = Interlocked.Increment(ref _asked);
+        var path = PathOf(_settings.Current);
+        var enabled = _settings.Current.ShowDisplayNames;
+        var load = Load(path);
         bool changed;
-        lock (_reporting)
+        lock (_lock)
         {
-            var path = PathOf(_settings.Current);
-            var enabled = _settings.Current.ShowDisplayNames;
-            var load = Load(path);
-            lock (_lock)
+            changed = !_disposed && asked > _taken && !(_reported.Path == path && _reported.Enabled == enabled && _reported.Load.SameAs(load));
+            _taken = Math.Max(_taken, asked);
+            if (changed)
             {
-                changed = !_disposed && !(_reported.Path == path && _reported.Enabled == enabled && _reported.Load.SameAs(load));
-                if (changed)
-                {
-                    _reported = (path, enabled, load);
-                    Version++;
-                }
+                _reported = (path, enabled, load);
+                Version++;
             }
         }
 

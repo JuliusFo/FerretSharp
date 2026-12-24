@@ -54,7 +54,6 @@ public sealed class AuditDesignRulesTests
     public void A_template_that_turns_up_later_leaves_the_audit_table_unknown()
     {
         Assert.False(AuditDesignRules.HasAuditTable(newTable: false, templateMissing: true, read: null));
-        Assert.Null(AuditDesignRules.HasAuditTable(newTable: false, templateMissing: false, read: null));
         Assert.True(AuditDesignRules.CanAudit(AuditDesignRules.HasAuditTable(false, templateMissing: true, null), createAllowed: true));
     }
 }

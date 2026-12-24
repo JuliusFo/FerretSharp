@@ -357,9 +357,13 @@ else
     private IEnumerable<string> TakenNames =>
         (Active.Schema?.Tables.Select(t => t.Synonym?.Name ?? t.Name) ?? []).Concat(Active.Schema?.PlSqlObjects.Select(u => u.Name) ?? []);
 
+    /// <summary>The template file, on a share, answered after the designer was drawn.</summary>
+    private void OnTemplateAnswered() => _ = InvokeAsync(StateHasChanged);
+
     protected override async Task OnInitializedAsync()
     {
         Rollout.Changed += OnRolloutChanged;
+        AuditTemplates.Changed += OnTemplateAnswered;
         if (NewTab is { } created)
         {
             (_designer, _failure) = (created.Designer, created.Failure);
@@ -1314,6 +1318,7 @@ else
     {
         _disposed = true;
         Rollout.Changed -= OnRolloutChanged;
+        AuditTemplates.Changed -= OnTemplateAnswered;
         _cts.Cancel();
         _cts.Dispose();
     }

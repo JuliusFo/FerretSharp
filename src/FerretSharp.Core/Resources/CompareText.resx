@@ -250,10 +250,10 @@
     <value>Oracle cannot reorder columns except by creating the table again.</value>
   </data>
   <data name="RecreateKey" xml:space="preserve">
-    <value>Is dropped and created again. If foreign keys refer to the key, the drop fails (ORA-02273).</value>
+    <value>Is dropped and created again. If foreign keys of other schemas refer to the key, the drop fails (ORA-02273); if rows violate the new key, the old one is gone already.</value>
   </data>
   <data name="RecreateConstraint" xml:space="preserve">
-    <value>Is dropped and created again; creating it checks the existing rows.</value>
+    <value>Is dropped and created again; creating it checks the existing rows. If one violates it, the old constraint is gone already.</value>
   </data>
   <data name="ChecksExistingRows" xml:space="preserve">
     <value>Checks the existing rows and fails on violations.</value>
@@ -269,7 +269,7 @@
     <value>The proposal does not create this index type: copy it from the reference’s DDL.</value>
   </data>
   <data name="RebuildIndex" xml:space="preserve">
-    <value>Is dropped and rebuilt. If it supports a key, the drop fails (ORA-02429).</value>
+    <value>Is dropped and rebuilt.</value>
   </data>
   <data name="ColumnsAlreadyIndexed" xml:space="preserve">
     <value>The columns are already indexed in the target ({0}); Oracle refuses a second index on them (ORA-01408).</value>
@@ -287,7 +287,7 @@
     <comment>{0}: column name</comment>
   </data>
   <data name="ExpressionNamesReferenceSchema" xml:space="preserve">
-    <value>The expression names the reference’s schema ({0}) – adjust it in the target.</value>
+    <value>The expression named the reference’s schema ({0}); the proposal writes the target’s instead – the object must exist there.</value>
     <comment>{0}: schema of the reference</comment>
   </data>
   <data name="DropKey" xml:space="preserve">
@@ -352,5 +352,105 @@
   </data>
   <data name="ViewSlashLine" xml:space="preserve">
     <value>The query has a line with only “/”, where the SQL editor ends a statement: copy it from the reference’s DDL view and join that line with its neighbour.</value>
+  </data>
+  <data name="RenameOtherName" xml:space="preserve">
+    <value>{0} has the same content under another name in the reference. Rename it only if something refers to the name.</value>
+    <comment>{0} = what is renamed (RenameSubject…)</comment>
+  </data>
+  <data name="ReplaceCheck" xml:space="preserve">
+    <value>Replaces the check once the new one is in: if a row violates the new one, the old one stays.</value>
+  </data>
+  <data name="NullOnPrimaryKey" xml:space="preserve">
+    <value>The column is part of the target’s primary key. While it is, Oracle refuses this (ORA-01451); without the key only needed if the column is still NOT NULL then.</value>
+  </data>
+  <data name="KeyOfIndexTable" xml:space="preserve">
+    <value>The primary key of an index-organized table cannot be dropped (ORA-25188): create the table again and copy the data.</value>
+  </data>
+  <data name="KeyReferenced" xml:space="preserve">
+    <value>Foreign keys that this script does not drop refer to the key: {0}. Oracle refuses to drop it (ORA-02273) – drop them first and create them again afterwards.</value>
+    <comment>{0} = names of the foreign keys</comment>
+  </data>
+  <data name="KeyIndexStays" xml:space="preserve">
+    <value>The index supports the key {0} of the target and cannot be dropped (ORA-02429): drop the key first and create both again.</value>
+    <comment>{0} = name of the key</comment>
+  </data>
+  <data name="UniqueIndexFails" xml:space="preserve">
+    <value>Fails if rows have the same values (ORA-01452).</value>
+  </data>
+  <data name="IndexTwinDiffers" xml:space="preserve">
+    <value>The target’s index {0} on the same columns is another one: {1}; the reference has {2}. Oracle refuses a second index on them (ORA-01408).</value>
+    <comment>{0} = index name, {1}/{2} = definitions</comment>
+  </data>
+  <data name="StatementRefused" xml:space="preserve">
+    <value>FerretSharp would refuse this statement, so it does not run: {0}</value>
+    <comment>{0} = the reason</comment>
+  </data>
+  <data name="OddLineEnd" xml:space="preserve">
+    <value>A “--” comment in the text holds an unusual line break (CR, NEL, LS or PS). Editors break the line there, and the rest of the comment would run as SQL: copy it from the reference’s DDL and take the comment out.</value>
+  </data>
+  <data name="ViewFollowsTables" xml:space="preserve">
+    <value>Only the column types differ: a view takes them from the tables it selects from. Align those and compile the view.</value>
+  </data>
+  <data name="MaterializedViewColumnTypes" xml:space="preserve">
+    <value>Only the column types differ. A materialized view keeps its own columns when a table changes: widen them with ALTER MATERIALIZED VIEW … MODIFY or create it again.</value>
+  </data>
+  <data name="InvalidInReferenceOnly" xml:space="preserve">
+    <value>Invalid in the reference, valid in the target: nothing to do here, compile it in the reference.</value>
+  </data>
+  <data name="NotCompared" xml:space="preserve">
+    <value>Not compared: a text of the two sides is cut off or not visible.</value>
+  </data>
+  <data name="ObjectNotAligned" xml:space="preserve">
+    <value>{0}: differs, but there is no statement for it</value>
+    <comment>{0} = object name</comment>
+  </data>
+  <data name="OrganizationExternal" xml:space="preserve">
+    <value>external</value>
+  </data>
+  <data name="ExternalTable" xml:space="preserve">
+    <value>An external table reads files of the database server: create it from the reference’s DDL, with a directory of the target.</value>
+  </data>
+  <data name="ScriptPartial" xml:space="preserve">
+    <value>{0} was read by a user who may not see every object of the schema: what is missing there may exist.</value>
+    <comment>{0} = side</comment>
+  </data>
+  <data name="ObjectNotCompared" xml:space="preserve">
+    <value>{0}: not compared</value>
+    <comment>{0} = object name</comment>
+  </data>
+  <data name="BelongsToHint" xml:space="preserve">
+    <value>Belongs to a statement that does not run: on its own it would only take something away, or fail. Run them together by hand.</value>
+  </data>
+  <data name="ContentUnderOtherName" xml:space="preserve">
+    <value>The target has the same content already as {0}: decide which one stays, then rename or drop.</value>
+    <comment>{0} = name of the constraint in the target</comment>
+  </data>
+  <data name="KeyIndexNameTaken" xml:space="preserve">
+    <value>The key’s index is called {0}, and the target has another index of that name. Replace that one first, then compare again.</value>
+    <comment>{0} = name of the index</comment>
+  </data>
+  <data name="DefaultNotRead" xml:space="preserve">
+    <value>The default of {0} could not be read in full and is missing here: add it by hand.</value>
+    <comment>{0} = column</comment>
+  </data>
+  <data name="ExpressionNotRead" xml:space="preserve">
+    <value>The expression of the virtual column {0} could not be read in full: create the table from the reference’s DDL.</value>
+    <comment>{0} = column</comment>
+  </data>
+  <data name="ColumnNotThere" xml:space="preserve">
+    <value>The target has no column {0}, and no statement of this script adds it.</value>
+    <comment>{0} = column</comment>
+  </data>
+  <data name="ParentKeyMissing" xml:space="preserve">
+    <value>{0} has no enabled key on ({1}) in the target, and no statement of this script adds one: Oracle refuses the foreign key (ORA-02270).</value>
+    <comment>{0} = table, {1} = columns</comment>
+  </data>
+  <data name="PlaceTaken" xml:space="preserve">
+    <value>{0} takes the place in the target: it is {1}, the reference has {2}. Drop it first, then add the other one.</value>
+    <comment>{0} = name of the constraint, {1} and {2} = definitions</comment>
+  </data>
+  <data name="NameTaken" xml:space="preserve">
+    <value>The name {0} is taken in the target, on {1}: rename or drop that one first, then compare again.</value>
+    <comment>{0} = name of a constraint or index, {1} = its table</comment>
   </data>
 </root>

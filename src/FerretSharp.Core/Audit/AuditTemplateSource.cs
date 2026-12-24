@@ -1,3 +1,4 @@
+using System.Text;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.IO;
 using FerretSharp.Core.Resources;
@@ -48,7 +49,26 @@ public sealed class AuditTemplateSource(AppSettingsService settings, TimeProvide
     /// </summary>
     public static readonly TimeSpan Fresh = CachedFileRead<AuditTemplateLoad>.Fresh;
 
+    /// <summary>A template is a page or two; anything larger is another file chosen by mistake (review 3.83.0 schema-compare-audit, A46).</summary>
+    private const int MaxBytes = 256 * 1024;
+
     private readonly CachedFileRead<AuditTemplateLoad> _file = new(Read, Unreadable, clock);
+
+    /// <summary>A template file answered late (<see cref="CachedFileRead{T}.Changed"/>): ask again. Raised on a pool thread.</summary>
+    public event Action? Changed
+    {
+        add => _file.Changed += value;
+        remove => _file.Changed -= value;
+    }
+
+    /// <inheritdoc cref="CachedFileRead{T}.Looking"/>
+    internal Action? Looking
+    {
+        set => _file.Looking = value;
+    }
+
+    /// <summary>Raises <see cref="Changed"/>; tests play a file that answered late.</summary>
+    internal void Answered() => _file.Answered();
 
     /// <summary>The template for tables of <paramref name="profile"/>; null for no connection (the global or built-in one).</summary>
     public AuditTemplateLoad For(ConnectionProfile? profile)
@@ -87,10 +107,22 @@ public sealed class AuditTemplateSource(AppSettingsService settings, TimeProvide
             return new(new AuditTemplateLoad(null, path, [TextFormat.Format(AuditText.TemplateFileMissing, path)]));
         }
 
-        var text = File.ReadAllText(path).ReplaceLineEndings("\n");
+        if (file.Length > MaxBytes)
+        {
+            return new(new AuditTemplateLoad(null, path, [TextFormat.Format(AuditText.TemplateFileTooLarge, path, MaxBytes / 1024)]));
+        }
+
         try
         {
-            return new(new AuditTemplateLoad(AuditTemplates.Parse(text), path, []));
+            // As written, line ends too: Parse keeps NEL, LS, FF and PS in a literal of the trigger, which replacing all of them here
+            // undid. Not UTF-8 is an error: "Änderung" of an ANSI file went into the database with U+FFFD (review 3.83.0
+            // schema-compare-audit, A49).
+            using var reader = new StreamReader(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true), detectEncodingFromByteOrderMarks: true);
+            return new(new AuditTemplateLoad(AuditTemplates.Parse(reader.ReadToEnd()), path, []));
+        }
+        catch (DecoderFallbackException)
+        {
+            return new(new AuditTemplateLoad(null, path, [TextFormat.Format(AuditText.TemplateFileNotUtf8, path)]));
         }
         catch (AuditTemplateException ex)
         {

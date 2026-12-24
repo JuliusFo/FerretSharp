@@ -86,6 +86,9 @@ public sealed record ConstraintInfo(
     /// <summary>The column a check keeps NOT NULL, also one the user named (<c>CONSTRAINT NN_X NOT NULL</c>); null for any other constraint.</summary>
     public string? NotNullColumn => Type == ConstraintType.Check && Condition is { } c && NotNullCondition.Match(c) is { Success: true } match ? match.Groups[1].Value : null;
 
+    /// <summary>A foreign key whose referenced table or columns the reader may not see: where it points to is not known.</summary>
+    public bool IsUnresolved => Type == ConstraintType.ForeignKey && (References is null || ReferencedColumns.Count == 0);
+
     /// <summary>A foreign key's <c>ON DELETE</c> rule (<c>CASCADE</c>, <c>SET NULL</c>); null for none.</summary>
     public string? OnDelete => RuleOf(DeleteRule);
 

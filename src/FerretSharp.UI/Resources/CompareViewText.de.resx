@@ -345,4 +345,28 @@
   <data name="CompareDdl_ShowTarget" xml:space="preserve">
     <value>Zu {0} wechseln</value>
   </data>
+  <data name="CompareDdl_NoteTimes" xml:space="preserve">
+    <value>{0} ({1}-mal)</value>
+  </data>
+  <data name="CompareDdl_ProfileChanged" xml:space="preserve">
+    <value>Die Verbindung {0} wurde geändert, seit ihr Schema gelesen wurde. Erst neu vergleichen, dann ausführen.</value>
+  </data>
+  <data name="CompareDdl_OpenElsewhere" xml:space="preserve">
+    <value>{0} ist noch mit Adresse oder User von vor der Änderung offen, verglichen wurde mit den neuen. Erst neu verbinden, dann ausführen.</value>
+  </data>
+  <data name="CompareDdl_Stopped" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="Compare_LastRun" xml:space="preserve">
+    <value>Letzter Lauf: {0}</value>
+  </data>
+  <data name="Compare_Partial" xml:space="preserve">
+    <value>zeigt womöglich nicht alles</value>
+  </data>
+  <data name="Compare_PartialTitle" xml:space="preserve">
+    <value>Gelesen mit einem User, dem das Schema nicht gehört und der nicht jede Tabelle lesen darf: Ein Objekt, das hier fehlt, kann es trotzdem geben.</value>
+  </data>
+  <data name="Compare_ProfileChanged" xml:space="preserve">
+    <value>Verbindung geändert: neu vergleichen</value>
+  </data>
 </root>

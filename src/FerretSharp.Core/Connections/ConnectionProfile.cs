@@ -186,6 +186,16 @@ public sealed record ConnectionProfile(
                && string.Equals(DefaultSchema ?? "", saved.DefaultSchema ?? "", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The same database and login: what was read with one of the two holds for a session of the other. An edited profile and
+    /// the connection that stays open until it is connected again differ here (review 3.83.0 schema-compare-audit, A3).
+    /// </summary>
+    public bool SameDatabase(ConnectionProfile other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Address == other.Address && string.Equals(User, other.User, StringComparison.Ordinal);
+    }
+
     /// <summary>Name and group without invisible characters (<see cref="VisibleText"/>); a name of nothing else stays as it is – the validator refuses it.</summary>
     public ConnectionProfile WithVisibleNames()
     {

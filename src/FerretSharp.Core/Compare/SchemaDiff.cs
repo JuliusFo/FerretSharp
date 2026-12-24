@@ -18,8 +18,8 @@ namespace FerretSharp.Core.Compare;
 /// <item>Constraints and indexes whose name Oracle generated (<c>SYS_C…</c>) by content (<see cref="CompareDefinitions.ConstraintSignature"/>,
 /// <see cref="CompareDefinitions.IndexSignature"/>). A generated one with the same content as a user-named one on
 /// another side joins the named row (the side may lack the name because the DDL there had none): one row that shows
-/// the other name in <see cref="CompareCell.Name"/> rather than a missing and an extra row. Names alone are no
-/// difference here; renaming is left to the user.</item>
+/// the other name in <see cref="CompareCell.Name"/> rather than a missing and an extra row. So do two user-given names of
+/// the same content that no side has together. Names alone are no difference here; renaming is left to the user.</item>
 /// <item>Views and materialized views get a definition row (their normalized query, <see cref="CompareDefinitions.ViewDefinition"/>)
 /// and a status row (VALID/INVALID) before their columns (WP-82). The columns of an invalid view have the type
 /// <c>UNDEFINED</c>: such a cell is <see cref="CellState.Unknown"/>, no difference.</item>
@@ -119,11 +119,12 @@ public static class SchemaDiff
         ];
 
         // A text cut at the LONG limit or not shown at all is not compared (review WP-82): two of them would look alike, and
-        // a readable side would look like an unknown reference. With one such side the whole row is not compared.
+        // a single readable side next to one has nothing to be compared with. Two readable ones are compared (review 3.83.0
+        // schema-compare-audit, A40: one side cut off hid the difference between the others).
         CompareRow Row(string key, CompareKind kind, string name, Func<ObjectSnapshot, int, string> definition, Func<ObjectSnapshot, bool> unknown)
         {
-            var notCompared = views.Any(v => v is not null && unknown(v));
-            var entries = views.Select((v, s) => v is null ? new Entry(null) : new Entry(definition(v, s), Unknown: notCompared)).ToList();
+            var alone = views.Any(v => v is not null && unknown(v)) && views.Count(v => v is not null && !unknown(v)) < 2;
+            var entries = views.Select((v, s) => v is null ? new Entry(null) : new Entry(definition(v, s), Unknown: alone || unknown(v))).ToList();
             return new CompareRow(key, kind, name, Cells(context, entries).Select((cell, s) => cell with { Object = views[s] }).ToList(), []);
         }
     }
@@ -168,10 +169,10 @@ public static class SchemaDiff
             var entries = Enumerable.Range(0, context.Count).Select(s => columns[s] is not { } c
                 ? new Entry(null)
                 : new Entry(
-                    CompareDefinitions.Column(c, objects[s]!.Kind, PlaceOf(s, match.Items[s])),
+                    CompareDefinitions.Column(c, objects[s]!.Kind, PlaceOf(s, match.Items[s]), context.Sides[s].Owner),
                     c.Name != match.Name,
                     c.Name != match.Name ? c.Name : null,
-                    Unknown: objects[s]!.Invalid && c.DataType == "UNDEFINED")).ToList();
+                    Unknown: objects[s]!.Invalid && c.DataType == "UNDEFINED" || CompareDefinitions.IsUnknown(c))).ToList();
             var cells = Cells(context, entries).Select((cell, s) => cell with { Column = columns[s] }).ToList();
             return new CompareRow("col/" + match.Name, CompareKind.Column, match.Name, cells, []);
         });
@@ -182,7 +183,11 @@ public static class SchemaDiff
     /// <summary>A constraint or index of one side, prepared for matching.</summary>
     /// <param name="Generated">Oracle named it: matched by <see cref="Signature"/>, not by name.</param>
     /// <param name="Description">The row's name if it is matched by content.</param>
-    private sealed record Item<T>(string Name, bool Generated, string Signature, string Description, string Definition, T Value);
+    private sealed record Item<T>(string Name, bool Generated, string Signature, string Description, string Definition, T Value)
+    {
+        /// <summary>What it is, is not known in full: not compared.</summary>
+        public bool Unknown { get; init; }
+    }
 
     /// <summary>A row of matched constraints or indexes: per side the index into its item list, -1 if it has none.</summary>
     /// <param name="ByContent">Matched by signature (all generated names); otherwise by the user-given <see cref="Name"/>.</param>
@@ -192,17 +197,17 @@ public static class SchemaDiff
 
     private static IEnumerable<CompareRow> ConstraintRows(Context context, ObjectSnapshot?[] objects)
     {
-        // The generated NOT NULL checks are part of the column (the snapshot should not have them anyway); view
-        // constraints (WITH CHECK OPTION, READ ONLY) are not compared.
+        // The generated NOT NULL checks are part of the column if it says so; view constraints (WITH CHECK OPTION, READ ONLY)
+        // are not compared.
         var lists = objects.Select((o, s) => (o?.Constraints ?? [])
-            .Where(c => ConstraintOrder.Contains(c.Type) && !c.IsColumnNotNull)
+            .Where(c => ConstraintOrder.Contains(c.Type) && !o!.IsColumnNotNull(c))
             .Select(c => new Item<ConstraintInfo>(
                 c.Name,
                 c.GeneratedName,
                 CompareDefinitions.ConstraintSignature(c, context.Sides[s].Owner),
                 CompareDefinitions.ConstraintSignature(c, context.Sides[s].Owner),
                 CompareDefinitions.Constraint(c, context.Sides[s].Owner),
-                c))
+                c) { Unknown = CompareDefinitions.IsUnknown(c) })
             .ToList()).ToList();
 
         // One primary key per table, whatever its name: the first of each side.
@@ -232,14 +237,14 @@ public static class SchemaDiff
 
     private static IEnumerable<CompareRow> IndexRows(Context context, ObjectSnapshot?[] objects)
     {
-        var lists = objects.Select(o => (o?.Indexes ?? [])
+        var lists = objects.Select((o, s) => (o?.Indexes ?? [])
             .Where(i => i.IndexType != "IOT - TOP")
             .Select(i => new Item<IndexInfo>(
                 i.Name,
                 i.GeneratedName,
-                CompareDefinitions.IndexSignature(i),
-                CompareDefinitions.IndexDescription(i),
-                CompareDefinitions.Index(i),
+                CompareDefinitions.IndexSignature(i, context.Sides[s].Owner),
+                CompareDefinitions.IndexDescription(i, context.Sides[s].Owner),
+                CompareDefinitions.Index(i, context.Sides[s].Owner),
                 i))
             .ToList()).ToList();
 
@@ -292,6 +297,7 @@ public static class SchemaDiff
             }
         }
 
+        JoinByContent(context, result, lists);
         foreach (var s in context.Preference)
         {
             foreach (var j in free[s])
@@ -311,6 +317,35 @@ public static class SchemaDiff
         return result;
     }
 
+    /// <summary>
+    /// Rows of user-given names that no side has together and that hold the same content are one: <c>FK_A</c> here and <c>FK_B</c>
+    /// there is the same key under two names, no missing and no extra one (decision of the user, WP-20 and 2026-12-24) – the DDL
+    /// proposal added it a second time (ORA-02275, ORA-02261, a check without a word; review 3.83.0 schema-compare-audit, A10).
+    /// </summary>
+    private static void JoinByContent<T>(Context context, List<ItemMatch> matches, IReadOnlyList<IReadOnlyList<Item<T>>> lists)
+    {
+        for (var i = 0; i < matches.Count; i++)
+        {
+            for (var j = i + 1; j < matches.Count && matches[i].Items.Contains(-1); j++)
+            {
+                var (match, other) = (matches[i], matches[j]);
+                if (Enumerable.Range(0, context.Count).Any(s => match.Items[s] >= 0 && other.Items[s] >= 0) || !Signatures(match).Overlaps(Signatures(other)))
+                {
+                    continue;
+                }
+
+                // Named as on the first side in the order of preference, like every row.
+                var first = context.First(s => match.Items[s] >= 0 || other.Items[s] >= 0);
+                var items = match.Items.Zip(other.Items, (a, b) => a >= 0 ? a : b).ToArray();
+                matches[i] = (match.Items[first] >= 0 ? match : other) with { Items = items };
+                matches.RemoveAt(j--);
+            }
+        }
+
+        HashSet<string> Signatures(ItemMatch match) =>
+            [.. Enumerable.Range(0, context.Count).Where(s => match.Items[s] >= 0).Select(s => lists[s][match.Items[s]].Signature)];
+    }
+
     private static CompareRow ItemRow<T>(
         Context context, ItemMatch match, IReadOnlyList<IReadOnlyList<Item<T>>> lists, CompareKind kind, string key, Func<CompareCell, T, CompareCell> payload)
     {
@@ -319,8 +354,9 @@ public static class SchemaDiff
             ? new Entry(null)
             : new Entry(
                 i.Definition,
-                OtherCase: !match.ByContent && !i.Generated && i.Name != match.Name,
-                Name: i.Name != match.Name ? i.Name : null)).ToList();
+                OtherCase: !match.ByContent && !i.Generated && i.Name != match.Name && string.Equals(i.Name, match.Name, StringComparison.OrdinalIgnoreCase),
+                Name: i.Name != match.Name ? i.Name : null,
+                Unknown: i.Unknown)).ToList();
         var cells = Cells(context, entries).Select((cell, s) => items[s] is { } i ? payload(cell, i.Value) : cell).ToList();
         return new CompareRow(key, kind, match.Name, cells, []);
     }
@@ -387,7 +423,7 @@ public static class SchemaDiff
     /// <summary>
     /// Groups by equal definition in order of first appearance from the left; states against the reference, or – without
     /// one – Same when all sides that have the object agree. An unknown definition is in no group and counts for nothing:
-    /// against an unknown reference the other sides are Same.
+    /// against an unknown reference the other sides are measured against each other.
     /// </summary>
     private static List<CompareCell> Cells(Context context, IReadOnlyList<Entry> entries)
     {
@@ -414,8 +450,7 @@ public static class SchemaDiff
             var state = e.Definition is null ? CellState.Missing
                 : e.OtherCase ? CellState.OtherCase
                 : e.Unknown ? CellState.Unknown
-                : context.Options.Reference is { } r && entries[r].Unknown ? CellState.Same
-                : context.Options.Reference is { } r2 ? (groups[r2] >= 0 && groups[s] == groups[r2] ? CellState.Same : CellState.Different)
+                : context.Options.Reference is { } r2 && !entries[r2].Unknown ? (groups[r2] >= 0 && groups[s] == groups[r2] ? CellState.Same : CellState.Different)
                 : distinct.Count == 1 ? CellState.Same
                 : CellState.Different;
             return new CompareCell(state, groups[s], e.Definition) { Name = e.Name };

@@ -340,6 +340,13 @@ public sealed class StatementRunner(
             return Ended(new DdlRunResult([], null, new DatabaseException(SchemaViewText.Ddl_NothingToRun), null));
         }
 
+        // The last barrier: that a note like a commented DROP TABLE does not run hung on one filter in the comparison's dialog
+        // (review 3.83.0 schema-compare-audit, C1).
+        if (steps.FirstOrDefault(s => !s.IsExecutable) is { } hint)
+        {
+            return Ended(new DdlRunResult([], hint.Sql, new DatabaseException(TextFormat.Format(SchemaViewText.Ddl_HintInRun, hint.Sql)), null));
+        }
+
         var statements = steps.Select(s => s.Sql).ToList();
         // All statements first (R4a): one the schema path refuses would otherwise stop the run after the ones before it
         // were committed – and as a programming error, not as a failure the caller shows.

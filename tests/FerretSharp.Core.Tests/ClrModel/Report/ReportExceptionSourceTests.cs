@@ -41,6 +41,24 @@ public sealed class ReportExceptionSourceTests : IDisposable
         Assert.Equal(ReportExceptions.MaxReasonLength, exceptions.Match("NOTE")!.Reason.Length);
     }
 
+    /// <summary>Code review of R19, 2: the page asks while it renders and does not wait for a slow share – after a change it has it all the same.</summary>
+    [Fact]
+    public async Task On_a_slow_share_an_exception_just_added_is_there()
+    {
+        var source = Source(AppSettings.Default with { ReportExceptionsPath = _folder.Combine("report-exceptions.json") });
+        Assert.Equal(0, source.For(null).Exceptions.Count); // the page showed it
+        source.Looking = () => Thread.Sleep(2 * CachedFileRead<int>.Patience);
+        using var ui = new UiThread();
+
+        var load = await ui.RunAsync(async () =>
+        {
+            await source.SetAsync(null, "AUD_*", "Audit tables", Ct);
+            return source.For(null);
+        });
+
+        Assert.Equal((null, 1), (load.Error, load.Exceptions.Count));
+    }
+
     [Fact]
     public async Task Exceptions_are_written_one_sorted_line_each_and_unknown_parts_are_kept()
     {

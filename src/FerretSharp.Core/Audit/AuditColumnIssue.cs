@@ -20,6 +20,15 @@ public enum AuditColumnFit
 
     /// <summary>Another type: the trigger makes the DML on the table fail.</summary>
     Incompatible,
+
+    /// <summary>
+    /// Mandatory, and neither the template's trigger nor a default nor an identity gives it a value (ORA-01400): the audit table
+    /// of another template (review 3.83.0 schema-compare-audit, A2).
+    /// </summary>
+    NotFilled,
+
+    /// <summary>A virtual column or GENERATED ALWAYS, which the trigger writes all the same (ORA-54013, ORA-32795; A31).</summary>
+    NotWritable,
 }
 
 /// <summary>
@@ -33,7 +42,7 @@ public enum AuditColumnFit
 public sealed record AuditColumnIssue(string Column, AuditColumnFit Fit, bool OfTemplate, string AuditType, string ValueType)
 {
     /// <summary>The trigger may make DML on the table fail: the plan does not run, the status is never "up to date".</summary>
-    public bool IsProblem => Fit is AuditColumnFit.TooShort or AuditColumnFit.Incompatible;
+    public bool IsProblem => Fit is AuditColumnFit.TooShort or AuditColumnFit.Incompatible or AuditColumnFit.NotFilled or AuditColumnFit.NotWritable;
 
     /// <summary>The whole sentence, with the advice (designer).</summary>
     public string Message(string auditTable) => TextFormat.Format(
@@ -42,6 +51,8 @@ public sealed record AuditColumnIssue(string Column, AuditColumnFit Fit, bool Of
             AuditColumnFit.WiderThanTemplate => AuditText.PlanWiderThanTemplate,
             AuditColumnFit.Lossy => OfTemplate ? AuditText.PlanTypeLossyTemplate : AuditText.PlanTypeLossy,
             AuditColumnFit.TooShort => OfTemplate ? AuditText.PlanTypeTooShortTemplate : AuditText.PlanTypeTooShort,
+            AuditColumnFit.NotFilled => AuditText.PlanNotFilled,
+            AuditColumnFit.NotWritable => AuditText.PlanNotWritable,
             _ => OfTemplate ? AuditText.PlanTypeIncompatibleTemplate : AuditText.PlanTypeIncompatible,
         },
         Column, auditTable, AuditType, ValueType);

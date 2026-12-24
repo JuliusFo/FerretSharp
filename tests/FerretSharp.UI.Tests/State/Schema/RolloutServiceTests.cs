@@ -5,6 +5,7 @@ using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FerretSharp.UI.Tests.State;
 
@@ -339,6 +340,30 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         _app.Secrets.SetPassword(gone.Id, "pw");
         Assert.False(await _app.Lifecycle.ConnectInBackgroundAsync(gone));
         Assert.Null(_app.Hub.Find(gone.Id));
+    }
+
+    /// <summary>C3 (review 3.83.0 schema-compare-audit): a target's audit follows the template of its own connection.</summary>
+    [Fact]
+    public async Task A_target_plans_its_audit_with_its_own_template()
+    {
+        using var folder = new FerretSharp.Testing.TestFolder();
+        var file = folder.Combine("test.sql");
+        await File.WriteAllTextAsync(file, FerretSharp.Core.Audit.AuditTemplates.DefaultText.Replace("AUDIT_{table}", "HISTO_{table}", StringComparison.Ordinal), Ct);
+        var source = await SaveAsync("Dev", "Kunde");
+        var target = await SaveAsync("Test", "Kunde");
+        await _app.OpenAsync(source);
+        await _app.OpenAsync(target);
+        await _app.Connections.SaveAsync(target = target with { AuditTemplatePath = file }, null, Ct); // not read by the connect
+
+        _app.Rollout.Open(AddFax() with { Audit = true, AuditCreated = true }, source, "APP_USER");
+        // On a share slower than the UI thread waits: the plan waits for it (code review of R19, 2).
+        _app.Services.GetRequiredService<FerretSharp.Core.Audit.AuditTemplateSource>().Looking = () => Thread.Sleep(200);
+        using var ui = new FerretSharp.Testing.UiThread();
+        await ui.RunAsync(() => _app.Rollout.CheckAllAsync(_app.Shell));
+
+        var check = Assert.Single(_app.Rollout.Current!.Targets).Check!;
+        Assert.Contains(check.Steps, s => s.Sql.Contains("\"HISTO_KUNDEN\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(check.Steps, s => s.Sql.Contains("AUDIT_KUNDEN", StringComparison.Ordinal) && !s.Sql.Contains("HISTO_", StringComparison.Ordinal));
     }
 
     // --- WP-118: before the first run, and what the dialog unlocked ---------------------------------------------------------

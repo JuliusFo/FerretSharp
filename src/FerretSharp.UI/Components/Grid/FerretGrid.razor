@@ -341,6 +341,11 @@
             await old.DisposeAsync();
         }
 
+        if (!Settings.Current.HighlightAuditChanges)
+        {
+            Tab.AuditChangesOff = null; // switched off and on again in the settings: tried once more
+        }
+
         Active.Schema?.RefreshAuditTemplate();
         _auditChanges = PlanAuditChanges();
     }
@@ -355,6 +360,14 @@
             return null;
         }
 
+        // Switched off by its time limit or an error, it stays off for the tab (decision of the user, reviews 3.54.0 and 3.83.0
+        // schema-compare-audit, A37): planned anew with every filter, it held the workspace's session for ten seconds each time.
+        // The inserts and deletes need no query.
+        if (Tab.AuditChangesOff is { } off && ReferenceEquals(off.Template, template) && off.Schema == schema.LoadedAt)
+        {
+            view = view with { Versions = null };
+        }
+
         var details = Details;
         return new GridAuditChanges(this, view, (versions, rows, started, token) => Shell.RunDbAsync(Logger, Active, async () =>
         {
@@ -366,6 +379,8 @@
     }
 
     bool IAuditChangesGrid.IsAlive => Bridge.IsCreated;
+
+    void IAuditChangesGrid.SwitchedOff() => Tab.AuditChangesOff = (Active.Schema?.AuditTemplate, Active.Schema?.LoadedAt);
 
     async Task IAuditChangesGrid.RedrawAsync(IReadOnlySet<RowKey> keys)
     {

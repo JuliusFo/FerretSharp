@@ -19,6 +19,9 @@ public sealed record DdlProposal(int Reference, int Target, IReadOnlyList<DdlSte
     /// <summary>Chosen objects that are alike on these two sides (they differ only on others): no step for them.</summary>
     public IReadOnlyList<string> Unchanged { get; init; } = [];
 
+    /// <summary>The sides of the two read by a user who may not see every object (<see cref="SchemaSnapshot.Partial"/>).</summary>
+    public IReadOnlyList<int> Partial { get; init; } = [];
+
     /// <summary>
     /// The steps as a script under a header (<see cref="DdlScript.Render"/>), ending with a line break; lines end as usual
     /// on this platform.
@@ -32,6 +35,7 @@ public sealed record DdlProposal(int Reference, int Target, IReadOnlyList<DdlSte
                 "-- " + TextFormat.Format(CompareText.ScriptHeader, Side(TargetOwner, Target), Side(ReferenceOwner, Reference)),
                 "-- " + CompareText.ScriptGenerated,
             ];
+            header.AddRange(Partial.Select(side => "-- " + PartialNote(side)));
             if (Selected is { } selected)
             {
                 header.Add("-- " + TextFormat.Plural(selected, CompareText.ScriptSelectedOne, CompareText.ScriptSelectedOther));
@@ -42,9 +46,16 @@ public sealed record DdlProposal(int Reference, int Target, IReadOnlyList<DdlSte
                 header.Add("-- " + CompareText.ScriptNoDifferences);
             }
 
-            return (DdlScript.Render(Steps, header) + "\n").ReplaceLineEndings();
+            // Only the script's own line ends: ReplaceLineEndings also broke the line at a CR, NEL, LS or PS inside a comment of a
+            // view, and the rest of the comment was a statement (review 3.83.0 schema-compare-audit, A18).
+            return (DdlScript.Render(Steps, header) + "\n").Replace("\n", Environment.NewLine, StringComparison.Ordinal);
         }
     }
+
+    /// <summary>For the confirmation of a run: what the target seems to lack may be there (code review of R19, 11); null if everything was seen.</summary>
+    public string? TargetNote => Partial.Contains(Target) ? PartialNote(Target) : null;
+
+    private string PartialNote(int side) => TextFormat.Format(CompareText.ScriptPartial, Side(side == Reference ? ReferenceOwner : TargetOwner, side));
 
     private static string Side(string? owner, int index) =>
         owner is null ? TextFormat.Format(CompareText.Side, index + 1) : TextFormat.Format(CompareText.SideWithOwner, owner, index + 1);
@@ -91,7 +102,8 @@ public static class SchemaDdl
                 .Select(row => row.Cells[reference].Object!.Name)
                 .ToHashSet(StringComparer.Ordinal);
 
-        var writer = new DdlWriter(reference, target, referenceOwner, targetOwner, comparison.Options, notCreated, ViewRanks(comparison.Sides[reference]));
+        var writer = new DdlWriter(reference, target, referenceOwner, targetOwner, comparison.Options, notCreated, ViewRanks(comparison.Sides[reference]),
+            comparison.Sides[target].Objects);
         var unchanged = new List<string>();
         foreach (var row in chosen)
         {
@@ -99,7 +111,19 @@ public static class SchemaDdl
             writer.Object(row);
             if (writer.Count == before)
             {
-                unchanged.Add(row.Name);
+                // Never "alike" for one the matrix shows as different (review 3.83.0 schema-compare-audit, A15).
+                if (new[] { row }.Concat(row.Children).Any(r => DdlWriter.Differs(r, r.Cells[reference], r.Cells[target])))
+                {
+                    writer.NotAligned(row.Name);
+                }
+                else if (keys is not null && row.Children.Any(c => c.Cells[reference].State == CellState.Unknown || c.Cells[target].State == CellState.Unknown))
+                {
+                    writer.NotCompared(row.Name);
+                }
+                else
+                {
+                    unchanged.Add(row.Name);
+                }
             }
         }
 
@@ -109,6 +133,7 @@ public static class SchemaDdl
             TargetOwner = targetOwner,
             Selected = keys is null ? null : chosen.Count,
             Unchanged = keys is null ? [] : unchanged,
+            Partial = [.. new[] { reference, target }.Where(s => comparison.Sides[s].Partial)],
         };
     }
 

@@ -65,6 +65,61 @@ public sealed class DisplayColumnSourceTests : IDisposable
         Assert.Equal("a colleague's notes", await File.ReadAllTextAsync(path + ".tmp", Ct));
     }
 
+    /// <summary>Second code review of R19, 4: a read stuck on a silent share held a lock, and the UI thread waited for it at the next setting.</summary>
+    [Fact]
+    public async Task A_change_of_a_setting_does_not_wait_for_a_file_that_does_not_answer()
+    {
+        var (source, settings) = Source();
+        using var answers = new ManualResetEventSlim();
+        using var asked = new SemaphoreSlim(0);
+        source.Looking = () =>
+        {
+            asked.Release();
+            answers.Wait(Ct);
+        };
+        var stuck = Task.Run(source.Reload, Ct); // as the poll
+        await asked.WaitAsync(Ct);
+        using var ui = new UiThread();
+
+        await ui.RunAsync(() => settings.UpdateAsync(s => s with { ShowDisplayNames = !s.ShowDisplayNames }, Ct)).WaitAsync(Wait.Limit, Ct);
+
+        Assert.False(stuck.IsCompleted);
+        answers.Set();
+        await stuck;
+    }
+
+    /// <summary>
+    /// Code review of R19, 2: on a share slower than the UI thread waits, a change took the display columns away until the next poll. And a
+    /// change of others that is read late reports itself.
+    /// </summary>
+    [Fact]
+    public async Task On_a_slow_share_columns_stay_and_a_late_answer_reports_itself()
+    {
+        var path = _folder.Combine("display-columns.json");
+        var (source, _) = Source(path);
+        source.Looking = () => Thread.Sleep(2 * CachedFileRead<int>.Patience);
+        using var ui = new UiThread();
+
+        var after = await ui.RunAsync(async () =>
+        {
+            await source.SetAsync("KUNDE", "NAME", Ct);
+            return source.Current();
+        });
+        Assert.Equal((null, 1), (after.Error, after.Columns.Count));
+
+        await File.WriteAllTextAsync(path, """{ "version": 1, "displayColumns": { "KUNDE": "NAME", "STAAT": "CODE" } }""", Ct);
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.Changed += () => changed.TrySetResult();
+        await ui.RunAsync(() =>
+        {
+            source.Reload();
+            Assert.Equal(1, source.Current().Columns.Count); // not empty meanwhile
+            return Task.CompletedTask;
+        });
+        await changed.Task.WaitAsync(Wait.Limit, Ct);
+        Assert.Equal(2, source.Current().Columns.Count);
+    }
+
     [Fact]
     public async Task Marking_keeps_what_others_wrote_meanwhile_and_what_a_newer_version_added()
     {

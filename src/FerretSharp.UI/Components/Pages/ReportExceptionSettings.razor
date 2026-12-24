@@ -6,6 +6,7 @@
 @inject FerretSharp.Core.Connections.ConnectionManager Connections
 @inject IFileOpenService Files
 @inherits SettingsSection
+@implements IDisposable
 
 <SettingsRow Filter="Filter" Key="SettingKey.ReportExceptionsFile">
     <div class="settings-path">
@@ -59,7 +60,16 @@
     /// <summary>The file as the field shows it; null = the data folder.</summary>
     private string? _path;
 
-    protected override void OnInitialized() => _path = Settings.Current.ReportExceptionsPath;
+    protected override void OnInitialized()
+    {
+        _path = Settings.Current.ReportExceptionsPath;
+        ExceptionSource.Changed += OnFileAnswered;
+    }
+
+    /// <summary>A file on a share answered after the page was drawn.</summary>
+    private void OnFileAnswered() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => ExceptionSource.Changed -= OnFileAnswered;
 
     /// <summary>The file's problem, or how many exceptions it has.</summary>
     private RenderFragment Check(FerretSharp.Core.ClrModel.ReportExceptionLoad load, SettingKey key) =>
