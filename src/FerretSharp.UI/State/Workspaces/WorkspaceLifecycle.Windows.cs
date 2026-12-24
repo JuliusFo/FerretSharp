@@ -170,7 +170,8 @@ public sealed partial class WorkspaceLifecycle
     /// it is (ADR 0065, 0066).
     /// </summary>
     private bool IsAtWork(Guid workspaceId) =>
-        editing.HoldsSession(workspaceId) || editing.HasHalt(workspaceId) || shell.Work.HasRun(workspaceId) || shell.BackgroundReads.ReadingIn(workspaceId) is not null;
+        editing.HoldsSession(workspaceId) || editing.HasHalt(workspaceId) || shell.Work.HasRun(workspaceId) || shell.BackgroundReads.ReadingFor(workspaceId) is not null
+        || DiffTabOf(workspaceId) is { IsBusy: true };
 
     /// <summary>
     /// A question about the connection waits in this window (a commit or rollback to confirm, a tab to close, a proposal of an

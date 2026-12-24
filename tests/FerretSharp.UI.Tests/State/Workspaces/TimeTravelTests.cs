@@ -230,6 +230,50 @@ public sealed class TimeTravelTests : IAsyncDisposable
 
     private static DiffRow Diff(DiffStatus status, decimal id) => new(status, new RowKey.PrimaryKey([id]), null, null, new HashSet<int>());
 
+    /// <summary>
+    /// Review 3.83.0 copy-export-restore, A24: the distance to the chosen time was worked out at the click, the database subtracted
+    /// it from its now once the session was open – the point lay later by that time, past the change looked for.
+    /// </summary>
+    [Fact]
+    public async Task A_chosen_time_stays_the_chosen_time_however_long_the_session_took()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var source = ActiveKunden(scope);
+        var asked = new List<TimeSpan>();
+        _app.PointBack = back =>
+        {
+            asked.Add(back);
+            if (asked.Count == 1)
+            {
+                _app.Time.Advance(TimeSpan.FromSeconds(20)); // it waited behind another read on the session
+            }
+
+            return new DatabasePoint(4000 + asked.Count, "FREE/FREEPDB1");
+        };
+
+        await Lifecycle.TimeTravelAsync(source, _app.Time.GetLocalNow().AddMinutes(-15));
+
+        Assert.Equal([TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15) + TimeSpan.FromSeconds(20)], asked);
+        Assert.Equal(4002, Assert.IsType<TableTab>(_app.WorkspaceOf(scope).ActiveTab).TimeTravel!.Scn);
+    }
+
+    /// <summary>Review 3.83.0 copy-export-restore, C10: the tab of the start point with the entry's filter, and the database it belongs to.</summary>
+    [Fact]
+    public async Task The_state_at_the_start_point_opens_with_the_filter_and_the_database_of_the_diff()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var id = scope.Workspaces.Active!.Id;
+        ActiveKunden(scope);
+        await Lifecycle.StartDataDiffAsync(id);
+        var entry = new DataDiffEntry(TestApp.Kunden.Ref, [FilterCondition.Of("ID", FilterOperator.Gt, "10")]);
+
+        Lifecycle.OpenAtStart(id, entry);
+
+        var tab = Assert.IsType<TableTab>(_app.WorkspaceOf(scope).ActiveTab);
+        Assert.Equal((4711L, "FREE/FREEPDB1"), (tab.TimeTravel!.Scn, tab.TimeTravel.Database));
+        Assert.Equal(entry.Filters, tab.AppliedFilters);
+    }
+
     [Fact]
     public async Task Setting_rows_back_makes_pending_changes_in_the_table_s_tab_from_the_values_then_and_now()
     {
@@ -240,21 +284,60 @@ public sealed class TimeTravelTests : IAsyncDisposable
         await Lifecycle.StartDataDiffAsync(id);
         _app.Shell.OpenDataDiff(_app.WorkspaceOf(scope)); // set back from the diff tab, which can cancel the read
         _app.ByKeys = (scn, _, keys) => scn is null
-            ? [Row(11, "added since"), Row(13, "Neu")]
-            : [Row(12, "deleted since"), Row(13, "Alt")];
-        var diff = new TableDiff(Kunden, [], [Diff(DiffStatus.Added, 11), Diff(DiffStatus.Deleted, 12), Diff(DiffStatus.Changed, 13)], false,
+            ? [Row(11, "added since"), Row(13, "Neu"), Row(15, "Neu")]
+            : [Row(12, "deleted since"), Row(13, "Alt"), Row(15, "Alt")];
+        tab.TrackerFor(Kunden, _app.Editing.GateOf(id))!.SetValue(Row(15, "Neu"), 1, "typed");
+        var huge = Diff(DiffStatus.Deleted, 16) with { Then = new(new RowKey.PrimaryKey([16m]), [16m, new LobValue("x", LobLimits.MaxLoadLength + 1)]) };
+        var diff = new TableDiff(Kunden, [],
+            [Diff(DiffStatus.Added, 11), Diff(DiffStatus.Deleted, 12), Diff(DiffStatus.Changed, 13), Diff(DiffStatus.Added, 14), Diff(DiffStatus.Changed, 15), huge], false,
             new HashSet<int>(), RowKeyKind.PrimaryKey, false);
 
-        await Lifecycle.RestoreAsync(id, diff, diff.Rows);
+        Assert.True(await Lifecycle.RestoreAsync(id, diff, diff.Rows));
 
         Assert.Same(tab, _app.WorkspaceOf(scope).ActiveTab); // the tab of now, shown
-        var operations = tab.Changes!.PendingOperations();
+        var operations = tab.Changes!.PendingOperations().Where(o => o.Key != new RowKey.PrimaryKey([15m])).ToList();
         Assert.Equal([OperationKind.Insert, OperationKind.Update, OperationKind.Delete], operations.Select(o => o.Kind).Order());
         Assert.Equal("deleted since", operations.Single(o => o.Kind == OperationKind.Insert).Values[1]);
         Assert.Equal("Alt", operations.Single(o => o.Kind == OperationKind.Update).Values[1]);
         Assert.Equal([4711L], _app.AsOfReads.Distinct()); // the values then as of the start point
         Assert.Equal(TextFormat.Plural(3, UI.Resources.ShellText.Restore_DoneOne, UI.Resources.ShellText.Restore_DoneOther, "KUNDEN",
             Lifecycle.DataDiffOf(id)!.StartedAt.LocalDateTime), _app.Shell.Notice?.Text);
+        // What was left alone is said (review 3.83.0 copy-export-restore, C10): 15 typed on, 16 too large, 14 gone.
+        Assert.Equal(
+            [
+                TextFormat.Plural(1, ShellText.Restore_AlreadyChangedOne, ShellText.Restore_AlreadyChangedOther),
+                TextFormat.Plural(1, ShellText.Restore_TooLargeOne, ShellText.Restore_TooLargeOther, LobContent.Size(LobLimits.MaxLoadLength)),
+                TextFormat.Plural(1, ShellText.Restore_GoneOne, ShellText.Restore_GoneOther),
+            ],
+            _app.Shell.Notice!.Warnings);
+    }
+
+    /// <summary>
+    /// Review 3.83.0 copy-export-restore, A18: written and committed, a row of a table without primary key has another ROWID; set back
+    /// once more from the same comparison, it came a second time.
+    /// </summary>
+    [Fact]
+    public async Task Rows_brought_back_by_rowid_do_not_come_again_from_the_same_comparison()
+    {
+        var table = Kunden with { PrimaryKey = [] };
+        _app.KundenDetails = table;
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var id = scope.Workspaces.Active!.Id;
+        var tab = ActiveKunden(scope);
+        var gone = new RowData(new RowKey.RowId("AAA"), [12m, "deleted since"]);
+        _app.ReadDiff = (_, _, _, _) => Task.FromResult(new DiffRead([new DiffSideRow(false, gone)], false, new HashSet<int>(), RowKeyKind.RowId, false));
+        _app.ByKeys = (scn, _, _) => scn is null ? [] : [gone];
+        await Lifecycle.StartDataDiffAsync(id);
+        await Lifecycle.CompareDataDiffAsync(id);
+        var diff = _app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single().ResultOf(TestApp.Kunden.Ref)!.Diff!;
+
+        await Lifecycle.RestoreAsync(id, diff, diff.Rows);
+        Assert.Equal(1, tab.Changes!.PendingCount);
+        tab.Changes.Clear(); // written and committed
+        await Lifecycle.RestoreAsync(id, diff, diff.Rows);
+
+        Assert.Equal(0, tab.Changes.PendingCount);
+        Assert.Equal([TextFormat.Plural(1, ShellText.Restore_BroughtBackOne, ShellText.Restore_BroughtBackOther)], _app.Shell.Notice!.Warnings);
     }
 
     /// <summary>
@@ -303,6 +386,8 @@ public sealed class TimeTravelTests : IAsyncDisposable
         var moved = diff with { RowKey = RowKeyKind.RowId, RowMovement = true };
         Assert.Equal(UI.Resources.ShellText.Restore_RowMovement, Lifecycle.RestoreUnavailable(id, moved, moved.Rows));
         Assert.Null(Lifecycle.RestoreUnavailable(id, moved, [Diff(DiffStatus.Changed, 13)]));
+        // Review 3.83.0 copy-export-restore, A3: the notice led to unticking the "deleted" half; deleting the "new" one lost the row.
+        Assert.Equal(UI.Resources.ShellText.Restore_RowMovement, Lifecycle.RestoreUnavailable(id, moved, [Diff(DiffStatus.Added, 11)]));
     }
 
     /// <summary>

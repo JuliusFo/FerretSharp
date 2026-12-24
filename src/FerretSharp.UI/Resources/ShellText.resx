@@ -1261,7 +1261,7 @@
     <value>No start point set</value>
   </data>
   <data name="DataDiff_AlreadyRunning" xml:space="preserve">
-    <value>A comparison is running – wait for it or cancel it in the tab “Data diff”.</value>
+    <value>A comparison or a read of rows to set back is running – wait for it or cancel it in the tab “Data diff”.</value>
   </data>
   <data name="DataDiff_Cancelled" xml:space="preserve">
     <value>Cancelled.</value>
@@ -1462,7 +1462,7 @@
     <comment>{0}: the start point in time; {1}: number of rows chosen</comment>
   </data>
   <data name="DataDiff_RestoreTitle" xml:space="preserve">
-    <value>The ticked rows become pending changes of the table’s tab: a deleted row is inserted again, a changed one gets its old values, an added one is deleted. Nothing is written until you write.</value>
+    <value>The ticked rows become pending changes of the table’s tab: a deleted row is inserted again, a changed one gets its old values, an added one is deleted – or gets its old values if it only moved into the filter. Nothing is written until you write.</value>
   </data>
   <data name="DataDiff_PickRows" xml:space="preserve">
     <value>Tick the rows to set back first.</value>
@@ -1498,11 +1498,11 @@
     <comment>{0}: number of rows</comment>
   </data>
   <data name="Restore_GoneOne" xml:space="preserve">
-    <value>{0} row is no longer as the comparison saw it (deleted or inserted again since) – compare again.</value>
+    <value>{0} row left alone: it is no longer as the comparison saw it (changed, deleted or inserted again since) – compare again.</value>
     <comment>{0}: number of rows</comment>
   </data>
   <data name="Restore_GoneOther" xml:space="preserve">
-    <value>{0} rows are no longer as the comparison saw them (deleted or inserted again since) – compare again.</value>
+    <value>{0} rows left alone: they are no longer as the comparison saw them (changed, deleted or inserted again since) – compare again.</value>
     <comment>{0}: number of rows</comment>
   </data>
   <data name="Restore_StructureChanged" xml:space="preserve">
@@ -1555,7 +1555,7 @@
     <value>Set start point</value>
   </data>
   <data name="Restore_RowMovement" xml:space="preserve">
-    <value>This table allows row movement and is compared by ROWID: a moved row looks deleted and new, bringing the deleted one back would double it. Untick the deleted rows.</value>
+    <value>This table allows row movement and is compared by ROWID: a moved row shows as deleted and new. Bringing it back would double it, deleting the new one would lose it. Only changed rows can be set back here – untick the deleted and the new ones.</value>
   </data>
   <data name="Restore_TooLargeOne" xml:space="preserve">
     <value>{0} row left alone: a LOB is longer than {1}.</value>
@@ -2148,5 +2148,17 @@
   <data name="Schema_DraftGone" xml:space="preserve">
     <value>{0} is no longer in the schema; the tab closed, and the draft in it is gone.</value>
     <comment>{0}: tables</comment>
+  </data>
+  <data name="Restore_BroughtBackOne" xml:space="preserve">
+    <value>{0} row left alone: it was brought back from this comparison already – compare again.</value>
+    <comment>{0}: number of rows</comment>
+  </data>
+  <data name="Restore_BroughtBackOther" xml:space="preserve">
+    <value>{0} rows left alone: they were brought back from this comparison already – compare again.</value>
+    <comment>{0}: number of rows</comment>
+  </data>
+  <data name="Restore_NotCompared" xml:space="preserve">
+    <value>Not set back because the comparison cannot see them: {0}.</value>
+    <comment>{0}: names of columns (LONG, XMLTYPE …)</comment>
   </data>
 </root>

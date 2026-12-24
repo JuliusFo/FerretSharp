@@ -1,5 +1,6 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
@@ -19,31 +20,50 @@ public sealed partial class WorkspaceLifecycle
     internal static readonly TimeSpan PointLimit = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// A chosen time is asked for again if the database answered later than this: the distance to now is worked out before the
+    /// call, and one that waited behind another read on the session means a later time by as much (deep review 3.83.0
+    /// copy-export-restore, A24).
+    /// </summary>
+    internal static readonly TimeSpan PointSlack = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The SCN of <paramref name="at"/>. The distance is worked out here, with the session open – taken at the click, the point
+    /// slid towards now by the time opening it took, and the change looked for lay before it.
+    /// </summary>
+    private async Task<DatabasePoint> PointBackAsync(IDataAccess data, DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var asked = _time.GetLocalNow();
+            var point = await data.PointBackAsync(TimePoints.Back(at, asked).Back, cancellationToken);
+            if (_time.GetLocalNow() - asked <= PointSlack || attempt == 3)
+            {
+                return point; // the third time the line itself is that slow
+            }
+        }
+    }
+
+    /// <summary>
     /// The SCN of now (exactly where <c>V$DATABASE</c> may be read) or of <paramref name="at"/>, with the database it belongs to;
     /// null after a failure, shown already (a time too far back explained).
     /// </summary>
     private async Task<DatabasePoint?> PointAsync(ActiveConnection active, DateTimeOffset? at)
     {
-        TimeSpan back = default;
-        if (at is { } chosen)
+        if (at is { } chosen && TimePoints.Back(chosen, _time.GetLocalNow()).Error is { } future)
         {
-            (back, var error) = TimePoints.Back(chosen, _time.GetLocalNow());
-            if (error is not null)
-            {
-                shell.Notify(error, on: NoticeSource.Of(active));
-                return null;
-            }
+            shell.Notify(future, on: NoticeSource.Of(active));
+            return null;
         }
 
-        if (await LimitedAsync(active, token => at is null
-                ? active.Reads.CurrentPointAsync(token)
-                : active.Reads.ReadAsync((data, ct) => data.PointBackAsync(back, ct), token)) is not { } read)
+        if (await LimitedAsync(active, token => at is { } time
+                ? active.Reads.ReadAsync((data, ct) => PointBackAsync(data, time, ct), token)
+                : active.Reads.CurrentPointAsync(token)) is not { } read)
         {
             shell.Notify(TextFormat.Format(ShellText.Lifecycle_PointTimedOut, (int)PointLimit.TotalSeconds), level: NoticeLevel.Error, on: NoticeSource.Of(active));
             return null;
         }
 
-        if (read.Error is { } failure && !read.IsRefusal && at is { } time && DataDiffErrors.ExplainPoint(failure, time) is { } why)
+        if (read.Error is { } failure && !read.IsRefusal && at is { } then && DataDiffErrors.ExplainPoint(failure, then) is { } why)
         {
             shell.Notify(why, on: NoticeSource.Of(active), error: failure);
             return null;
@@ -156,7 +176,8 @@ public sealed partial class WorkspaceLifecycle
     /// written; the tab (opened if needed) shows them, written the usual way. Read whole before: the values then on the read
     /// session, the values now on the workspace's.
     /// </summary>
-    public async Task RestoreAsync(Guid workspaceId, TableDiff diff, IReadOnlyList<DiffRow> rows)
+    /// <returns>True once rows were read and looked at; false if it was refused, cancelled or failed – the ticks stay then.</returns>
+    public async Task<bool> RestoreAsync(Guid workspaceId, TableDiff diff, IReadOnlyList<DiffRow> rows)
     {
         ArgumentNullException.ThrowIfNull(diff);
         ArgumentNullException.ThrowIfNull(rows);
@@ -164,34 +185,43 @@ public sealed partial class WorkspaceLifecycle
         if (RestoreUnavailable(workspaceId, diff, rows) is { } why)
         {
             shell.Notify(why, on: new(scope.Id));
-            return;
+            return false;
         }
 
         if (DataDiffOf(workspaceId) is not { } state || scope.Active.Schema is not { } schema || rows.Count == 0
-            || DiffTabOf(workspaceId) is not { } diffTab || diffTab.BeginRestore() is not { } token)
+            || DiffTabOf(workspaceId) is not { } diffTab)
         {
-            return;
+            return false;
+        }
+
+        if (diffTab.BeginRestore() is not { } token)
+        {
+            shell.Notify(ShellText.DataDiff_AlreadyRunning, on: new(scope.Id));
+            return false;
         }
 
         var table = diff.Table;
+        var back = diffTab.ResultOf(table.Table.Ref)?.BroughtBack;
+        var twice = back is null ? 0 : rows.Count(r => back.Contains(r.Key));
+        rows = twice == 0 ? rows : [.. rows.Where(r => !back!.Contains(r.Key))];
         var imported = await ImportPendingAsync(
             workspaceId,
             limit: null, // the diff tab offers "Abbrechen" while the rows are read
             read: async _ =>
             {
-                shell.NotifyChanged();
+                ShellOf(scope).NotifyChanged();
                 try
                 {
                     return await shell.RunDbAsync(logger, scope.Active, async () =>
                     {
                         var now = await scope.Workspaces.GetDataAsync(workspaceId, token);
-                        return await DataRestore.ReadAsync(scope.Active.Reads.AsOf(state.Scn), now, table, rows, token);
+                        return await DataRestore.ReadAsync(scope.Active.Reads.AsOf(state.Scn), now, table, IsFiltered(diff), rows, token);
                     }, token);
                 }
                 finally
                 {
                     diffTab.EndRestore();
-                    shell.NotifyChanged();
+                    ShellOf(scope).NotifyChanged();
                 }
             },
             cancelled: _ => { },
@@ -211,10 +241,19 @@ public sealed partial class WorkspaceLifecycle
             refuse: why => shell.Notify(why, on: new(scope.Id)),
             openTab: _ => (schema.Find(table.Table.Ref) ?? ShellState.OpenedByName(table.Table.Ref, schema)) is { } summary ? OpenRestoreTab(workspaceId, summary) : null,
             details: _ => table,
-            apply: (tracker, found) => tracker.Restore(found.Rows));
+            apply: (tracker, found) =>
+            {
+                tracker.UseSelfReferences(schema.OutgoingOf(table.Table.Ref));
+                return tracker.Restore(found.Rows);
+            });
         if (imported is not var (found, result))
         {
-            return;
+            return false;
+        }
+
+        if (diff.RowKey == RowKeyKind.RowId)
+        {
+            diffTab.NoteBroughtBack(diff, result.BroughtBack);
         }
 
         shell.NotifyChanged();
@@ -239,20 +278,36 @@ public sealed partial class WorkspaceLifecycle
             skipped.Add(TextFormat.Plural(found.Gone, ShellText.Restore_GoneOne, ShellText.Restore_GoneOther));
         }
 
+        if (twice > 0)
+        {
+            skipped.Add(TextFormat.Plural(twice, ShellText.Restore_BroughtBackOne, ShellText.Restore_BroughtBackOther));
+        }
+
+        if (diff.Omitted.Count > 0 && found.Rows.Any(r => r.Status == DiffStatus.Changed))
+        {
+            skipped.Add(TextFormat.Format(ShellText.Restore_NotCompared, string.Join(", ", DataDiffRows.OmittedNames(diff))));
+        }
+
         shell.Notify(TextFormat.Plural(result.Restored, ShellText.Restore_DoneOne, ShellText.Restore_DoneOther, table.Table.Name, state.StartedAt.LocalDateTime), skipped, on: new(scope.Id));
+        return true;
     }
+
+    /// <summary>The diff compared the rows of a filter: one that moved in or out of it counts as added or deleted.</summary>
+    private static bool IsFiltered(TableDiff diff) => FilterGroups.Active(diff.Filters).Any();
 
     /// <summary>Why the rows of <paramref name="diff"/> cannot be set back in the workspace; null if they can (the diff tab greys the button out).</summary>
     public string? RestoreUnavailable(Guid workspaceId, TableDiff diff, IReadOnlyList<DiffRow> rows)
     {
         ArgumentNullException.ThrowIfNull(diff);
         ArgumentNullException.ThrowIfNull(rows);
-        var deleted = rows.Any(r => r.Status == DiffStatus.Deleted);
+        // With a filter a "deleted" row may only have left it: whether one has to be inserted shows once the rows are read.
+        var deleted = !IsFiltered(diff) && rows.Any(r => r.Status == DiffStatus.Deleted);
         return !ScopeOf(workspaceId).Workspaces.IsWritable(workspaceId) ? DataText.WorkspaceReadOnlyUnlockToEdit
             // Like the grid while it writes (review of WP-78): a commit now would clear the changes or take them along unseen.
             : Editing.GateOf(workspaceId).IsHeld ? DataText.WorkspaceWriting
-            // A row moved by row movement looks deleted and added: bringing the "deleted" one back would double it.
-            : deleted && diff.RowMovement ? ShellText.Restore_RowMovement
+            // A row moved by row movement looks deleted and added: bringing the "deleted" one back would double it, deleting the
+            // "added" one would remove the only row there is (deep review 3.83.0 copy-export-restore, A3).
+            : diff.RowMovement && rows.Any(r => r.Status != DiffStatus.Changed) ? ShellText.Restore_RowMovement
             : ChangeTracker.RestoreUnavailable(diff.Table, deleted);
     }
 

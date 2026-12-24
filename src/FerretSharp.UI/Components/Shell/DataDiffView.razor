@@ -43,8 +43,9 @@
             {
                 <button class="btn primary" disabled="@(state.Entries.Count == 0)" title="@ShellText.DataDiff_CompareTitle"
                         @onclick="() => Lifecycle.CompareDataDiffAsync(Tab.WorkspaceId)">@ShellText.DataDiff_Compare</button>
-                @if (Tab.ComparedAt is { } at && Tab.ResultsScn == state.Scn)
+                @if ((state.Entries.FirstOrDefault(e => e.Table == Tab.Selected) ?? state.Entries.FirstOrDefault()) is { } timed && Tab.ResultOf(timed)?.At is { } at)
                 {
+                    @* Of the table shown: the others may have been compared at another time (deep review 3.83.0 copy-export-restore, A23). *@
                     <span class="muted">@TextFormat.Format(ShellText.DataDiff_ComparedAt, at.LocalDateTime)</span>
                 }
             }
@@ -86,7 +87,7 @@
                 @foreach (var entry in state.Entries)
                 {
                     var e = entry;
-                    var result = Tab.ResultOf(e.Table);
+                    var result = Tab.ResultOf(e);
                     var filters = DataDiffRows.FilterCount(e);
                     <div class="diff-table @(e == selected ? "selected" : "")" @key="e.Table" @onclick="() => Tab.Selected = e.Table">
                         <div class="diff-table-head">
@@ -127,7 +128,7 @@
             </aside>
 
             <section class="diff-rows">
-                @{ var shown = Tab.ResultOf(selected.Table); }
+                @{ var shown = Tab.ResultOf(selected); }
                 @if (shown is null)
                 {
                     <div class="diff-pane"><EmptyState Title="@selected.Table.Name" Text="@ShellText.DataDiff_NotComparedYet" /></div>
@@ -229,14 +230,16 @@
     private IReadOnlyList<DiffRow> Picked(TableDiff diff) =>
         _picks.TryGetValue(diff, out var picked) ? [.. diff.Rows.Where(r => picked.Contains(r.Key))] : [];
 
-    /// <summary>"Auf Stand von … zurücksetzen": the ticked rows become pending changes of the table's tab; the ticks go.</summary>
+    /// <summary>"Auf Stand von … zurücksetzen": the ticked rows become pending changes of the table's tab; the ticks go once they were read.</summary>
     private async Task RestoreAsync(TableDiff diff, IReadOnlyList<DiffRow> rows)
     {
         _restoring = true;
         try
         {
-            await Lifecycle.RestoreAsync(Tab.WorkspaceId, diff, rows);
-            _picks.Remove(diff);
+            if (await Lifecycle.RestoreAsync(Tab.WorkspaceId, diff, rows))
+            {
+                _picks.Remove(diff); // refused or cancelled, the ticks stay for another try
+            }
         }
         finally
         {

@@ -133,8 +133,14 @@ public sealed class BackgroundReads(TimeProvider? time = null)
 
     public IReadOnlyList<BackgroundRead> Running => _running;
 
-    /// <summary>A running export that reads through the workspace's session; null if none.</summary>
-    public BackgroundRead? ReadingIn(Guid workspaceId) => _running.FirstOrDefault(e => e.WorkspaceId == workspaceId);
+    /// <summary>
+    /// A running export that reads through the workspace's session: a write there would wait for it; null if none. One of a time
+    /// travel or watched tab reads on a session of its own and is not in the way (deep review 3.83.0 copy-export-restore, A25).
+    /// </summary>
+    public BackgroundRead? ReadingIn(Guid workspaceId) => _running.FirstOrDefault(e => e.WorkspaceId == workspaceId && e.ResetSession is null);
+
+    /// <summary>A running export of a tab of the workspace, whichever session it reads on: it ends with the connection, or if the workspace goes; null if none.</summary>
+    public BackgroundRead? ReadingFor(Guid workspaceId) => _running.FirstOrDefault(e => e.WorkspaceId == workspaceId);
 
     /// <param name="label">The file's name (without folder), or what else is read.</param>
     /// <param name="title">The tooltip; null for an export to the file <paramref name="label"/>.</param>

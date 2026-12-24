@@ -88,7 +88,7 @@ public sealed partial class DataDiffTests
 
         var (profile, password) = oracle.RequireProfile();
         await using var workspace = await new OracleDatabaseConnector().OpenAsync(profile, password, "Restore", Ct);
-        var read = await DataRestore.ReadAsync(_data.AsOf(scn), workspace.Data, table, diff.Rows, Ct);
+        var read = await DataRestore.ReadAsync(_data.AsOf(scn), workspace.Data, table, filtered: false, diff.Rows, Ct);
         var tracker = new ChangeTracker(table);
         Assert.Equal(3, tracker.Restore(read.Rows).Restored);
         var operations = tracker.PendingOperations();

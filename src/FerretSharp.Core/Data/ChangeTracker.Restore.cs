@@ -21,6 +21,9 @@ public sealed record RestoreResult(int Restored, int AlreadyChanged, int NotRest
 {
     /// <summary>The rows that changed in the tab, to draw again: keys of existing rows, ids of new ones.</summary>
     public IReadOnlyList<RowChange> Changes { get; init; } = [];
+
+    /// <summary>Keys at the start point of the deleted rows that are new rows of the tab now.</summary>
+    public IReadOnlyList<RowKey> BroughtBack => [.. Changes.Select(c => c.BringsBack).OfType<RowKey>()];
 }
 
 // Setting rows back to a start point (WP-78, ADR 0048): the data diff's rows become pending changes of the tab – a deleted row
@@ -74,7 +77,7 @@ public sealed partial class ChangeTracker
                         continue;
                     }
 
-                    var added = new RowChange(RowKey.None.Instance, null);
+                    var added = new RowChange(RowKey.None.Instance, null) { BringsBack = then.Key };
                     foreach (var (column, value) in values)
                     {
                         added.Set(column, value, equalsExpected: false);
@@ -187,8 +190,12 @@ public sealed partial class ChangeTracker
         && !ColumnCategories.LosesFractionsWhenRead(column)
         && !(ColumnCategories.Of(column) == ColumnCategory.TimestampWithTimeZone && !OracleTypeMapper.IsLocalTimeZone(column));
 
-    /// <summary>A new row of the tab, not inserted yet, has the primary key of <paramref name="row"/> already: bringing it back would collide (ORA-00001).</summary>
+    /// <summary>
+    /// A new row of the tab is <paramref name="row"/> brought back before – by ROWID a second one would simply be there twice
+    /// (review 3.83.0 copy-export-restore, A18) –, or, not inserted yet, has its primary key already: it would collide (ORA-00001).
+    /// </summary>
     private bool NewRowHas(RowData row) =>
-        row.Key is RowKey.PrimaryKey key && _rows.NewRows.Any(n => !n.IsInserted
+        _rows.NewRows.Any(n => n.Deleted is null && row.Key.Equals(n.BringsBack))
+        || row.Key is RowKey.PrimaryKey key && _rows.NewRows.Any(n => !n.IsInserted
             && new RowKey.PrimaryKey([.. Table.PrimaryKey.Select(name => n.ValueOf(Table.IndexOf(name)))]).Equals(key));
 }
