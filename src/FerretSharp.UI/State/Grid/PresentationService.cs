@@ -1,5 +1,6 @@
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
 
@@ -72,6 +73,10 @@ public sealed class PresentationService : IDisposable
         var model = ModelTableOf(details.Table.Ref);
         return TablePresentation.Create(details, _mapping, _names, model == details.Table.Ref ? null : model);
     }
+
+    /// <summary>What a relation filter needs to become LINQ (WP-80): the model, the tables a tab loaded, the relationships; null without a model.</summary>
+    public LinqRelations? LinqRelationsOf(RelatedTables tables) =>
+        _mapping is { } mapping && _active?.Schema is { } schema ? new(mapping, tables, RelationLookup.Of(schema)) : null;
 
     /// <summary>
     /// For the names beside foreign key values (WP-31, <see cref="Core.Display.DisplayNames"/>): a value of a target's column

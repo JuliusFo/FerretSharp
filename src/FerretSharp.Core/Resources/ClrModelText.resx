@@ -541,4 +541,20 @@
     <value>Waiting until the schema was read again</value>
     <comment>Progress step while the C# model waits for the check of a schema shown from the cache (WP-47)</comment>
   </data>
+  <data name="RelationNoNavigation" xml:space="preserve">
+    <value>the C# model has no navigation from {0} to {1}</value>
+    <comment>Why a relationship filter stays out of the LINQ; {0}, {1} = tables</comment>
+  </data>
+  <data name="RelationMayLoseRows" xml:space="preserve">
+    <value>{0} is required in the C# model, but no enabled and validated constraint guarantees it: EF would leave out rows without {0}, which the grid shows</value>
+    <comment>Why a relationship filter stays out of the LINQ; {0} = navigation property</comment>
+  </data>
+  <data name="RelationNotTranslated" xml:space="preserve">
+    <value>the structure or the C# model of its tables is not loaded</value>
+    <comment>Why a relationship filter stays out of the LINQ</comment>
+  </data>
+  <data name="RelationDerivedEntity" xml:space="preserve">
+    <value>{0} is a derived type in the C# model: EF would read only its rows of {1}, the grid reads all</value>
+    <comment>Why a relationship filter stays out of the LINQ; {0} = entity, {1} = table</comment>
+  </data>
 </root>

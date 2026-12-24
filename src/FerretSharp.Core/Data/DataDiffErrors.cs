@@ -23,12 +23,19 @@ public static class DataDiffErrors
     /// <summary>The message to show for <paramref name="error"/>; null if it is none of those, then the error's own.</summary>
     /// <param name="startedAt">When the start point was set (or the time a tab travels to), named in the message about the undo.</param>
     /// <param name="timeTravel">The error of a time travel tab or of setting rows back (WP-78), not of a comparison.</param>
-    public static string? Explain(DatabaseException error, TableRef table, DateTimeOffset startedAt, bool timeTravel = false)
+    /// <param name="related">The other tables the statement read (relation filters, WP-80): the error does not say which one it means.</param>
+    public static string? Explain(DatabaseException error, TableRef table, DateTimeOffset startedAt, bool timeTravel = false, IReadOnlyList<TableRef>? related = null)
     {
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(table);
+        var tables = related is { Count: > 0 } ? string.Join(", ", related.Prepend(table).Distinct().Select(t => OracleIdentifier.Qualify(t.Owner, t.Name))) : null;
         if (error.IsAny(new HashSet<int> { NoFlashbackRight }))
         {
+            if (tables is not null)
+            {
+                return TextFormat.Format(DataText.TimeTravelNoFlashbackRightAmong, tables);
+            }
+
             return TextFormat.Format(timeTravel ? DataText.TimeTravelNoFlashbackRight : DataText.DiffNoFlashbackRight, OracleIdentifier.Qualify(table.Owner, table.Name));
         }
 
@@ -38,7 +45,8 @@ public static class DataDiffErrors
         }
 
         return error.IsAny(new HashSet<int> { OracleErrorCodes.DefinitionChanged })
-            ? timeTravel ? DataText.TimeTravelTableChanged : DataText.DiffTableChanged
+            ? tables is not null ? TextFormat.Format(DataText.TimeTravelTableChangedAmong, tables)
+            : timeTravel ? DataText.TimeTravelTableChanged : DataText.DiffTableChanged
             : null;
     }
 

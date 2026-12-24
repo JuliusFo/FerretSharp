@@ -1,4 +1,5 @@
 @using FerretSharp.Core.ClrModel
+@using FerretSharp.Core.Connections
 @using FerretSharp.Core.Query
 @using FerretSharp.Core.Schema
 @implements IAsyncDisposable
@@ -9,60 +10,28 @@
 <div class="filterbar" @ref="_bar" @attributes="BarKeys">
     @if (Tab.FilterRows.Count == 0 && Tab.FilterGroups.Count == 0)
     {
-        <button class="btn" @onclick="() => AddRow(null)"><span class="plus">+</span> @GridText.Filter_Add</button>
-        @AddGroupButton
+        <button class="btn" @onclick="AddRow"><span class="plus">+</span> @GridText.Filter_Add</button>
+        <AddFilterGroupButton OnAdd="AddGroup" />
+        @AddRelationButton
         <span class="hint">@(InDetail ? GridText.Detail_NoOwnFilter : Tab.Link is null ? GridText.Filter_NoFilter : GridText.Link_NoOwnFilter)</span>
         <span class="spacer"></span>
         @TabTools
     }
     else
     {
-        <div class="filter-rows">
-            @foreach (var row in Tab.RowsOf(null))
+        <FilterRowsEditor Rows="Tab.Filter" Details="Details" OnApply="OnApply" OnChanged="RowsChanged" InDetail="InDetail">
+            @foreach (var row in Tab.Filter.Relations)
             {
-                @RowView(row)
+                <RelationFilterBox @key="row" Tab="Tab" Row="row" OnApply="OnApply" OnChanged="RowsChanged" OnRemove="() => RemoveRelationAsync(row)" InDetail="InDetail" />
             }
-            @for (var i = 0; i < Tab.FilterGroups.Count; i++)
-            {
-                var group = Tab.FilterGroups[i];
-                var number = i + 1;
-                var rows = Tab.RowsOf(group).ToList();
-                @* A drop target for dragged rows (data-drop, dom.js dragToDrop). *@
-                <div @key="group" class="filter-group @(group.Enabled ? "" : "disabled")" data-drop="@DropOf(group)">
-                    <div class="filter-group-head">
-                        <span></span>
-                        <input type="checkbox" class="row-toggle" checked="@group.Enabled" title="@GridText.Filter_GroupEnabled"
-                               @onchange="e => { group.Enabled = e.Value is true; Shell.MarkDirty(); }" />
-                        <div class="filter-group-title">
-                            <select class="field group-kind" value="@group.Kind" title="@GridText.Filter_GroupKindTitle"
-                                    @onchange="e => { group.Kind = Enum.Parse<FilterGroupKind>((string)e.Value!); Shell.MarkDirty(); }">
-                                <option value="@FilterGroupKind.Any">@FilterGroupLabels.Label(FilterGroupKind.Any)</option>
-                                <option value="@FilterGroupKind.None">@FilterGroupLabels.Label(FilterGroupKind.None)</option>
-                            </select>
-                            <span class="muted">@TextFormat.Format(GridText.Filter_GroupName, number) · @(group.Kind == FilterGroupKind.None ? GridText.Filter_GroupNoneHint : GridText.Filter_GroupAnyHint)</span>
-                            @if (!rows.Any(r => r.Enabled))
-                            {
-                                <span class="filter-note">@GridText.Filter_GroupEmpty</span>
-                            }
-                            <span class="spacer"></span>
-                            <button class="btn ghost small" title="@GridText.Filter_GroupAddRowTitle" @onclick="() => AddRow(group)"><span class="plus">+</span> @GridText.Filter_GroupAddRow</button>
-                            <button class="icon-btn" title="@GridText.Filter_GroupDissolve" @onclick="() => DissolveAsync(group)">@Icons.Close</button>
-                        </div>
-                    </div>
-                    @foreach (var row in rows)
-                    {
-                        @RowView(row)
-                    }
-                </div>
-            }
-            @if (Tab.FilterGroups.Count > 0)
-            {
-                @* Out of a group: shown only while dragging (CSS), the rows without a group are targets too. *@
-                <div class="filter-more" data-drop="@NoGroup">@GridText.Filter_DropNoGroup</div>
-            }
-        </div>
+        </FilterRowsEditor>
         <div class="filter-actions">
-            @AddGroupButton
+            @if (!Tab.RowsOf(null).Any())
+            {
+                <button class="btn ghost" title="@GridText.Filter_AddTitle" @onclick="AddRow"><span class="plus">+</span> @GridText.Filter_Add</button>
+            }
+            <AddFilterGroupButton OnAdd="AddGroup" />
+            @AddRelationButton
             @TabTools
             <button class="btn ghost" @onclick="ClearAsync">@GridText.Filter_Clear</button>
             <button class="btn primary" @onclick="OnApply">@GridText.Filter_Apply <Kbd Action="ShortcutAction.ApplyFilters" /></button>
@@ -74,15 +43,11 @@
     [CascadingParameter]
     public PresentationService Presentations { get; set; } = null!;
 
-    /// <summary>
-    /// The row just added; its column picker gets the focus, so the user can type the column right away. Only for its
-    /// first render: a row moved into or out of a group is rendered anew and would open its picker again.
-    /// </summary>
-    private FilterRow? _newRow;
+    [CascadingParameter]
+    public ActiveConnection Active { get; set; } = null!;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        _newRow = null;
         if (firstRender)
         {
             _self = DotNetObjectReference.Create(this);
@@ -128,12 +93,6 @@
     [Parameter]
     public bool InDetail { get; set; }
 
-    /// <summary>
-    /// The filter rows were set from a preset (WP-37): apply them with its sort order (null keeps the grid's).
-    /// </summary>
-    [Parameter]
-    public EventCallback<IReadOnlyList<SortSpec>?> OnApplyPreset { get; set; }
-
     [Parameter]
     public EventCallback OnShowSql { get; set; }
 
@@ -166,7 +125,7 @@
             <PresetMenu Tab="Tab" Details="Details" OnApply="ApplyPresetAsync" />
             @if (Presentations.For(Details).Entity is not null)
             {
-                <LinqMenu Details="Details" Filters="CurrentFilters" />
+                <LinqMenu Details="Details" Filters="CurrentFilters" Related="() => Tab.Related" />
             }
             <button class="btn ghost" @onclick="OnShowSql">@Icons.Code SQL</button>
             <button class="btn ghost" title="@GridText.Filter_PlanTitle" @onclick="OnShowPlan">@GridText.Filter_Plan</button>
@@ -178,173 +137,47 @@
     private IReadOnlyList<FilterCondition> CurrentFilters()
     {
         var edited = Tab.EditedFilters();
-        return Tab.WithLink(QueryBuilder.Validate(Details, edited).Count == 0 ? edited : Tab.AppliedFilters); // a linked tab's rows (WP-113)
+        return Tab.WithLink(QueryBuilder.Validate(Details, edited, Tab.Related).Count == 0 ? edited : Tab.AppliedFilters); // a linked tab's rows (WP-113)
     }
 
-    /// <summary>One filter row: grip to drag it, switch, column, operator, values, menu, remove, add.</summary>
-    private RenderFragment RowView(FilterRow r) => __builder =>
+    /// <summary>A row changed in the editor below: as its receiver the bar draws anew – the presets say "changed" (code review WP-80, 4).</summary>
+    private void RowsChanged()
     {
-        var presentation = Presentations.For(Details);
-        var column = Details.Columns.FirstOrDefault(c => c.Name == r.Column);
-        var category = column is null ? ColumnCategory.Unsupported : ColumnCategories.Of(column);
-        // Enum and converted bool columns of the C# model (WP-12): members to pick instead of typing.
-        var values = column is null ? null : presentation.ValuesOf(IndexOf(column));
-        var valueCount = FilterRules.ValueCount(r.Op);
-        <div @key="r" class="filter-row @(r.Error is null ? "" : "invalid") @(r.Enabled ? "" : "disabled")" data-drop="@(r.Group is null ? NoGroup : null)">
-            <span class="filter-grip" title="@GridText.Filter_DragTitle" @onpointerdown="e => DragAsync(r, e)" @onpointerdown:preventDefault="true">@Icons.Grip</span>
-            <input type="checkbox" class="row-toggle" checked="@r.Enabled" title="@GridText.Filter_Enabled"
-                   @onchange="e => { r.Enabled = e.Value is true; Shell.MarkDirty(); }" />
-            <ColumnPicker Details="Details" Value="@r.Column" OnChange="name => ChangeColumn(r, name)" AutoFocus="r == _newRow" />
-            @* Keyed by category: with other options the browser would show the first one while the kept operator
-               (e.g. "=" from DATE to VARCHAR2) did not change, so Blazor would not set the value again. *@
-            <select @key="(category, values is null)" class="field op" value="@r.Op" @onchange="e => { r.Op = Enum.Parse<FilterOperator>((string)e.Value!); Shell.MarkDirty(); }">
-                @* A column the table does not have (a preset's, WP-37) keeps showing its operator. *@
-                @foreach (var op in column is null ? [r.Op] : Operators(category, values, r.Op))
-                {
-                    <option value="@op">@OperatorLabels.Label(op)</option>
-                }
-            </select>
-            <div class="values">
-                @if (valueCount == 0)
-                {
-                    <div class="field value disabled">—</div>
-                }
-                else if (values is not null && r.Op is FilterOperator.Equals or FilterOperator.NotEquals or FilterOperator.In)
-                {
-                    <ValuePicker Values="values" Value="@r.Value" Multiple="r.Op == FilterOperator.In"
-                                 OnChange="v => { r.Value = v; r.Error = null; Shell.MarkDirty(); }" />
-                }
-                else if (valueCount == 2)
-                {
-                    <input class="field value" placeholder="@TextFormat.Format(GridText.Filter_From, Placeholder(column, category))" @bind="r.Value" @bind:event="oninput" @bind:after="Shell.MarkDirty" @onkeydown="OnKeyDown" />
-                    <input class="field value" placeholder="@TextFormat.Format(GridText.Filter_To, Placeholder(column, category))" @bind="r.Value2" @bind:event="oninput" @bind:after="Shell.MarkDirty" @onkeydown="OnKeyDown" />
-                }
-                else
-                {
-                    <input class="field value" placeholder="@(valueCount < 0 ? GridText.Filter_ListPlaceholder : Placeholder(column, category))" data-list="@(valueCount < 0)"
-                           title="@(valueCount < 0 ? GridText.Filter_ListPasteTitle : null)"
-                           @bind="r.Value" @bind:event="oninput" @bind:after="Shell.MarkDirty" @onkeydown="OnKeyDown" />
-                }
-            </div>
-            <MenuButton Class="icon-btn" Title="@GridText.Filter_RowMenu" Width="MenuWidth" EstimatedHeight="@(40 + 30 * Tab.FilterGroups.Count)" ShiftX="40" ShiftY="14">
-                <Label>@Icons.More</Label>
-                <ChildContent Context="menu">
-                    @for (var i = 0; i < Tab.FilterGroups.Count; i++)
-                    {
-                        var group = Tab.FilterGroups[i];
-                        if (group != r.Group)
-                        {
-                            <button class="menu-item" @onclick="() => { menu.Close(); Move(r, group); }">@TextFormat.Format(GridText.Filter_MoveToGroup, FilterGroupLabels.Label(group.Kind), i + 1)</button>
-                        }
-                    }
-                    <button class="menu-item" @onclick="() => { menu.Close(); MoveToNewGroup(r, FilterGroupKind.Any); }">@TextFormat.Format(GridText.Filter_MoveToNewGroup, FilterGroupLabels.Label(FilterGroupKind.Any))</button>
-                    <button class="menu-item" @onclick="() => { menu.Close(); MoveToNewGroup(r, FilterGroupKind.None); }">@TextFormat.Format(GridText.Filter_MoveToNewGroup, FilterGroupLabels.Label(FilterGroupKind.None))</button>
-                    @if (r.Group is not null)
-                    {
-                        <button class="menu-item" @onclick="() => { menu.Close(); Move(r, null); }">@GridText.Filter_MoveOutOfGroup</button>
-                    }
-                </ChildContent>
-            </MenuButton>
-            <button class="icon-btn" title="@GridText.Filter_Remove" @onclick="() => RemoveRow(r)">@Icons.Minus</button>
-            <button class="icon-btn" title="@GridText.Filter_AddTitle" @onclick="() => AddRow(r.Group)">@Icons.Plus</button>
-            @if (r.Error is not null)
-            {
-                <span class="filter-error">@r.Error</span>
-            }
-            else if (column is null)
-            {
-                @* From a filter preset of another version of the table (WP-37): kept, disabled, to show what it wanted. *@
-                <span class="filter-note">@GridText.Presets_ColumnMissing</span>
-            }
-        </div>
-    };
+    }
 
-    /// <summary>A new row at the end of a group, or of the rows without one.</summary>
-    private void AddRow(FilterRowGroup? group)
+    /// <summary>A new row beside the others, combined by AND.</summary>
+    private void AddRow()
     {
-        // Prefer the first text column: "contains" on a name is the most common quick filter. Enum columns (C# model)
-        // are no names; they get their member list with "=".
-        var column = Details.Columns.FirstOrDefault(c => ColumnCategories.Of(c) == ColumnCategory.Text && !Details.PrimaryKey.Contains(c.Name) && ValuesOf(c.Name) is null)
-                     ?? Details.Columns[0];
-        var row = new FilterRow { Column = column.Name };
-        row.Op = Operators(ColumnCategories.Of(column), ValuesOf(column.Name), null)[0];
-        Tab.AddFilterRow(row, group);
-        _newRow = row;
+        NewFilterRow.Add(Tab.Filter, Presentations.For(Details), null);
         Shell.MarkDirty();
     }
 
     /// <summary>A new group (WP-50) with a first row to fill in.</summary>
     private void AddGroup(FilterGroupKind kind)
     {
-        AddRow(Tab.AddFilterGroup(kind));
-    }
-
-    private void Move(FilterRow row, FilterRowGroup? group)
-    {
-        if (group is not null && !Tab.FilterGroups.Contains(group))
-        {
-            return; // ended meanwhile
-        }
-
-        Tab.MoveFilterRow(row, group);
+        NewFilterRow.Add(Tab.Filter, Presentations.For(Details), Tab.AddFilterGroup(kind));
         Shell.MarkDirty();
     }
 
-    private void MoveToNewGroup(FilterRow row, FilterGroupKind kind)
+    /// <summary>"+ Relationship ▾" (WP-80): a filter over the relationship chosen, first without conditions ("has any").</summary>
+    private RenderFragment AddRelationButton => @<RelationStepMenu Class="btn ghost" Title="@GridText.Relation_AddTitle" From="Details.Table.Ref" Root="Details.Table.Ref" OnPick="AddRelation">
+        <Label><span class="plus">+</span> @GridText.Relation_Add <span class="chev">@Icons.ChevronDown</span></Label>
+    </RelationStepMenu>;
+
+    private void AddRelation(RelationFilterStep step)
     {
-        if (Tab.FilterRows.Contains(row))
-        {
-            Move(row, Tab.AddFilterGroup(kind));
-        }
+        Tab.AddFilterRow(new FilterRow { Relation = new RelationRow([step]) });
+        Shell.MarkDirty();
     }
 
-    /// <summary>✕ of a group: its rows stay, combined with AND (decision of the user).</summary>
-    private async Task DissolveAsync(FilterRowGroup group)
+    /// <summary>✕ of a relation filter: it goes with its conditions, applied at once like the − of a row.</summary>
+    private async Task RemoveRelationAsync(FilterRow row)
     {
-        Tab.DissolveFilterGroup(group);
+        Tab.RemoveFilterRow(row);
         await OnApply.InvokeAsync();
     }
 
-    /// <summary>Drags a row by its grip onto a group or the rows without one (dom.js dragToDrop).</summary>
-    private async Task DragAsync(FilterRow row, PointerEventArgs e)
-    {
-        if (e.Button != 0)
-        {
-            return;
-        }
-
-        var drop = await Dom.InvokeAsync<string?>("dragToDrop", _bar, e.PointerId, ".filter-rows [data-drop]", "drop-over");
-        if (_disposed || drop is null || !Tab.FilterRows.Contains(row))
-        {
-            return;
-        }
-
-        var group = drop == NoGroup ? null : Tab.FilterGroups.FirstOrDefault(g => DropOf(g) == drop);
-        if ((drop == NoGroup || group is not null) && group != row.Group)
-        {
-            Move(row, group);
-            StateHasChanged();
-        }
-    }
-
-    /// <summary>"+ Group ▾" (WP-50): an OR or a NOT group with a first row to fill in.</summary>
-    private RenderFragment AddGroupButton => @<MenuButton Class="btn ghost" Title="@GridText.Filter_AddGroupTitle" Width="MenuWidth" EstimatedHeight="80" ShiftX="40" ShiftY="14">
-        <Label><span class="plus">+</span> @GridText.Filter_AddGroup <span class="chev">@Icons.ChevronDown</span></Label>
-        <ChildContent Context="menu">
-            <button class="menu-item" @onclick="() => { menu.Close(); AddGroup(FilterGroupKind.Any); }">@GridText.Filter_GroupAny</button>
-            <button class="menu-item" @onclick="() => { menu.Close(); AddGroup(FilterGroupKind.None); }">@GridText.Filter_GroupNone</button>
-        </ChildContent>
-    </MenuButton>;
-
-    private const string NoGroup = "none";
-
-    private static string DropOf(FilterRowGroup group) => "g" + group.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-    private const double MenuWidth = 280;
-
     private ElementReference _bar;
-
-    private bool _disposed;
 
     private DomModule? _dom;
 
@@ -353,7 +186,6 @@
 
     public async ValueTask DisposeAsync()
     {
-        _disposed = true;
         if (_dom is not null)
         {
             await _dom.DisposeAsync();
@@ -364,7 +196,9 @@
 
     private async Task ApplyPresetAsync(PresetChoice choice)
     {
-        var applied = FilterPresets.Apply(choice.Preset, Details, Tab.EditedFilters(), choice.Append);
+        var applied = FilterPresets.Apply(choice.Preset, Details, Tab.EditedFilters(), choice.Append,
+            Active.Schema is { } schema ? RelationLookup.Of(schema) : null, Tab.Related);
+        Tab.FitRelated = applied.Filters.Any(f => f.Relation is not null); // tables not loaded yet: fitted when they are, on applying
         Tab.SetFilterRows(applied.Filters);
         if (!choice.Append)
         {
@@ -379,12 +213,12 @@
                 choice.Preset.Name, string.Join(", ", applied.MissingColumns)));
         }
 
-        await OnApplyPreset.InvokeAsync(applied.Sorts);
-    }
+        if (applied.UnknownRelations.Count > 0)
+        {
+            Shell.Notify(TextFormat.Format(GridText.Relation_UnknownInPreset, choice.Preset.Name, string.Join(", ", applied.UnknownRelations)));
+        }
 
-    private async Task RemoveRow(FilterRow row)
-    {
-        Tab.RemoveFilterRow(row);
+        Tab.PresetSorts = applied.Sorts is { } sorts ? (sorts, Tab.Sorts) : null; // null keeps the grid's
         await OnApply.InvokeAsync();
     }
 
@@ -392,62 +226,8 @@
     {
         Tab.ClearFilterRows();
         Tab.Preset = null;
+        Tab.PresetSorts = null;
         await OnApply.InvokeAsync();
-    }
-
-    private void ChangeColumn(FilterRow row, string name)
-    {
-        var values = ValuesOf(row.Column);
-        row.Column = name;
-        row.Error = null;
-        var column = Details.Columns.FirstOrDefault(c => c.Name == row.Column);
-        var newValues = ValuesOf(name);
-        var allowed = column is null ? [] : Operators(ColumnCategories.Of(column), newValues, null);
-        if (!allowed.Contains(row.Op))
-        {
-            row.Op = allowed.FirstOrDefault();
-        }
-
-        // From or to a member list: a value typed for the other column would only be in the way.
-        if ((values is null) != (newValues is null) || !ReferenceEquals(values?.Property, newValues?.Property))
-        {
-            row.Value = "";
-            row.Value2 = "";
-        }
-
-        Shell.MarkDirty();
-    }
-
-    /// <summary>Operators of an enum or bool column: equality, "in" and the NULL checks (as far as the type allows them).</summary>
-    private static IReadOnlyList<FilterOperator> Operators(ColumnCategory category, ValueTable? values, FilterOperator? current) =>
-        FilterRules.Offered(category, members: values is not null, current);
-
-    private ValueTable? ValuesOf(string column)
-    {
-        var index = IndexOf(Details.Columns.FirstOrDefault(c => c.Name == column));
-        return index < 0 ? null : Presentations.For(Details).ValuesOf(index);
-    }
-
-    private int IndexOf(ColumnInfo? column)
-    {
-        for (var i = 0; column is not null && i < Details.Columns.Count; i++)
-        {
-            if (Details.Columns[i] == column)
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    private async Task OnKeyDown(KeyboardEventArgs e)
-    {
-        // The shortcut (Ctrl+Enter by default) bubbles to the bar in the detail pane, which applies it once.
-        if (e.Key == "Enter" && !(InDetail && Shortcuts.Is(ShortcutAction.ApplyFilters, e)))
-        {
-            await OnApply.InvokeAsync();
-        }
     }
 
     /// <summary>
@@ -471,14 +251,4 @@
             await OnApply.InvokeAsync();
         }
     }
-
-    private static string Placeholder(ColumnInfo? column, ColumnCategory category) => category switch
-    {
-        ColumnCategory.TimestampWithTimeZone when column is not null && OracleTypes.HasTimeZone(column.DataType) =>
-            GridText.Filter_DateOffsetPlaceholder, // the offset is optional (WP-85)
-        ColumnCategory.Number => GridText.Filter_NumberPlaceholder,
-        ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone => GridText.Filter_DatePlaceholder,
-        ColumnCategory.Raw => GridText.Filter_RawPlaceholder,
-        _ => GridText.Filter_TextPlaceholder,
-    };
 }

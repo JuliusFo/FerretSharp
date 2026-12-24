@@ -19,6 +19,13 @@ namespace FerretSharp.Core.Links;
 /// A row of a filter group (WP-50) is a <c>g</c> instead of an <c>f</c>, with the group's id and kind in front:
 /// <c>g=1,any,KBEZ,equals,NA</c>. Such a link is version 2, so an older FerretSharp refuses it instead of reading the
 /// group's rows as AND.
+/// <para>
+/// A relation filter (WP-80) is an <c>r</c>: its id, <c>has</c> or <c>hasNone</c>, then per step the direction, the owner (empty: the
+/// table's), the table, the number of column pairs and the pairs –
+/// <c>r=1,has,child,,ORDERS,1,ID,CUSTOMER_ID</c>. Its conditions follow as <c>h</c> (id, step from 1, then as in <c>f</c>) and <c>i</c>
+/// (id, step, then as in <c>g</c>). The step has room for conditions on the tables in between; today it is the last one. Such a
+/// link is version 3: an older FerretSharp would leave the filter out and show every row.
+/// </para>
 /// </summary>
 /// <param name="Connection">The sender's name of the connection; the receiver looks it up (<see cref="LinkConnectionMatch"/>).</param>
 /// <param name="Address">The sender's address of the connection; null if the link has none.</param>
@@ -30,7 +37,10 @@ public sealed record TableLink(
     public const string Scheme = "ferretsharp";
 
     /// <summary>The newest format this FerretSharp writes and reads; a link of a higher version comes from a newer one.</summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
+
+    /// <summary>The version of a link with filter groups but no relation filter: what FerretSharp before WP-80 reads.</summary>
+    private const int VersionWithoutRelations = 2;
 
     /// <summary>The version of a link without filter groups: what FerretSharp before WP-50 reads.</summary>
     private const int VersionWithoutGroups = 1;
@@ -65,8 +75,13 @@ public sealed record TableLink(
     /// and "Synonyms" (WP-68) and "Grants" (WP-71), unknown to versions before them.
     /// </summary>
     public static TableLink For(ConnectionProfile profile, TableRef table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts, TabMode mode) =>
-        new(profile.Name, profile.Address, table.Owner, table.Name, FilterGroups.Normalize(FilterGroups.Active(filters).Where(f => f.Column.Length > 0).ToList()), sorts,
+        new(profile.Name, profile.Address, table.Owner, table.Name, FilterGroups.Normalize(FilterGroups.Active(filters).Where(f => f.Column.Length > 0 || f.Relation is not null).Select(OnlyActive).ToList()), sorts,
             mode is TabMode.Data or TabMode.Usage or TabMode.Relations or TabMode.Synonyms or TabMode.Grants ? null : mode);
+
+    /// <summary>A relation filter takes only those of its conditions along that filter, like the link its rows.</summary>
+    private static FilterCondition OnlyActive(FilterCondition filter) => filter.Relation is { } relation
+        ? filter with { Relation = relation with { Conditions = FilterGroups.Normalize([.. relation.ActiveConditions.Where(c => c.Column.Length > 0)]) } }
+        : filter;
 
     /// <summary>
     /// The link to <paramref name="rows"/> of <paramref name="table"/>: a filter on the primary key – equality for one row,
@@ -104,7 +119,9 @@ public sealed record TableLink(
 
     public string ToUri()
     {
-        var version = Filters.Any(f => f.Group is not null) ? CurrentVersion : VersionWithoutGroups;
+        var version = Filters.Any(f => f.Relation is not null) ? CurrentVersion
+            : Filters.Any(f => f.Group is not null) ? VersionWithoutRelations
+            : VersionWithoutGroups;
         var parts = new StringBuilder();
         var count = AddParts(parts);
 
@@ -135,15 +152,22 @@ public sealed record TableLink(
 
         Add("s", [Owner]);
         Add("t", [Table]);
+        var relations = 0;
         foreach (var filter in Filters)
         {
-            if (filter.Group is { } group)
+            if (filter.Relation is { } relation)
             {
-                Add("g", [group.Id.ToString(CultureInfo.InvariantCulture), Name(group.Kind), filter.Column, Name(filter.Op), .. filter.Values]);
+                var id = Number(++relations);
+                var end = Number(relation.Steps.Count);
+                Add("r", [id, Name(relation.Match), .. relation.Steps.SelectMany(StepParts)]);
+                foreach (var condition in relation.Conditions)
+                {
+                    Add(condition.Group is null ? "h" : "i", [id, end, .. RowParts(condition)]);
+                }
             }
             else
             {
-                Add("f", [filter.Column, Name(filter.Op), .. filter.Values]);
+                Add(filter.Group is null ? "f" : "g", RowParts(filter));
             }
         }
 
@@ -159,6 +183,20 @@ public sealed record TableLink(
 
         return count;
     }
+
+    /// <summary>A filter row: column, operator and values, a group's id and kind in front.</summary>
+    private static IEnumerable<string> RowParts(FilterCondition filter) => filter.Group is { } group
+        ? [Number(group.Id), Name(group.Kind), filter.Column, Name(filter.Op), .. filter.Values]
+        : [filter.Column, Name(filter.Op), .. filter.Values];
+
+    private static IEnumerable<string> StepParts(RelationFilterStep step) =>
+        [step.ToChild ? ToChild : ToParent, step.Owner ?? "", step.Table, Number(step.FromColumns.Count), .. step.FromColumns.Zip(step.ToColumns).SelectMany(p => (string[])[p.First, p.Second])];
+
+    private const string ToChild = "child";
+
+    private const string ToParent = "parent";
+
+    private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Reads a link from outside – a start argument, the pipe of a running instance –, checking everything that can be
@@ -270,64 +308,145 @@ public sealed record TableLink(
         || int.TryParse(Unescape(parameters[counted].Raw), NumberStyles.None, CultureInfo.InvariantCulture, out var following)
            && following == parameters.Count - counted - 1 && parameters[^1] is ("e", "1");
 
-    /// <summary>The filter rows (<c>f</c>) and rows of groups (<c>g</c>, WP-50) as the filter bar would take them.</summary>
+    /// <summary>
+    /// The filter rows (<c>f</c>), rows of groups (<c>g</c>, WP-50) and relation filters (<c>r</c> with <c>h</c> and <c>i</c>, WP-80) as
+    /// the filter bar would take them. The limits count the conditions of relation filters like rows.
+    /// </summary>
     private static (List<FilterCondition> Filters, string? Error) ReadFilters(List<(string Key, string Raw)> parameters)
     {
         var filters = new List<FilterCondition>();
         var groups = new Dictionary<int, FilterGroup>();
-        var values = 0;
-        foreach (var (key, raw) in parameters.Where(p => p.Key is "f" or "g"))
+        var relations = new Dictionary<int, (int At, List<FilterCondition> Conditions, Dictionary<int, FilterGroup> Groups)>();
+        var (rows, values) = (0, 0);
+        foreach (var (key, raw) in parameters.Where(p => p.Key is "f" or "g" or "r" or "h" or "i"))
         {
-            if (filters.Count == MaxFilters)
+            if (rows++ == MaxFilters)
             {
                 return (filters, TextFormat.Format(QueryText.LinkTooManyFilters, MaxFilters));
             }
 
             var parts = raw.Split(',').Select(Unescape).ToArray();
-            FilterGroup? group = null;
-            if (key == "g")
+            var (rowsOf, groupsOf) = (filters, groups);
+            if (key is "r" or "h" or "i")
             {
-                // The group's id and kind, then the row as in "f"; the first row of a group decides its kind.
-                // Ids are numbered from 1 (FilterGroups.Normalize): at most one group per row.
-                if (parts.Length < 2 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id is < 1 or > MaxFilters
-                    || !TryEnum<FilterGroupKind>(parts[1], out var kind))
+                if (parts.Length < 2 || !TryNumber(parts[0], MaxFilters, out var id))
                 {
-                    return (filters, TextFormat.Format(QueryText.LinkFilterInvalid, parts.ElementAtOrDefault(2) ?? parts[0]));
+                    return (filters, QueryText.LinkRelationInvalid);
                 }
 
-                if (!groups.TryGetValue(id, out group))
+                if (key == "r")
                 {
-                    groups[id] = group = new FilterGroup(id, kind);
+                    if (relations.ContainsKey(id) || !TryEnum<RelationMatch>(parts[1], out var match) || ReadSteps(parts[2..]) is not { } steps)
+                    {
+                        return (filters, QueryText.LinkRelationInvalid);
+                    }
+
+                    var conditions = new List<FilterCondition>();
+                    relations[id] = (filters.Count, conditions, []);
+                    filters.Add(FilterCondition.Over(new RelationFilter(match, steps, conditions)));
+                    continue;
                 }
 
-                parts = parts[2..];
+                if (!relations.TryGetValue(id, out var relation) || !TryNumber(parts[1], RelationFilter.MaxSteps, out var step))
+                {
+                    return (filters, QueryText.LinkRelationInvalid);
+                }
+
+                if (step != filters[relation.At].Relation!.Steps.Count)
+                {
+                    return (filters, QueryText.LinkRelationNewer); // a condition on a table in between: dropped, it would show other rows
+                }
+
+                (rowsOf, groupsOf, parts) = (relation.Conditions, relation.Groups, parts[2..]);
             }
 
-            if (parts.Length < 2 || OracleIdentifier.Problem(parts[0]) is not null || parts[0].Length == 0
-                || !TryEnum<FilterOperator>(parts[1], out var op))
+            var (row, error) = ReadRow(parts, inGroup: key is "g" or "i", groupsOf);
+            if (row is null)
             {
-                return (filters, TextFormat.Format(QueryText.LinkFilterInvalid, parts[0]));
+                return (filters, error);
             }
 
-            var filterValues = parts[2..];
-            var expected = FilterRules.ValueCount(op);
-            if (expected >= 0 && filterValues.Length != expected || expected < 0 && filterValues.Length == 0
-                || op == FilterOperator.In && filterValues.Any(v => v.Contains(FilterCondition.ListSeparator, StringComparison.Ordinal)))
-            {
-                return (filters, TextFormat.Format(QueryText.LinkFilterInvalid, parts[0]));
-            }
-
-            values += filterValues.Length;
+            values += row.Values.Count;
             if (values > MaxValues)
             {
                 return (filters, TextFormat.Format(QueryText.LinkTooManyValues, MaxValues));
             }
 
-            filters.Add(new FilterCondition(parts[0], op, filterValues) { Group = group });
+            rowsOf.Add(row);
         }
 
         return (filters, null);
     }
+
+    /// <summary>One filter row; with <paramref name="inGroup"/> the group's id and kind come first.</summary>
+    private static (FilterCondition? Row, string? Error) ReadRow(string[] parts, bool inGroup, Dictionary<int, FilterGroup> groups)
+    {
+        FilterGroup? group = null;
+        if (inGroup)
+        {
+            // The first row of a group decides its kind. Ids are numbered from 1 (FilterGroups.Normalize): at most one group per row.
+            if (parts.Length < 2 || !TryNumber(parts[0], MaxFilters, out var id) || !TryEnum<FilterGroupKind>(parts[1], out var kind))
+            {
+                return (null, TextFormat.Format(QueryText.LinkFilterInvalid, parts.ElementAtOrDefault(2) ?? parts.ElementAtOrDefault(0)));
+            }
+
+            if (!groups.TryGetValue(id, out group))
+            {
+                groups[id] = group = new FilterGroup(id, kind);
+            }
+
+            parts = parts[2..];
+        }
+
+        if (parts.Length < 2 || OracleIdentifier.Problem(parts[0]) is not null || parts[0].Length == 0
+            || !TryEnum<FilterOperator>(parts[1], out var op))
+        {
+            return (null, TextFormat.Format(QueryText.LinkFilterInvalid, parts.ElementAtOrDefault(0)));
+        }
+
+        var values = parts[2..];
+        var expected = FilterRules.ValueCount(op);
+        return expected >= 0 && values.Length != expected || expected < 0 && values.Length == 0
+               || op == FilterOperator.In && values.Any(v => v.Contains(FilterCondition.ListSeparator, StringComparison.Ordinal))
+            ? (null, TextFormat.Format(QueryText.LinkFilterInvalid, parts[0]))
+            : (new FilterCondition(parts[0], op, values) { Group = group }, null);
+    }
+
+    /// <summary>The path of a relation filter; null if it is not one. Whether the schema knows it is checked on opening (<see cref="FilterPresets.Fit"/>).</summary>
+    private static List<RelationFilterStep>? ReadSteps(string[] parts)
+    {
+        var steps = new List<RelationFilterStep>();
+        for (var at = 0; at < parts.Length;)
+        {
+            if (steps.Count == RelationFilter.MaxSteps || parts.Length - at < 4 || parts[at] is not (ToChild or ToParent)
+                || !TryNumber(parts[at + 3], MaxKeyColumns, out var pairs) || parts.Length - at - 4 < 2 * pairs)
+            {
+                return null;
+            }
+
+            var (owner, table) = (parts[at + 1], parts[at + 2]);
+            var columns = parts[(at + 4)..(at + 4 + 2 * pairs)];
+            // The confirmation shows the tables: no name that reads as another one (A31).
+            if (table.Length == 0 || columns.Any(c => c.Length == 0)
+                || columns.Append(owner).Append(table).Any(n => n.Length > 0 && OracleIdentifier.Problem(n) is not null || !VisibleText.IsClean(n)))
+            {
+                return null;
+            }
+
+            steps.Add(new RelationFilterStep(owner.Length == 0 ? null : owner, table, parts[at] == ToChild,
+                [.. columns.Where((_, i) => i % 2 == 0)], [.. columns.Where((_, i) => i % 2 == 1)]));
+            at += 4 + 2 * pairs;
+        }
+
+        return steps.Count == 0 ? null : steps;
+    }
+
+    /// <summary>An Oracle key has at most this many columns.</summary>
+    private const int MaxKeyColumns = 32;
+
+    /// <summary>A number from 1 to <paramref name="max"/>.</summary>
+    private static bool TryNumber(string text, int max, out int value) =>
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value >= 1 && value <= max;
 
     /// <summary>The sort order (<c>o</c>): column and direction, each column once.</summary>
     private static (List<SortSpec> Sorts, string? Error) ReadSorts(List<(string Key, string Raw)> parameters)

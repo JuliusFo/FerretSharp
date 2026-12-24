@@ -17,27 +17,27 @@ public class QueryCodeTests
     private static TableDetails Table(string name, string[] key, params ColumnInfo[] columns) =>
         new(new TableSummary(Owner, name, TableKind.Table), columns, key, [], false);
 
-    private static readonly TableDetails Auftrag = Table("AUFTRAG", ["ID"],
+    internal static readonly TableDetails Auftrag = Table("AUFTRAG", ["ID"],
         Col("ID", nullable: false), Col("NR", nullable: false), Col("DATUM", "DATE"), Col("KUNDE_ID", nullable: false), Col("BEARBEITER_ID"),
         Col("GEAENDERT", "TIMESTAMP(6) WITH TIME ZONE"), Col("INTERN"));
-    private static readonly TableDetails Kunde = Table("KUNDE", ["ID"], Col("ID", nullable: false), Col("NAME", "VARCHAR2", nullable: false), Col("UMSATZ"));
-    private static readonly TableDetails Mitarbeiter = Table("MITARBEITER", ["ID"], Col("ID", nullable: false), Col("NR", nullable: false), Col("NAME", "VARCHAR2"));
-    private static readonly TableDetails Position = Table("POSITION", ["AUFTRAG_ID", "POS_NR"],
+    internal static readonly TableDetails Kunde = Table("KUNDE", ["ID"], Col("ID", nullable: false), Col("NAME", "VARCHAR2", nullable: false), Col("UMSATZ"));
+    internal static readonly TableDetails Mitarbeiter = Table("MITARBEITER", ["ID"], Col("ID", nullable: false), Col("NR", nullable: false), Col("NAME", "VARCHAR2"));
+    internal static readonly TableDetails Position = Table("POSITION", ["AUFTRAG_ID", "POS_NR"],
         Col("AUFTRAG_ID", nullable: false), Col("POS_NR", nullable: false), Col("MENGE"), Col("ARTIKEL_ID"));
-    private static readonly TableDetails Artikel = Table("ARTIKEL", ["ID"], Col("ID", nullable: false), Col("NAME", "VARCHAR2", nullable: false));
-    private static readonly TableDetails Notiz = Table("NOTIZ", ["ID"], Col("ID", nullable: false), Col("AUFTRAG_ID"));
+    internal static readonly TableDetails Artikel = Table("ARTIKEL", ["ID"], Col("ID", nullable: false), Col("NAME", "VARCHAR2", nullable: false));
+    internal static readonly TableDetails Notiz = Table("NOTIZ", ["ID"], Col("ID", nullable: false), Col("AUFTRAG_ID"));
 
-    private static readonly Dictionary<TableRef, TableDetails> Tables =
+    internal static readonly Dictionary<TableRef, TableDetails> Tables =
         new[] { Auftrag, Kunde, Mitarbeiter, Position, Artikel, Notiz }.ToDictionary(t => t.Table.Ref);
 
     private static ForeignKeyInfo Fk(string name, TableDetails from, string column, TableDetails to) =>
         new(name, from.Table.Ref, [column], to.Table.Ref, ["ID"], FkSource.Declared) { Enforced = true };
 
-    private static readonly ForeignKeyInfo AuftragKunde = Fk("FK_AUFTRAG_KUNDE", Auftrag, "KUNDE_ID", Kunde);
-    private static readonly ForeignKeyInfo AuftragBearbeiter = Fk("FK_AUFTRAG_BEARBEITER", Auftrag, "BEARBEITER_ID", Mitarbeiter);
-    private static readonly ForeignKeyInfo PositionAuftrag = Fk("FK_POSITION_AUFTRAG", Position, "AUFTRAG_ID", Auftrag);
-    private static readonly ForeignKeyInfo PositionArtikel = Fk("FK_POSITION_ARTIKEL", Position, "ARTIKEL_ID", Artikel);
-    private static readonly ForeignKeyInfo NotizAuftrag = Fk("FK_NOTIZ_AUFTRAG", Notiz, "AUFTRAG_ID", Auftrag);
+    internal static readonly ForeignKeyInfo AuftragKunde = Fk("FK_AUFTRAG_KUNDE", Auftrag, "KUNDE_ID", Kunde);
+    internal static readonly ForeignKeyInfo AuftragBearbeiter = Fk("FK_AUFTRAG_BEARBEITER", Auftrag, "BEARBEITER_ID", Mitarbeiter);
+    internal static readonly ForeignKeyInfo PositionAuftrag = Fk("FK_POSITION_AUFTRAG", Position, "AUFTRAG_ID", Auftrag);
+    internal static readonly ForeignKeyInfo PositionArtikel = Fk("FK_POSITION_ARTIKEL", Position, "ARTIKEL_ID", Artikel);
+    internal static readonly ForeignKeyInfo NotizAuftrag = Fk("FK_NOTIZ_AUFTRAG", Notiz, "AUFTRAG_ID", Auftrag);
 
     private static readonly RelationGraph Graph = new([AuftragKunde, AuftragBearbeiter, PositionAuftrag, PositionArtikel, NotizAuftrag]);
 
@@ -49,7 +49,7 @@ public class QueryCodeTests
 
     /// <summary>The model: every table but NOTIZ has an entity; POSITION → ARTIKEL has no inverse navigation.</summary>
     /// <param name="change">Changes the entities first (WP-98: navigations taken away, a second entity on a table).</param>
-    private static async Task<ClrModelMapping> MappingAsync(Func<EntityExport[], EntityExport[]>? change = null, string contextType = "Shop.Data.ShopContext")
+    internal static async Task<ClrModelMapping> MappingAsync(Func<EntityExport[], EntityExport[]>? change = null, string contextType = "Shop.Data.ShopContext")
     {
         var reader = Substitute.For<ISchemaReader>();
         reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<TableSummary>)[.. Tables.Values.Select(t => t.Table)]);

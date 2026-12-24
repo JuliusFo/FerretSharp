@@ -1,0 +1,276 @@
+@* A relation filter in the filter bar (WP-80): "has" or "has no", the path table by table, and the conditions on its last table
+   with the rows and groups of the filter bar. *@
+@using FerretSharp.Core.Connections
+@using FerretSharp.Core.Query
+@using FerretSharp.Core.Schema
+@inherits FerretComponent
+@implements IDisposable
+@inject ILogger<RelationFilterBox> Logger
+
+<div class="filter-group relation-filter @(Row.Enabled ? "" : "disabled") @(Row.Error is null ? "" : "invalid")">
+    <div class="filter-group-head">
+        <span></span>
+        <input type="checkbox" class="row-toggle" checked="@Row.Enabled" title="@GridText.Filter_Enabled"
+               @onchange="e => { Row.Enabled = e.Value is true; return Changed(); }" />
+        <div class="filter-group-title">
+            <select class="field group-kind" value="@Relation.Match" title="@GridText.Relation_MatchTitle"
+                    @onchange="e => { Relation.Match = Enum.Parse<RelationMatch>((string)e.Value!); return Changed(); }">
+                <option value="@RelationMatch.Has">@QueryText.RelationMatchHas</option>
+                <option value="@RelationMatch.HasNone">@QueryText.RelationMatchHasNone</option>
+            </select>
+            <span class="relation-path">
+                @for (var i = 0; i < Relation.Steps.Count; i++)
+                {
+                    var step = Relation.Steps[i];
+                    @if (i > 0)
+                    {
+                        <span class="muted" aria-hidden="true">›</span>
+                    }
+                    <span class="mono" title="@TitleOf(i)">@FkTargets.Label(Active, step.TableFor(Root))</span>
+                }
+                @if (Relation.Steps.Count > 1)
+                {
+                    <button class="icon-btn" title="@GridText.Relation_RemoveStep" @onclick="RemoveStep">@Icons.Minus</button>
+                }
+                @if (Relation.CanAddStep)
+                {
+                    <RelationStepMenu Class="btn ghost small" Title="@GridText.Relation_AddStepTitle" From="End" Root="Root" OnPick="AddStepAsync">
+                        <Label><span class="plus">+</span> @GridText.Relation_AddStep <span class="chev">@Icons.ChevronDown</span></Label>
+                    </RelationStepMenu>
+                }
+            </span>
+            @if (Relation.Filter.Rows.Count == 0)
+            {
+                <span class="muted">@(Relation.Match == RelationMatch.HasNone ? GridText.Relation_NoneAtAll : GridText.Relation_Any)</span>
+            }
+            <span class="spacer"></span>
+            @if (_end is not null)
+            {
+                <button class="btn ghost small" title="@TextFormat.Format(GridText.Relation_AddRowTitle, EndName)" @onclick="AddRow"><span class="plus">+</span> @GridText.Filter_GroupAddRow</button>
+                <AddFilterGroupButton Class="btn ghost small" OnAdd="AddGroup" />
+            }
+            <button class="icon-btn" title="@GridText.Relation_Remove" @onclick="OnRemove">@Icons.Close</button>
+        </div>
+    </div>
+    @if (Row.Error is not null)
+    {
+        <div class="relation-note filter-error">@Row.Error</div>
+    }
+    @if (_failure is { } failure)
+    {
+        <div class="relation-note filter-error">@RelatedTableLoader.Text(Active, failure)</div>
+    }
+    @foreach (var (table, columns) in _unindexed)
+    {
+        <div class="relation-note filter-note">@Icons.Warning @TextFormat.Format(GridText.Relation_NoIndex, FkTargets.Label(Active, table), columns)</div>
+    }
+    @if (_end is not null && (Relation.Filter.Rows.Count > 0 || Relation.Filter.Groups.Count > 0))
+    {
+        <div class="relation-rows">
+            <FilterRowsEditor Rows="Relation.Filter" Details="_end" OnApply="OnApply" OnChanged="OnChanged" InDetail="InDetail" />
+        </div>
+    }
+</div>
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [CascadingParameter]
+    public ActiveConnection Active { get; set; } = null!;
+
+    [CascadingParameter]
+    public PresentationService Presentations { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public TableTab Tab { get; set; } = null!;
+
+    /// <summary>The row of the filter bar, with a <see cref="FilterRow.Relation"/>.</summary>
+    [Parameter, EditorRequired]
+    public FilterRow Row { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnApply { get; set; }
+
+    /// <summary>The filter changed, without being applied: the filter bar draws anew.</summary>
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    [Parameter]
+    public EventCallback OnRemove { get; set; }
+
+    [Parameter]
+    public bool InDetail { get; set; }
+
+    private RelationRow Relation => Row.Relation!;
+
+    private TableRef Root => Tab.Table.Ref;
+
+    private TableRef End => Relation.Steps[^1].TableFor(Root);
+
+    private string EndName => FkTargets.Label(Active, End);
+
+    /// <summary>The structure of the last table; null until it is loaded, there are no columns to choose from then.</summary>
+    private TableDetails? _end;
+
+    /// <summary>The table of the path that could not be read; null once all are there – also when "Apply" or F5 read it (code review WP-80, 6).</summary>
+    private (TableRef Table, DatabaseException? Error)? _failure;
+
+    /// <summary>Steps to children whose foreign key no index starts with: each row of the grid may read the whole child table.</summary>
+    private IReadOnlyList<(TableRef Table, string Columns)> _unindexed = [];
+
+    /// <summary>The path the box last read for: it asks once per path and F5, and a load that is no longer the newest sets nothing.</summary>
+    private IReadOnlyList<RelationFilterStep>? _readFor;
+
+    /// <summary><see cref="TableTab.RelatedAsked"/> as the box last read.</summary>
+    private int _asked;
+
+    protected override Task OnParametersSetAsync() => ReadAsync();
+
+    private async Task ReadAsync()
+    {
+        var steps = Relation.Steps;
+        if (!ReferenceEquals(steps, _readFor))
+        {
+            (_failure, _unindexed) = (null, []);
+        }
+
+        var anew = !ReferenceEquals(steps, _readFor) || _asked != Tab.RelatedAsked;
+        (_readFor, _asked) = (steps, Tab.RelatedAsked);
+
+        var missing = Relation.ToFilter().TablesFor(Root).Distinct().Where(t => Tab.Related.DetailsOf(t) is null).ToList();
+        if (missing.Count > 0 && anew)
+        {
+            _end = null;
+            var read = await Shell.RunDbAsync(Logger, Active, () => RelatedTableLoader.ReadAsync(Active, missing, CancellationToken.None));
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (read.Value is { } tables)
+            {
+                RelatedTableLoader.Use(Tab, tables); // also for a path left meanwhile: the tab may ask for them again
+                RelatedTableLoader.Log(Logger, Tab, tables);
+            }
+
+            if (!ReferenceEquals(steps, _readFor))
+            {
+                return;
+            }
+
+            _failure = read.Value?.Failures.Select(f => ((TableRef, DatabaseException?)?)f).FirstOrDefault() ?? (read.Error is { } error ? (missing[0], error) : null);
+            StateHasChanged();
+        }
+        else if (missing.Count == 0)
+        {
+            _failure = null;
+        }
+
+        _end = Tab.Related.DetailsOf(End);
+        await ReadIndexesAsync(steps);
+    }
+
+    private bool _readingIndexes;
+
+    /// <summary>
+    /// The hint on a missing index (decision of the user: a hint, never a lock), from the indexes as of this reading of the schema
+    /// (<see cref="TableTab.RelatedIndexes"/>). It is left out where they cannot be read.
+    /// </summary>
+    private async Task ReadIndexesAsync(IReadOnlyList<RelationFilterStep> steps)
+    {
+        if (_readingIndexes || Active.Schema is not { } schema)
+        {
+            return; // the reading under way asks for the path as it is then
+        }
+
+        var children = steps.Where(s => s.ToChild).Select(s => (Step: s, Table: s.TableFor(Root)))
+            .Where(s => Tab.Related.DetailsOf(s.Table)?.Table.Kind == TableKind.Table).ToList();
+        if (children.Select(c => c.Table).Distinct().Where(t => !Held(t)).ToList() is { Count: > 0 } unread)
+        {
+            _readingIndexes = true;
+            try
+            {
+                foreach (var table in unread)
+                {
+                    var loadedAt = schema.LoadedAt;
+                    var read = await Shell.RunDbAsync(Logger, Active, () => schema.GetIndexesAsync(table, CancellationToken.None));
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    Tab.RelatedIndexes[table] = (loadedAt, read.Value);
+                }
+            }
+            finally
+            {
+                _readingIndexes = false;
+            }
+
+            if (!ReferenceEquals(steps, Relation.Steps))
+            {
+                await ReadIndexesAsync(Relation.Steps);
+                return;
+            }
+
+            StateHasChanged();
+        }
+
+        _unindexed = [.. children.Where(c => Tab.RelatedIndexes.GetValueOrDefault(c.Table).Indexes is { } indexes && !c.Step.ToColumns.Any(k => IndexAdvice.HasIndexFor(k, indexes)))
+            .Select(c => (c.Table, string.Join(", ", c.Step.ToColumns)))];
+
+        bool Held(TableRef table) => Tab.RelatedIndexes.TryGetValue(table, out var held) && held.Schema == schema.LoadedAt;
+    }
+
+    /// <summary>Saved with the tab, and the filter bar draws anew (its presets say "changed").</summary>
+    private Task Changed()
+    {
+        Shell.MarkDirty();
+        return OnChanged.InvokeAsync();
+    }
+
+    private async Task AddStepAsync(RelationFilterStep step)
+    {
+        Relation.AddStep(step);
+        Row.Error = null;
+        await Changed();
+        await ReadAsync();
+    }
+
+    private async Task RemoveStep()
+    {
+        Relation.RemoveLastStep();
+        Row.Error = null;
+        await Changed();
+        await ReadAsync();
+    }
+
+    private Task AddRow() => Add(null);
+
+    private Task AddGroup(FilterGroupKind kind) => Add(Relation.Filter.AddGroup(kind));
+
+    private Task Add(FilterRowGroup? group)
+    {
+        if (_end is not { } end)
+        {
+            return Task.CompletedTask;
+        }
+
+        NewFilterRow.Add(Relation.Filter, Presentations.For(end), group);
+        return Changed();
+    }
+
+    /// <summary>"AUFTRAG.KUNDE_ID = KUNDEN.ID": how a step joins, as the tooltip of its table.</summary>
+    private string TitleOf(int index)
+    {
+        var step = Relation.Steps[index];
+        var from = index == 0 ? Root : Relation.Steps[index - 1].TableFor(Root);
+        return string.Join(Environment.NewLine, step.FromColumns.Zip(step.ToColumns)
+            .Select(p => $"{step.Table}.{p.Second} = {from.Name}.{p.First}"));
+    }
+
+    private bool _disposed;
+
+    public void Dispose() => _disposed = true;
+}

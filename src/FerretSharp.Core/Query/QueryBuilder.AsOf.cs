@@ -5,7 +5,7 @@ using FerretSharp.Core.Schema;
 namespace FerretSharp.Core.Query;
 
 // Reading a table as it was at an SCN (WP-78, ADR 0048): the time travel tab and restoring rows read through the same
-// statements as the grid, with the table named AS OF SCN. Only the table of the statement: filters name no other table.
+// statements as the grid, with the table named AS OF SCN – and with it every table a relation filter reads (WP-80).
 public static partial class QueryBuilder
 {
     /// <summary>The bind of the SCN a statement reads its table at.</summary>
@@ -54,6 +54,9 @@ public static partial class QueryBuilder
 
         return alias is null ? name + at : $"{name}{at} {alias}";
     }
+
+    /// <summary>The bind of <see cref="From"/> again, behind the name of another table of the same statement; empty for now.</summary>
+    private static string AsOfBound(long? asOf) => asOf is null ? "" : " AS OF SCN :" + AsOfBind;
 
     /// <summary>The SCN as text for a statement shown to the user (the filter as SQL, WP-78): a number, never a value of a row.</summary>
     private static string AsOfText(long? asOf) => asOf is { } scn ? " AS OF SCN " + scn.ToString(CultureInfo.InvariantCulture) : "";

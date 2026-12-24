@@ -1,0 +1,24 @@
+@* "+ Group ▾" (WP-50): an OR or a NOT group with a first row to fill in. *@
+@using FerretSharp.Core.Query
+
+<MenuButton Class="@Class" Title="@GridText.Filter_AddGroupTitle" Width="280" EstimatedHeight="80" ShiftX="40" ShiftY="14">
+    <Label><span class="plus">+</span> @GridText.Filter_AddGroup <span class="chev">@Icons.ChevronDown</span></Label>
+    <ChildContent Context="menu">
+        <button class="menu-item" @onclick="() => AddAsync(menu, FilterGroupKind.Any)">@GridText.Filter_GroupAny</button>
+        <button class="menu-item" @onclick="() => AddAsync(menu, FilterGroupKind.None)">@GridText.Filter_GroupNone</button>
+    </ChildContent>
+</MenuButton>
+
+@code {
+    [Parameter]
+    public string Class { get; set; } = "btn ghost";
+
+    [Parameter, EditorRequired]
+    public EventCallback<FilterGroupKind> OnAdd { get; set; }
+
+    private Task AddAsync(MenuButton menu, FilterGroupKind kind)
+    {
+        menu.Close();
+        return OnAdd.InvokeAsync(kind);
+    }
+}

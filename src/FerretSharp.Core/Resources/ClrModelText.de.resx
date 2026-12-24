@@ -423,4 +423,16 @@
   <data name="StepWaitForSchemaCheck" xml:space="preserve">
     <value>Warte, bis das Schema neu gelesen ist</value>
   </data>
+  <data name="RelationNoNavigation" xml:space="preserve">
+    <value>das C#-Modell hat keine Navigation von {0} zu {1}</value>
+  </data>
+  <data name="RelationMayLoseRows" xml:space="preserve">
+    <value>{0} ist im C#-Modell Pflicht, aber kein aktiver, geprüfter Constraint garantiert es: EF ließe Zeilen ohne {0} weg, die das Grid zeigt</value>
+  </data>
+  <data name="RelationNotTranslated" xml:space="preserve">
+    <value>die Struktur oder das C#-Modell seiner Tabellen ist nicht geladen</value>
+  </data>
+  <data name="RelationDerivedEntity" xml:space="preserve">
+    <value>{0} ist im C#-Modell ein abgeleiteter Typ: EF läse nur dessen Zeilen von {1}, das Grid liest alle</value>
+  </data>
 </root>

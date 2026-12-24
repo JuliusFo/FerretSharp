@@ -25,6 +25,31 @@ public static class CSharpCode
 {
     private static readonly CultureInfo German = ValueCulture.German;
 
+    /// <summary>The lambda parameter of an entity: its first letter in lower case, a digit added if it is taken.</summary>
+    internal static string LambdaName(string entity, IReadOnlyCollection<string> taken)
+    {
+        var name = LocalName(entity.Length > 0 ? entity[..1] : "x");
+        var unique = name;
+        for (var n = 2; taken.Contains(unique); n++)
+        {
+            unique = name + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return unique;
+    }
+
+    /// <summary>The last word of an entity name (<c>Position</c> of <c>AuftragPosition</c>): its lambda reads like the navigation's would.</summary>
+    internal static string LastWord(string entity)
+    {
+        var start = Math.Max(entity.Length - 1, 0);
+        while (start > 0 && !char.IsUpper(entity[start]))
+        {
+            start--;
+        }
+
+        return entity[start..];
+    }
+
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
         "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const", "continue",

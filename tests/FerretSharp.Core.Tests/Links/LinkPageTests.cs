@@ -116,6 +116,8 @@ public sealed class LinkPageTests
             FilterCondition.Of("STATUS", FilterOperator.In, "OFFEN", "NEU"),
             FilterCondition.Of("ERSTELLT", FilterOperator.Between, "1.10.2026", "31.10.2026"),
             FilterCondition.Of("ERLEDIGT", FilterOperator.IsNull),
+            FilterCondition.Over(new(RelationMatch.Has, [new("LAGER", "Pos ä", true, ["ID"], ["AUFTRAG_ID"])], // WP-80: r, h and i
+                [FilterCondition.Of("MENGE", FilterOperator.Gt, "5"), FilterCondition.Of("ART", FilterOperator.IsNull) with { Group = new(1, FilterGroupKind.Any) }])),
         ], [new SortSpec("ERSTELLT", true)], TabMode.Constraints);
         var sid = TableLink.For(profile with { Address = new HostPortAddress("db01", 1521, null, "ERP") }, new("ERP", "AUFTRAG"), [], [], TabMode.Data);
 

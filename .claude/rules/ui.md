@@ -19,7 +19,7 @@ UI-Konzept und Tastenkürzel: `docs/architecture.md` 2–3. Eigene Regeln: Zusta
 - **Wer DDL auslöst, kann während des Laufs abgebaut werden:** `RefreshSchemaAsync` baut Tabs mit geänderter Struktur neu auf (`StructureVersion` als `@key`). Entwurf und Fehler vorher im Tab-Zustand ablegen (`TableTab.Designer`; `RunDdlAsync(…, ended, …)` meldet jedes Ende), nach Erfolg dort entfernen, nach dem `await` nichts mehr an der alten Instanz. Läuft DDL in einem Dialog, ist jeder Weg hinaus bis zum Ende gesperrt (`DdlDraftPanel.Running`).
 
 ## Rendern
-- Ein Kind, das einen Wert des Elternteils zeigt und ändert, meldet das als `EventCallback<T>`, nicht als `Func<T, Task>` – nur der Callback rendert den Empfänger neu. Bei generischen Kindern dann `TValue` angeben.
+- Ein Kind, das einen Wert des Elternteils zeigt und ändert, meldet das als `EventCallback<T>`, nicht als `Func<T, Task>` – nur der Callback rendert den Empfänger neu. Bei generischen Kindern dann `TValue` angeben. Das gilt auch beim Auslagern eines Teils in ein eigenes Kind: `MarkDirty` rendert nicht, Geschwister (der Vorlagenknopf neben den Filterzeilen) zeigten den alten Stand (Review WP-80).
 - Beim ersten `await` in `OnInitializedAsync` rendert Blazor schon: Was ein Ereignis eines Kindes braucht (`MonacoEditor.OnCreated`), vorher übernehmen.
 - Komponenten ohne Parameter rendern bei Parent-Updates nicht neu und abonnieren `ShellState.Changed` bzw. `ConnectionManager.Changed`/`WorkspaceManager.Changed` selbst.
 - `ShellState.Changed` feuert bei jeder Zellbearbeitung, `WorkspaceManager.Changed` rendert die Shell samt aller Tabs. Deshalb:

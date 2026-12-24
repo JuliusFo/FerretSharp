@@ -14,6 +14,7 @@ using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.Components.Schema;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
+using FerretSharp.UI.Tests.State;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -26,7 +27,7 @@ namespace FerretSharp.UI.Tests.Components.Grid;
 public sealed class TabViewReadTests : ComponentTest
 {
     private static readonly HashSet<Type> Referenced =
-        [typeof(TabView), typeof(FerretGrid), typeof(TabFooter), typeof(ColumnJump), typeof(ConditionBar), typeof(ColumnsView), typeof(RowFormPanel), typeof(FilterBar), typeof(FerretSharp.UI.Components.Sql.MonacoEditor)];
+        [typeof(TabView), typeof(FerretGrid), typeof(TabFooter), typeof(ColumnJump), typeof(ConditionBar), typeof(ColumnsView), typeof(RowFormPanel), typeof(FilterBar), typeof(FilterRowsEditor), typeof(FerretSharp.UI.Components.Sql.MonacoEditor)];
 
     private readonly TestFolder _folder = new();
     private readonly BunitJSModuleInterop _grid;
@@ -215,6 +216,164 @@ public sealed class TabViewReadTests : ComponentTest
         await view.InvokeAsync(() => view.FindAll(".filter-row button").First(b => b.GetAttribute("title") == GridText.Filter_Remove).ClickAsync(new()));
         Assert.Equal(["ID", "WEG"], tab.AppliedFilters.Select(f => f.Column));
         await Wait.UntilAsync(() => Calls("refresh") == 1, "the grid without it");
+    }
+
+    /// <summary>KUNDEN with orders; the structure of AUFTRAG arrives when the source returned is done.</summary>
+    private async Task<(IRenderedComponent<TabView> View, TableTab Tab, TaskCompletionSource There)> OpenWithOrdersAsync(Action<TableTab>? before = null)
+    {
+        App.Tables = [TestApp.Kunden, RelationFilterRowsTests.AuftragDetails.Table];
+        App.ForeignKeys = [RelationFilterRowsTests.AuftragKunde];
+        App.OtherDetails["AUFTRAG"] = RelationFilterRowsTests.AuftragDetails;
+        var (view, tab) = await OpenAsync(before);
+        var there = new TaskCompletionSource();
+        App.OnDetails = () => there.Task;
+        return (view, tab, there);
+    }
+
+    private static FilterCondition HasOrders(params FilterCondition[] conditions) => FilterCondition.Over(new(RelationMatch.Has, [RelationFilterRowsTests.Orders], conditions));
+
+    /// <summary>
+    /// Code review WP-80, 11: a relation filter waits for the structure of its table – visibly, and the user can end the wait. Applied
+    /// again once the table is there, the grid reads.
+    /// </summary>
+    [Fact]
+    public async Task Applying_a_relation_filter_says_that_it_waits_for_its_table()
+    {
+        var (view, tab, there) = await OpenWithOrdersAsync();
+        tab.SetFilterRows([HasOrders()]);
+
+        await CommandAsync(view, tab, TabCommand.ApplyFilters);
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".related-loading")));
+        await view.Find(".related-loading button").ClickAsync(new());
+        await view.WaitForAssertionAsync(() => Assert.Empty(view.FindAll(".related-loading")));
+        Assert.Empty(tab.AppliedFilters);
+        Assert.Equal(0, Calls("refresh"));
+
+        there.SetResult();
+        await CommandAsync(view, tab, TabCommand.ApplyFilters);
+        await Wait.UntilAsync(() => Calls("refresh") == 1, "the grid to read");
+        Assert.NotNull(Assert.Single(tab.AppliedFilters).Relation);
+    }
+
+    /// <summary>Second review, N4: an impatient F5 joins the wait of "Apply" instead of ending it – the filter was lost without a word.</summary>
+    [Fact]
+    public async Task F5_while_applying_waits_does_not_drop_the_filter()
+    {
+        var (view, tab, there) = await OpenWithOrdersAsync();
+        tab.SetFilterRows([HasOrders()]);
+        await CommandAsync(view, tab, TabCommand.ApplyFilters);
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".related-loading")));
+
+        await CommandAsync(view, tab, TabCommand.Refresh);
+        there.SetResult();
+
+        await Wait.UntilAsync(() => Calls("refresh") > 0, "the grid to read");
+        await view.WaitForAssertionAsync(() => Assert.NotNull(Assert.Single(tab.AppliedFilters).Relation));
+        Assert.Equal(1, tab.RelatedAsked);
+    }
+
+    /// <summary>
+    /// Second review, N1: who changed the filter already reads at once. A linked tab that waited for the tables and was cancelled showed
+    /// the rows of the row before under the name of the new one, for good.
+    /// </summary>
+    [Fact]
+    public async Task A_linked_tab_follows_without_waiting_for_the_tables_of_its_relation_filter()
+    {
+        var self = new ForeignKeyInfo("FK", TestApp.Kunden.Ref, ["ID"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared);
+        var source = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        var (view, tab, _) = await OpenWithOrdersAsync(t =>
+        {
+            t.AppliedFilters = [HasOrders()];
+            t.SetFilterRows([HasOrders()]);
+            t.LinkTo(new TabLink(source, new FkLink(self, JumpDirection.Outgoing), null, [FilterCondition.Of("ID", FilterOperator.Equals, "1")]));
+        });
+        await view.InvokeAsync(() => App.Window.Shown!.Active.Schema!.RefreshAsync(Ct)); // the tables are outdated, and do not arrive
+
+        source.Focus.Move(new FocusedTableRow(App.KundenDetails, new FormRow(new RowData(new RowKey.PrimaryKey([2m]), [2m]), null)), this, moved: true);
+
+        await Wait.UntilAsync(() => Calls("refresh") == 1, "the rows of the row it follows");
+        Assert.NotNull(tab.ReadFilter.Related.DetailsOf(RelationFilterRowsTests.AuftragDetails.Table.Ref));
+    }
+
+    /// <summary>Second review, N1: back to the filter bar waits before the condition goes; cancelled, the tab stays as it was.</summary>
+    [Fact]
+    public async Task Going_back_to_the_filter_bar_waits_before_anything_changes()
+    {
+        var (view, tab, there) = await OpenWithOrdersAsync(t =>
+        {
+            t.SetFilterRows([HasOrders()]);
+            t.AppliedFilters = t.EditedFilters();
+            t.StartCondition("ID > 1"); // as it started: nothing to ask about
+            t.ApplyCondition();
+        });
+
+        await CommandAsync(view, tab, TabCommand.ToggleCondition);
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".related-loading")));
+        await view.Find(".related-loading button").ClickAsync(new());
+        await view.WaitForAssertionAsync(() => Assert.Empty(view.FindAll(".related-loading")));
+        Assert.True(tab.SqlMode);
+        Assert.Equal(0, Calls("refresh"));
+
+        there.SetResult();
+        await CommandAsync(view, tab, TabCommand.ToggleCondition);
+        await Wait.UntilAsync(() => Calls("refresh") == 1, "the filter rows to be read");
+        Assert.False(tab.SqlMode);
+    }
+
+    /// <summary>
+    /// Second review, N2: a preset's rows show at once and wait visibly; the preset clicked later wins. Once the table is there, a
+    /// condition on a column it does not have goes off instead of failing the grid (first review, 5).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_preset_waits_for_its_tables_and_gives_way_to_a_later_one(bool later)
+    {
+        var (view, tab, there) = await OpenWithOrdersAsync();
+        Task ApplyAsync(string name, FilterCondition filter) => view.InvokeAsync(() => view.FindComponent<Bunit.TestDoubles.Stub<PresetMenu>>().Instance.Parameters.Get(m => m.OnApply)
+            .InvokeAsync(new PresetChoice(new FilterPreset(Guid.NewGuid(), name, "KUNDEN", [filter], []), Append: false)));
+
+        var first = ApplyAsync("A", HasOrders(FilterCondition.Of("STATUS", FilterOperator.IsNull), FilterCondition.Of("WEG", FilterOperator.IsNull)));
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".related-loading")));
+        Assert.NotNull(Assert.Single(tab.FilterRows).Relation);
+        if (later)
+        {
+            await ApplyAsync("B", FilterCondition.Of("ID", FilterOperator.Gt, "1"));
+        }
+
+        there.SetResult();
+        await first;
+
+        await Wait.UntilAsync(() => Calls("refresh") == 1, "one read");
+        var applied = Assert.Single(tab.AppliedFilters);
+        Assert.Equal(later ? "ID" : "", applied.Column);
+        Assert.Equal(later ? null : [true, false], applied.Relation?.Conditions.Select(c => c.Enabled));
+        Assert.True(FilterCondition.Same(tab.AppliedFilters, tab.EditedFilters()));
+    }
+
+    /// <summary>Third review, D2: "Apply" pressed once more while a preset waits is the one that reads – with the preset's order all the same.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_preset_keeps_its_order_when_applied_again_while_it_waits(bool sortedMeanwhile)
+    {
+        var (view, tab, there) = await OpenWithOrdersAsync();
+        var preset = new FilterPreset(Guid.NewGuid(), "A", "KUNDEN", [HasOrders()], [new SortSpec("ID", true)]);
+        var first = view.InvokeAsync(() => view.FindComponent<Bunit.TestDoubles.Stub<PresetMenu>>().Instance.Parameters.Get(m => m.OnApply).InvokeAsync(new PresetChoice(preset, Append: false)));
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".related-loading")));
+
+        await CommandAsync(view, tab, TabCommand.ApplyFilters);
+        if (sortedMeanwhile)
+        {
+            tab.Sorts = [new SortSpec("ID", false)]; // a click on the header: newer than the preset
+        }
+
+        there.SetResult();
+        await first;
+
+        await Wait.UntilAsync(() => Calls(sortedMeanwhile ? "refresh" : "setSorts") == 1, "one read, in the right order");
+        Assert.Equal(0, Calls(sortedMeanwhile ? "setSorts" : "refresh"));
+        Assert.Null(tab.PresetSorts);
     }
 
     /// <summary>A8: over a silent VPN the structure failed, and only closing the tab helped.</summary>

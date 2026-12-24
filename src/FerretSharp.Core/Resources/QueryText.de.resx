@@ -453,4 +453,46 @@
   <data name="PasteValueWithBreak" xml:space="preserve">
     <value>Ein eingefügter Wert enthält einen Zeilenumbruch, den die Liste nicht aufnehmen kann – nichts eingefügt.</value>
   </data>
+  <data name="RelationHas" xml:space="preserve">
+    <value>hat {0}</value>
+  </data>
+  <data name="RelationHasNone" xml:space="preserve">
+    <value>hat keine {0}</value>
+  </data>
+  <data name="RelationMatchHas" xml:space="preserve">
+    <value>hat</value>
+  </data>
+  <data name="RelationMatchHasNone" xml:space="preserve">
+    <value>hat keine</value>
+  </data>
+  <data name="RelationNotInGroup" xml:space="preserve">
+    <value>Ein Beziehungsfilter kann nicht in einer Gruppe stehen.</value>
+  </data>
+  <data name="RelationPathMissing" xml:space="preserve">
+    <value>Keine Beziehung gewählt.</value>
+  </data>
+  <data name="RelationTooManySteps" xml:space="preserve">
+    <value>Ein Beziehungsfilter geht über höchstens {0} Tabellen.</value>
+  </data>
+  <data name="RelationNested" xml:space="preserve">
+    <value>Ein Beziehungsfilter kann keinen weiteren enthalten.</value>
+  </data>
+  <data name="RelationTableNotLoaded" xml:space="preserve">
+    <value>Die Struktur von {0} ist nicht geladen.</value>
+  </data>
+  <data name="RelationColumnMissing" xml:space="preserve">
+    <value>{0} hat keine Spalte {1}.</value>
+  </data>
+  <data name="RelationUnknown" xml:space="preserve">
+    <value>Diese Verbindung kennt keine Beziehung zu {0} über {1}. Kommt sie aus dem C#-Modell, warte, bis das Modell geladen ist.</value>
+  </data>
+  <data name="RelationNotInDiff" xml:space="preserve">
+    <value>Der Daten-Diff nimmt keinen Beziehungsfilter: Eine Zeile gälte als neu oder gelöscht, weil sich eine Zeile einer anderen Tabelle geändert hat.</value>
+  </data>
+  <data name="LinkRelationInvalid" xml:space="preserve">
+    <value>Der Link enthält einen ungültigen Beziehungsfilter.</value>
+  </data>
+  <data name="LinkRelationNewer" xml:space="preserve">
+    <value>Der Link enthält einen Beziehungsfilter, den diese Version von FerretSharp nicht kennt.</value>
+  </data>
 </root>

@@ -159,6 +159,7 @@ Ein Begriff, eine Übersetzung – überall gleich. Neue Fachbegriffe hier ergä
 | schreibende Transaktion | write transaction | Gegenstück zur Lesetransaktion eines gesperrten Workspaces |
 | Stand (Lesestand eines gesperrten Workspaces) | snapshot; Fußzeile „As of 14:05:32“ | |
 | Tx seit 5 min (Statusleiste) | Tx open 5 min | |
+| Beziehungsfilter (Art „hat“, „hat keine“) | relationship filter (“has”, “has no”) | „Beziehung“ auf dem Knopf „+ Beziehung ▾“ |
 | Anwenden / Leeren (Filter) | Apply / Clear | |
 | anheften / lösen (Spalte) | pin / unpin | |
 | anheften / lösen (Workspace, Tab) | pin / unpin | WP-34, WP-39 |

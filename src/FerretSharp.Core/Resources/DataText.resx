@@ -241,4 +241,12 @@
     <value>{0} ({1}): times outside the years .NET knows are written without fractions of a second.</value>
     <comment>Export warning. {0} = column name, {1} = data type</comment>
   </data>
+  <data name="TimeTravelNoFlashbackRightAmong" xml:space="preserve">
+    <value>Reading an earlier state needs the right FLASHBACK on every table the filter reads (or FLASHBACK ANY TABLE). It is missing on at least one of: {0}</value>
+    <comment>Time travel with a relationship filter failed with ORA-01031; {0} = OWNER.TABLE, …</comment>
+  </data>
+  <data name="TimeTravelTableChangedAmong" xml:space="preserve">
+    <value>One of these tables was changed by DDL since then (ORA-01466) – its earlier state can only be read from a time after that: {0}</value>
+    <comment>Time travel with a relationship filter; {0} = OWNER.TABLE, …</comment>
+  </data>
 </root>
