@@ -135,6 +135,7 @@ public sealed class AppTraceServiceTests : IAsyncDisposable
         await Wait.UntilAsync(() => _service.Snapshot.Count == 1);
         var version = _service.Snapshot.Version;
         var old = Assert.Single(_service.SqlIdsOn(profile.Id));
+        Assert.Single(_service.ShownStatements); // read once, so it is kept
 
         await _service.AttachAsync(ErpApi);
         await _source.Events.Writer.WriteAsync(Executed("SELECT 2 FROM DUAL"), Ct);

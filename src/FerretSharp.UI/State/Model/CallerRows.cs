@@ -30,18 +30,31 @@ public static class CallerRows
 
     /// <summary>
     /// The callers to name beside a place that reads like another one – a repository several methods use –, as many as tell
-    /// them apart: <c>← Reports.Print</c>. Empty for a place that is the only one of its kind (decision of the user).
+    /// them apart: <c>← Reports.Print</c>, with its line if the same method calls from two (<c>← Reports.Print:50</c>). Empty
+    /// for a place that is the only one of its kind (decision of the user).
     /// </summary>
     public static string Distinguishing(StatementCaller place, IReadOnlyList<StatementCaller> all)
     {
-        static string Start(StatementCaller caller, int length) => StatementCaller.KeyOf([.. caller.Frames.Take(length)]);
+        var twins = all.Where(other => !ReferenceEquals(other, place) && Start(other, 1) == Start(place, 1)).ToList();
+        var length = Length(place, twins);
+        var text = Callers(place, length);
+        var last = place.Frames[length - 1];
+        return length > 1 && last.Line is { } line && twins.Any(t => Callers(t, Math.Min(length, t.Frames.Count)) == text) ? $"{text}:{line}" : text;
+    }
 
+    /// <summary>How many methods of the place, itself included, make it differ from the others.</summary>
+    private static int Length(StatementCaller place, IReadOnlyList<StatementCaller> twins)
+    {
         var length = 1;
-        while (length < place.Frames.Count && all.Any(other => !ReferenceEquals(other, place) && Start(other, length) == Start(place, length)))
+        while (length < place.Frames.Count && twins.Any(t => Start(t, length) == Start(place, length)))
         {
             length++;
         }
 
-        return string.Concat(place.Frames.Take(length).Skip(1).Select(f => $" ← {Name(f)}"));
+        return length;
     }
+
+    private static string Start(StatementCaller caller, int length) => StatementCaller.KeyOf([.. caller.Frames.Take(length)]);
+
+    private static string Callers(StatementCaller caller, int length) => string.Concat(caller.Frames.Take(length).Skip(1).Select(f => $" ← {Name(f)}"));
 }

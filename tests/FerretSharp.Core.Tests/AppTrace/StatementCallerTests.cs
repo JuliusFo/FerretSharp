@@ -138,6 +138,24 @@ public sealed class StatementCallerTests
         Assert.Equal([("Save:7", 40)], Callers(Orders));
     }
 
+    /// <summary>
+    /// Second pass of the code review: attached in the middle of a large save, no command has a caller, and each one walked the
+    /// whole chain to its start (20,000 commands: 0.7 s under the recording's lock). Linear, a million steps are nothing.
+    /// </summary>
+    [Fact]
+    public void A_long_chain_without_a_caller_is_walked_once()
+    {
+        var stacks = Enumerable.Range(0, 200_000).Select(_ => new CallStack()).ToList();
+        CallSite? last = null;
+        var sites = stacks.Select(s => last = new CallSite(s, last)).ToList();
+        stacks.ForEach(s => s.Resolve(StackCode.Continuation));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.All(sites, s => Assert.Empty(s.Frames!));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}"); // quadratic: over a minute
+    }
+
     [Fact]
     public void A_trace_that_ends_while_the_methods_are_read_does_not_go_on_reading()
     {

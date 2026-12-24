@@ -550,7 +550,7 @@
             }
             else if (statement.Callers.Count == 0)
             {
-                <p class="hint">@AppStatementsText.AppStatements_CallersNone</p>
+                <p class="hint">@(reading == CallerReading.Partial ? AppStatementsText.AppStatements_CallersPartial : AppStatementsText.AppStatements_CallersNone)</p>
             }
             else if (statement.UnknownCallers is > 0 and var unknown)
             {

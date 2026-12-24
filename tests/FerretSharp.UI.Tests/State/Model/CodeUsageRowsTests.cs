@@ -395,6 +395,16 @@ public sealed class CodeUsageRowsTests : IDisposable
         Assert.Equal([" ← Orders.Print ← Orders.Run", " ← Orders.Print ← Orders.Preview", " ← Orders.Export", "", ""], all.Select(c => CallerRows.Distinguishing(c, all)));
     }
 
+    /// <summary>Second pass of the code review: one method calling from two lines still read the same.</summary>
+    [Fact]
+    public void Places_called_from_two_lines_of_one_method_name_the_line()
+    {
+        StatementCaller From(int line) => new([new("Shop.Repository", "Load", "R.cs", 5), new("Shop.Orders", "Print", "O.cs", line)], 1);
+        StatementCaller[] all = [From(50), From(70), new([new("Shop.Repository", "Load", "R.cs", 5), new("Shop.Orders", "Export", "O.cs", 90)], 1)];
+
+        Assert.Equal([" ← Orders.Print:50", " ← Orders.Print:70", " ← Orders.Export"], all.Select(c => CallerRows.Distinguishing(c, all)));
+    }
+
     private string Clone(string name)
     {
         var root = Directory.CreateDirectory(_folder.Combine(name)).FullName;

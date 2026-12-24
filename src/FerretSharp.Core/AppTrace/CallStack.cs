@@ -93,6 +93,7 @@ internal sealed class CallSite
                 }
             }
 
+            _before = null; // nobody known: the next one after this need not walk the chain again either
             return [];
         }
     }

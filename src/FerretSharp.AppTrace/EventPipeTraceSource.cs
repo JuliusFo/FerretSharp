@@ -93,7 +93,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         {
             if (_givenUp.TryGetValue(processId, out var ending))
             {
-                await ending;
+                await ending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing); // however it ended, it is over
             }
 
             return Open(processId);
@@ -113,7 +113,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
                     // any later attach (found in the code review of WP-45, reproduced).
                     CloseStream(t.Result.Session, processId);
                     Stop(t.Result.Session, processId);
-                    t.Result.Source.Dispose();
+                    DisposeQuietly(t.Result.Source, processId);
                     DisposeQuietly(t.Result.Session, processId);
                 }
             }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
@@ -240,15 +240,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
             logger.LogWarning("The trace of process {ProcessId} did not end its reading", processId);
         }
 
-        try
-        {
-            source.Dispose();
-        }
-        catch (Exception ex)
-        {
-            logger.LogDebug(ex, "Disposing the event source of process {ProcessId} failed", processId);
-        }
-
+        DisposeQuietly(source, processId);
         _givenUp[processId] = stopping.ContinueWith(_ => DisposeQuietly(session, processId), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
@@ -264,15 +256,15 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }
     }
 
-    private void DisposeQuietly(EventPipeSession session, int processId)
+    private void DisposeQuietly(IDisposable sessionOrSource, int processId)
     {
         try
         {
-            session.Dispose();
+            sessionOrSource.Dispose();
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Disposing the session of process {ProcessId} failed", processId);
+            logger.LogDebug(ex, "Disposing the {Type} of process {ProcessId} failed", sessionOrSource.GetType().Name, processId);
         }
     }
 
@@ -288,6 +280,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }
         catch (Exception ex)
         {
+            CloseStream(session, processId); // nobody reads it
             DisposeQuietly(session, processId);
             if (HasEnded(processId))
             {

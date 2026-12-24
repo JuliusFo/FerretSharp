@@ -61,6 +61,13 @@ Review per `/branch-code-review` (eigener Reviewer-Agent, Befunde nachgeprüft).
 
 Dazu beim Beheben gefunden: Aufrufe aus `async`-Lambdas und aus Lambdas in Top-Level-Statements hatten keine Stelle, weil der Name im Namen steckt (`<<Main>$>b__0`). Behoben in `Callers`, damit auch in „Verwendung“ (WP-40; Cache-Format 5).
 
+Zweiter Durchgang (2026-12-25, derselbe Agent, nur die Fixes), Entscheidung des Nutzers: „Alle fünf“:
+1. K Ruft dieselbe Methode aus zwei Zeilen auf, lasen sich die Stellen weiter gleich. **Behoben:** dann mit Zeile („← `Orders.Print:50`“); Test.
+2. K Ohne Methodenliste nannte das Detail eine Bibliothek als Absender. **Behoben:** dort steht jetzt der Hinweis auf die fehlende Liste.
+3. K Eine Ausnahme beim Aufräumen eines aufgegebenen Anhängens hätte jedes weitere an diesen Prozess verhindert. **Behoben:** abgefangen, das Warten schluckt sie (Ausnahme nicht nachgestellt).
+4. K Eine lange Kette ohne Aufrufer lief quadratisch. **Behoben:** auch dann gekürzt; Test.
+5. K Ein Test prüfte nur einen der beiden Zwischenspeicher. **Behoben.**
+
 **Gleiche Stellen:** Liest sich eine Stelle wie eine andere (ein Repository, mehrere Aufrufer), stehen so viele Aufrufer daneben, wie sie zu unterscheiden braucht („`Repository.LoadAsync` ← `Reports.Print`“), aufgeklappt nicht mehr (`CallerRows.Distinguishing`).
 
 ## Spike: Quellzeile je Statement (2026-12-24)
