@@ -351,9 +351,9 @@ public sealed class RolloutServiceTests : IAsyncDisposable
         await File.WriteAllTextAsync(file, FerretSharp.Core.Audit.AuditTemplates.DefaultText.Replace("AUDIT_{table}", "HISTO_{table}", StringComparison.Ordinal), Ct);
         var source = await SaveAsync("Dev", "Kunde");
         var target = await SaveAsync("Test", "Kunde");
-        await _app.Connections.SaveAsync(target = target with { AuditTemplatePath = file }, null, Ct);
         await _app.OpenAsync(source);
         await _app.OpenAsync(target);
+        await _app.Connections.SaveAsync(target = target with { AuditTemplatePath = file }, null, Ct); // not read by the connect
 
         _app.Rollout.Open(AddFax() with { Audit = true, AuditCreated = true }, source, "APP_USER");
         // On a share slower than the UI thread waits: the plan waits for it (code review of R19, 2).

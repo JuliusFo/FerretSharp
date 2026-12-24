@@ -46,6 +46,7 @@ public sealed class ReportExceptionSourceTests : IDisposable
     public async Task On_a_slow_share_an_exception_just_added_is_there()
     {
         var source = Source(AppSettings.Default with { ReportExceptionsPath = _folder.Combine("report-exceptions.json") });
+        Assert.Equal(0, source.For(null).Exceptions.Count); // the page showed it
         source.Looking = () => Thread.Sleep(2 * CachedFileRead<int>.Patience);
         using var ui = new UiThread();
 
