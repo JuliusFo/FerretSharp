@@ -1141,8 +1141,9 @@ export function create(elementId, dotnet, columns, options) {
     document.addEventListener('mouseout', onDragOut, true);
   }, true);
 
-  // The mouse left the page while marking. Released out there, the WPF host passes no mouseup (seen with real input in the
-  // E2E): the grid stops scrolling on until the mouse is back – the next move tells whether the button is still down.
+  // The mouse left the page while marking: the grid stops scrolling on until it is back – the next move tells whether the button
+  // is still down. The HWND control holds the mouse itself while a button is down (ADR 0054), so out there this should not come;
+  // kept as a guard from the composition control, which passed no mouseup released outside (seen with real input, WP-58).
   function onDragOut(e) {
     if (drag && !e.relatedTarget) drag.outside = true;
   }
