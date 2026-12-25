@@ -166,6 +166,51 @@ public sealed class EntityCodeChangeSitesTests
         Assert.DoesNotContain(plan.Notes, n => n.StartsWith("Kunde wird auch in", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Second code review of R22, A: a linked context that takes its configurations from an assembly counted as having every class of
+    /// the clone, also one of another project – the new line went there without a word. An assembly that is not known stays a maybe.
+    /// </summary>
+    [Theory]
+    [InlineData("typeof(Ctx).Assembly", "new", false)]
+    [InlineData("typeof(Ctx).Assembly", "assembly", false)]
+    [InlineData("GetType().Assembly", "assembly", false)]
+    [InlineData("this.GetType().Assembly", "none", false)]
+    [InlineData("Assembly.GetExecutingAssembly()", "new", false)]
+    [InlineData(null, "assembly", false)] // takes none
+    [InlineData("typeof(KundeConfiguration).Assembly", "assembly", true)] // configurations in a project of their own
+    [InlineData("typeof(Marker).Assembly", "none", true)] // not in the clone
+    [InlineData("assembly", "assembly", true)]
+    public async Task Configurations_from_an_assembly_are_those_of_its_project(string? assembly, string theirs, bool changed)
+    {
+        using var clone = new FerretSharp.Testing.TestFolder();
+        foreach (var project in new[] { "Archiv", "Shop" })
+        {
+            Directory.CreateDirectory(clone.Combine(project));
+            File.WriteAllText(clone.Combine(project, project + ".csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        }
+
+        var mapping = await MappingAsync();
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns, new ColumnDraft(null, Rabatt)] };
+        var file = Path.Combine("Archiv", "KundeConfiguration.cs");
+        var scan = CodeScan.Of(clone.Path,
+        [
+            (Path.Combine("Shop", "Kunde.cs"), Kunde), (file, Configuration(Length, "Shop.Archiv")),
+            (Path.Combine("Shop", "Ctx.cs"), "using Shop.Archiv;\n" + Context(assembly is null ? "" : $"modelBuilder.ApplyConfigurationsFromAssembly({assembly});")),
+            (Path.Combine("Archiv", "ArchivCtx.cs"), Context(theirs switch
+            {
+                "new" => "modelBuilder.ApplyConfiguration(new KundeConfiguration());",
+                "assembly" => "modelBuilder.ApplyConfigurationsFromAssembly(typeof(ArchivCtx).Assembly);",
+                _ => "",
+            }, "Shop.Archiv", "ArchivCtx")),
+        ]);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), scan);
+
+        Assert.Equal(changed, TextOf(plan, file)?.Contains("b.Property(k => k.Rabatt)", StringComparison.Ordinal) == true);
+        Assert.Equal(!changed, plan.Notes.Any(n => n.StartsWith($"Kunde wird auch in {file}, Zeile 7 konfiguriert", StringComparison.Ordinal)));
+    }
+
     /// <summary>GW-6: the linked context is found for that also where it names no entity itself; another one that only registers a configuration, too (finding 2).</summary>
     [Fact]
     public async Task The_linked_context_is_read_even_if_it_does_not_name_the_entity()

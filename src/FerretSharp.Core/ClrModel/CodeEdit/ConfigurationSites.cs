@@ -26,7 +26,7 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
 
         // Also a single class (code review of R22, finding 2): the new line went to the other context without a word.
         var others = sites.Where(s => s.Kind == ConfigSiteKind.Class
-            ? !Registers(scan, context, s) && (OnlyRegisteredIn(scan, otherContexts, context, s) || NamesTable(s, entity) == false)
+            ? !Registers(scan, context, s) && (NotRegistered(scan, otherContexts, context, s) || NamesTable(s, entity) == false)
             : TypeOf(s) is { } type && otherContexts.Contains(CodeScan.FullName(type))).ToList();
         var classes = sites.Where(s => s.Kind == ConfigSiteKind.Class).Except(others).ToList();
         if (classes.Count > 1)
@@ -91,13 +91,63 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
             .Any(c => CodeScan.SimpleName(c.Type) == site.ClassName && scan.Names(c.Type, CodeScan.FullName(type), part.File)));
 
     /// <summary>
-    /// Another context creates the configuration and nothing says the linked one has it too: that takes no configurations from the
-    /// assembly, and no other class (an extension method both may call) creates it.
+    /// The linked context, which does not create the configuration itself, does not have it: it takes its configurations from the
+    /// assembly of another project, or takes none while another context has this one. Not known if some other class (an extension
+    /// method both may call) creates it, or an assembly is written in a form not read here.
     /// </summary>
-    private static bool OnlyRegisteredIn(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site) =>
-        Registers(scan, scan.Types.Where(t => otherContexts.Contains(t.FullName)), site)
-        && !Registers(scan, scan.Types.Where(t => !otherContexts.Contains(t.FullName)), site)
-        && !context.Any(p => p.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(c => EntityCodeChanges.MethodName(c) == "ApplyConfigurationsFromAssembly"));
+    private static bool NotRegistered(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site)
+    {
+        if (Registers(scan, scan.Types.Where(t => !otherContexts.Contains(t.FullName)), site))
+        {
+            return false;
+        }
+
+        var theirs = scan.Types.Where(t => otherContexts.Contains(t.FullName)).ToList();
+        return FromAssembly(scan, context, site, context.FirstOrDefault()) switch
+        {
+            AssemblyUse.Elsewhere => true,
+            AssemblyUse.None => Registers(scan, theirs, site) || theirs.Any(t => FromAssembly(scan, [t], site, t) == AssemblyUse.Holds),
+            _ => false,
+        };
+    }
+
+    /// <summary>What <c>ApplyConfigurationsFromAssembly</c> of a context says about a configuration class.</summary>
+    private enum AssemblyUse
+    {
+        /// <summary>The context has no such call.</summary>
+        None,
+
+        /// <summary>Only assemblies of other projects than the class lies in (second code review of R22, A).</summary>
+        Elsewhere,
+        Unknown,
+        Holds,
+    }
+
+    /// <param name="self">What <c>GetType()</c> is in the context.</param>
+    private static AssemblyUse FromAssembly(CodeScan scan, IReadOnlyList<TypeSite> context, ConfigSite site, TypeSite? self)
+    {
+        var own = ProjectOf(scan, site.File);
+        return context.SelectMany(part => part.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(c => EntityCodeChanges.MethodName(c) == "ApplyConfigurationsFromAssembly")
+                .Select(c => own is null || AssemblyProject(scan, part, self ?? part, c.ArgumentList.Arguments.FirstOrDefault()?.Expression) is not { } project ? AssemblyUse.Unknown
+                    : project == own ? AssemblyUse.Holds : AssemblyUse.Elsewhere))
+            .DefaultIfEmpty(AssemblyUse.None).Max();
+    }
+
+    /// <summary>
+    /// The project of <c>typeof(X).Assembly</c>, <c>GetType().Assembly</c> or <c>Assembly.GetExecutingAssembly()</c>; null for
+    /// anything else, and for a type that is not in the scan or in several projects.
+    /// </summary>
+    private static string? AssemblyProject(CodeScan scan, TypeSite part, TypeSite self, ExpressionSyntax? assembly) => assembly switch
+    {
+        MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Assembly", Expression: TypeOfExpressionSyntax { Type: var type } } =>
+            scan.Types.Where(t => scan.Names(type, t.FullName, part.File)).Select(t => ProjectOf(scan, t.File)).Distinct().ToList() is [var only] ? only : null,
+        MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Assembly", Expression: InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } call }
+            when call.Expression is IdentifierNameSyntax { Identifier.ValueText: "GetType" }
+                or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name.Identifier.ValueText: "GetType" } => ProjectOf(scan, self.File),
+        InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } call when EntityCodeChanges.MethodName(call) == "GetExecutingAssembly" => ProjectOf(scan, part.File),
+        _ => null,
+    };
 
     /// <summary>Whether <c>ToTable</c>/<c>ToView</c> names the entity's table or view; null if it names none as text.</summary>
     private static bool? NamesTable(ConfigSite site, EntityExport entity)
