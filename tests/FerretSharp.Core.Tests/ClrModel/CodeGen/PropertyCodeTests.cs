@@ -251,6 +251,34 @@ public class PropertyCodeTests
     }
 
     /// <summary>
+    /// The same for other target types (<c>HasConversion&lt;long&gt;()</c>): a TimeSpan stored as ticks was read as an interval. What
+    /// the provider stores anyway (measured with 8.23) needs no line – the export names it all the same.
+    /// </summary>
+    [Theory]
+    [InlineData("TimeSpan", "long", 19, "5", ".HasConversion<long>()")]
+    [InlineData("DateTime", "long", 19, null, ".HasConversion<long>()")]
+    [InlineData("bool", "int", 1, "0", ".HasConversion<int>()")]
+    [InlineData("uint", "long", 10, null, "")]
+    [InlineData("ulong", "decimal", 20, null, "")]
+    [InlineData("Kundenart", "int", 3, null, "")]
+    public void Another_type_ef_stores_by_its_own_converter_keeps_its_conversion(string type, string provider, int precision, string? @default, string conversion)
+    {
+        IReadOnlyList<ValueMapping>? values = type switch
+        {
+            "bool" => [new("false", "False", "0"), new("true", "True", "1")],
+            "Kundenart" => [new("Privat", "0", "0")],
+            _ => null,
+        };
+        var model = Model(Prop("Wert", type, "WERT", provider: provider) with { Values = values });
+
+        var suggestion = PropertyCode.Suggest(model, Col("WERT", "NUMBER", precision: precision, scale: 0, nullable: false) with { Default = @default });
+
+        Assert.Equal($"public {type} Wert {{ get; set; }}", suggestion.Declaration);
+        Assert.Equal($"builder.Property(x => x.Wert){conversion};", suggestion.Configuration);
+        Assert.Equal(@default == "5", suggestion.Notes.Any(n => n.Contains("statt TimeSpan.Zero", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
     /// Code review of R22, finding 3: only enums and bools kept <c>HasConversion&lt;string&gt;()</c> – a Guid stored as text was
     /// mapped to RAW(16), as the same column elsewhere and as the key a foreign key references. EF stores a char as text anyway.
     /// </summary>
@@ -258,6 +286,7 @@ public class PropertyCodeTests
     [InlineData("Guid", 36, ".HasConversion<string>()")]
     [InlineData("int", 10, ".HasConversion<string>()")]
     [InlineData("char", 1, "")]
+    [InlineData("List<string>", 200, "")] // JSON by itself
     public void A_type_stored_as_text_by_ef_keeps_its_conversion(string type, int length, string conversion)
     {
         var key = Prop("DateiId", type, "DATEI_ID", provider: "string");

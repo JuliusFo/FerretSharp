@@ -40,7 +40,7 @@ public static partial class PropertyCode
         string name;
         string type;
         string? converter;
-        var asText = false;
+        string? storedAs = null;
         IReadOnlyList<ValueMapping>? values;
         // The same column elsewhere counts only if its property can read this column: AKTIV as NUMBER(1) → bool says
         // nothing about a CHAR(1) AKTIV, which needs the project's yes/no converter (E2E of WP-23).
@@ -48,12 +48,12 @@ public static partial class PropertyCode
         var elsewhere = model.Entities
             .SelectMany(e => e.Properties.Where(p => !p.IsShadow && p.Column == column.Name)
                 .Where(p => !ColumnTypeCheck.Check(e, p, anyTable, column, readOnly: false).Any(m => m.Kind == ColumnMismatchKind.Type)))
-            .GroupBy(p => (p.Name, p.ClrType, p.Converter, AsText: StoredAsTextByEf(p)))
+            .GroupBy(p => (p.Name, p.ClrType, p.Converter, StoredAs: StoredAs(p)))
             .OrderByDescending(g => g.Count())
             .FirstOrDefault();
         if (elsewhere is not null)
         {
-            (name, type, converter, asText) = elsewhere.Key;
+            (name, type, converter, storedAs) = elsewhere.Key;
             values = elsewhere.First().Values;
             notes.Add(TextFormat.Plural(elsewhere.Count(), ClrModelText.PropertyLikeElsewhereOne, ClrModelText.PropertyLikeElsewhereOther, column.Name));
         }
@@ -75,7 +75,7 @@ public static partial class PropertyCode
         if (key is var (principal, references) && references.ClrType != type
             && !ColumnTypeCheck.Check(principal, references, anyTable, column, readOnly: false).Any(m => m.Kind == ColumnMismatchKind.Type))
         {
-            (type, converter, values, asText) = (references.ClrType, references.Converter, references.Values, StoredAsTextByEf(references));
+            (type, converter, values, storedAs) = (references.ClrType, references.Converter, references.Values, StoredAs(references));
             notes.Clear();
             notes.Add(TextFormat.Format(ClrModelText.PropertyLikeKey, $"{ClrModelMapping.ShortName(principal.ClrType)}.{references.Name}"));
         }
@@ -97,9 +97,9 @@ public static partial class PropertyCode
         {
             configuration.Append($".HasConversion<{converter}>()");
         }
-        else if (asText)
+        else if (storedAs is not null)
         {
-            configuration.Append(".HasConversion<string>()");
+            configuration.Append($".HasConversion<{storedAs}>()");
         }
         else if (type == "string" && OracleTypes.HasLength(column.DataType) && column.Length is { } length)
         {
@@ -205,12 +205,21 @@ public static partial class PropertyCode
     private static bool IsOneCharacterText(ColumnInfo column) => OracleTypes.HasLengthSemantics(column.DataType) && column.Length == 1;
 
     /// <summary>
-    /// EF's own conversion to text (<c>HasConversion&lt;string&gt;()</c>) of an enum, a Guid, a number: the export names no converter,
-    /// only what is stored. Without it EF reads a number, or a Guid from RAW(16) (deep review 3.84.0 code-write, GD8; code review of
-    /// R22, finding 3). <c>char</c> and <c>Uri</c> are text without it too (measured with the Oracle provider 8.23).
+    /// The type in <c>HasConversion&lt;T&gt;()</c> where the project chose only that and EF the converter: an enum or Guid as text, a
+    /// TimeSpan as ticks. The export names no converter then, only what is stored; without the line EF reads another type from the
+    /// column (deep review 3.84.0 code-write, GD8; code review of R22, finding 3). Null where EF stores that type anyway (measured
+    /// with the Oracle provider 8.23): the export does not tell the two apart.
     /// </summary>
-    private static bool StoredAsTextByEf(PropertyExport property) =>
-        property is { Converter: null, ProviderClrType: "string", ClrType: not ("string" or "char" or "Uri") };
+    private static string? StoredAs(PropertyExport property) => property switch
+    {
+        { Converter: not null } or { ProviderClrType: null } => null,
+        { ClrType: "string" or "char" or "Uri" or "IPAddress", ProviderClrType: "string" } => null,
+        { ClrType: "sbyte", ProviderClrType: "short" } or { ClrType: "ushort", ProviderClrType: "int" }
+            or { ClrType: "uint", ProviderClrType: "long" } or { ClrType: "ulong", ProviderClrType: "decimal" } => null,
+        { ProviderClrType: "string", ClrType: not "byte[]" and var type } when type.EndsWith("[]", StringComparison.Ordinal) || type.Contains('<', StringComparison.Ordinal) => null, // a list, as JSON
+        { ProviderClrType: not "string", ClrType: not "bool", Values: not null } => null, // an enum as a number
+        _ => property.ProviderClrType,
+    };
 
     /// <summary>
     /// The CLR default of a type where it is a value of its own (<c>false</c>, <c>0</c>) and what the database stores for it; null
