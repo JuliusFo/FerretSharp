@@ -187,6 +187,28 @@ public sealed class EntityCodeChangeSitesTests
         Assert.Contains(plan.Notes, n => n.Contains("Archiv.cs, Zeile 7, Other.cs, Zeile 7", StringComparison.Ordinal));
     }
 
+    /// <summary>Code review of R22, finding 4: "no configuration found" did not say that a clone below was left out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_clone_below_that_is_not_read_is_named_where_no_configuration_is_found(bool configuredHere)
+    {
+        var mapping = await MappingAsync();
+        using var clone = new FerretSharp.Testing.TestFolder();
+        File.WriteAllText(clone.Combine("Kunde.cs"), Kunde);
+        Directory.CreateDirectory(clone.Combine("Data", ".git"));
+        File.WriteAllText(clone.Combine(configuredHere ? "C.cs" : Path.Combine("Data", "C.cs")), Configuration(Length));
+        File.WriteAllText(clone.Combine("Data", "D.cs"), "class D { }");
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns, new ColumnDraft(null, Rabatt)] };
+        var scan = CodeScan.Read(clone.Path, EntityCodeChanges.Words(mapping.Model, mapping.EntityOf(Kunden.Table.Ref)!.Entity), TestContext.Current.CancellationToken);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), scan);
+
+        Assert.Equal(!configuredHere, plan.Notes.Contains("Data ist ein eigener Git-Klon unterhalb des Arbeits-Klons: Seine Dateien werden nicht gelesen."));
+        Assert.Equal(!configuredHere, plan.Notes.Any(n => n.StartsWith("Keine Konfiguration von Kunde gefunden", StringComparison.Ordinal)));
+    }
+
     /// <summary>GW-5: the work clone maps the new column already, under another name (its model comes with the next build): a second property on it.</summary>
     [Theory]
     [InlineData("", "b.Property(k => k.Mail).HasColumnName(\"E_MAIL\");")]

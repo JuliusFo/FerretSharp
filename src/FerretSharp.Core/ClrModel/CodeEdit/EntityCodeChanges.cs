@@ -69,6 +69,11 @@ public static partial class EntityCodeChanges
                 mapping.Model.ContextType));
         }
 
+        if (sites.Count == 0 && others.Count == 0 && changes.Any(c => c.ConcernsProject))
+        {
+            notes.AddRange(scan.OtherClones.Select(c => TextFormat.Format(CodeEditText.Note_OtherClone, c))); // it may be in there
+        }
+
         var style = ProjectStyle.Of(scan, mapping.Model, Path.GetDirectoryName(types[0].File.Path)!) with { ColumnAttributes = NamesColumnsByAttribute(types, sites) };
         var context = new Context(scan, entityMapping, types, sites, others, new FileEdits(scan.Root), notes, problems, style)
         {
