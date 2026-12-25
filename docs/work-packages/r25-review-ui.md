@@ -36,5 +36,7 @@ Zweiter Durchgang über `b5ad0a95`: 1× M (Rückfall), 3× K, alle behoben.
 | N3 | K | Ein Knopf in einem gesperrten `fieldset` galt als benutzbar | `:disabled` |
 | N4 | K | Eine Pfeiltaste, gedrückt während sich das Menü schloss, wiederholte sich nicht | nur Enter, Leertaste und Esc |
 
+Dritter Durchgang über `9bc95bb8`: kein S, kein M, 2× K, behoben. Diese letzten Fixes hat niemand unabhängig gelesen, und sie sind nur per Test geprüft, nicht in der App: Eine mit der Maus gewählte Vorlage im Verbindungs-Umschalter verlor den Weg zurück (`tabindex="-1"` am Popover); der Mausklick gibt den Fokus nur noch in Tabellen auf, deren Zeilen wandern (`data-moves`).
+
 ## Nicht geprüft
 - Vorleseprogramme; Bildschirme mit verschiedener Skalierung nebeneinander (125 % nur nachgestellt).

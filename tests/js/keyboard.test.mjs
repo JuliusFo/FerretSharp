@@ -246,9 +246,9 @@ test('a key of a button or a field inside the row, or with a modifier, is not th
   assert.deepEqual(row.clicks, []);
 });
 
-test('a table row clicked with the mouse gives the focus up, the click of Enter keeps it', async () => {
+test('a row that may move, clicked with the mouse, gives the focus up, the click of Enter keeps it', async () => {
   const row = new FakeElement();
-  row.inside['tr[data-enter]'] = row;
+  row.inside['[data-moves] tr[data-enter]'] = row;
   row.blur = () => { page.activeElement = page.body; };
   focus(row);
 

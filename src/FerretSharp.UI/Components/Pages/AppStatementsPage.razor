@@ -184,7 +184,7 @@
                             <th class="num">@AppStatementsText.AppStatements_ColumnRows</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody data-moves>
                         @foreach (var origin in snapshot.Origins)
                         {
                             var share = snapshot.Share(origin);
@@ -236,7 +236,7 @@
                             @SortHeader(StatementSort.Rows, AppStatementsText.AppStatements_ColumnRows)
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody data-moves>
                         @foreach (var s in statements.Take(MaxRows))
                         {
                             <tr @key="(s.Origin, s.Text)" class="clickable @(IsSelected(s) ? "selected" : "")" tabindex="0" data-enter="1" @onclick="() => Trace.Select(IsSelected(s) ? null : s)">

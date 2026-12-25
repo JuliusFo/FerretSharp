@@ -119,12 +119,12 @@ function onKey(e) {
 }
 
 /**
- * A table row clicked with the mouse does not keep the focus: rows that change places while a list fills (the app statements) are
- * focused anew by Blazor, and the browser scrolled back to the clicked one (second code review R25, N2). The keyboard's own click
+ * A row clicked with the mouse in a table whose rows change places while it fills (data-moves, the app statements) does not keep
+ * the focus: a moved row is focused anew by Blazor, and the browser scrolled back to the clicked one (second code review R25, N2). The keyboard's own click
  * is not trusted and keeps it.
  */
 function onClick(e) {
-  const row = e.isTrusted && e.target instanceof Element ? e.target.closest('tr[data-enter]') : null;
+  const row = e.isTrusted && e.target instanceof Element ? e.target.closest('[data-moves] tr[data-enter]') : null;
   if (row && document.activeElement === row) row.blur();
 }
 
