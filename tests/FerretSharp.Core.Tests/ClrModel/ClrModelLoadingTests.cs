@@ -898,4 +898,40 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         Assert.Equal(ClrModelPhase.Loaded, _models.State.Phase);
         Assert.NotSame(first, _models.Mapping!.Model); // the load ended with the model it read
     }
+
+    /// <summary>
+    /// MS13: the schema is read again while a load matches against the lists it took before. The remap leaves it to the load –
+    /// which ended with the old schema.
+    /// </summary>
+    [Fact]
+    public async Task A_load_the_schema_changes_under_matches_again()
+    {
+        IReadOnlyList<string> columns = ["KUNDE_ID"];
+        CustomersOf(() => columns);
+        await LoadedAsync();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var old = new TaskCompletionSource<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        _reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (Interlocked.Increment(ref reads) > 1)
+            {
+                return Task.FromResult(Customers(columns));
+            }
+
+            asked.SetResult();
+            return old.Task;
+        });
+        var load = _models.LoadAsync();
+        await asked.Task.WaitAsync(Wait.Limit, Ct);
+
+        columns = ["KUNDE_ID", "FAX"];
+        await _active.Schema!.RefreshAsync(Ct);
+        Assert.Null(await _models.RemapAsync(Ct)); // the load will match against the new schema
+        old.SetResult(Customers(["KUNDE_ID"]));
+        await load.WaitAsync(Wait.Limit, Ct);
+
+        Assert.True(ReportsFax);
+        Assert.Contains(_models.Mapping!.NewColumns, c => c.Column == "FAX"); // as after a remap: a rename pair with it is preselected
+    }
 }

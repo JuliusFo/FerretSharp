@@ -381,7 +381,16 @@ public sealed class ClrModelManager : IDisposable
                 schema.ForgetColumns();
             }
 
+            var version = schema.ColumnsVersion;
             var mapping = (await ClrModelMapping.BuildAsync(model, schema, cts.Token, new SyncProgress<string>(Report))).Since(previous, schemaChanged: false);
+            while (schema.ColumnsVersion != version)
+            {
+                // The schema was read again meanwhile (DDL, "Schema neu laden"), and its remap left the matching to this load,
+                // which had taken the lists before (deep review 3.84.0 clr-model, MS13).
+                version = schema.ColumnsVersion;
+                mapping = (await ClrModelMapping.BuildAsync(model, schema, cts.Token, new SyncProgress<string>(Report))).Since(mapping, schemaChanged: true);
+            }
+
             cts.Token.ThrowIfCancellationRequested();
             Finish(ClrModelPhase.Loaded, mapping, null, _time.GetLocalNow());
         }
