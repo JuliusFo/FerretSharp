@@ -93,7 +93,14 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
                 CallToolHandler = async (request, ct) =>
                 {
                     using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, session);
-                    return await CallAsync(request.Params, either.Token);
+                    try
+                    {
+                        return await CallAsync(request.Params, either.Token);
+                    }
+                    catch (OperationCanceledException) when (session.IsCancellationRequested && !ct.IsCancellationRequested)
+                    {
+                        return Failed("The session ended."); // read by nobody; thrown on, the SDK logs it as an unhandled exception
+                    }
                 },
             },
         };

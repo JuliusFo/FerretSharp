@@ -11,7 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - *App statements* names the places in your code that sent each statement, with how often, file and line – also for `async` queries, lazy loading and `SaveChanges`. Unfold a place for the methods that called it, click it to open the line in your editor. No change in the app and no linked project needed. The server load shows these places for the statements of the attached app before its estimated candidates. Attaching reads the app's compiled methods once: about a second for a very large app. (WP-45)
 
+- *Reload schema* in the command palette, as the ↻ at the top of the explorer does; give it a key under *Settings › Shortcuts*.
+
 ### Changed
+- *Close tabs* after an error of the tab bar names the pending changes of the tabs that close and drops only those; what is written stays in the transaction. It waits while a write or statement runs.
 - Copying a link says when selected rows are no longer loaded and so not in it, and when it is so long that some browsers may not hand it over; the page behind https links says the latter, too.
 - The question about a link names the foreign key columns of a relation filter, so two relationships to the same table can be told apart.
 - The import preview shows the default schema, app environment and columns hidden from agents it brings, and says that a connection exists as production also when you add a copy.
@@ -43,6 +46,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- A value being typed in a tab with a window of its own was also lost without a word when a statement of the SQL editor or the LINQ console wrote, by DDL and rollouts, by copying rows with their dependents into the workspace, by redo, by the answer to a write problem and by discarding changes in the change overview. These wait now, too, until you finish or discard the value.
+- *Close tabs* after an error of the tab bar, answered with *Discard*, also dropped the changes of tabs that have a window of their own and stay open.
+- Selected rows could turn into other rows: when a row above them was deleted while you had scrolled more than 20,000 rows away, the next row stood there selected after scrolling back – and *Del* took it. The selection is lifted now.
+- After a commit made while the LOB editor was open, *Apply* showed the other columns of the row as they were before it.
+- A query of an agent ends when you withdraw its access or when the agent ends; it went on loading the database for up to a minute.
+- *Into project* says how to try again after a file could not be written.
+- The model report of an empty schema no longer shows "100 %" in green.
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)
 - An app halted at a breakpoint when you attached to it answered no later attach until you restarted it or FerretSharp, and a trace begun after detaching from a halted app could stay silent. (WP-45)
 - A value being typed in a tab with a window of its own was lost without a word when you wrote, committed or rolled back in the main window. That now waits until you finish or discard the value, and says so. (WP-115)

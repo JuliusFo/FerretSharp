@@ -265,6 +265,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-connection-edits-two-windows.md) | Verbindung in zwei Fenstern bearbeiten: fremde Änderungen bleiben; Passwort im Feld „Benutzer“ | `ConnectionEdit`, `ConnectionManager`, `ConnectionDialog`, `ConnectionGroups` | – | – |
 | [Fixes](fix-night-review-followup.md) | Nachprüfung des Nachtlaufs: letzte Korrekturen und App-Prüfungen; getippter Wert im anderen Fenster | Core `AgentSql`, `PropertyCode`, `ReadSession`; AppTrace `AppCommands`; UI `FerretGrid`, `LeaveDialog` | – | (0023, 0058) |
 | [Fix](fix-model-export-no-database.md) | Das Lesen des C#-Modells geht über EF Core nicht mehr an die Datenbank des Projekts (MG-2) | ModelHost `Program.ReadModel`, `ScriptGuard.Guard` | – | (0009, 0011) |
+| [Fixes](fix-backlog-input-selection.md) | Eingaben und Auswahl, die falsch enden; Abfrage eines Agenten endet mit ihm | Core `RowBlocks`, `AgentToolbox`; UI `WorkspaceLifecycle`, `LostWork`, `StatementRunner` | – | (0058, 0066, 0073) |
 
 ## Neues Protokoll
 
