@@ -68,6 +68,15 @@ public sealed record TableLink(
     private const int MaxConnectionName = 200;
 
     /// <summary>
+    /// The link's address if <see cref="OracleAddress.Parse"/> cannot read it (a port no number holds): it finds no connection, but a
+    /// connection found by name only is still one at another address (deep review 3.84.0 outside-input, OL8).
+    /// </summary>
+    public string? UnreadAddress { get; init; }
+
+    /// <summary>The address the link names, for the confirmation; null if it has none.</summary>
+    public string? AddressText => Address?.Display ?? UnreadAddress;
+
+    /// <summary>
     /// The link to a view of <paramref name="table"/> on <paramref name="profile"/>. Only the rows that filter go in: a
     /// disabled row, or one of a disabled group, filters nothing. "Usage" (WP-40) is left out like the data view: it needs
     /// the sender's linked project, and an older FerretSharp would refuse the whole link for the unknown view – so is
@@ -148,7 +157,7 @@ public sealed record TableLink(
 
         if (Address is { } address)
         {
-            Add("a", [AddressText(address)]);
+            Add("a", [DataSource(address)]);
         }
 
         Add("s", [Owner]);
@@ -243,14 +252,15 @@ public sealed record TableLink(
             return Failed(QueryText.LinkTableMissing);
         }
 
-        if (!VisibleText.IsClean(owner) || !VisibleText.IsClean(table) || !VisibleText.IsClean(Single("c")))
+        var addressText = Single("a");
+        if (!VisibleText.IsClean(owner) || !VisibleText.IsClean(table) || !VisibleText.IsClean(Single("c")) || !VisibleText.IsClean(addressText))
         {
             return Failed(QueryText.LinkNameInvisible); // the confirmation would show another name than the one opened (A31)
         }
 
-        if ((OracleIdentifier.Problem(owner) ?? OracleIdentifier.Problem(table)) is { } nameProblem)
+        if (new[] { owner, table }.FirstOrDefault(n => OracleIdentifier.Problem(n) is not null) is { } bad)
         {
-            return Failed(nameProblem);
+            return Failed(OracleIdentifier.Problem(bad)!.Replace(bad, Shown(bad), StringComparison.Ordinal));
         }
 
         var connection = Single("c")?.Trim();
@@ -282,8 +292,17 @@ public sealed record TableLink(
             mode = parsed == TabMode.Data ? null : parsed;
         }
 
-        return new(new TableLink(string.IsNullOrEmpty(connection) ? null : connection, OracleAddress.Parse(Single("a")), owner, table, filters, sorts, mode), null);
+        var address = OracleAddress.Parse(addressText);
+        return new(new TableLink(string.IsNullOrEmpty(connection) ? null : connection, address, owner, table, filters, sorts, mode)
+        {
+            UnreadAddress = address is null && !string.IsNullOrWhiteSpace(addressText) ? Shown(addressText) : null,
+        }, null);
     }
+
+    /// <summary>Text of the link in a message: what nobody sees left out, and no more than fits.</summary>
+    private static string Shown(string? text) => VisibleText.Clean(text) is { Length: > MaxShown } shown ? OracleIdentifier.Cut(shown, MaxShown) + "…" : VisibleText.Clean(text);
+
+    private const int MaxShown = 100;
 
     /// <summary>The query as written, not <see cref="Uri.Query"/>: each part is unescaped once, after splitting at the separators.</summary>
     private static List<(string Key, string Raw)> Parameters(string link)
@@ -388,7 +407,7 @@ public sealed record TableLink(
             // The first row of a group decides its kind. Ids are numbered from 1 (FilterGroups.Normalize): at most one group per row.
             if (parts.Length < 2 || !TryNumber(parts[0], MaxFilters, out var id) || !TryEnum<FilterGroupKind>(parts[1], out var kind))
             {
-                return (null, TextFormat.Format(QueryText.LinkFilterInvalid, parts.ElementAtOrDefault(2) ?? parts.ElementAtOrDefault(0)));
+                return (null, TextFormat.Format(QueryText.LinkFilterInvalid, Shown(parts.ElementAtOrDefault(2) ?? parts.ElementAtOrDefault(0))));
             }
 
             if (!groups.TryGetValue(id, out group))
@@ -399,10 +418,15 @@ public sealed record TableLink(
             parts = parts[2..];
         }
 
+        if (!VisibleText.IsClean(parts.ElementAtOrDefault(0)))
+        {
+            return (null, QueryText.LinkNameInvisible); // a column that reads as another one (3.84.0, OL5); values may hold such characters
+        }
+
         if (parts.Length < 2 || OracleIdentifier.Problem(parts[0]) is not null || parts[0].Length == 0
             || !TryEnum<FilterOperator>(parts[1], out var op))
         {
-            return (null, TextFormat.Format(QueryText.LinkFilterInvalid, parts.ElementAtOrDefault(0)));
+            return (null, TextFormat.Format(QueryText.LinkFilterInvalid, Shown(parts.ElementAtOrDefault(0))));
         }
 
         var values = parts[2..];
@@ -456,10 +480,15 @@ public sealed record TableLink(
         foreach (var (_, raw) in parameters.Where(p => p.Key == "o"))
         {
             var parts = raw.Split(',').Select(Unescape).ToArray();
+            if (!VisibleText.IsClean(parts[0]))
+            {
+                return (sorts, QueryText.LinkNameInvisible);
+            }
+
             if (parts.Length != 2 || parts[0].Length == 0 || OracleIdentifier.Problem(parts[0]) is not null || parts[1] is not ("asc" or "desc")
                 || sorts.Count == MaxFilters)
             {
-                return (sorts, TextFormat.Format(QueryText.LinkSortInvalid, parts[0]));
+                return (sorts, TextFormat.Format(QueryText.LinkSortInvalid, Shown(parts[0])));
             }
 
             if (sorts.All(s => s.Column != parts[0]))
@@ -472,7 +501,7 @@ public sealed record TableLink(
     }
 
     /// <summary>The address as text <see cref="OracleAddress.Parse"/> reads back (<see cref="OracleAddress.ToDataSource"/>).</summary>
-    private static string AddressText(OracleAddress address) => address.ToDataSource() ?? address.Display;
+    private static string DataSource(OracleAddress address) => address.ToDataSource() ?? address.Display;
 
     private static void Add(StringBuilder uri, string key, string value) => Add(uri, key, [value]);
 

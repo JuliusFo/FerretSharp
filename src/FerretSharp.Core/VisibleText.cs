@@ -30,5 +30,31 @@ public static class VisibleText
         return kept.ToString().Trim();
     }
 
+    /// <summary>
+    /// A value from outside with what nobody sees written out, for a question about it: <c>OF[U+200B]FEN</c>, a line break as ↵, a blank
+    /// at the start or end as ␣. For values, which may well hold such characters – a name with one is refused.
+    /// </summary>
+    public static string Reveal(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var shown = new StringBuilder(text.Length);
+        var lines = text.ReplaceLineEndings("\n");
+        var (first, last) = (lines.Length - lines.TrimStart(' ').Length, lines.TrimEnd(' ').Length);
+        var at = 0;
+        foreach (var rune in lines.EnumerateRunes())
+        {
+            shown.Append(rune.Value switch
+            {
+                '\n' => "↵",
+                ' ' => at < first || at >= last ? "␣" : " ",
+                _ when IsVisible(rune) && Rune.GetUnicodeCategory(rune) != UnicodeCategory.SpaceSeparator => rune.ToString(),
+                _ => string.Create(CultureInfo.InvariantCulture, $"[U+{rune.Value:X4}]"),
+            });
+            at += rune.Utf16SequenceLength;
+        }
+
+        return shown.ToString();
+    }
+
     public static bool IsClean(string? text) => text?.EnumerateRunes().All(IsVisible) != false;
 }

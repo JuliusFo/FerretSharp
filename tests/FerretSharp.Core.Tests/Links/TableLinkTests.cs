@@ -130,6 +130,10 @@ public class TableLinkTests
     [InlineData("ferretsharp://open?v=1&s=ERP&t=A%22B", "\"")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=A%E2%80%AEB", "unsichtbaren Zeichen")] // it would read as another table (A31)
     [InlineData("ferretsharp://open?v=1&c=DEV%0AX&s=ERP&t=X", "unsichtbaren Zeichen")]
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=X&a=db01%3A1521%2FERP%E2%80%8B", "unsichtbaren Zeichen")] // the warning would name the receiver's own address (3.84.0, OL5)
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STA%E2%80%AETUS,isNull", "unsichtbaren Zeichen")]
+    [InlineData("ferretsharp://open?v=2&s=ERP&t=X&g=1,any,STA%E2%80%8BTUS,isNull", "unsichtbaren Zeichen")]
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=X&o=STATUS%E2%80%8B,asc", "unsichtbaren Zeichen")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS,drop,1", "ungültigen Filter auf STATUS")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS,3,1", "ungültigen Filter auf STATUS")] // enum numbers are no names
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS,equals", "ungültigen Filter auf STATUS")] // value missing
@@ -143,6 +147,21 @@ public class TableLinkTests
     public void Foreign_input_is_refused_with_the_reason(string text, string error)
     {
         Assert.Contains(error, Error(text));
+    }
+
+    /// <summary>Deep review 3.84.0 outside-input, OL5: the reason repeated the foreign text whole, up to 32 KB of it.</summary>
+    [Theory]
+    [InlineData("&s=ERP&t={0}")]
+    [InlineData("&s={0}&t=X")]
+    [InlineData("&s=ERP&t=X&f={0},isNull")]
+    [InlineData("&s=ERP&t=X&f=A%0A%E2%80%AE{0},drop")]
+    [InlineData("&s=ERP&t=X&o={0},asc")]
+    public void The_reason_names_foreign_text_shortened(string parameters)
+    {
+        var error = Error("ferretsharp://open?v=1" + parameters.Replace("{0}", new string('X', 5000), StringComparison.Ordinal));
+
+        Assert.InRange(error.Length, 20, 250);
+        Assert.True(VisibleText.IsClean(error));
     }
 
     [Fact]
@@ -270,6 +289,8 @@ public class TableLinkTests
         Assert.True(byNameOnly.AddressDiffers);
         Assert.False(LinkConnectionMatch.Find([colleaguesName, otherSchema, mine], link).AddressDiffers);
         Assert.False(LinkConnectionMatch.Find([colleaguesName], link with { Address = null }).AddressDiffers);
+        // 3.84.0, OL8: an address that cannot be read is one all the same, and none of the receiver's.
+        Assert.True(LinkConnectionMatch.Find([colleaguesName], Read("ferretsharp://open?v=1&c=ERP%20Test&a=db01%3A99999%2FX&s=ERP&t=AUFTRAG")).AddressDiffers);
     }
 
     [Fact]
