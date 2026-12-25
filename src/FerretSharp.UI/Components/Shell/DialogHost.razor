@@ -76,7 +76,7 @@
     var busy = leave.WorkspaceIds.Where(Editing.WorksOn).ToList();
     var items = LeaveItems(leave);
     @* The answer goes with what this dialog showed: more than that is asked about again (code review R14, 1). *@
-    var shown = items.ToDictionary(i => i.Workspace.WorkspaceId, i => i.Summary);
+    var shown = items.ToDictionary(i => i.Workspace.WorkspaceId, i => AskedAbout(leave, i));
     <LeaveDialog @key="leave" Request="leave" Busy="busy.Count > 0"
                  Items="@items" OnContinue="Lifecycle.ContinueLeaveAsync"
                  OnCommit="() => Lifecycle.LeaveAsync(commit: true, shown)" OnDiscard="() => Lifecycle.LeaveAsync(commit: false, shown)" OnCancel="Lifecycle.CancelLeave"
@@ -336,21 +336,17 @@
     private IReadOnlyList<LeaveDialog.Item> LeaveItems(LeaveRequest leave) =>
     [
         .. leave.Workspaces.Where(w => ReferenceEquals(Shell.FindWorkspace(w.WorkspaceId), w)).Select(w =>
-            new LeaveDialog.Item(FullName(w.WorkspaceId), w, LeaveSummary(leave, w), Editing.WorksOn(w.WorkspaceId),
+            new LeaveDialog.Item(FullName(w.WorkspaceId), w, Editing.SnapshotOf(w), Editing.WorksOn(w.WorkspaceId),
                 Hub.ScopeOf(w).Profile is { IsProduction: true } profile ? profile : null)),
     ];
 
     /// <summary>
-    /// The writes as they are now, the pending rows as they were when the question was asked: what a tab in a window of its own
-    /// changed since is asked about again, instead of moving along unread with each render.
+    /// What the answer is compared with: the writes the dialog lists now – the statement it waited for joins them –, but the pending rows as
+    /// they were when the question was asked. What a tab in a window of its own changed since is asked about again, instead of moving
+    /// along unread with each render.
     /// </summary>
-    private EditSummary LeaveSummary(LeaveRequest leave, WorkspaceTabs workspace)
-    {
-        var now = Editing.SnapshotOf(workspace);
-        return leave.Shown.TryGetValue(workspace.WorkspaceId, out var asked) && !now.IsCoveredBy(asked with { Actions = now.Actions })
-            ? now with { Pending = asked.Pending, PendingRows = asked.PendingRows, PendingTabs = asked.PendingTabs }
-            : now;
-    }
+    private static EditSummary AskedAbout(LeaveRequest leave, LeaveDialog.Item item) =>
+        item.Summary with { PendingRows = leave.Shown.GetValueOrDefault(item.Workspace.WorkspaceId)?.PendingRows ?? [] };
 
     /// <summary>
     /// The second click of a double click on "Commit" does not answer the question that was asked again in between: nobody has
