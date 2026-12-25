@@ -67,6 +67,11 @@ internal static class ModelFileCheck
             problem ??= Identifier(key ?? "", at);
         }
 
+        foreach (var member in entity.RequiredMembers ?? [])
+        {
+            problem ??= Identifier(member ?? "", at);
+        }
+
         foreach (var property in entity.Properties)
         {
             problem ??= Property(property, at);

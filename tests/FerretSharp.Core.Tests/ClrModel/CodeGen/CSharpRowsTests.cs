@@ -217,4 +217,25 @@ public sealed class CSharpRowsTests
         Assert.Contains($"        KundeId = {code ?? "(byte)47"},\r\n", anonymous, StringComparison.Ordinal);
         Assert.DoesNotContain($"({type})", typed, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD19: an object without one of its <c>required</c> members does not compile (CS9035). NULL is
+    /// written where the property takes it; a member the row has no value for – also a navigation – is named. An
+    /// anonymous seed has no members to require.
+    /// </summary>
+    [Fact]
+    public async Task Required_members_are_set_or_named()
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with { RequiredMembers = ["Name", "Umsatz", "Kundenart", "Betreuer"] });
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside);
+
+        var objects = CSharpRows.Initializers(presentation, [Row(1, "A")]);
+        var anonymous = CSharpRows.HasData(presentation, [Row(1, "A", mandant: 3m)]);
+
+        Assert.Contains("    Umsatz = null,\r\n", objects.Text, StringComparison.Ordinal);
+        Assert.Contains("    // Betreuer: required, bitte von Hand setzen\r\n", objects.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("// Name", objects.Text, StringComparison.Ordinal);
+        Assert.Contains("Betreuer: required, bitte von Hand setzen – als Kommentar.", objects.Warnings);
+        Assert.DoesNotContain("required", anonymous.Text, StringComparison.Ordinal);
+    }
 }

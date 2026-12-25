@@ -474,4 +474,7 @@
   <data name="QueryOrderNoProperty" xml:space="preserve">
     <value>{0}: Die Spalte {1} der Reihenfolge hat keine Property – der C#-Code kann eine andere Zeile wählen als das SQL.</value>
   </data>
+  <data name="NoteRequiredMember" xml:space="preserve">
+    <value>required, bitte von Hand setzen</value>
+  </data>
 </root>

@@ -608,4 +608,8 @@
     <value>{0}: column {1} of the order has no property – the C# code may choose another row than the SQL.</value>
     <comment>Note on a query built in the relationship diagram. {0}: the tables along the path, e.g. AUFTRAG → POSITION; {1}: column name</comment>
   </data>
+  <data name="NoteRequiredMember" xml:space="preserve">
+    <value>required, set it by hand</value>
+    <comment>Comment in generated C# objects behind a member with the C# keyword "required" the row has no value for, and reason in the warning</comment>
+  </data>
 </root>

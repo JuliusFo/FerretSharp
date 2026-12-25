@@ -116,6 +116,8 @@ public static class CSharpRows
         StringBuilder text, TablePresentation presentation, RowData row, string indent, bool seed, Notes notes, bool withGenerated)
     {
         var inner = indent + Indent;
+        // An anonymous object has nothing to require (CS9035 otherwise; deep review 3.84.0 code-write, GD19).
+        var required = new List<string>(seed ? [] : presentation.Entity!.Entity.RequiredMembers ?? []);
         text.Append(indent).Append("{\r\n");
         for (var i = 0; i < presentation.Details.Columns.Count; i++)
         {
@@ -133,6 +135,10 @@ public static class CSharpRows
                 {
                     text.Append(inner).Append(CSharpCode.Comment($"{never.Name}: {ClrModelText.NullNotNullable}")).Append("\r\n");
                     notes.Add(never.Name, ClrModelText.NullNotNullable);
+                }
+                else if (presentation.IsEntityProperty(i) && presentation.PropertyOf(i) is { } optional && required.Remove(optional.Name))
+                {
+                    text.Append(inner).Append(CSharpCode.Identifier(optional.Name)).Append(" = null,\r\n");
                 }
 
                 continue;
@@ -173,7 +179,14 @@ public static class CSharpRows
 
             // An anonymous object keeps the literal's own type, and EF takes no int for a long (deep review 3.84.0 code-write, GD7; measured).
             var cast = seed && property.ClrType is "long" or "short" or "byte" or "sbyte" or "ushort" or "uint" or "ulong" or "double" ? $"({property.ClrType})" : "";
+            required.Remove(property.Name);
             text.Append(inner).Append(CSharpCode.Identifier(property.Name)).Append(" = ").Append(cast).Append(value.Code).Append(",\r\n");
+        }
+
+        foreach (var name in required)
+        {
+            text.Append(inner).Append(CSharpCode.Comment($"{name}: {ClrModelText.NoteRequiredMember}")).Append("\r\n");
+            notes.Add(name, ClrModelText.NoteRequiredMember);
         }
 
         text.Append(indent).Append('}');

@@ -181,6 +181,23 @@ public sealed class ModelHostTests
         Assert.Equal(("Extras", "FerretSharp.FakeEfModel.Thing", "VehicleExtra"), (extras.Name, extras.TargetEntity, extras.JoinEntity));
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 code-write: an enum inside its class is named with it (GD14, <c>Size.Large</c> alone does not compile elsewhere), and
+    /// the members an object cannot go without are exported, navigations too (GD19).
+    /// </summary>
+    [Fact]
+    public async Task A_nested_enum_and_required_members_are_exported_as_code_needs_them()
+    {
+        var link = FakeEfModelLink("ParcelContext");
+        var result = await Runner().ReadModelAsync(link, BuildOutputLocator.Find(link), Ct);
+
+        Assert.Null(result.Error);
+        var parcel = result.Model!.Entities.Single(e => e.Name.EndsWith(".Parcel", StringComparison.Ordinal));
+        Assert.Equal("Parcel.Size", parcel.Properties.Single(p => p.Name == "ParcelSize").ClrType);
+        Assert.Equal(["Label", "Content"], parcel.RequiredMembers!);
+        Assert.Null(result.Model.Entities.Single(e => e.Name.EndsWith(".Thing", StringComparison.Ordinal)).RequiredMembers);
+    }
+
     [Fact]
     public async Task An_unknown_context_type_is_reported()
     {

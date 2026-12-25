@@ -53,7 +53,7 @@ public sealed record ModelExport(
     string? Culture = null)
 {
     /// <summary>2: column facets of properties (3.10) – a cached model of version 1 is read again from the project.</summary>
-    // 3: without ClrTypeFull (review 3.44.0, B6); 4: Culture (WP-64); 5: other columns, split tables, set type, NeededByEf, SkipNavigations (deep review 3.84.0)
+    // 3: without ClrTypeFull (review 3.44.0, B6); 4: Culture (WP-64); 5: other columns, split tables, set type, NeededByEf, SkipNavigations, RequiredMembers, nested enums (deep review 3.84.0)
     public const int CurrentFormatVersion = 5;
 }
 
@@ -72,6 +72,10 @@ public sealed record ModelExport(
 /// </param>
 /// <param name="IsSharedType">Several entities may have the type: <c>db.Set&lt;…&gt;("Name")</c> asks for this one by its name (optional).</param>
 /// <param name="SkipNavigations">Its many-to-many navigations (<c>artikel.Tags</c>); null in a model file from before 3.85.</param>
+/// <param name="RequiredMembers">
+/// Properties and navigations with the C# keyword <c>required</c>: an object without one does not compile (CS9035). Null if there are none
+/// or an older export does not say.
+/// </param>
 public sealed record EntityExport(
     string Name,
     string ClrType,
@@ -89,7 +93,8 @@ public sealed record EntityExport(
     IReadOnlyList<SplitTableExport>? SplitTables = null,
     string? SetType = null,
     bool IsSharedType = false,
-    IReadOnlyList<SkipNavigationExport>? SkipNavigations = null);
+    IReadOnlyList<SkipNavigationExport>? SkipNavigations = null,
+    IReadOnlyList<string>? RequiredMembers = null);
 
 /// <summary>A many-to-many navigation: it leads past the join table, whose entity has the foreign keys.</summary>
 /// <param name="JoinEntity">The entity of the join table; null if EF names none.</param>
@@ -105,7 +110,7 @@ public sealed record OtherColumnExport(string Path, string? Column, string? View
 public sealed record SplitTableExport(string Table, string? Schema);
 
 /// <param name="IsShadow">There is no C# property: a shadow property, one mapped to a field only, one of an indexer.</param>
-/// <param name="ClrType">C# type as written, without nullability: <c>int</c>, <c>string</c>, <c>AuftragStatus</c>.</param>
+/// <param name="ClrType">C# type as written outside its class, without nullability: <c>int</c>, <c>string</c>, <c>AuftragStatus</c>, <c>Kunde.Art</c>.</param>
 /// <param name="Column">Column in the entity's table (in its view if it has no table).</param>
 /// <param name="Converter">Value converter type, e.g. <c>JaNeinConverter</c>; null without one.</param>
 /// <param name="ProviderClrType">Type the converter stores, e.g. <c>string</c>.</param>

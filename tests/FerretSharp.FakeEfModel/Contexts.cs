@@ -15,6 +15,29 @@ public sealed class Thing
     public string Name { get; set; } = "";
 }
 
+/// <summary>An enum inside its class and required members (deep review 3.84.0 code-write, GD14, GD19).</summary>
+public sealed class Parcel
+{
+    public enum Size
+    {
+        Small,
+        Large,
+    }
+
+    public int Id { get; set; }
+
+    public required string Label { get; set; }
+
+    public Size ParcelSize { get; set; }
+
+    public required Thing Content { get; set; }
+}
+
+public class ParcelContext(DbContextOptions<ParcelContext> options) : DbContext(options)
+{
+    public DbSet<Parcel> Parcels => Set<Parcel>();
+}
+
 /// <summary>Nothing listens there: a command that reaches it fails at once instead of waiting.</summary>
 internal static class Unreachable
 {

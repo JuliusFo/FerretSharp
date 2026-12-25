@@ -158,6 +158,7 @@ public sealed class ModelFileTests : IDisposable
     [InlineData("set", "Kunde>(); Evil(); db.Set<Kunde")]
     [InlineData("path", "Adresse.Evil()")]
     [InlineData("skip", "Tags.Clear()")]
+    [InlineData("required", "Id\n}; Evil(); //")] // deep review 3.84.0 code-write, GD19
     [InlineData("display", "\u202Egnunhaz")] // review 3.83.0, A32: shown as another name
     public async Task A_name_that_would_leave_the_generated_code_is_refused(string where, string value)
     {
@@ -174,7 +175,7 @@ public sealed class ModelFileTests : IDisposable
         {
             Properties = [Model.Entities[0].Properties[0], bad], DbSet = where == "dbset" ? value : "Kunden", SetType = where == "set" ? value : null,
             OtherColumns = where == "path" ? [new(value, "X")] : null,
-            SkipNavigations = [new SkipNavigationExport(where == "skip" ? value : "Tags", "Shop.Tag", null)],
+            RequiredMembers = where == "required" ? [value] : null, SkipNavigations = [new SkipNavigationExport(where == "skip" ? value : "Tags", "Shop.Tag", null)],
         };
         var model = Model with { Entities = [entity] };
         var path = _folder.Combine("fremd.json");
