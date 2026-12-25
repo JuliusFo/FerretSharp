@@ -127,7 +127,11 @@ internal static class ImportLimits
     public const long MaxZipBytes = 64 * 1024 * 1024;
 
     /// <summary>One zip entry, refusing anything larger than <see cref="MaxFileBytes"/> (whatever the header claims).</summary>
-    public static byte[] ReadEntry(ZipArchiveEntry entry)
+    /// <param name="unpacked">
+    /// Grows by what was unpacked, also of an entry that turns out damaged or too large – no more than that: five damaged ones,
+    /// counted in full, refused the whole file (code review R23, 9).
+    /// </param>
+    public static byte[] ReadEntry(ZipArchiveEntry entry, ref long unpacked)
     {
         if (entry.Length > MaxFileBytes)
         {
@@ -140,6 +144,7 @@ internal static class ImportLimits
         int read;
         while ((read = stream.Read(chunk)) > 0)
         {
+            unpacked += read;
             if (buffer.Length + read > MaxFileBytes)
             {
                 throw new ConnectionImportException(ConnectionText.ImportFileTooLarge);

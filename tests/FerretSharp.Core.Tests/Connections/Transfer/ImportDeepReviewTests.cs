@@ -187,6 +187,45 @@ public class ImportDeepReviewTests
         Assert.All([installed, exported], file => Assert.Equal("Alt", Assert.Single(file.Skipped!).Name));
     }
 
+    /// <summary>
+    /// Code review R23, 9: each damaged entry counted as 16 MB unpacked, so the fifth refused the file. What really unpacks to too
+    /// much still does.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Many_damaged_entries_of_an_export_cost_only_themselves(bool tooLarge)
+    {
+        static string Entry(string project) => $"projects/{project}/.dbeaver/data-sources.json";
+        var projects = Enumerable.Range(1, 6).Select(i => $"Alt{i}").ToList();
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var project in projects.Append("General"))
+            {
+                using var stream = zip.CreateEntry(Entry(project)).Open();
+                stream.Write(project == "General" ? Utf8(DbeaverDataSources) : tooLarge ? new byte[ImportLimits.MaxFileBytes] : Utf8("{ }"));
+            }
+        }
+
+        var bytes = buffer.ToArray();
+        foreach (var name in tooLarge ? [] : projects.Select(p => Utf8(Entry(p))))
+        {
+            bytes[bytes.AsSpan().IndexOf(name) + name.Length] = 0x07; // behind the local header: a kind of block deflate does not have
+        }
+
+        if (tooLarge)
+        {
+            Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(bytes, Ct));
+            return;
+        }
+
+        var file = ConnectionImportReader.Read(bytes, Ct);
+
+        Assert.Equal(4, file.Candidates.Count);
+        Assert.Equal(projects, file.Skipped!.Select(s => s.Name));
+    }
+
     /// <summary>OI8: only the number of connections was limited – a name of megabytes went to the page and into every start.</summary>
     [Theory]
     [InlineData("name")]
