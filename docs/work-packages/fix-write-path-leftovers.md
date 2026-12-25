@@ -18,9 +18,16 @@ Branch `fix/write-path-leftovers`, 2026-12-25. Auftrag des Nutzers: den Grid-Bac
 Auftrag des Nutzers: `/branch-code-review auto`. Eigener Reviewer-Agent, nur gelesen.
 
 **Erster Durchgang** (`5ef5dec2..b0339d81`): kein S, 1× M, 5× K, alle bestätigt und behoben.
-- **1 (M):** Mit verknüpftem C#-Modell ging der Zellwert trotzdem verloren: Direkt nach dem Neulesen gleicht `RemapAsync` das Modell ab, eine entfallene Spalte verliert ihre Property, und das Neubeschriften der Spalten beendet die Eingabe. Denselben Weg nimmt `OnShellChanged` bei jedem neu gelesenen Schema. `FerretGrid.UpdateColumnsAsync` wartet jetzt mit dem Tab und holt es nach, wenn er bei der alten Struktur bleibt.
+- **1 (M):** Mit verknüpftem C#-Modell ging der Zellwert trotzdem verloren: Direkt nach dem Neulesen gleicht `RemapAsync` das Modell ab, eine entfallene Spalte verliert ihre Property, und das Neubeschriften der Spalten beendet die Eingabe. `FerretGrid.UpdateColumnsAsync` wartet jetzt mit dem Tab und holt es nach, wenn er bei der alten Struktur bleibt.
 - **2 (K):** Ein Commit kurz nach dem Tippen las einmal mit der alten Struktur, weil der Tab noch auf die nächste Nachfrage wartete; `Finish` beendet das Warten.
 - **3, 6 (K):** Architektur-Doku, ADR 0019 und das Protokoll von R24 nachgezogen.
 - **4, 5 (K):** Backlog: Zuordnung als Vorschlag gekennzeichnet; „binden geht seit R16“ gilt nur für lange NUMBER.
 - **Älterer Verdacht, bestätigt und behoben:** Hatte der Tab schon ausstehende Änderungen, wartete er nicht auf eine Eingabe; verwarf man die Änderungen, war sie weg.
 - **Vorher schon da, im Backlog:** LOB-Änderungen an Tabellen ohne Primärschlüssel werden nie auf Konflikt geprüft; Neubeschriften der Spalten beendet eine Eingabe auch ohne neue Struktur.
+
+**Zweiter Durchgang** (`b0339d81..f94aa0d8`): kein S, kein M, 4× K, alle behoben. Diese letzten Korrekturen hat niemand unabhängig geprüft.
+- **1:** Die Korrektur zu Punkt 2 war zu weit: Auch ein Rollback beendete das Warten, ein noch offener Text im LOB-Editor oder ein ungültiger Wert im Formular war weg. `Finish` lässt den Tab jetzt weiter warten, solange `HasTypedValues` gilt.
+- **2:** Das nachgeholte Neubeschriften las die Zeilen mit der alten Struktur (ORA-00904 bei einer gelöschten Spalte); es zeichnet jetzt nur neu.
+- **3:** Protokoll und Backlog schrieben `OnShellChanged` das Problem mit zu; dieser Weg lässt den Editor offen.
+- **4:** Der Test wartete mit festen Pausen; jetzt auf ein zweites Grid, das nicht wartet.
+- **Vorher schon da, im Backlog:** `StatementRunner.FinishAsync` liest nach DDL auch Tabs mit alter Struktur neu.
