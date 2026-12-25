@@ -11,11 +11,13 @@
       project\large    with -Large: a generated project with 425 entities (tools\large-model), built, and its schema.sql
       data\            connections.json and work-clones.json for the instance
 
-    Nothing is overwritten: if project\ or data\connections.json exists already, take a new -Root.
+    Nothing is overwritten: if project\ or data\connections.json exists already, take a new -Root. Folder, container, port and
+    user are checked before anything is written, so a refused call can be repeated with the same -Root.
 
     The connections go to a sample database of your own (-Container, -Port). -NewDb creates it with New-SampleDb.ps1.
     With -NewDb the user FERRET may also read the V$ views (server load). -Large adds a user FERRET_LARGE with the same
-    password to that container. The user's own ferret-sample is refused.
+    password to that container (once: a container that has the user already is refused). Without -NewDb the container has to
+    run and publish its database on -Port. The user's own ferret-sample is refused, by whatever name or id it is given.
 
     The password is printed, never written to a file that stays: enter it when connecting and clear "Save in Credential Manager".
 
@@ -29,7 +31,8 @@ param(
     [Parameter(Mandatory)][string]$Root,
     [Parameter(Mandatory)][string]$Container,
     [Parameter(Mandatory)][int]$Port,
-    # Password of FERRET in the container; generated with -NewDb if omitted. Needed with -Large on an existing container.
+    # Password of FERRET in the container (checked there); generated with -NewDb if omitted. Needed with -Large on an existing
+    # container.
     [string]$Password,
     # Creates the container first (about a minute).
     [switch]$NewDb,
@@ -46,10 +49,13 @@ $data = Join-Path $Root 'data'
 function Test-Below([string]$path, [string]$folder) {
     ($path.TrimEnd('\') + '\').StartsWith($folder.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
 }
-if ((Test-Below $Root $repo) -or (Test-Below $Root (Join-Path $env:APPDATA 'FerretSharp'))) {
-    throw "-Root must be a scratch folder, not in the repository or in FerretSharp's own data folder."
+if (Test-Below $Root (Join-Path $env:APPDATA 'FerretSharp')) { throw "-Root must be a scratch folder, not FerretSharp's own data folder." }
+# Any checkout, not only the one of this script: from a worktree the main checkout is somewhere else.
+for ($folder = $Root; $folder; $folder = Split-Path $folder) {
+    if (Test-Path (Join-Path $folder 'FerretSharp.slnx')) { throw "-Root must be a scratch folder, not in a checkout of FerretSharp ($folder)." }
 }
-if ($Container -eq 'ferret-sample' -or $Port -eq 1522) { throw "ferret-sample on port 1522 is the user's own database. Take another name and port." }
+$ownDatabase = "ferret-sample on port 1522 is the user's own database. Take another name and port."
+if ($Container -eq 'ferret-sample' -or $Port -eq 1522) { throw $ownDatabase }
 foreach ($path in $project, (Join-Path $data 'connections.json'), (Join-Path $data 'work-clones.json')) {
     if (Test-Path $path) { throw "$path exists already. Take a new -Root." }
 }
@@ -57,6 +63,38 @@ if ($Password -and $Password -notmatch '^[A-Za-z][A-Za-z0-9_]{7,29}$') {
     throw 'The password must start with a letter and contain 8-30 letters, digits or _.'
 }
 if (-not $NewDb -and $Large -and -not $Password) { throw '-Large on an existing container needs its -Password.' }
+
+# docker without its error output, which ends a script in Windows PowerShell; $LASTEXITCODE says how it went.
+function Invoke-Docker {
+    $ErrorActionPreference = 'Continue'
+    docker @args 2>$null
+}
+
+# --- Database: everything that can be refused, before the first file is written ---
+Invoke-Docker version --format '{{.Server.Version}}' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Docker is not running.' }
+if ($NewDb) {
+    if ($Container -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]+$') { throw "'$Container' is no name for a container." }
+    if (Invoke-Docker ps -a --filter "name=^/$Container$" --format '{{.Names}}') { throw "Container '$Container' exists already. Take another name, or leave out -NewDb to use it." }
+    if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) { throw "Port $Port is taken." }
+} else {
+    # Docker also finds a container by "/name" or the start of its id: from here on only its real name counts.
+    $found = Invoke-Docker inspect --type container --format '{{.Name}}' $Container
+    if ($LASTEXITCODE -ne 0 -or -not $found) { throw "There is no container '$Container'. -NewDb creates it." }
+    $Container = $found.TrimStart('/')
+    if ($Container -eq 'ferret-sample') { throw $ownDatabase }
+    $published = @(Invoke-Docker port $Container 1521/tcp)
+    if (-not ($published | Where-Object { $_ -match ":$Port$" })) { throw "Container '$Container' does not run or does not publish its database on port $Port ($published)." }
+    if ($Password) {
+        Invoke-Docker exec $Container bash -c "echo EXIT | sqlplus -s -L ferret/$Password@FREEPDB1" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "FERRET cannot log on in '$Container' with this password." }
+    }
+    if ($Large) {
+        $users = Invoke-Docker exec $Container bash -c "printf 'ALTER SESSION SET CONTAINER = FREEPDB1;\nSELECT USERNAME FROM DBA_USERS;\n' | sqlplus -s / as sysdba"
+        if ($LASTEXITCODE -ne 0) { throw "The users of '$Container' could not be read." }
+        if ($users -contains 'FERRET_LARGE') { throw "'$Container' has the user FERRET_LARGE already. Take a new container for -Large." }
+    }
+}
 
 function Invoke-Checked([string]$what, [scriptblock]$command) {
     & $command
@@ -170,6 +208,6 @@ Write-Host ''
 Write-Host "Done. Password of the connections: $shown"
 Write-Host 'Test instance:'
 Write-Host "  powershell -ExecutionPolicy Bypass -File tools/e2e/Start-TestInstance.ps1 -Root `"$Root`""
-Write-Host 'Sample app for "App statements" (Ctrl+C ends it):'
+Write-Host 'Sample app for "App statements" (Ctrl+C ends it; without --write it only reads):'
 Write-Host "  `$env:SAMPLE_CONNECTION = 'User Id=ferret;Password=$shown;Data Source=127.0.0.1:$Port/FREEPDB1'"
-Write-Host "  dotnet exec `"$app`" --loop 1500 -environment=shop-test"
+Write-Host "  dotnet exec `"$app`" --loop 1500 --write -environment=shop-test"
