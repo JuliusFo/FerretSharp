@@ -271,6 +271,7 @@ public static class EntityCode
             .Concat(entity.Entity.ForeignKeys.Select(f => f.Navigation).OfType<string>())
             .Append(ClrModelMapping.ShortName(entity.Entity.ClrType))
             .Concat(taken)
+            .Select(CSharpCode.Identifier) // the model has "event", the suggestion "@event" (deep review 3.84.0 code-write, GG1)
             .ToHashSet(StringComparer.Ordinal);
         var suggestion = PropertyCode.Suggest(mapping.Model, column, KeyOf(mapping, outgoing ?? [], column.Name));
         var unique = suggestion.Name;

@@ -41,7 +41,16 @@ public enum ConfigSiteKind
 /// </summary>
 /// <param name="Statements">The statements of this entity in <paramref name="Block"/>, in order.</param>
 /// <param name="ClassName">The configuration class (<see cref="ConfigSiteKind.Class"/>); null otherwise.</param>
-public sealed record ConfigSite(ScannedFile File, ConfigSiteKind Kind, BlockSyntax Block, string Prefix, IReadOnlyList<ExpressionStatementSyntax> Statements, string? ClassName);
+public sealed record ConfigSite(ScannedFile File, ConfigSiteKind Kind, BlockSyntax Block, string Prefix, IReadOnlyList<ExpressionStatementSyntax> Statements, string? ClassName)
+{
+    /// <summary>Where it starts, to name it: the method of a configuration class, <c>Entity&lt;T&gt;(…)</c>, the first chain.</summary>
+    internal int Start => Kind switch
+    {
+        ConfigSiteKind.Lambda => Block.Ancestors().OfType<InvocationExpressionSyntax>().First().SpanStart,
+        ConfigSiteKind.Chain when Statements.Count > 0 => Statements[0].SpanStart,
+        _ => Block.Parent?.SpanStart ?? Block.SpanStart,
+    };
+}
 
 /// <summary>
 /// The C# files of a work clone that name what a change needs (WP-41, ADR 0050), parsed with Roslyn – syntax only, no
@@ -190,7 +199,7 @@ public sealed class CodeScan
                     .FirstOrDefault(m => m.Identifier.ValueText == "Configure" && m.ParameterList.Parameters.Count == 1 && m.Body is not null);
                 if (configure?.Body is { } body)
                 {
-                    var builder = configure.ParameterList.Parameters[0].Identifier.ValueText;
+                    var builder = configure.ParameterList.Parameters[0].Identifier.Text; // as written: "@params" stays valid (GG1)
                     sites.Add(new ConfigSite(file, ConfigSiteKind.Class, body, builder, Own(body, builder), type.Identifier.ValueText));
                 }
             }
@@ -206,8 +215,8 @@ public sealed class CodeScan
                 {
                     var parameter = lambda switch
                     {
-                        SimpleLambdaExpressionSyntax s => s.Parameter.Identifier.ValueText,
-                        ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters: [var p] } => p.Identifier.ValueText,
+                        SimpleLambdaExpressionSyntax s => s.Parameter.Identifier.Text,
+                        ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters: [var p] } => p.Identifier.Text,
                         _ => null,
                     };
                     if (parameter is not null)
@@ -227,6 +236,64 @@ public sealed class CodeScan
         }
 
         return sites;
+    }
+
+    /// <summary>
+    /// Every <c>Property(…)</c> call on a builder of the entity, in whatever form it is written: also the ones no
+    /// <see cref="ConfigSite"/> holds – a lambda without block, <c>var e = modelBuilder.Entity&lt;T&gt;()</c>, inside an <c>if</c>, a
+    /// method or base class taking an <c>EntityTypeBuilder&lt;T&gt;</c> (deep review 3.84.0 code-write, GW-12).
+    /// </summary>
+    internal IEnumerable<(ScannedFile File, InvocationExpressionSyntax Call)> PropertyCallsOf(string entityFullName)
+    {
+        var simple = ClrModelMapping.ShortName(entityFullName);
+        return Files.Where(f => f.File.Text.Contains(simple, StringComparison.Ordinal))
+            .SelectMany(f => f.Root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(c => c.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Property" } access && Builds(f, access.Expression, entityFullName))
+                .Select(c => (f, c)));
+    }
+
+    /// <summary>Whether the expression is a builder of the entity.</summary>
+    private bool Builds(ScannedFile file, ExpressionSyntax expression, string entityFullName) => expression switch
+    {
+        InvocationExpressionSyntax call when EntityCall(call) is { } entity => Names(entity, entityFullName, file),
+        InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ToTable" or "ToView" } access } => // return the builder
+            Builds(file, access.Expression, entityFullName),
+        IdentifierNameSyntax name => Declared(file, name, entityFullName),
+        _ => false,
+    };
+
+    /// <summary>Whether the nearest declaration of the name – a parameter of a lambda or method, a local – is a builder of the entity.</summary>
+    private bool Declared(ScannedFile file, IdentifierNameSyntax name, string entityFullName)
+    {
+        bool IsBuilder(TypeSyntax? type) => type is not null
+            && Rightmost(type) is GenericNameSyntax { Identifier.ValueText: "EntityTypeBuilder", TypeArgumentList.Arguments: [var entity] } && Names(entity, entityFullName, file);
+        bool Is(SyntaxToken identifier) => identifier.ValueText == name.Identifier.ValueText;
+
+        foreach (var node in name.Ancestors())
+        {
+            var parameter = node switch
+            {
+                SimpleLambdaExpressionSyntax simple => simple.Parameter,
+                ParenthesizedLambdaExpressionSyntax lambda => lambda.ParameterList.Parameters.FirstOrDefault(p => Is(p.Identifier)),
+                BaseMethodDeclarationSyntax method => method.ParameterList.Parameters.FirstOrDefault(p => Is(p.Identifier)),
+                LocalFunctionStatementSyntax function => function.ParameterList.Parameters.FirstOrDefault(p => Is(p.Identifier)),
+                _ => null,
+            };
+            if (parameter is not null && Is(parameter.Identifier))
+            {
+                return IsBuilder(parameter.Type)
+                       || node is LambdaExpressionSyntax && node.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call }
+                       && EntityCall(call) is { } entity && Names(entity, entityFullName, file);
+            }
+
+            if (node is BlockSyntax block && block.Statements.OfType<LocalDeclarationStatementSyntax>()
+                    .SelectMany(s => s.Declaration.Variables, (s, v) => (s.Declaration.Type, Variable: v)).FirstOrDefault(v => Is(v.Variable.Identifier)) is { Variable: { } variable } local)
+            {
+                return IsBuilder(local.Type) || variable.Initializer is { Value: InvocationExpressionSyntax value } && Builds(file, value, entityFullName);
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The entity type a base type names, if it is <c>IEntityTypeConfiguration&lt;T&gt;</c>.</summary>
@@ -264,9 +331,7 @@ public sealed class CodeScan
                     current = access.Expression;
                     break;
                 case IdentifierNameSyntax identifier:
-                    return identifier.Identifier.ValueText;
-                case ThisExpressionSyntax:
-                    return null;
+                    return identifier.Identifier.Text;
                 default:
                     return null;
             }
@@ -285,14 +350,24 @@ public sealed class CodeScan
 
         var dot = fullName.Replace('+', '.');
         var text = written.ToString().Replace(" ", "", StringComparison.Ordinal);
+        // C# looks in the enclosing namespaces before the usings: a type of that name there is the one meant.
+        var enclosing = Enclosing(type);
         if (text.Contains('.', StringComparison.Ordinal))
         {
-            return dot == text || dot.EndsWith("." + text, StringComparison.Ordinal);
+            if (text.StartsWith("global::", StringComparison.Ordinal))
+            {
+                return dot == text["global::".Length..];
+            }
+
+            // Partly qualified: "Entities.Kunde" in Archiv.Data is Archiv.Entities.Kunde, not every type with that end (deep review
+            // 3.84.0 code-write, GW-10). Not found that way (an alias) only if the clone has one such type.
+            var fitting = Types.Select(t => t.FullName.Replace('+', '.')).Where(t => t == text || t.EndsWith("." + text, StringComparison.Ordinal))
+                .ToHashSet(StringComparer.Ordinal);
+            var meant = enclosing.OrderByDescending(n => n.Length).Select(n => n.Length == 0 ? text : $"{n}.{text}").FirstOrDefault(fitting.Contains);
+            return meant is not null ? meant == dot : fitting.Count <= 1 && (dot == text || dot.EndsWith("." + text, StringComparison.Ordinal));
         }
 
         var ns = fullName.LastIndexOf('.') is var at and > 0 ? fullName[..at] : "";
-        // C# looks in the enclosing namespaces before the usings: a type of that name there is the one meant.
-        var enclosing = Enclosing(type);
         var nearest = Types.Where(t => ClrModelMapping.ShortName(t.FullName) == simple && !t.FullName.Contains('+', StringComparison.Ordinal))
             .Select(t => t.Namespace).Where(enclosing.Contains).OrderByDescending(n => n.Length).FirstOrDefault();
         if (nearest is not null)
@@ -334,6 +409,9 @@ public sealed class CodeScan
             .Concat(GlobalUsings);
         return usings.Any(u => u.Alias is null && u.StaticKeyword.IsKind(SyntaxKind.None) && u.NamespaceOrType.ToString().Replace(" ", "", StringComparison.Ordinal) == ns);
     }
+
+    /// <summary>The last identifier of a written type: <c>Kunde</c> of <c>Shop.Kunde</c>, <c>Basis</c> of <c>Basis&lt;T&gt;</c>.</summary>
+    internal static string? SimpleName(TypeSyntax type) => (Rightmost(type) as SimpleNameSyntax)?.Identifier.ValueText;
 
     private static TypeSyntax Rightmost(TypeSyntax type) => type switch
     {

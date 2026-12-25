@@ -67,7 +67,7 @@
     <value>{0}: {1} fasst eventuell nicht jeden Wert von {2} – EF liest die Spalte als {3}.</value>
   </data>
   <data name="Note_DeclaredElsewhere" xml:space="preserve">
-    <value>{0} ist nicht in {1} selbst deklariert (Basisklasse?) – bitte von Hand entfernen.</value>
+    <value>{0} ist nicht in {1} deklariert: schon entfernt – oder in einer Basisklasse, dann bitte dort von Hand entfernen.</value>
   </data>
   <data name="Note_StillNamed" xml:space="preserve">
     <value>{0} steht noch in {1}, Zeile {2}: {3}</value>
@@ -146,5 +146,20 @@
   </data>
   <data name="Write_ChangedAgain" xml:space="preserve">
     <value>sie hat sich inzwischen wieder geändert</value>
+  </data>
+  <data name="Note_OtherConfigurations" xml:space="preserve">
+    <value>{0} wird auch in {1} konfiguriert – ob das zu {2} gehört, ist nicht klar: Dort wird nichts geändert, bitte prüfen.</value>
+  </data>
+  <data name="FileAndLine" xml:space="preserve">
+    <value>{0}, Zeile {1}</value>
+  </data>
+  <data name="Note_OtherForm" xml:space="preserve">
+    <value>{0} wird in {1}, Zeile {2} in einer Form konfiguriert, die FerretSharp nicht ändert – bitte von Hand prüfen: {3}</value>
+  </data>
+  <data name="Note_SwitchedOff" xml:space="preserve">
+    <value>{0} steht auch in {1}, Zeile {2}, in Code, den #if hier abschaltet – bitte dort von Hand prüfen.</value>
+  </data>
+  <data name="Note_NullDeclaredElsewhere" xml:space="preserve">
+    <value>{0} ist nicht in {1} selbst deklariert (Basisklasse?) – dort bitte von Hand prüfen, ob der Typ ein ? braucht oder verliert.</value>
   </data>
 </root>

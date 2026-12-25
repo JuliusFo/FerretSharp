@@ -83,7 +83,7 @@
     <comment>{0}: property; {1}: its C# type; {2}: new Oracle type; {3}: the C# type EF reads</comment>
   </data>
   <data name="Note_DeclaredElsewhere" xml:space="preserve">
-    <value>{0} is not declared in {1} itself (a base class?) – remove it by hand.</value>
+    <value>{0} is not declared in {1}: removed already – or in a base class, then remove it there by hand.</value>
     <comment>{0}: property; {1}: entity</comment>
   </data>
   <data name="Note_StillNamed" xml:space="preserve">
@@ -183,5 +183,25 @@
   <data name="Write_ChangedAgain" xml:space="preserve">
     <value>it changed again meanwhile</value>
     <comment>Part of a sentence (Write_NotRestored)</comment>
+  </data>
+  <data name="Note_OtherConfigurations" xml:space="preserve">
+    <value>{0} is also configured in {1} – whether that belongs to {2} is not clear: nothing is changed there, please check it.</value>
+    <comment>{0}: entity; {1}: list of files with their line (FileAndLine); {2}: the DbContext</comment>
+  </data>
+  <data name="FileAndLine" xml:space="preserve">
+    <value>{0}, line {1}</value>
+    <comment>{0}: file; {1}: line</comment>
+  </data>
+  <data name="Note_OtherForm" xml:space="preserve">
+    <value>{0} is configured in {1}, line {2} in a form FerretSharp does not change – please check it by hand: {3}</value>
+    <comment>{0}: property; {1}: file; {2}: line; {3}: the code</comment>
+  </data>
+  <data name="Note_SwitchedOff" xml:space="preserve">
+    <value>{0} is also named in {1}, line {2}, in code #if switches off here – please check it by hand.</value>
+    <comment>{0}: property; {1}: file; {2}: line</comment>
+  </data>
+  <data name="Note_NullDeclaredElsewhere" xml:space="preserve">
+    <value>{0} is not declared in {1} itself (a base class?) – please check there by hand whether its type gets or loses a ?.</value>
+    <comment>{0}: property; {1}: entity</comment>
   </data>
 </root>
