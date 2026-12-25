@@ -259,6 +259,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-flaky-tests.md) | Wacklige Tests und rote CI; drei Fehler dahinter | `OracleContainerFixture`, `tests/Shared/Growth`; `LinqConsoleHost`, `ServerLoadService`, `ActiveConnection` | – | – |
 | [Fixes](fix-backlog-ui.md) | Bekannte Fehler der Oberfläche aus dem Backlog: Commit auf Prod, Auswahl, Tippen, Tabs | UI State (`WorkspaceEditing`, `WorkspaceLifecycle`, `FormCursor`, `RowBlocks`), `grid.js`, `ClipboardText` | – | – |
 | [Fixes](fix-backlog-core.md) | Bekannte Fehler in Core und Oracle; Lücke in der Lesesperre | `StatementGuard`, `SqlTokenizer`, `SqlAnalysis`, `ExplorerSession`, `ReadSession`, `DdlWriter`, `TableDesign`; `tools/sample-db` | – | (0058) |
+| [Fixes](fix-connection-edits-two-windows.md) | Verbindung in zwei Fenstern bearbeiten: fremde Änderungen bleiben; Passwort im Feld „Benutzer“ | `ConnectionEdit`, `ConnectionManager`, `ConnectionDialog`, `ConnectionGroups` | – | – |
 
 ## Neues Protokoll
 
