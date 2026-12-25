@@ -158,7 +158,7 @@
     <value>The service name or SID may only contain letters, digits and “. _ $ # -”.</value>
   </data>
   <data name="TnsAliasInvalid" xml:space="preserve">
-    <value>The TNS alias may not contain blanks or “(”, “)”, “=”.</value>
+    <value>The TNS alias may not contain blanks, invisible characters or “(”, “)”, “=”.</value>
   </data>
   <data name="OpenTimedOut" xml:space="preserve">
     <value>Opening the session did not finish in {0} attempts ({1} s in all).</value>
@@ -225,5 +225,15 @@
   <data name="ImportValueTooLong" xml:space="preserve">
     <value>A value of the connection is too long.</value>
     <comment>Import preview: why a connection of a file cannot be imported</comment>
+  </data>
+  <data name="UserInvisible" xml:space="preserve">
+    <value>The user contains invisible characters.</value>
+  </data>
+  <data name="ImportUserIsLogin" xml:space="preserve">
+    <value>The user field also holds a password or a database.</value>
+    <comment>Import preview: the user of a connection is "user/password" or "user@database"</comment>
+  </data>
+  <data name="ImportPathInvisible" xml:space="preserve">
+    <value>A path contains invisible characters.</value>
   </data>
 </root>

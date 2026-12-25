@@ -30,7 +30,7 @@ public sealed class ImportRow
     {
         _plan = plan;
         Candidate = candidate;
-        _user = candidate.Profile?.User ?? "";
+        _user = ShownUser(candidate.Profile?.User ?? "");
         _kind = plan.Matched(candidate.Profile?.Kind ?? ConnectionKind.Other);
         _guessed = candidate.KindGuessed;
         if (_guessed)
@@ -44,13 +44,30 @@ public sealed class ImportRow
         // 3.84.0 outside-input, OI10): one the import leaves out made its connection unsupported.
         if (candidate.Profile is { } profile)
         {
-            _invalid = Problem(profile.WithoutLocalPaths());
-            _invalidPaths = _invalid ?? (profile.LocalPaths().Any(p => p.Length > ImportLimits.MaxShown) ? ConnectionText.ImportValueTooLong : Problem(profile));
+            _invalid = Problem(profile.WithoutLocalPaths()) ?? UserProblem(profile.User);
+            _invalidPaths = _invalid
+                ?? (profile.LocalPaths().Any(p => p.Length > ImportLimits.MaxShown) ? ConnectionText.ImportValueTooLong
+                    : !profile.LocalPaths().All(VisibleText.IsClean) ? ConnectionText.ImportPathInvisible // not the path the preview shows
+                    : Problem(profile));
         }
     }
 
     private static string? Problem(ConnectionProfile profile) =>
         ConnectionProfileValidator.Validate(profile with { User = "-" }) is { Count: > 0 } errors ? string.Join(" ", errors.Values) : null;
+
+    /// <summary>
+    /// Why this is not the user it looks like (deep review 3.84.0 outside-input, OI5): invisible characters, or a login as in
+    /// SQL*Plus – its password would go to connections.json and into every list. Null for one Oracle takes, also a quoted name
+    /// with <c>@</c> or a proxy user (<c>app[client]</c>), and for none.
+    /// </summary>
+    private static string? UserProblem(string user) =>
+        !VisibleText.IsClean(user) ? ConnectionText.UserInvisible
+        : ConnectionTemplates.LooksLikeLogin(user) ? ConnectionText.ImportUserIsLogin
+        : null;
+
+    /// <summary>The user as the preview shows it: never the password of a <c>user/password</c>.</summary>
+    private static string ShownUser(string user) =>
+        VisibleText.Clean(ConnectionTemplates.LooksLikeLogin(user) ? user[..user.IndexOfAny(['/', '@'])] : user);
 
     public ImportCandidate Candidate { get; }
 
@@ -116,6 +133,9 @@ public sealed class ImportRow
     }
 
     public bool UserMissing => CanImport && string.IsNullOrWhiteSpace(User);
+
+    /// <summary>What is wrong with a user typed in the preview; null if nothing.</summary>
+    public string? UserInvalid => CanImport ? UserProblem(User) : null;
 
     /// <summary>The saved connection with the same address and user, if there is one.</summary>
     public ConnectionProfile? Duplicate => _plan.DuplicateOf(this);
@@ -246,7 +266,17 @@ public sealed class ConnectionImportPlan
         };
         return candidate.Profile is not { } profile ? shown
             : ImportLimits.TooLong(profile) ? shown with { Profile = null, Unsupported = ConnectionText.ImportValueTooLong }
-            : shown with { Profile = profile.WithVisibleNames() };
+            : shown with
+            {
+                Profile = profile.WithVisibleNames() with
+                {
+                    User = profile.User?.Trim() ?? "", // null in a FerretSharp file without one
+                    DefaultSchema = NoneIfEmpty(profile.DefaultSchema),
+                    AppEnvironment = NoneIfEmpty(profile.AppEnvironment),
+                },
+            };
+
+        static string? NoneIfEmpty(string? text) => VisibleText.Clean(text) is { Length: > 0 } visible ? visible : null;
     }
 
     public ImportFile File { get; }
@@ -353,6 +383,11 @@ public sealed class ConnectionImportPlan
             if (missing > 0)
             {
                 return TextFormat.Plural(missing, ConnectionText.ImportUserMissingOne, ConnectionText.ImportUserMissingOther);
+            }
+
+            if (SelectedRows.FirstOrDefault(r => r.UserInvalid is not null) is { } invalid)
+            {
+                return $"{invalid.Candidate.Name}: {invalid.UserInvalid}";
             }
 
             var twice = SelectedRows

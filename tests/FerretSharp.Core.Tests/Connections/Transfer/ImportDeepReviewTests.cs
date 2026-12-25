@@ -30,6 +30,73 @@ public class ImportDeepReviewTests
         Assert.Equal(expected, Assert.Single(plan.Build()).DefaultSchema);
     }
 
+    /// <summary>
+    /// OI5: a user with a character nobody sees looked like the saved one and was new; one that turns the direction changes what
+    /// the password prompt shows as target; <c>user/password</c> would go to connections.json. What Oracle allows stays.
+    /// </summary>
+    [Theory]
+    [InlineData("APP_A\u200B", false)]
+    [InlineData("APP\u202EA", false)]
+    [InlineData("scott/tiger", false)]
+    [InlineData("app_a@db01", false)]
+    [InlineData("app_a[client]", true)]
+    [InlineData("\"App/a@b\"", true)]
+    [InlineData("OPS$APP#1", true)]
+    [InlineData(" app_a ", true)]
+    public void A_user_that_is_not_what_it_looks_like_is_refused(string user, bool accepted)
+    {
+        var row = Assert.Single(PlanOf(Saved with { User = user }).Rows);
+
+        Assert.Equal(accepted, row.CanImport);
+        Assert.Equal(accepted, row.Unsupported is null);
+        Assert.DoesNotContain("tiger", row.User + row.Unsupported, StringComparison.Ordinal);
+        Assert.True(VisibleText.IsClean(row.User));
+        if (accepted)
+        {
+            Assert.Equal(user.Trim(), row.User);
+        }
+    }
+
+    [Fact]
+    public void A_TNS_alias_with_invisible_characters_is_refused()
+    {
+        var row = Assert.Single(PlanOf(Saved with { Address = new TnsAliasAddress("ERP\u202E", null) }).Rows);
+
+        Assert.False(row.CanImport);
+        Assert.True(VisibleText.IsClean(row.Candidate.Address));
+    }
+
+    /// <summary>OI5: the same for a user typed in the preview, where the file has none.</summary>
+    [Theory]
+    [InlineData("scott/tiger")]
+    [InlineData("APP\u200BA")]
+    public void A_typed_user_that_is_not_what_it_looks_like_blocks_the_import(string user)
+    {
+        var plan = PlanOf(Saved with { User = "" });
+        var row = Assert.Single(plan.Rows);
+
+        row.User = user;
+
+        Assert.True(row.CanImport); // typed again, not lost
+        Assert.StartsWith("ERP: ", plan.Problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("tiger", plan.Problem, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(plan.Build);
+    }
+
+    /// <summary>OI5: what the preview shows of a path is what is taken over.</summary>
+    [Fact]
+    public void A_path_with_invisible_characters_is_not_taken()
+    {
+        var plan = PlanOf(Saved with { ClrProject = new ClrProjectLink("C:\\Dev\\\u202EErp.csproj") });
+        var row = Assert.Single(plan.Rows);
+
+        Assert.True(row.CanImport);
+        plan.TakeLocalPaths = true;
+
+        Assert.False(row.CanImport);
+        Assert.True(plan.HasLocalPaths); // the choice can be taken back
+    }
+
     /// <summary>OI6: one value that is no text (a lone surrogate) cost the whole file.</summary>
     [Fact]
     public void A_value_that_is_no_text_costs_only_itself()

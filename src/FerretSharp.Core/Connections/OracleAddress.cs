@@ -83,8 +83,12 @@ public abstract partial record OracleAddress
     /// <summary>A service name or SID: letters, digits and <c>. _ $ # -</c> (see <see cref="IsPlainHost"/>).</summary>
     public static bool IsPlainName(string name) => PlainName().IsMatch(name.Trim());
 
-    /// <summary>A TNS alias: no blanks and none of <c>( ) =</c> – those would make it a descriptor of its own.</summary>
-    public static bool IsPlainAlias(string alias) => alias.Trim() is { Length: > 0 } text && !text.Any(c => char.IsWhiteSpace(c) || c is '(' or ')' or '=');
+    /// <summary>
+    /// A TNS alias: no blanks and none of <c>( ) =</c> – those would make it a descriptor of its own –, and nothing invisible,
+    /// which makes it read as another one (deep review 3.84.0 outside-input, OI5).
+    /// </summary>
+    public static bool IsPlainAlias(string alias) =>
+        alias.Trim() is { Length: > 0 } text && !text.Any(c => char.IsWhiteSpace(c) || c is '(' or ')' or '=') && VisibleText.IsClean(text);
 
     [GeneratedRegex(@"^(\[[0-9A-Fa-f:.%]+\]|[\p{L}\p{N}._-]+)$")]
     private static partial Regex PlainHost();

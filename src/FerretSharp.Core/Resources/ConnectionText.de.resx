@@ -136,7 +136,7 @@
     <value>Service Name bzw. SID dürfen nur Buchstaben, Ziffern und „. _ $ # -“ enthalten.</value>
   </data>
   <data name="TnsAliasInvalid" xml:space="preserve">
-    <value>Der TNS-Alias darf keine Leerzeichen und kein „(“, „)“, „=“ enthalten.</value>
+    <value>Der TNS-Alias darf keine Leerzeichen, keine unsichtbaren Zeichen und kein „(“, „)“, „=“ enthalten.</value>
   </data>
   <data name="OpenTimedOut" xml:space="preserve">
     <value>Die Session ließ sich in {0} Versuchen nicht öffnen ({1} s insgesamt).</value>
@@ -192,5 +192,14 @@
   </data>
   <data name="ImportValueTooLong" xml:space="preserve">
     <value>Ein Wert der Verbindung ist zu lang.</value>
+  </data>
+  <data name="UserInvisible" xml:space="preserve">
+    <value>Der Benutzer enthält unsichtbare Zeichen.</value>
+  </data>
+  <data name="ImportUserIsLogin" xml:space="preserve">
+    <value>Im Benutzer steht auch ein Passwort oder eine Datenbank.</value>
+  </data>
+  <data name="ImportPathInvisible" xml:space="preserve">
+    <value>Ein Pfad enthält unsichtbare Zeichen.</value>
   </data>
 </root>

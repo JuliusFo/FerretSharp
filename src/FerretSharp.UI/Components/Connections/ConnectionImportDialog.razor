@@ -117,9 +117,9 @@
                                         }
                                     </td>
                                     <td class="user">
-                                        @if (r.CanImport && (string.IsNullOrEmpty(r.Candidate.Profile?.User) || r.UserMissing))
+                                        @if (r.CanImport && (string.IsNullOrEmpty(r.Candidate.Profile?.User) || r.UserMissing || r.UserInvalid is not null))
                                         {
-                                            <input class="field @(r.UserMissing && r.Selected && _submitted ? "invalid" : "")" value="@r.User"
+                                            <input class="field @((r.UserMissing || r.UserInvalid is not null) && r.Selected && _submitted ? "invalid" : "")" value="@r.User"
                                                    placeholder="@ConnectionViewText.ConnectionDialog_User" spellcheck="false" autocomplete="off"
                                                    @onchange="e => SetUser(r, e.Value as string)" />
                                         }

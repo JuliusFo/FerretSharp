@@ -33,6 +33,11 @@ public static class ConnectionProfileValidator
         {
             errors[ConnectionField.User] = ConnectionText.UserMissing;
         }
+        else if (!template && !VisibleText.IsClean(profile.User))
+        {
+            // Looks like another user, in lists and where the password is asked for (deep review 3.84.0 outside-input, OI5).
+            errors[ConnectionField.User] = ConnectionText.UserInvisible;
+        }
 
         switch (profile.Address)
         {
