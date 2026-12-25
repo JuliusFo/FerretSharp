@@ -11,7 +11,7 @@
     <div class="index-draft-form">
         <label for="@_granteeId">@SchemaViewText.Head_Grantee</label>
         <input id="@_granteeId" class="field mono" spellcheck="false" list="@_listId" placeholder="@SchemaViewText.Grants_GranteePlaceholder"
-               value="@Draft.Grantee" @oninput="e => Draft.Grantee = (string?)e.Value ?? string.Empty" />
+               @bind="Draft.Grantee" @bind:event="oninput" />
         <datalist id="@_listId">
             @foreach (var name in Draft.Suggestions)
             {
@@ -69,8 +69,7 @@
                 @if (Draft.CreateSynonym)
                 {
                     <label for="@_synonymId">@SchemaViewText.Grants_SynonymName</label>
-                    <input id="@_synonymId" class="field mono" spellcheck="false" value="@Draft.SynonymName"
-                           @oninput="e => Draft.SynonymName = (string?)e.Value ?? string.Empty" />
+                    <input id="@_synonymId" class="field mono" spellcheck="false" @bind="Draft.SynonymName" @bind:event="oninput" />
                 }
             }
         }

@@ -12,7 +12,7 @@
                     <h2>@ShellText.TabBar_NewTable</h2>
                     <fieldset class="index-draft-form" disabled="@(Tab.IsRunning || Tab.Rest is not null)">
                         <label for="@_nameId">@SchemaViewText.Head_Name</label>
-                        <input id="@_nameId" class="field mono" spellcheck="false" value="@Tab.Name" @oninput="e => SetName((string?)e.Value)"
+                        <input id="@_nameId" class="field mono" spellcheck="false" @bind:event="oninput" @bind:get="Tab.Name" @bind:set="SetName"
                                placeholder="@SchemaViewText.NewTable_NamePlaceholder" />
                         <label for="@_commentId">@SchemaViewText.Columns_Comment</label>
                         <input id="@_commentId" class="field" @bind="Tab.Comment" @bind:event="oninput" />

@@ -146,8 +146,8 @@
                     var css = "chip-btn" + (run.Id == Tab.ShownRun?.Id && _error is null ? " active" : "") + (run.Error is null || run.Cancelled ? "" : " failed");
                     @if (_renaming == run.Id)
                     {
-                        <input @ref="_renameInput" class="field chip-rename" value="@_renameText" placeholder="@SqlEditorText.Result_RenamePlaceholder" maxlength="@ResultShelf.MaxNameLength"
-                               @oninput="e => _renameText = e.Value?.ToString() ?? string.Empty" @onkeydown="e => RenameKey(run, e)" @onblur="() => FinishRename(run, true)" />
+                        <input @ref="_renameInput" class="field chip-rename" @bind="_renameText" @bind:event="oninput" placeholder="@SqlEditorText.Result_RenamePlaceholder" maxlength="@ResultShelf.MaxNameLength"
+                               @onkeydown="e => RenameKey(run, e)" @onblur="() => FinishRename(run, true)" />
                     }
                     else if (Tab.Results.IsKept(run))
                     {

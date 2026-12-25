@@ -51,7 +51,7 @@
             }
             <span class="spacer"></span>
             <input class="field mono diff-add" spellcheck="false" list="@_listId" placeholder="@ShellText.DataDiff_AddPlaceholder"
-                   title="@ShellText.DataDiff_AddTitle" value="@_adding" @oninput="e => _adding = (string?)e.Value" @onkeydown="OnAddKeyAsync" />
+                   title="@ShellText.DataDiff_AddTitle" @bind="_adding" @bind:event="oninput" @onkeydown="OnAddKeyAsync" />
             <datalist id="@_listId">
                 @foreach (var table in Comparable)
                 {

@@ -15,7 +15,7 @@
         <h2>@SchemaViewText.Synonyms_NewHeading</h2>
         <div class="index-draft-form">
             <label for="@_nameId">@SchemaViewText.Head_Name</label>
-            <input id="@_nameId" class="field mono" spellcheck="false" value="@draft.Name" @oninput="e => SetAsync(draft, (string?)e.Value ?? string.Empty, draft.Public)" />
+            <input id="@_nameId" class="field mono" spellcheck="false" @bind:event="oninput" @bind:get="draft.Name" @bind:set="(string? name) => SetAsync(draft, name ?? string.Empty, draft.Public)" />
 
             <span class="label">@SchemaViewText.Synonyms_Kind</span>
             <div class="synonym-kind">
