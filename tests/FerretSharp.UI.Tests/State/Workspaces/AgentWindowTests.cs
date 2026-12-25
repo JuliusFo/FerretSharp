@@ -204,6 +204,45 @@ public sealed class AgentWindowTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Deep review 3.84.0 write path, C: the table's own window is asked last whether a value is typed there. Locked meanwhile, or with a
+    /// change of the user's own by then, the workspace takes no proposal.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_proposal_is_not_applied_to_a_workspace_that_changed_while_its_window_was_asked(bool locked)
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await OpenAsync("ERP Test", readOnly: true);
+        await Lifecycle.UnlockAsync(scope.Workspaces.Active!.Id);
+        var table = _app.Shell.OpenTable(TestApp.Kunden)!;
+        table.TrackerFor(Kunden, _app.Editing.GateOf(table.WorkspaceId));
+        _app.ByKeys = (_, _, _) => [Row(9, "Weg")];
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], [])));
+        var asked = 0;
+        _app.Shell.ShowInOwnWindow(table)!.Typing = async () =>
+        {
+            if (++asked == 2) // the first time before the rows are read
+            {
+                if (locked)
+                {
+                    await scope.Workspaces.LockAsync(table.WorkspaceId, Ct);
+                }
+                else
+                {
+                    table.Changes!.AddRow();
+                }
+            }
+
+            return false;
+        };
+        await Lifecycle.AcceptAgentProposalAsync();
+
+        Assert.Equal(2, asked);
+        Assert.DoesNotContain(table.Changes?.PendingOperations() ?? [], o => o.Kind == OperationKind.Delete);
+    }
+
+    /// <summary>
     /// All or none. Review M3: a failed proposal left an undo step (Ctrl+Z brought half of it back), and a column dropped since
     /// the proposal threw half-way.
     /// </summary>

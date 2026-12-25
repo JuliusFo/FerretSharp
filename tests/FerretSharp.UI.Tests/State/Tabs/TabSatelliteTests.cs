@@ -279,20 +279,6 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.DoesNotContain(b, _app.WorkspaceOf(scope).Tabs);
     }
 
-    /// <summary>Review WP-115 (K3): after an error of the tab bar its tabs close – a tab in a window of its own is not in the bar.</summary>
-    [Fact]
-    public async Task Closing_the_bar_after_its_error_leaves_a_tab_in_its_own_window_open()
-    {
-        var (scope, a, b, c) = await ThreeTabsAsync();
-        var satellite = _app.Shell.ShowInOwnWindow(b)!;
-
-        _app.Shell.CloseAllTabs(_app.Shell.ActiveWorkspace, remember: false);
-
-        Assert.Equal([b], _app.WorkspaceOf(scope).Tabs.ToList<WorkspaceTab>());
-        Assert.True(satellite.IsOpen);
-        Assert.Null(_app.Shell.ActiveTab);
-    }
-
     /// <summary>
     /// Code review R14: the question before that also named a draft in a window of its own, which stays – discarding it was agreed to for
     /// nothing. Leaving the workspace names both.
@@ -685,7 +671,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         var workspace = _app.WorkspaceOf(scope);
         await _app.WriteAsync(scope);
         var own = _app.AddPendingWork(scope);
-        _app.Shell.ShowInOwnWindow(own);
+        var satellite = _app.Shell.ShowInOwnWindow(own)!;
         var inBar = _app.AddPendingWork(scope);
         var recovered = 0;
 
@@ -696,6 +682,8 @@ public sealed class TabSatelliteTests : IAsyncDisposable
 
         await _app.Lifecycle.DropAndContinueAsync();
         Assert.Equal([own], workspace.Tabs.ToList());
+        Assert.True(satellite.IsOpen); // review WP-115 (K3): a tab in a window of its own is not in the bar
+        Assert.Null(_app.Shell.ActiveTab);
         Assert.Equal((1, 1, 1), (recovered, own.Changes!.PendingCount, _app.Editing.SummaryOf(workspace).Actions.Count));
 
         _app.Shell.OpenSql();

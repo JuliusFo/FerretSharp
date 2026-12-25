@@ -3,6 +3,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
 using FerretSharp.Testing;
@@ -551,6 +552,11 @@ internal sealed class TestApp : IAsyncDisposable
         connection.Editor.Returns(editor);
         connection.UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
         {
+            if (editor.Transaction.Mode == TransactionMode.ReadWrite)
+            {
+                return Task.FromException(new RefusedException(OracleText.WriteTransactionOpen));
+            }
+
             editor.ReadOnly = true;
             return Task.CompletedTask;
         });

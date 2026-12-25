@@ -95,14 +95,15 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
             return Task.FromException<FlushResult>(new RefusedException(OracleText.WorkspaceReadOnly));
         }
 
-        if (FailFlush?.Invoke(operations) is { } failure)
-        {
-            return Task.FromException<FlushResult>(failure);
-        }
-
         if (operations.Count == 0)
         {
             return Task.FromResult(FlushResult.Empty);
+        }
+
+        if (FailFlush?.Invoke(operations) is { } failure)
+        {
+            BeginForFailure();
+            return Task.FromException<FlushResult>(failure);
         }
 
         return Task.FromResult(Locked(() =>
@@ -163,7 +164,13 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
 
         cancellationToken.ThrowIfCancellationRequested();
         await (HoldCopy?.Invoke(cancellationToken) ?? Task.CompletedTask);
-        return FailCopy?.Invoke(copy) is { } failure ? throw failure : Locked(() => Copy(copy, null));
+        if (FailCopy?.Invoke(copy) is { } failure)
+        {
+            BeginForFailure();
+            throw failure;
+        }
+
+        return Locked(() => Copy(copy, null));
     }
 
     /// <summary>Under <see cref="_gate"/>.</summary>
@@ -183,6 +190,11 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
 
     public async Task CommitAsync(CancellationToken cancellationToken)
     {
+        if (Locked(() => _started is null))
+        {
+            throw new RefusedException(OracleText.NoWriteTransaction);
+        }
+
         await (onCommit()?.Invoke() ?? Task.CompletedTask);
         lock (_gate)
         {
@@ -204,6 +216,7 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
 
         if (FailRollback is { } failure)
         {
+            End(); // the session gives its transaction up before it asks the database (OracleSession.EndTransactionCoreAsync)
             throw failure;
         }
 
@@ -350,6 +363,15 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
     }
 
     private string Savepoint() => "SP" + ++_savepoints;
+
+    /// <summary>The transaction begins before the first statement, and stays open and empty when that fails.</summary>
+    private void BeginForFailure()
+    {
+        lock (_gate)
+        {
+            Begin();
+        }
+    }
 
     /// <summary>Under <see cref="_gate"/>: the first write opens the transaction (<c>BeginIfNeededAsync</c>), without the actions of one before.</summary>
     private void Begin()

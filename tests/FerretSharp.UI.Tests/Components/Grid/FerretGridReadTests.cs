@@ -31,9 +31,9 @@ public sealed class FerretGridReadTests : ComponentTest
     private static RowPage Page(int from, int count, bool last) =>
         new([.. Enumerable.Range(from, count).Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i]))], last, TimeSpan.FromMilliseconds(3));
 
-    private async Task<(FerretGrid Grid, TableTab Tab, IDataAccess Data, IRenderedComponent<FerretGrid> View)> OpenAsync()
+    private async Task<(FerretGrid Grid, TableTab Tab, IDataAccess Data, IRenderedComponent<FerretGrid> View)> OpenAsync(Core.Connections.ConnectionKind? kind = null)
     {
-        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var scope = await App.OpenAsync(TestApp.Profile("Test", kind));
         var tab = App.Shell.OpenTable(TestApp.Kunden)!;
         var data = await scope.Workspaces.GetDataAsync(tab.WorkspaceId, Ct);
         var view = Render<FerretGrid>(p => p
@@ -436,16 +436,62 @@ public sealed class FerretGridReadTests : ComponentTest
         data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows(1, 2), Rows(2));
         tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId));
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
-        var scope = App.Window.Shown;
-        var form = Render<RowFormPanel>(p => p
-            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Presentations)
-            .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
-            .Add(f => f.Tab, tab).Add(f => f.Details, App.KundenDetails).Add(f => f.Grid, grid));
-        await form.Find("#" + form.FindComponents<FormFieldView>().Single(f => f.Instance.Field.Info.Name == "NAME").Instance.Id + " input").InputAsync("getippt");
+        var form = Form(grid, tab);
+        await NameField(form).InputAsync("getippt");
 
         await view.InvokeAsync(grid.ReloadAsync);
         await view.InvokeAsync(() => grid.GetRows(0, 500, [])); // 1 is gone
         await form.WaitForAssertionAsync(() => Assert.Equal(TextFormat.Format(GridText.Form_DraftLost, "NAME"), App.Shell.Notice?.Text));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, C: Ctrl+S takes what is typed in the form along, and an invalid value stops it – every other test hung in
+    /// a question of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("getippt", true)]
+    [InlineData("viel zu lang", false)]
+    public async Task A_write_takes_the_values_typed_in_the_form_or_says_why_not(string text, bool valid)
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 8, true, null, null, true, false, null, 2);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(new RowPage([new RowData(new RowKey.PrimaryKey([1m]), [1m, "n1"])], true, TimeSpan.Zero));
+        var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var form = Form(grid, tab);
+        await NameField(form).InputAsync(text);
+
+        var refused = await form.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId));
+
+        Assert.Equal(valid, refused is null);
+        Assert.Equal(valid ? ["getippt"] : [], tracker.PendingOperations().Select(o => o.Values[1]));
+    }
+
+    private IRenderedComponent<RowFormPanel> Form(FerretGrid grid, TableTab tab)
+    {
+        var scope = App.Window.Shown;
+        return Render<RowFormPanel>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(f => f.Tab, tab).Add(f => f.Details, App.KundenDetails).Add(f => f.Grid, grid));
+    }
+
+    private static AngleSharp.Dom.IElement NameField(IRenderedComponent<RowFormPanel> form) =>
+        form.Find("#" + form.FindComponents<FormFieldView>().Single(f => f.Instance.Field.Info.Name == "NAME").Instance.Id + " input");
+
+    /// <summary>C: a locked workspace edits nothing in the grid either, not only in the database.</summary>
+    [Fact]
+    public async Task The_grid_of_a_locked_workspace_is_not_editable()
+    {
+        var (grid, tab, _, _) = await OpenAsync(Core.Connections.ConnectionKind.Prod);
+        Assert.False(grid.CanEdit);
+
+        await App.Lifecycle.UnlockAsync(tab.WorkspaceId);
+        Assert.True(grid.CanEdit);
+
+        await App.Window.Shown.Workspaces.LockAsync(tab.WorkspaceId, Ct);
+        Assert.False(grid.CanEdit);
     }
 
     /// <summary>A3: a text box of the page gives line breaks back as LF; the value keeps its own, and an unchanged one is no change.</summary>

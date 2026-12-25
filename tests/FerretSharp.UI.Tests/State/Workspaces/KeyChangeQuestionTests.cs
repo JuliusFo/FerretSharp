@@ -332,4 +332,19 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    /// <summary>Deep review 3.84.0 write path, C: "write anyway" is over with its write – the same key again is asked about again.</summary>
+    [Fact]
+    public async Task A_key_written_anyway_and_taken_back_is_asked_about_again()
+    {
+        var (workspace, tab, _) = await OpenAsync();
+        _app.CountRows = _ => 1;
+        tab.Changes!.SetValue(Row(1, "Meier"), 0, "7");
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+        await _app.Editing.AnswerKeyQuestionAsync(write: true);
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+        Assert.NotNull(_app.Editing.KeyQuestion);
+    }
 }

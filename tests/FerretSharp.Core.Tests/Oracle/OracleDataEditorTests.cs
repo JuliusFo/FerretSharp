@@ -298,4 +298,32 @@ public sealed class OracleDataEditorTests
         Assert.False(error.IsConnectionLost); // the user's own step
         Assert.Contains("die Session wurde getrennt", error.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>Deep review 3.84.0 write path, C: "overwrite" is chosen for one row – the others of the write are compared as ever.</summary>
+    [Fact]
+    public async Task Overwriting_one_row_does_not_overwrite_the_next()
+    {
+        var editor = Editor();
+        PendingOperation Changed(decimal id) => new(new RowChange(new RowKey.PrimaryKey([id]), [id, "Old"]), OperationKind.Update, new RowKey.PrimaryKey([id]),
+            new Dictionary<int, object?> { [1] = "New" }, new Dictionary<int, object?> { [1] = "Old" });
+        var (first, second) = (Changed(1m), Changed(2m));
+        _session.Lock = columns => new LockedRows([.. columns.Select(object? (_) => "Someone's")], 1);
+
+        var conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() =>
+            editor.FlushAsync(Customers, [first, second], new FlushOptions { Overwrite = new HashSet<Guid> { first.Change.Id } }, Ct));
+
+        Assert.Same(second, conflict.Operation);
+    }
+
+    [Fact]
+    public async Task A_commit_that_fails_with_the_transaction_still_open_keeps_what_can_be_undone()
+    {
+        var editor = Editor();
+        await FlushAsync(editor);
+        _session.CommitFails = new DatabaseException("internal error", "ORA-00600");
+
+        await Assert.ThrowsAsync<DatabaseException>(() => editor.CommitAsync(Ct));
+
+        Assert.Single(editor.Actions);
+    }
 }

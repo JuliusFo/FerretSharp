@@ -847,4 +847,19 @@ public class EditingTests
         Assert.False(tracker.SetContent(added, I("NOTIZ"), "Text").IsValid);
         Assert.False(tracker.CanUndoEdit);
     }
+
+    /// <summary>Deep review 3.84.0 write path, C: a column written twice shows the second value, not the row as read in between.</summary>
+    [Fact]
+    public void A_column_written_again_no_longer_goes_by_the_row_read_before()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier"), I("NAME"), "Müller");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.Adopt([Row(1, "Müller")]);
+        tracker.SetValue(Row(1, "Müller"), I("NAME"), "Schulz");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+
+        var change = tracker.Find(new RowKey.PrimaryKey([1m]))!;
+        Assert.Equal(("Schulz", "Schulz"), (change.ValueOf(I("NAME")), change.ExpectedOf(I("NAME"))));
+    }
 }
