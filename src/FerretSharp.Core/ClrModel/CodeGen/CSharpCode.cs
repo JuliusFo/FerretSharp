@@ -211,7 +211,8 @@ public static class CSharpCode
     {
         decimal d => d,
         int or long or short or byte => Convert.ToDecimal(raw, CultureInfo.InvariantCulture),
-        BigNumber big => decimal.TryParse(big.Invariant, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null,
+        // Only the exact value: decimal.TryParse rounds what it cannot hold and calls that a success (deep review 3.84.0 code-write, GD12).
+        BigNumber big => ExactNumber.Of(ExactNumber.Trimmed(big.Invariant)) is decimal exact ? exact : null,
         double d when double.IsFinite(d) && Math.Abs(d) < 7.9e28 => (decimal)d,
         float f when float.IsFinite(f) && Math.Abs(f) < 7.9e28f => (decimal)f,
         _ => null,
@@ -230,6 +231,9 @@ public static class CSharpCode
         float f when float.IsInfinity(f) => f > 0 ? $"{type}.PositiveInfinity" : $"{type}.NegativeInfinity",
         double d => d.ToString("R", CultureInfo.InvariantCulture) + suffix,
         float f => f.ToString("R", CultureInfo.InvariantCulture) + suffix,
+        BigNumber big => suffix.Length == 0 // rounds by nature, like the property
+            ? Floating(double.Parse(big.Invariant, CultureInfo.InvariantCulture), type, suffix)
+            : Floating(float.Parse(big.Invariant, CultureInfo.InvariantCulture), type, suffix),
         _ => Number(raw) is { } n ? n.ToString(CultureInfo.InvariantCulture) + suffix : null,
     };
 

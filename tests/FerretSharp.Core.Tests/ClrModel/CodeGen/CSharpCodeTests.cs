@@ -117,4 +117,23 @@ public sealed class CSharpCodeTests
     [Fact]
     public void Names_avoid_keywords() => Assert.Equal(["@class", "kunde", "@event"],
         [CSharpCode.Identifier("class"), CSharpCode.LocalName("Kunde"), CSharpCode.LocalName("Event")]);
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD12: a NUMBER with more digits than decimal holds was rounded without a word – <c>1/3</c> lost
+    /// ten digits, 4.99…9 became the <c>int</c> 5. A double rounds by nature.
+    /// </summary>
+    [Fact]
+    public void A_number_decimal_cannot_hold_has_no_decimal_literal()
+    {
+        var third = new BigNumber("0.33333333333333333333333333333333333333");
+        var almostFive = new BigNumber("4.99999999999999999999999999999999");
+
+        Assert.Null(Code("decimal", Number, third));
+        Assert.Null(Code("int", Number, almostFive));
+        Assert.Null(Code("bool", Number, new BigNumber("0.99999999999999999999999999999999")));
+        Assert.Contains("0.33333333333333333333333333333333333333", CSharpCode.Value(Of("decimal"), null, Number, third).Problem, StringComparison.Ordinal);
+        Assert.Equal("0.3333333333333333", Code("double", Number, third));
+        Assert.Equal("1.2345678901234568E+37", Code("double", Number, new BigNumber("12345678901234567890123456789012345678")));
+        Assert.Equal("0.5m", Code("decimal", Number, new BigNumber("0.5")));
+    }
 }
