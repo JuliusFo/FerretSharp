@@ -24,12 +24,7 @@ public static class DbeaverConnections
         byte[] Unpack(ZipArchiveEntry entry)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // Counted in full until it is read: a damaged or too large entry only costs its project, the next is unpacked.
-            var before = unpacked;
-            unpacked += ImportLimits.MaxFileBytes;
-            var content = ImportLimits.ReadEntry(entry);
-            unpacked = before + content.LongLength;
-            return content;
+            return ImportLimits.ReadEntry(entry, ref unpacked);
         }
 
         void RefuseLarge()

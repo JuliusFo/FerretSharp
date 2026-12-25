@@ -27,6 +27,7 @@ public sealed class AgentDataTests(OracleContainerFixture oracle) : IAsyncLifeti
         await RunAsync(
             "BEGIN EXECUTE IMMEDIATE 'DROP TABLE AGENT_KUNDEN PURGE'; EXCEPTION WHEN OTHERS THEN NULL; END;",
             "CREATE TABLE AGENT_KUNDEN (ID NUMBER(10) PRIMARY KEY, NAME VARCHAR2(100), EMAIL VARCHAR2(200), ANGELEGT DATE)",
+            "CREATE OR REPLACE VIEW AGENT_TX AS SELECT DBMS_TRANSACTION.LOCAL_TRANSACTION_ID AS TX FROM DUAL", // agents name no such package themselves
             "INSERT INTO AGENT_KUNDEN VALUES (1, 'Meier', 'meier@example.com', DATE '2026-01-31')",
             "INSERT INTO AGENT_KUNDEN VALUES (2, 'Huber', 'huber@example.com', DATE '2026-02-01')",
             "INSERT INTO AGENT_KUNDEN VALUES (3, 'Schulz', NULL, NULL)");
@@ -97,7 +98,7 @@ public sealed class AgentDataTests(OracleContainerFixture oracle) : IAsyncLifeti
     [Fact]
     public async Task Run_select_reads_in_a_read_only_transaction_and_only_where_no_column_is_hidden()
     {
-        var set = await _open.RunSelectAsync("Container", "SELECT k.*, DBMS_TRANSACTION.LOCAL_TRANSACTION_ID AS TX FROM AGENT_KUNDEN k WHERE ID = :id",
+        var set = await _open.RunSelectAsync("Container", "SELECT k.*, t.TX FROM AGENT_KUNDEN k CROSS JOIN AGENT_TX t WHERE ID = :id",
             new Dictionary<string, object?> { ["id"] = 1m }, 10, Ct);
         var sessions = await _open.RunSelectAsync("Container", "SELECT COUNT(*) AS N FROM v$session", null, 10, Ct);
 

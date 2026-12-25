@@ -200,6 +200,6 @@
     <value>Im Benutzer steht auch ein Passwort oder eine Datenbank.</value>
   </data>
   <data name="ImportPathInvisible" xml:space="preserve">
-    <value>Ein Pfad enthält unsichtbare Zeichen.</value>
+    <value>Ein Pfad oder der Name des DbContext enthält unsichtbare Zeichen.</value>
   </data>
 </root>

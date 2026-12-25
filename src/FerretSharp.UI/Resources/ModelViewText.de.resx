@@ -966,4 +966,16 @@
   <data name="Report_SourceUsageUncertain" xml:space="preserve">
     <value>Verwendung im Code · Stand {0} – unvollständig</value>
   </data>
+  <data name="Usage_DropNeededByEf" xml:space="preserve">
+    <value>Spalte {0} ({1}) wird im Code selbst nicht verwendet, aber EF Core braucht sie (Schlüssel, Concurrency-Token, Diskriminator oder Abfragefilter): Ohne sie scheitern Abfragen oder das Speichern zur Laufzeit.</value>
+  </data>
+  <data name="Usage_DropNotChecked" xml:space="preserve">
+    <value>Spalte {0} ({1}): keine Verwendung im Code gefunden, es kann aber eine geben. {2}.</value>
+  </data>
+  <data name="Usage_DropOther" xml:space="preserve">
+    <value>Spalte {0} ist als {1} gemappt: Ohne sie scheitern die Abfragen der Entity zur Laufzeit.</value>
+  </data>
+  <data name="Usage_RenameMapped" xml:space="preserve">
+    <value>Spalte {0} ({1}) wird umbenannt: Das Mapping im Projekt muss mitgehen.</value>
+  </data>
 </root>

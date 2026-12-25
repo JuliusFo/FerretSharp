@@ -217,7 +217,11 @@ public sealed class AgentUiToolsTests
 
         Assert.Contains("5 tabs", refused.Message, StringComparison.Ordinal);
         await _ui.Received(1).OpenSqlAsync(Arg.Is<AgentSqlRequest>(r => r.Sql == "UPDATE kunden SET name = 'x'"), Arg.Any<CancellationToken>());
+        // What the window tells the user (deep review 3.84.0 outside input, OA12): the second statement stands far to the right.
+        await Assert.ThrowsAsync<AgentException>(() => Box.PutSqlInEditorAsync(
+            "erp-dev", $"SELECT * FROM kunden;{new string(' ', 400)}DELETE FROM kunden; SELECT 1 FROM dual FOR UPDATE; -- end", Ct));
+        await _ui.Received(1).OpenSqlAsync(Arg.Is<AgentSqlRequest>(r => r.Statements == 3 && r.NotQueries == 2), Arg.Any<CancellationToken>());
         await Assert.ThrowsAsync<AgentException>(() => Box.PutSqlInEditorAsync("erp-dev", new string('x', AgentToolbox.MaxEditorSql + 1), Ct));
-        await _ui.ReceivedWithAnyArgs(1).OpenSqlAsync(default!, Ct);
+        await _ui.ReceivedWithAnyArgs(2).OpenSqlAsync(default!, Ct);
     }
 }

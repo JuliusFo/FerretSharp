@@ -117,6 +117,30 @@ public static partial class ScriptHeaders
     /// </summary>
     internal const int MaxLinesEach = 500;
 
+    /// <summary>
+    /// The errors a header reports; the last one says how many more there are. Each may come from a line of its own: 40,000 went
+    /// into the tooltip of the script's row and into the notice after saving (code review R23, 5). Proposal (not confirmed).
+    /// </summary>
+    internal const int MaxErrors = 20;
+
+    /// <summary>What an error shows of the file's text: a line may be as long as the file.</summary>
+    private const int MaxErrorText = 300;
+
+    /// <summary>The errors in the order of their lines, no more and none longer than anyone reads (<see cref="MaxErrors"/>).</summary>
+    private static List<LineError> Reported(List<LineError> errors)
+    {
+        errors.Sort((a, b) => a.Line.CompareTo(b.Line));
+        var shown = errors.Take(MaxErrors).Select(e => e with { Message = Shortened(e.Message) }).ToList();
+        if (errors.Count > MaxErrors)
+        {
+            shown.Add(new(errors[MaxErrors].Line, TextFormat.Format(ScriptText.MoreErrors, errors.Count - MaxErrors)));
+        }
+
+        return shown;
+    }
+
+    private static string Shortened(string text) => text.Length > MaxErrorText ? OracleIdentifier.Cut(text, MaxErrorText) + "…" : text;
+
     /// <summary>The type names of <c>@param</c>, as written.</summary>
     private static readonly IReadOnlyDictionary<string, SqlVariableType> TypeNames = new Dictionary<string, SqlVariableType>(StringComparer.OrdinalIgnoreCase)
     {
@@ -152,9 +176,8 @@ public static partial class ScriptHeaders
         var other = read.Other.Select(o => o.Text).ToList();
         var errors = read.Errors.ToList();
         var targets = Checked(read.Targets, read.Parameters, lines, other, errors, ScriptText.TargetUnknownParameter);
-        errors.Sort((a, b) => a.Line.CompareTo(b.Line));
         return new ParsedScript(
-            new ScriptHeader(read.Description, read.Parameters, other) { Targets = targets }, string.Join('\n', lines[read.End..]), errors);
+            new ScriptHeader(read.Description, read.Parameters, other) { Targets = targets }, string.Join('\n', lines[read.End..]), Reported(errors));
     }
 
     /// <summary>
@@ -240,7 +263,7 @@ public static partial class ScriptHeaders
             }
         }
 
-        errors.Sort((a, b) => a.Line.CompareTo(b.Line));
+        errors = Reported(errors);
         var header = new ScriptHeader(read.Description ?? file?.Description, parameters, other) { Targets = targets };
         // The @param and @description lines that took effect leave the text, the file's lines join it; every other line
         // stays as typed. Nothing to change: the text as it is (the cursor stays where it is).
@@ -248,7 +271,7 @@ public static partial class ScriptHeaders
         // What the file holds, as the tab would show it: without the lines not written, so "●" stays while the tab
         // shows them, and a change on disk asks instead of reloading them away (third review K2).
         var savedText = unwritten.Count == 0 ? after : Rebuilt(new HashSet<int>(taken.Concat(unwritten)));
-        var problems = errors.Select(e => TextFormat.Format(ScriptText.HeaderLineProblem, lines[e.Line - 1].Trim(), e.Message)).ToList();
+        var problems = errors.Select(e => TextFormat.Format(ScriptText.HeaderLineProblem, Shortened(lines[e.Line - 1].Trim()), e.Message)).ToList();
         return new ScriptSave(header, body, after, typed, problems, joined.Count > 0) { SavedText = savedText, Errors = errors };
 
         string Rebuilt(IReadOnlySet<int> leaving)

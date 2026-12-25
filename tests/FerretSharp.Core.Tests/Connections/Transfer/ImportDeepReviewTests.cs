@@ -37,6 +37,9 @@ public class ImportDeepReviewTests
     [Theory]
     [InlineData("APP_A\u200B", false)]
     [InlineData("APP\u202EA", false)]
+    [InlineData("APP_A\u3164", false)] // a letter to Unicode (code review R23, 3)
+    [InlineData("APP_A\u2800", false)]
+    [InlineData("APP_A\uFE0F", false)]
     [InlineData("scott/tiger", false)]
     [InlineData("app_a@db01", false)]
     [InlineData("app_a[client]", true)]
@@ -57,13 +60,29 @@ public class ImportDeepReviewTests
         }
     }
 
-    [Fact]
-    public void A_TNS_alias_with_invisible_characters_is_refused()
+    [Theory]
+    [InlineData("ERP\u202E", null)]
+    [InlineData("ERP\u3164", null)]
+    [InlineData("db01\u3164", "ERP")]
+    [InlineData("db01", "ERP\u3164")]
+    public void An_address_with_invisible_characters_is_refused(string aliasOrHost, string? service)
     {
-        var row = Assert.Single(PlanOf(Saved with { Address = new TnsAliasAddress("ERP\u202E", null) }).Rows);
+        OracleAddress address = service is null ? new TnsAliasAddress(aliasOrHost, null) : new HostPortAddress(aliasOrHost, 1521, service, null);
+
+        var row = Assert.Single(PlanOf(Saved with { Address = address }).Rows);
 
         Assert.False(row.CanImport);
         Assert.True(VisibleText.IsClean(row.Candidate.Address));
+    }
+
+    /// <summary>Code review R23, 3: what the preview shows is saved, an emoji included.</summary>
+    [Fact]
+    public void A_name_with_an_emoji_is_shown_and_saved_as_it_is()
+    {
+        var plan = PlanOf(Saved with { Name = "❤\uFE0F ERP\u3164", Group = "❤\uFE0F", User = "erp" });
+
+        Assert.Equal("❤\uFE0F ERP", Assert.Single(plan.Rows).Candidate.Name);
+        Assert.Equal(("❤\uFE0F ERP", "❤\uFE0F"), Assert.Single(plan.Build()) is var saved ? (saved.Name, saved.Group) : default);
     }
 
     /// <summary>OI5: the same for a user typed in the preview, where the file has none.</summary>
@@ -95,6 +114,31 @@ public class ImportDeepReviewTests
 
         Assert.False(row.CanImport);
         Assert.True(plan.HasLocalPaths); // the choice can be taken back
+    }
+
+    /// <summary>Code review R23, 10: the DbContext of a project went into connections.json at any length, and the preview did not name it.</summary>
+    [Theory]
+    [InlineData("Shop.ShopContext", true)]
+    [InlineData(null, true)]
+    [InlineData("Shop.ShopContext\u3164", false)]
+    [InlineData("long", false)]
+    public void The_DbContext_is_shown_and_judged_with_its_project(string? context, bool accepted)
+    {
+        context = context == "long" ? new string('x', 100_000) : context;
+        var plan = PlanOf(Saved with { User = "erp", ClrProject = new ClrProjectLink("C:\\Dev\\Shop.csproj", "Release", context) });
+        var row = Assert.Single(plan.Rows);
+
+        Assert.True(row.CanImport); // left out with its project
+        Assert.InRange(Assert.Single(row.ShownPaths).Length, 1, 400);
+        Assert.True(VisibleText.IsClean(row.ShownPaths[0]));
+
+        plan.TakeLocalPaths = true;
+
+        Assert.Equal(accepted, row.CanImport);
+        if (accepted)
+        {
+            Assert.Equal($"C:\\Dev\\Shop.csproj (Release{(context is null ? "" : ", " + context)})", row.ShownPaths[0]);
+        }
     }
 
     /// <summary>OI6: one value that is no text (a lone surrogate) cost the whole file.</summary>
@@ -168,6 +212,45 @@ public class ImportDeepReviewTests
         Assert.All([installed, exported], file => Assert.Equal("Alt", Assert.Single(file.Skipped!).Name));
     }
 
+    /// <summary>
+    /// Code review R23, 9: each damaged entry counted as 16 MB unpacked, so the fifth refused the file. What really unpacks to too
+    /// much still does.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Many_damaged_entries_of_an_export_cost_only_themselves(bool tooLarge)
+    {
+        static string Entry(string project) => $"projects/{project}/.dbeaver/data-sources.json";
+        var projects = Enumerable.Range(1, 6).Select(i => $"Alt{i}").ToList();
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var project in projects.Append("General"))
+            {
+                using var stream = zip.CreateEntry(Entry(project)).Open();
+                stream.Write(project == "General" ? Utf8(DbeaverDataSources) : tooLarge ? new byte[ImportLimits.MaxFileBytes] : Utf8("{ }"));
+            }
+        }
+
+        var bytes = buffer.ToArray();
+        foreach (var name in tooLarge ? [] : projects.Select(p => Utf8(Entry(p))))
+        {
+            bytes[bytes.AsSpan().IndexOf(name) + name.Length] = 0x07; // behind the local header: a kind of block deflate does not have
+        }
+
+        if (tooLarge)
+        {
+            Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(bytes, Ct));
+            return;
+        }
+
+        var file = ConnectionImportReader.Read(bytes, Ct);
+
+        Assert.Equal(4, file.Candidates.Count);
+        Assert.Equal(projects, file.Skipped!.Select(s => s.Name));
+    }
+
     /// <summary>OI8: only the number of connections was limited – a name of megabytes went to the page and into every start.</summary>
     [Theory]
     [InlineData("name")]
@@ -200,6 +283,20 @@ public class ImportDeepReviewTests
     [InlineData("jdbc:oracle:scott/tiger@REPDB", "jdbc:oracle:@REPDB")]
     [InlineData("jdbc:oracle:scott/ti:ger@REPDB", "jdbc:oracle:@REPDB")]
     [InlineData("scott/tiger@REPDB", "@REPDB")]
+    [InlineData("jdbc:oracle:thin:scott/tiger", "jdbc:oracle:thin:…")] // from here on: code review R23, 8
+    [InlineData("jdbc:oracle:thin:scott/tiger//db01:1521/S", "jdbc:oracle:thin:…")]
+    [InlineData("jdbc:oracle:thin:@db01:1521/S;user=scott;password=tiger", "jdbc:oracle:thin:@db01:1521/S")]
+    [InlineData("jdbc:oracle:thin:@db01:1521/S&password=tiger", "jdbc:oracle:thin:@db01:1521/S")]
+    [InlineData("jdbc:oracle:thin:@db01:1521/S;password=ti@ger", "jdbc:oracle:thin:@…")]
+    [InlineData("jdbc:oracle:thin:@db01:1521/S password=tiger", "jdbc:oracle:thin:@…")]
+    [InlineData("jdbc:oracle:thin:scott/ti@ger@REPDB", "jdbc:oracle:thin:@…")] // REPDB may as well be the password's end
+    [InlineData("jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(HOST=db01))(PASSWORD=tiger))", "jdbc:oracle:thin:@…")]
+    [InlineData("jdbc:oracle:thin:@(DESCRIPTION = (ADDRESS = (HOST = [fe80::1])(PORT = 1521)))", "jdbc:oracle:thin:@(DESCRIPTION = (ADDRESS = (HOST = [fe80::1])(PORT = 1521)))")]
+    [InlineData("jdbc:oracle:thin:@db01:1521:ERP", "jdbc:oracle:thin:@db01:1521:ERP")]
+    [InlineData("jdbc:oracle:thin:@tcps://db01:2484/S?wallet_location=x", "jdbc:oracle:thin:@tcps://db01:2484/S")]
+    [InlineData("jdbc:postgresql://scott:tiger@web:5432/shop", "jdbc:postgresql:@web:5432/shop")]
+    [InlineData("jdbc:sqlserver://web;password=tiger", "jdbc:sqlserver://web")]
+    [InlineData("tiger", "…")]
     public void A_shown_URL_never_has_a_password(string url, string shown) => Assert.Equal(shown, JdbcUrl.ForDisplay(url));
 
     /// <summary>

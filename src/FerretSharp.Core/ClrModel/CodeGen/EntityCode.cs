@@ -8,7 +8,8 @@ namespace FerretSharp.Core.ClrModel;
 /// <param name="Entity">The entity class.</param>
 /// <param name="Configuration">Its <c>IEntityTypeConfiguration</c>.</param>
 /// <param name="Notes">Where names, types and converters came from, and what is left to do by hand.</param>
-public sealed record EntitySuggestion(string Name, string Entity, string Configuration, IReadOnlyList<string> Notes);
+/// <param name="Principals">The entities the class has a navigation to, each once.</param>
+public sealed record EntitySuggestion(string Name, string Entity, string Configuration, IReadOnlyList<string> Notes, IReadOnlyList<EntityExport> Principals);
 
 /// <summary>
 /// An entity and its configuration from a table, in the style of the linked project as far as the model export shows it
@@ -83,6 +84,7 @@ public static class EntityCode
 
         // Navigations: a foreign key to a table the model maps.
         var navigations = new List<(string Declaration, string Configuration)>();
+        var principals = new List<EntityExport>();
         var declared = outgoing.Where(f => f.Source == FkSource.Declared).ToList();
         foreach (var fk in declared)
         {
@@ -109,6 +111,7 @@ public static class EntityCode
 
             var optional = fk.FromColumns.Any(c => table.Columns[table.IndexOf(c)].Nullable);
             navigations.Add(Relationship(fk, principal, navigation, optional, fk.FromColumns.Select(PropertyOf).ToList()));
+            principals.Add(principal.Entity);
         }
 
         foreach (var fk in declared.Where(f => mapping.EntityOf(f.To) is null))
@@ -168,7 +171,7 @@ public static class EntityCode
 
         configuration.Append("    }\n}");
         notes.Add(TextFormat.Format(ClrModelText.EntityDbSet, name));
-        return new EntitySuggestion(name, entity.ToString(), configuration.ToString(), notes);
+        return new EntitySuggestion(name, entity.ToString(), configuration.ToString(), notes, [.. principals.Distinct()]);
     }
 
     /// <summary>

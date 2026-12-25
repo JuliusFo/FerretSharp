@@ -117,7 +117,101 @@ public sealed class EntityCodeChangeSitesTests
         Assert.Equal(!changed, plan.Notes.Any(n => n.Contains("BaseCtx.cs, Zeile 7", StringComparison.Ordinal)));
     }
 
-    /// <summary>GW-6: the linked context is found for that also where it names no entity itself.</summary>
+    /// <summary>
+    /// Code review of R22, finding 2: a single configuration class was never asked whose it is, and lines in a helper method of
+    /// another context counted as the linked one's – the new line went there without a word.
+    /// </summary>
+    [Theory]
+    [InlineData("table", true)]
+    [InlineData("table", false)]
+    [InlineData("registered", true)]
+    [InlineData("registered", false)]
+    [InlineData("helper", true)]
+    [InlineData("helper", false)]
+    public async Task The_only_configuration_class_or_a_helper_of_another_context_is_named_and_not_changed(string told, bool configuredHere)
+    {
+        const string lines = "modelBuilder.Entity<Kunde>(b =>\n        {\n            b.Property(k => k.Name).HasMaxLength(100);\n        });";
+        var theirs = told == "helper" ? "namespace Shop.Archiv;\n" : Configuration(told == "table" ? "b.ToTable(\"KUNDEN_ALT\");\n        " + Length : Length, "Shop.Archiv");
+        var archive = Context(told switch
+        {
+            "registered" => "modelBuilder.ApplyConfiguration(new KundeConfiguration());",
+            "helper" => "Kunden(modelBuilder);\n    }\n    void Kunden(ModelBuilder modelBuilder)\n    {\n        " + lines,
+            _ => "",
+        }, "Shop.Archiv", "ArchivCtx");
+        var ours = Context(configuredHere ? lines : "");
+
+        var plan = await PlanAsync([("Kunde.cs", Kunde), ("Archiv.cs", theirs), ("ArchivCtx.cs", archive), ("Ctx.cs", ours)], LongerName, Rabatt);
+
+        Assert.Empty(plan.Problems);
+        Assert.Null(TextOf(plan, "Archiv.cs"));
+        Assert.Null(TextOf(plan, "ArchivCtx.cs"));
+        Assert.Equal(configuredHere ? ours.Replace("HasMaxLength(100);", "HasMaxLength(150);\n            b.Property(k => k.Rabatt).HasPrecision(5, 2);", StringComparison.Ordinal) : null, TextOf(plan, "Ctx.cs"));
+        Assert.Contains(plan.Notes, n => n.StartsWith($"Kunde wird auch in {(told == "helper" ? "ArchivCtx.cs, Zeile 11" : "Archiv.cs, Zeile 7")} konfiguriert", StringComparison.Ordinal));
+        Assert.Equal(!configuredHere, plan.Notes.Any(n => n.EndsWith("builder.Property(x => x.Rabatt).HasPrecision(5, 2);", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Finding 2, the other side: what the linked context has too, or may have, stays its configuration.</summary>
+    [Theory]
+    [InlineData("modelBuilder.ApplyConfiguration(new KundeConfiguration());", "b.ToTable(\"KUNDEN_NEU\");")] // changed, not built
+    [InlineData("modelBuilder.ApplyConfigurationsFromAssembly(typeof(Ctx).Assembly);", "b.HasKey(k => k.KundeId);")]
+    [InlineData("modelBuilder.ApplyConfigurationsFromAssembly(typeof(Ctx).Assembly);", "b.OwnsOne(k => k.Adresse).ToTable(\"ADRESSEN\");")]
+    public async Task The_only_configuration_class_stays_the_linked_contexts_if_it_may_use_it(string registration, string statement)
+    {
+        var configuration = Configuration(statement + "\n        " + Length);
+        var test = Context("modelBuilder.ApplyConfiguration(new KundeConfiguration());", "Shop.Tests", "TestCtx");
+
+        var plan = await PlanAsync([("Kunde.cs", Kunde), ("C.cs", configuration), ("Ctx.cs", Context(registration)), ("TestCtx.cs", test)], LongerName);
+
+        Assert.Equal(configuration.Replace("100", "150", StringComparison.Ordinal), TextOf(plan, "C.cs"));
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("Kunde wird auch in", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Second code review of R22, A: a linked context that takes its configurations from an assembly counted as having every class of
+    /// the clone, also one of another project – the new line went there without a word. An assembly that is not known stays a maybe.
+    /// </summary>
+    [Theory]
+    [InlineData("typeof(Ctx).Assembly", "new", false)]
+    [InlineData("typeof(Ctx).Assembly", "assembly", false)]
+    [InlineData("GetType().Assembly", "assembly", false)]
+    [InlineData("this.GetType().Assembly", "none", false)]
+    [InlineData("Assembly.GetExecutingAssembly()", "new", false)]
+    [InlineData(null, "assembly", false)] // takes none
+    [InlineData("typeof(KundeConfiguration).Assembly", "assembly", true)] // configurations in a project of their own
+    [InlineData("typeof(Marker).Assembly", "none", true)] // not in the clone
+    [InlineData("assembly", "assembly", true)]
+    public async Task Configurations_from_an_assembly_are_those_of_its_project(string? assembly, string theirs, bool changed)
+    {
+        using var clone = new FerretSharp.Testing.TestFolder();
+        foreach (var project in new[] { "Archiv", "Shop" })
+        {
+            Directory.CreateDirectory(clone.Combine(project));
+            File.WriteAllText(clone.Combine(project, project + ".csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        }
+
+        var mapping = await MappingAsync();
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns, new ColumnDraft(null, Rabatt)] };
+        var file = Path.Combine("Archiv", "KundeConfiguration.cs");
+        var scan = CodeScan.Of(clone.Path,
+        [
+            (Path.Combine("Shop", "Kunde.cs"), Kunde), (file, Configuration(Length, "Shop.Archiv")),
+            (Path.Combine("Shop", "Ctx.cs"), "using Shop.Archiv;\n" + Context(assembly is null ? "" : $"modelBuilder.ApplyConfigurationsFromAssembly({assembly});")),
+            (Path.Combine("Archiv", "ArchivCtx.cs"), Context(theirs switch
+            {
+                "new" => "modelBuilder.ApplyConfiguration(new KundeConfiguration());",
+                "assembly" => "modelBuilder.ApplyConfigurationsFromAssembly(typeof(ArchivCtx).Assembly);",
+                _ => "",
+            }, "Shop.Archiv", "ArchivCtx")),
+        ]);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), scan);
+
+        Assert.Equal(changed, TextOf(plan, file)?.Contains("b.Property(k => k.Rabatt)", StringComparison.Ordinal) == true);
+        Assert.Equal(!changed, plan.Notes.Any(n => n.StartsWith($"Kunde wird auch in {file}, Zeile 7 konfiguriert", StringComparison.Ordinal)));
+    }
+
+    /// <summary>GW-6: the linked context is found for that also where it names no entity itself; another one that only registers a configuration, too (finding 2).</summary>
     [Fact]
     public async Task The_linked_context_is_read_even_if_it_does_not_name_the_entity()
     {
@@ -126,6 +220,8 @@ public sealed class EntityCodeChangeSitesTests
         File.WriteAllText(clone.Combine("Kunde.cs"), Kunde);
         File.WriteAllText(clone.Combine("Ctx.cs"), "namespace Shop;\npublic class Ctx : DbContext;\n");
         File.WriteAllText(clone.Combine("Other.cs"), Context("modelBuilder.Entity<Kunde>(b => { b.Property(k => k.Name).HasMaxLength(100); });", name: "Other"));
+        File.WriteAllText(clone.Combine("Archiv.cs"), Configuration(Length, "Shop.Archiv"));
+        File.WriteAllText(clone.Combine("ArchivCtx.cs"), Context("modelBuilder.ApplyConfiguration(new KundeConfiguration());", "Shop.Archiv", "ArchivCtx"));
         var draft = TableDraft.Of(Kunden);
         draft = draft with { Columns = [.. draft.Columns.Select(LongerName)] };
         var words = EntityCodeChanges.Words(mapping.Model, mapping.EntityOf(Kunden.Table.Ref)!.Entity);
@@ -133,7 +229,29 @@ public sealed class EntityCodeChangeSitesTests
         var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), CodeScan.Read(clone.Path, words, TestContext.Current.CancellationToken));
 
         Assert.Empty(plan.Files);
-        Assert.Contains(plan.Notes, n => n.Contains("Other.cs, Zeile 7", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Contains("Archiv.cs, Zeile 7, Other.cs, Zeile 7", StringComparison.Ordinal));
+    }
+
+    /// <summary>Code review of R22, finding 4: "no configuration found" did not say that a clone below was left out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_clone_below_that_is_not_read_is_named_where_no_configuration_is_found(bool configuredHere)
+    {
+        var mapping = await MappingAsync();
+        using var clone = new FerretSharp.Testing.TestFolder();
+        File.WriteAllText(clone.Combine("Kunde.cs"), Kunde);
+        Directory.CreateDirectory(clone.Combine("Data", ".git"));
+        File.WriteAllText(clone.Combine(configuredHere ? "C.cs" : Path.Combine("Data", "C.cs")), Configuration(Length));
+        File.WriteAllText(clone.Combine("Data", "D.cs"), "class D { }");
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns, new ColumnDraft(null, Rabatt)] };
+        var scan = CodeScan.Read(clone.Path, EntityCodeChanges.Words(mapping.Model, mapping.EntityOf(Kunden.Table.Ref)!.Entity), TestContext.Current.CancellationToken);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), scan);
+
+        Assert.Equal(!configuredHere, plan.Notes.Contains("Data ist ein eigener Git-Klon unterhalb des Arbeits-Klons: Seine Dateien werden nicht gelesen."));
+        Assert.Equal(!configuredHere, plan.Notes.Any(n => n.StartsWith("Keine Konfiguration von Kunde gefunden", StringComparison.Ordinal)));
     }
 
     /// <summary>GW-5: the work clone maps the new column already, under another name (its model comes with the next build): a second property on it.</summary>

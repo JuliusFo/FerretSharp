@@ -76,12 +76,13 @@ public abstract partial record OracleAddress
     /// <summary>
     /// A host FerretSharp puts into a connect descriptor or EZConnect text (review 3.40.0, A7): a name or IPv4 address, or an
     /// IPv6 address in brackets. A value from an imported file such as <c>db01)(PORT=1))(ADDRESS=(PROTOCOL=TCP)(HOST=evil</c>
-    /// would otherwise add an address of its own – Oracle fails over to it, and the saved password with it.
+    /// would otherwise add an address of its own – Oracle fails over to it, and the saved password with it. Some fillers nobody
+    /// sees are letters (U+3164).
     /// </summary>
-    public static bool IsPlainHost(string host) => PlainHost().IsMatch(host.Trim());
+    public static bool IsPlainHost(string host) => PlainHost().IsMatch(host.Trim()) && VisibleText.IsClean(host.Trim());
 
     /// <summary>A service name or SID: letters, digits and <c>. _ $ # -</c> (see <see cref="IsPlainHost"/>).</summary>
-    public static bool IsPlainName(string name) => PlainName().IsMatch(name.Trim());
+    public static bool IsPlainName(string name) => PlainName().IsMatch(name.Trim()) && VisibleText.IsClean(name.Trim());
 
     /// <summary>
     /// A TNS alias: no blanks and none of <c>( ) =</c> – those would make it a descriptor of its own –, and nothing invisible,

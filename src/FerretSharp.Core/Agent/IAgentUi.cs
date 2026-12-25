@@ -28,7 +28,9 @@ public interface IAgentUi
 public sealed record AgentTableRequest(
     Guid ConnectionId, TableRef Table, IReadOnlyList<FilterCondition> Filters, IReadOnlyList<SortSpec> Sorts);
 
-public sealed record AgentSqlRequest(Guid ConnectionId, string Sql);
+/// <param name="Statements">How many statements the text holds.</param>
+/// <param name="NotQueries">How many of them are more than a query. Counted by the toolbox: the window handles requests on its own thread, and up to 1 MB of SQL would hold it.</param>
+public sealed record AgentSqlRequest(Guid ConnectionId, string Sql, int Statements, int NotQueries);
 
 public enum AgentChangeKind
 {

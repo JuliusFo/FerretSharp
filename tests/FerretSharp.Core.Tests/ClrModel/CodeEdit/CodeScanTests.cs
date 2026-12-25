@@ -96,7 +96,8 @@ public sealed class CodeScanTests
 
     /// <summary>
     /// GW-11: EF's scaffolding writes partial classes, so an old copy in another project – or another clone of the repository below
-    /// this one – counted as one more part and was changed too. A submodule belongs to the clone.
+    /// this one – counted as one more part and was changed too. A submodule belongs to the clone, also where the work clone is a
+    /// worktree (code review of R22, finding 4; the path as git writes it).
     /// </summary>
     [Fact]
     public void A_partial_class_of_another_project_is_ambiguous_and_a_clone_below_the_work_clone_is_not_read()
@@ -119,13 +120,15 @@ public sealed class CodeScanTests
         Write("clone/Kunde.cs", kunde);
         Write("module/.git", "gitdir: ../.git/modules/module");
         Write("module/Kunde.cs", kunde.Replace("Kunde", "KundeView", StringComparison.Ordinal));
+        Write("sub/.git", "gitdir: ../../main/.git/worktrees/wt/modules/sub\n");
+        Write("sub/Kunde.cs", kunde.Replace("Kunde", "KundeView", StringComparison.Ordinal));
 
         var scan = CodeScan.Read(clone.Path, ["Kunde", "KundeView"], TestContext.Current.CancellationToken);
         Write("Old/Old.csproj", "<Project />");
         Write("Old/Kunde.cs", kunde);
         var withCopy = CodeScan.Read(clone.Path, ["Kunde"], TestContext.Current.CancellationToken);
 
-        Assert.Equal([Path.Combine("App", "Kunde.cs"), Path.Combine("App", "Entities", "Kunde.Part.cs"), Path.Combine("module", "Kunde.cs")], scan.Files.Select(f => f.Relative));
+        Assert.Equal([Path.Combine("App", "Kunde.cs"), Path.Combine("App", "Entities", "Kunde.Part.cs"), Path.Combine("module", "Kunde.cs"), Path.Combine("sub", "Kunde.cs")], scan.Files.Select(f => f.Relative));
         Assert.Null(scan.Ambiguous(scan.TypesNamed("Shop.Kunde")));
         Assert.StartsWith("Shop.Kunde ist in mehreren Projekten des Arbeits-Klons deklariert (", withCopy.Ambiguous(withCopy.TypesNamed("Shop.Kunde")), StringComparison.Ordinal);
         Assert.Equal(["clone", "worktree"], scan.OtherClones.Order(StringComparer.Ordinal));

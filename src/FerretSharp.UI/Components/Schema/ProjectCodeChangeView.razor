@@ -381,7 +381,8 @@
                 await OnWritten.InvokeAsync();
             }
 
-            if (_replanAfterWrite)
+            // The target had changed: it planned anew itself, and the model may have changed while that ran (code review of R22, finding 5).
+            if (_replanAfterWrite || _change == change && change.Stage == CodeChangeStage.Planned && IsStale)
             {
                 _replanAfterWrite = false;
                 Replan(0);

@@ -108,8 +108,9 @@ public static class NewEntityCode
 
         var style = ProjectStyle.Of(scan, model, entityPlace.Folder);
 
-        // The entity.
-        var principals = outgoing.Select(f => mapping.EntityOf(f.To)?.Entity).OfType<EntityExport>().Distinct().ToList();
+        // The entity. Only the navigations it has: a foreign key EF cannot map has none, and nothing to say about its other side
+        // (code review of R22, finding 7).
+        var principals = suggestion.Principals;
         var entityUsings = principals.Select(p => NamespaceOf(p.ClrType)).Where(n => n.Length > 0 && n != entityPlace.Namespace);
         var enumUsings = new List<string>();
         foreach (var type in EnumsOf(model).Where(t => suggestion.Entity.Contains($"public {t} ", StringComparison.Ordinal) || suggestion.Entity.Contains($"public {t}? ", StringComparison.Ordinal)))

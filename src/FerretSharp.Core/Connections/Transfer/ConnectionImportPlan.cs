@@ -50,9 +50,11 @@ public sealed class ImportRow
         if (candidate.Profile is { } profile)
         {
             _invalid = Problem(profile.WithoutLocalPaths()) ?? UserProblem(profile.User);
+            // The DbContext goes with the project (code review R23, 10: any length, and the preview did not name it).
+            IReadOnlyList<string> taken = [.. profile.LocalPaths(), profile.ClrProject?.ContextType ?? ""];
             _invalidPaths = _invalid
-                ?? (profile.LocalPaths().Any(p => p.Length > ImportLimits.MaxShown) ? ConnectionText.ImportValueTooLong
-                    : !profile.LocalPaths().All(VisibleText.IsClean) ? ConnectionText.ImportPathInvisible // not the path the preview shows
+                ?? (taken.Any(p => p.Length > ImportLimits.MaxShown) ? ConnectionText.ImportValueTooLong
+                    : !taken.All(p => VisibleText.IsClean(p)) ? ConnectionText.ImportPathInvisible // not the path the preview shows
                     : Problem(profile));
         }
     }
@@ -108,15 +110,18 @@ public sealed class ImportRow
     }
 
     /// <summary>The paths of the source's computer in this connection; taken only when the plan says so (<see cref="ConnectionImportPlan.TakeLocalPaths"/>).</summary>
-    public IReadOnlyList<string> LocalPaths => Candidate.Profile?.LocalPaths().Select(ImportLimits.Shown).ToList() ?? [];
+    public IReadOnlyList<string> LocalPaths => Candidate.Profile?.LocalPaths().Select(p => ImportLimits.Shown(p)).ToList() ?? [];
 
     /// <summary>
-    /// <see cref="LocalPaths"/> as the preview shows them: the project with its build configuration – together they name the DLL
-    /// that runs (deep review 3.84.0 clr-model, MG-1).
+    /// <see cref="LocalPaths"/> as the preview shows them: the project with its build configuration and DbContext – together they
+    /// name the DLL that runs (deep review 3.84.0 clr-model, MG-1) and the class made from it.
     /// </summary>
     public IReadOnlyList<string> ShownPaths => Candidate.Profile?.ClrProject is { } project
-        ? [.. LocalPaths.Select(p => p == project.ProjectFile ? $"{p} ({project.Configuration})" : p)]
+        ? [.. LocalPaths.Select(p => p == ImportLimits.Shown(project.ProjectFile) ? $"{p} ({BuildOf(project)})" : p)]
         : LocalPaths;
+
+    private static string BuildOf(ClrModel.ClrProjectLink project) =>
+        string.Join(", ", new[] { project.Configuration, project.ContextType }.Select(t => ImportLimits.Shown(t)).Where(t => t.Length > 0));
 
     /// <summary>
     /// Typed in the preview when the source had none (DBeaver without credentials). A user that makes the row a duplicate
@@ -340,7 +345,7 @@ public sealed partial class ConnectionImportPlan
     {
         var shown = candidate with
         {
-            Name = ImportLimits.Shown(candidate.Name),
+            Name = ImportLimits.Shown(candidate.Name, emoji: true), // as it is saved
             Address = ImportLimits.Shown(candidate.Address),
             Unsupported = candidate.Unsupported is { } reason ? ImportLimits.Shown(reason) : null, // may name a role of the file
         };

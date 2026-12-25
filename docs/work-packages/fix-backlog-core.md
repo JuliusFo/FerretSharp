@@ -5,9 +5,10 @@ Branch `fix/backlog-core`, 2026-12-25. Dritter Teil des Nachtlaufs (Auftrag: `fi
 ## Lesesperre (Befund OA1, S)
 Ein Agent konnte mit `run_select` außerhalb von Prod schreiben. `q'X…X'` nimmt in Oracle fast jedes Zeichen als Trenner, der Tokenizer kannte weder Zeichen aus zwei UTF-16-Einheiten noch Leerraum wie U+00A0. Der Rest des Texts lag für ihn im Literal, darin `WITH FUNCTION … PRAGMA AUTONOMOUS_TRANSACTION`. In einem eigenen Container nachgestellt: Die Funktion schrieb, mit vier verschiedenen Trennern und auch in einer Unterabfrage.
 - Der Tokenizer liest den Trenner wie Oracle, `ReadGuardTests` prüft das gegen Oracle selbst.
-- Beim Prüfen des Fixes fanden sich vier weitere Stellen, an denen Oracle ein Literal oder einen Namen anders enden lässt: `JSON_OBJECT(a:q'[…]')`, `uq'[…]'`, Literale mit `’` und Namen mit `”` am Anfang, alle gemessen und behoben, dazu `1dFOR UPDATE`. Für SQL von Agenten gilt deshalb zusätzlich eine Regel, die an keinem Ende eines Literals hängt (`IsAgentQuery`): `WITH` und `FUNCTION` oder `PROCEDURE` stehen nicht beide im Text, egal wo und in welcher Reihenfolge, und er enthält nur ASCII und Buchstaben mit Akzent (anderer Text als Bind).
+- Beim Prüfen des Fixes fanden sich vier weitere Stellen, an denen Oracle ein Literal oder einen Namen anders enden lässt: `JSON_OBJECT(a:q'[…]')`, `uq'[…]'`, Literale mit `’` und Namen mit `”` am Anfang, alle gemessen und behoben, dazu `1dFOR UPDATE`. Für SQL von Agenten gelten deshalb zusätzlich Regeln, die an keinem Ende eines Literals hängen (`AgentSql`): `WITH` und `FUNCTION` oder `PROCEDURE` stehen nicht beide als eigene Wörter im Text, egal wo; er nennt keinen Namen aus einer Liste von Paketen und Typen, die SQL als Text ausführen oder andere Server ansprechen (`DBMS_…`, `UTL_…` bis auf wenige, `HTTPURITYPE` …), und keine External Table; außerhalb der Kommentare enthält er nur ASCII und Buchstaben mit Akzent (anderer Text als Bind). Geprüft und ausgeführt wird derselbe Text, ohne Kommentare.
 - Die Sperre lehnt Abfragen mit eigener Funktion und unsichere Literale ab, SQL-Editor und SQL-Bedingung sagen es vorher.
-- Widerlegt: `DBMS_XMLGEN.GETXML` mit einer Funktion im Text (ORA-32034), ein einzelnes CR als Ende eines `--`-Kommentars.
+- **Zweiter Weg (OA2):** `DBMS_XMLGEN` führt eine Abfrage aus einem Literal aus. Mit einer Funktion darin lehnt `GETXML` ab (ORA-32034), über `NEWCONTEXT` lief sie und schrieb (gemessen). Zuerst galt der Befund als widerlegt, weil nur `GETXML` gemessen war; ein späterer Reviewer (R23) hat es bezweifelt.
+- Widerlegt: ein einzelnes CR als Ende eines `--`-Kommentars.
 
 ## Behoben
 - **Sessions:** Stirbt nur eine Neben-Session (beobachteter Tab, Datenvergleich, Agent), gilt nicht mehr die ganze Verbindung als verloren. Schließen über stille Strecke dauert höchstens 10 statt 20 s. Zusätzlich gefunden: Ein Lesen des Schemas konnte so hängen, dass weder „Abbrechen“ noch die Zeitgrenze griff.
@@ -27,7 +28,7 @@ Testinstanz mit eigener DB: Zelle geändert und geschrieben, daneben eine Tabell
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - Nach dem Verlust einer Neben-Session gilt die Verbindung als verloren, wenn die Explorer-Session **5 s** nicht antwortet. Alternative: die 30 s des Keep-alive.
 - In einem Trigger werden nur die Literale des Aufrufs maskiert, der Zugangsdaten übergibt. Alternative: alle wie bei Blöcken; ein Audit-Trigger stünde dann unbrauchbar im Verlauf.
-- SQL von Agenten: `WITH` und `FUNCTION` oder `PROCEDURE` stehen nicht beide im Text, egal wo und in welcher Reihenfolge, und er enthält nur ASCII und Buchstaben mit Akzent (anderer Text als Bind). Der Preis: Eine Abfrage mit `WITH` und einer Spalte `FUNCTION` läuft für Agenten nicht. Alternative: nur prüfen, wo der Tokenizer die Klausel sieht; dann entscheidet wieder jede Abweichung von Oracle.
+- SQL von Agenten: `WITH` und `FUNCTION` oder `PROCEDURE` stehen nicht beide als eigene Wörter im Text, egal wo; er nennt keinen Namen aus einer Liste von Paketen und Typen, die SQL als Text ausführen oder andere Server ansprechen (`DBMS_…`, `UTL_…` bis auf wenige, `HTTPURITYPE` …), und keine External Table; außerhalb der Kommentare enthält er nur ASCII und Buchstaben mit Akzent (anderer Text als Bind). Geprüft und ausgeführt wird derselbe Text, ohne Kommentare. Der Preis: Eine Abfrage mit `WITH` und einer Spalte `FUNCTION` läuft für Agenten nicht, ebenso `DBMS_METADATA` oder `DBMS_XPLAN` (dafür gibt es eigene Werkzeuge) und `DBMS_UTILITY` oder `DBMS_CRYPTO`, auch in eigenen Skripten. Nicht gedeckt: Synonyme unter anderem Namen und eigene Funktionen des DB-Users. Alternative: nur prüfen, wo der Tokenizer die Klausel sieht; dann entscheidet wieder jede Abweichung von Oracle.
 
 ## Nachtrag: Code-Review (2026-12-25)
 Eigener Reviewer-Agent: 1× S, 1× M, 4× K.
@@ -40,6 +41,12 @@ Zweiter Durchgang, nur die Korrekturen: 1× S, 2× M, 2× K.
 - **S und M:** Auch der Ausdruck, der `WITH FUNCTION` im ganzen Text suchte, ließ sich umgehen (ein Zeichen wie `×/`, das wie das Ende eines Kommentars aussieht), und 240 KB `with/*` hielten ihn 25 s auf. **Behoben:** durch die Regel oben ersetzt, ohne Ausdruck.
 - **M, widerlegt:** `1=1FOR UPDATE` sperrt nicht. Oracle liest wie der Tokenizer `1F OR` und meldet ORA-00936 (gemessen, `ReadGuardTests`).
 - K, behoben: Der Test zur angeklebten Sperre vergleicht die Fehlernummer; Tests für das Schema im Umbenennen-Hinweis und für den Verlust, den der Keep-alive bemerkt. Ohne eigenen Test: die Namen neben Fremdschlüsseln (`GridDisplayNames`).
+
+Nachgereicht aus dem Review von R23 (vier Befunde an dieser Sperre):
+- **S:** `DBMS_XMLGEN.NEWCONTEXT` (oben). **Behoben**, `ReadGuardTests` hält beides fest.
+- **M:** Ein Skript mit Gedankenstrich oder € im Kommentar lief für Agenten nicht. **Behoben:** Kommentare fallen vor der Prüfung weg.
+- Dritter Blick desselben Reviewers: Die Sperre hält; ergänzt sind Zweitnamen, die Oracle mitbringt (Bestand gemessen), und `HTTPURITYPE`.
+- K, behoben: `job_function` neben `START WITH` ist kein Schlüsselwort; `FOR ÚPDATE` zählt als Sperre; die Meldung nennt die Regel, die griff.
 
 ## Zu entscheiden (nicht gebaut)
 - Designer: beim Löschen eines Schlüssels `KEEP INDEX` oder `DROP INDEX` ausdrücklich schreiben?

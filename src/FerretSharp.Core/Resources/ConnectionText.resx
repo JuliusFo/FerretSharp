@@ -234,6 +234,6 @@
     <comment>Import preview: the user of a connection is "user/password" or "user@database"</comment>
   </data>
   <data name="ImportPathInvisible" xml:space="preserve">
-    <value>A path contains invisible characters.</value>
+    <value>A path or the name of the DbContext contains invisible characters.</value>
   </data>
 </root>

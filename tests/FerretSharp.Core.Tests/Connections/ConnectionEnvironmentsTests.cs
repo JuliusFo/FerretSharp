@@ -80,7 +80,9 @@ public sealed class ConnectionEnvironmentsTests
     [InlineData("own without name", "Namen")]
     [InlineData("name too long", "höchstens")]
     [InlineData("short too long", "höchstens")]
+    [InlineData("own with a name nobody sees", "Namen")]
     [InlineData("name twice", "Zwei Umgebungen")]
+    [InlineData("name twice but for a filler", "Zwei Umgebungen")] // saved without it (code review R23, 3)
     [InlineData("fine", null)]
     public void A_list_that_cannot_be_saved_says_why(string what, string? expected)
     {
@@ -92,7 +94,9 @@ public sealed class ConnectionEnvironmentsTests
             case "own without name": list[^1] = list[^1] with { Name = " " }; break;
             case "name too long": list[^1] = list[^1] with { Name = new string('x', ConnectionEnvironments.MaxNameLength + 1) }; break;
             case "short too long": list[^1] = list[^1] with { Short = new string('x', ConnectionEnvironments.MaxShortLength + 1) }; break;
+            case "own with a name nobody sees": list[^1] = list[^1] with { Name = "\u3164" }; break;
             case "name twice": list[0] = list[0] with { Name = "staging" }; break;
+            case "name twice but for a filler": list[0] = list[0] with { Name = "Staging\uFE0F\u3164" }; break;
         }
 
         var problems = ConnectionEnvironments.Problems(list, [Staging, ConnectionKind.Test]);

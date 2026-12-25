@@ -46,7 +46,7 @@ public static class GitFolder
 
             return head.Length >= 7 && head.All(Uri.IsHexDigit) ? head[..7] : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             return null;
         }
@@ -104,13 +104,16 @@ public static class GitFolder
 
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             return null;
         }
 
         static string? Short(string hash) => hash.Length >= 7 && hash.All(Uri.IsHexDigit) ? hash[..7] : null;
     }
+
+    /// <summary>A file of the clone cannot be read, or names a path that is none (a NUL character in a <c>.git</c> file).</summary>
+    private static bool IsUnreadable(Exception ex) => ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
     /// <summary>The <c>.git</c> folder, or for a worktree (or submodule) the folder its <c>.git</c> file names.</summary>
     private static string? GitDirectory(string root)
@@ -167,7 +170,7 @@ public static class GitFolder
             var common = Path.Combine(git, "commondir");
             return File.Exists(common) && !Followed(Path.GetFullPath(Path.Combine(git, SharedFile.ReadAllText(common).Trim())), root);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             return true;
         }

@@ -166,7 +166,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   belongs to the table name, so it works on Dev, Test and Prod alike.
 - **Links to a table view**: "Copy link" puts a link with table, filters, sort order and view on the clipboard – an https
   address Teams and tickets make clickable, never SQL. A click opens the table in FerretSharp after asking, on the
-  connection that fits or one you choose.
+  connection that fits or one you choose. If the link filters over a relationship only the C# model knows, the tab waits
+  until the model is loaded; *Do not wait* opens the table at once, with that filter off.
 - Names beside foreign keys: mark a display column per table (`KUNDEN.NAME`) and every reference to it reads
   `4711 · PetersPizza`; a name can join several columns (`Müller - Hans`) and follow one more foreign key; a value
   without a referenced row says "not found". The same in the results of the SQL editor and the LINQ console, for
@@ -510,13 +511,17 @@ changes, and a new build is picked up automatically:
   the model or only in the database, and columns no code uses. Tiles with the counts, sections that fold, and what to do
   about each entry: create the entity or the constraint, copy the property or navigation code, or mark a table as meant
   to have no entity – in a file you can share through your repository (audit tables are left out by themselves).
+  Entities on tables that exist but are not in the connection's list have a group of their own, and the report says when
+  the model or the code usage is out of date.
   With a linked project, the entries the preview can bring into it have *Into project…* next to them. Computed from what
   is loaded: no query of its own.
 - **Usage in the code**: per column, the methods of your solution that read or write its property or query the table,
-  read from the compiled code – a click opens the line in Visual Studio. Properties no code uses are marked, and the
-  designer warns before dropping a column the code still uses. Uses open in your *work clone* of the connection group.
+  read from the compiled code – a click opens the line in Visual Studio. Properties no code uses are marked
+  – "not checked" where the entity or its base class is outside the projects read –, and the designer warns before
+  dropping a column the code still uses or EF Core itself needs. Uses open in your *work clone* of the connection group.
   Columns your code filters on (`Where`, `Any`, `First…`) without an index that starts with them are marked.
-  Projects not built are named; *Build projects* builds the solution and shows how many of its projects are done.
+  Projects not built or changed since their build are named; *Build projects* builds the solution and shows how many of
+  its projects are done.
 - **Designer changes into your project**: after the table designer ran its DDL, *Write to project* brings the entity
   along – a new column becomes a property and its configuration line, a changed length, precision or NULL adjusts what
   your project configures, a dropped column takes its property with it. A table without entity becomes new files where
@@ -566,9 +571,12 @@ changes, and a new build is picked up automatically:
   reach it: reading a table leaves them out, and that connection has no free queries (a view under another name still
   shows the value – hide its column as well). With *Schema and data* the agent can also list your SQL scripts (personal,
   group and general folders) and run those that are a single plain query, its values bound to the script's `@param`
-  parameters – also on Production, not where columns are hidden or a database link is visible. Tick *Agents may act in the window* in the connection
+  parameters – also on Production, not where columns are hidden or a database link is visible. Neither a query nor a
+  script may hold a PL/SQL function of its own or an external table, and other text than ASCII and accented letters goes
+  into a bind. Taking the release back, hiding a column or marking the connection as Production counts for a call that is
+  still running, too. Tick *Agents may act in the window* in the connection
   dialog and the agent can open a table with filters in a new tab, put SQL into a new editor tab without running it, and
-  propose changes: a dialog lists them with the agent's reason, *Reject* is the default, and only *Accept as pending*
+  propose changes: a dialog lists them with the agent's reason and how many rows would go, *Reject* is the default, and only *Accept as pending*
   makes them pending changes of the table's tab – writing and commit stay yours. Never on Production, never in a locked
   workspace or over pending changes of your own; tabs an agent opened carry a small robot, at most five at a time. With
   *Schema and data* the agent can also ask what loads the server – the top statements since loading and the sessions in
@@ -627,7 +635,9 @@ connections and workspaces stay where they are.
 **Bring your connections along:** *Connections › Import…* finds DBeaver and SQL Developer on your computer (or takes a
 file: DBeaver's `data-sources.json` or project export `.dbp`, SQL Developer's export, another FerretSharp's export or
 `connections.json`). A preview shows each connection with its environment – guessed from the name where the source has
-none, and read-only until you pick one –, the user and whether you have it already. Passwords are never imported; you
+none, and read-only until you pick one –, the user, whether you have it already and what else it brings (default schema,
+app environment, columns hidden from agents). A project that cannot be read is named, the others are imported; if a
+connection changed in another window meanwhile, nothing is saved and the preview is shown again. Passwords are never imported; you
 enter them on the first connect. *⋯ › Export…* (or *Export group…* on a group) passes connections on, without passwords.
 
 Settings and workspaces live in `%APPDATA%\FerretSharp` (uninstalling keeps them); passwords are stored in the Windows

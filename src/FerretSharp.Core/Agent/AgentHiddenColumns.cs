@@ -67,7 +67,8 @@ public sealed class AgentHiddenColumns
         public static Pattern? Of(string line)
         {
             var parts = line.Replace("\"", "", StringComparison.Ordinal).Split('.');
-            if (parts.Length > 3 || parts.Any(p => p.Trim().Length == 0))
+            // One with a character nobody sees fits no column: it looks as if it hid one, in the dialog and in an import's preview.
+            if (parts.Length > 3 || parts.Any(p => p.Trim().Length == 0) || !VisibleText.IsClean(line))
             {
                 return null;
             }

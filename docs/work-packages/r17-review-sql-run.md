@@ -31,7 +31,7 @@ Nachgestellt heißt: Der Test war vor dem Fix rot.
 
 **Sperre, Maskierung, Laufzeit (A16, A17, A19, A21, A23)**
 - **A17:** Das Literal mit `IDENTIFIED BY` bleibt bis dorthin lesbar, alle anderen des Blocks verschwinden.
-- **A19, A23:** ein Durchgang statt quadratisch. SQL, das ein Agent in den Editor legt: höchstens 1.048.576 Zeichen, wie die Grenze einer Skriptdatei (Vorschlag, nicht bestätigt). Freie Abfragen und Ausführungspläne von Agenten haben keine Grenze.
+- **A19, A23:** ein Durchgang statt quadratisch. SQL, das ein Agent in den Editor legt: höchstens 1.048.576 Zeichen, wie die Grenze einer Skriptdatei (Vorschlag, nicht bestätigt). Freie Abfragen und Ausführungspläne von Agenten haben keine Grenze. **Nachtrag (R23, OA11):** Das stimmte nicht. `ToolArgs.MaxSql` begrenzt sie auf 20.000 Zeichen, und bis R23 galt das auch für SQL im Editor.
 - **A21** wie entschieden; Nachtrag in ADR 0019.
 
 ## Teil C – Tests
