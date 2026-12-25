@@ -20,11 +20,12 @@ public static class NewEntityCode
 {
     private const string ConfigurationInterface = "IEntityTypeConfiguration";
 
-    /// <summary>The identifiers a scan must find files by: every entity of the model, the context, converters and the new name.</summary>
+    /// <summary>The identifiers a scan must find files by: every entity of the model, the context, converters, enums and the new name.</summary>
     public static IReadOnlyList<string> Words(ModelExport model, string name) =>
     [
         .. model.Entities.Select(e => ClrModelMapping.ShortName(e.ClrType)),
         .. model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>().Select(ConverterName),
+        .. EnumsOf(model).Select(OutermostType),
         ClrModelMapping.ShortName(model.ContextType), ConfigurationInterface, name, name + "Configuration",
     ];
 
@@ -108,8 +109,26 @@ public static class NewEntityCode
         // The entity.
         var principals = outgoing.Select(f => mapping.EntityOf(f.To)?.Entity).OfType<EntityExport>().Distinct().ToList();
         var entityUsings = principals.Select(p => NamespaceOf(p.ClrType)).Where(n => n.Length > 0 && n != entityPlace.Namespace);
+        var enumUsings = new List<string>();
+        foreach (var type in EnumsOf(model).Where(t => suggestion.Entity.Contains($"public {t} ", StringComparison.Ordinal) || suggestion.Entity.Contains($"public {t}? ", StringComparison.Ordinal)))
+        {
+            // Not in CodeScan.Types, which are the types with members. A nested one (Kunde.Art) is seen where its class is.
+            var declared = scan.Files.SelectMany(f => f.Root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+                .Where(d => d.Identifier.ValueText == OutermostType(type) && d.Parent is not TypeDeclarationSyntax)
+                .Select(d => string.Join('.', d.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(n => n.Name.ToString())))
+                .Distinct().ToList();
+            if (declared is [var only])
+            {
+                enumUsings.Add(only);
+            }
+            else
+            {
+                notes.Add(TextFormat.Format(CodeEditText.Note_ConverterNamespace, type));
+            }
+        }
+
         var entityText = style.NullableReferences ? suggestion.Entity : WithoutReferenceNullability(suggestion.Entity, principals);
-        edits.Create(Created(scan.Root, entityFile, entityPlace, entityUsings, style.GlobalUsings, entityText));
+        edits.Create(Created(scan.Root, entityFile, entityPlace, [.. entityUsings, .. enumUsings.Where(n => n.Length > 0 && n != entityPlace.Namespace)], style.GlobalUsings, entityText));
 
         // The configuration: EF Core, the entity's namespace, the converters it names.
         var converters = model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>()
@@ -359,6 +378,13 @@ public static class NewEntityCode
 
         return text;
     }
+
+    /// <summary>The enums of the model's properties, as code writes them: <c>Kundenart</c>, <c>Kunde.Art</c>.</summary>
+    internal static IEnumerable<string> EnumsOf(ModelExport model) =>
+        model.Entities.SelectMany(e => e.Properties).Where(p => p.Values is not null && p.ClrType != "bool").Select(p => p.ClrType).Distinct(StringComparer.Ordinal);
+
+    /// <summary><c>Kunde.Art</c> → <c>Kunde</c>.</summary>
+    private static string OutermostType(string type) => type.Split('.')[0];
 
     private static string NamespaceOf(string clrType) =>
         clrType.LastIndexOf('.') is var dot and > 0 && !clrType[..dot].Contains('+', StringComparison.Ordinal) ? clrType[..dot] : "";

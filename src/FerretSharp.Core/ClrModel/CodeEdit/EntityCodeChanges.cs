@@ -137,6 +137,12 @@ public static partial class EntityCodeChanges
             context.Notes.Add($"{suggestion.Name}: {note}");
         }
 
+        // The class may lack the using of an enum it did not have yet (deep review 3.84.0 code-write, GD13): the scan does not read it.
+        if (NewEntityCode.EnumsOf(mapping.Model).Contains(suggestion.Type) && context.Entity.Entity.Properties.All(p => p.ClrType != suggestion.Type))
+        {
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_ConverterNamespace, suggestion.Type));
+        }
+
         // The part with most properties – the class itself, not a partial part with methods.
         var target = context.Types.OrderByDescending(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>().Count()).First();
         var file = target.File;

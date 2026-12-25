@@ -275,4 +275,32 @@ public sealed class NewEntityCodeTests
         Assert.Single(plan.Problems);
         Assert.Empty(plan.Files);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD13: an enum the project uses for that column elsewhere lies in a namespace of its own – the new
+    /// entity had no <c>using</c> for it (CS0246), and nothing said so. One the scan does not find is named.
+    /// </summary>
+    [Theory]
+    [InlineData("Shop.Enums", true)]
+    [InlineData("Shop", false)]
+    [InlineData(null, false)]
+    public async Task A_new_entity_sees_the_enums_of_its_properties(string? enumNamespace, bool hasUsing)
+    {
+        var mapping = await MappingAsync();
+        var table = Auftrag with { Columns = [.. Auftrag.Columns, Kunden.Columns.Single(c => c.Name == "KUNDENART")] };
+        using var clone = new TestFolder();
+        Write(clone, "App/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
+        if (enumNamespace is not null)
+        {
+            Write(clone, "App/Enums/Kundenart.cs", $"namespace {enumNamespace};\n\npublic enum Kundenart {{ Privat = 1 }}\n");
+        }
+
+        var plan = NewEntityCode.Plan(mapping, table, [], "Auftrag",
+            CodeScan.Read(clone.Path, NewEntityCode.Words(mapping.Model, "Auftrag"), TestContext.Current.CancellationToken));
+
+        var entity = plan.Files.Single(f => f.Relative == Path.Combine("App", "Auftrag.cs")).NewText;
+        Assert.Contains("public Kundenart Kundenart { get; set; }", entity, StringComparison.Ordinal);
+        Assert.Equal(hasUsing, entity!.StartsWith("using Shop.Enums;\n", StringComparison.Ordinal));
+        Assert.Equal(enumNamespace is null, plan.Notes.Contains("Der Namespace von Kundenart ist unbekannt – das using bitte von Hand ergänzen."));
+    }
 }

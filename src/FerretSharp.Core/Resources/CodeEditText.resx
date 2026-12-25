@@ -104,7 +104,7 @@
   </data>
   <data name="Note_ConverterNamespace" xml:space="preserve">
     <value>The namespace of {0} is not known – add its using by hand.</value>
-    <comment>{0}: converter type name</comment>
+    <comment>{0}: name of a converter or enum</comment>
   </data>
   <data name="Note_ContextNotFound" xml:space="preserve">
     <value>The DbContext {0} is not in the work clone – add a DbSet&lt;{1}&gt; and register the configuration by hand.</value>

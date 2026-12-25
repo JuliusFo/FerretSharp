@@ -457,4 +457,27 @@ public sealed class EntityCodeChangesTests
         Assert.False(plan.CanWrite);
         Assert.Equal(["Die Klasse Shop.Kunde ist nicht im Arbeits-Klon."], plan.Problems);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD13: a new property in an existing class may have an enum the class did not use yet – its namespace
+    /// is not known here, so the plan says the using may be missing. An enum the class has already needs no word.
+    /// </summary>
+    [Theory]
+    [InlineData("FARBE", true)]
+    [InlineData("ART", false)]
+    public async Task A_new_property_with_an_enum_new_to_the_class_names_its_using(string column, bool named)
+    {
+        PropertyExport Enum(string name, string type, string of) => new(name, type, false, false, of, null, null, "int", false, [new("A", "1", "1")]);
+        var mapping = await MappingAsync(extra: [new EntityExport("Shop.Auto", "Shop.Auto", false, null, "AUTO", null, null, null,
+            [Enum("Farbe", "Farbe", "FARBE"), Enum("Art", "Kundenart", "ART")], [], [])]);
+        var draft = TableDraft.Of(Kunden) with
+        {
+            Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, new ColumnInfo(column, "NUMBER", null, false, 2, 0, false, false, null, 13))],
+        };
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
+
+        Assert.Contains(named ? "public Farbe Farbe { get; set; }" : "public Kundenart Art { get; set; }", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
+        Assert.Equal(named, plan.Notes.Contains("Der Namespace von Farbe ist unbekannt – das using bitte von Hand ergänzen."));
+    }
 }
