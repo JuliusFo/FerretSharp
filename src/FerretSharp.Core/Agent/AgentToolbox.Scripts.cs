@@ -111,7 +111,7 @@ public sealed partial class AgentToolbox
 
         if (!StatementGuard.IsAgentQuery(run.Text))
         {
-            throw new AgentException("The script does not run for agents: it holds the words WITH and FUNCTION or PROCEDURE, or characters other than ASCII and accented letters.");
+            throw new AgentException("The script does not run for agents: it holds the words WITH and FUNCTION or PROCEDURE, an external table (FROM EXTERNAL), or characters other than ASCII and accented letters.");
         }
 
         var info = SqlScript.Analyze(run.Text);

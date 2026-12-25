@@ -431,7 +431,7 @@ public sealed partial class AgentToolbox
         var text = sql.Trim().TrimEnd(';').TrimEnd();
         return StatementGuard.IsAgentQuery(text)
             ? text
-            : throw new AgentException("Only a single plain query runs here: SELECT or WITH, one statement, no FOR UPDATE, the words WITH and FUNCTION or PROCEDURE not together anywhere in the text, and only ASCII and accented letters - hand over other text as a bind.");
+            : throw new AgentException("Only a single plain query runs here: SELECT or WITH, one statement, no FOR UPDATE, the words WITH and FUNCTION or PROCEDURE not together anywhere in the text, no external table (FROM EXTERNAL), and only ASCII and accented letters - hand over other text as a bind.");
     }
 
     private static string? CutOrNull(string? text) => text is null ? null : Cut(text, MaxCellText);

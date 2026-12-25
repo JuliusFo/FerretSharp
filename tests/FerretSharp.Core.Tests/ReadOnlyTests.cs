@@ -100,6 +100,10 @@ public class ReadOnlyTests
     [InlineData("SELECT ' (\uFF37\uFF29\uFF34\uFF28\u3000\u2131UNCTION ' FROM t", false)]
     [InlineData("SELECT ' (with\u00B4* a *\u2215\uF8FDunction ) ' FROM t", false)]
     [InlineData("SELECT ' (WITH \u20A7ROC\u2107DURE ) ' FROM t", false)]
+    [InlineData("SELECT external, access_type FROM all_tables", true)]
+    [InlineData("SELECT * FROM EXTERNAL ((a NUMBER) DEFAULT DIRECTORY d ACCESS PARAMETERS (LOGFILE 'x.log'))", false)]
+    [InlineData("SELECT * FROM EXTERNAL/**/((a NUMBER) LOCATION (d:'x.csv'))", false)]
+    [InlineData("SELECT * FROM t external modify (ACCESS PARAMETERS (LOGFILE d:'x.log'))", false)]
     [InlineData("SELECT * FROM t FOR UPDATE", false)]
     public void A_query_of_an_agent_holds_no_function_clause_and_nothing_that_may_be_read_otherwise(string sql, bool allowed) =>
         Assert.Equal(allowed, StatementGuard.IsAgentQuery(sql));

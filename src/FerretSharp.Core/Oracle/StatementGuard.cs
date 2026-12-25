@@ -25,12 +25,29 @@ internal static class StatementGuard
     /// database ends a literal, a name or a comment – each difference hid a function with an autonomous transaction, which writes
     /// (deep review 3.84.0 outside input, OA1; two attempts to recognize the clause itself were got round):
     /// the words <c>WITH</c> and <c>FUNCTION</c> or <c>PROCEDURE</c> do not both stand in the text, wherever and in whatever order; and
-    /// it holds only ASCII and letters with accents, so that no character set makes a quote, a comment or a letter of anything else (<c>ℚ</c> reaches a WE8MSWIN1252 database as <c>Q</c>, measured
-    /// through the driver).
-    /// Other text goes into a bind.
+    /// it holds only ASCII and letters with accents, so that no character set makes a quote, a comment or a letter of anything else
+    /// (<c>ℚ</c> reaches a WE8MSWIN1252 database as <c>Q</c>, measured through the driver). Other text goes into a bind.
+    /// A third in the same way: no inline external table (<c>FROM EXTERNAL (…)</c>, <c>EXTERNAL MODIFY (…)</c>) – with rights on a
+    /// directory it writes log files on the server and may start a program there.
     /// </summary>
     public static bool IsAgentQuery(string sql) =>
-        sql.Length <= MaxAgentQuery && Unaccented(sql) is { } plain && !(HasWord(plain, "WITH") && (HasWord(plain, "FUNCTION") || HasWord(plain, "PROCEDURE"))) && IsQuery(sql);
+        sql.Length <= MaxAgentQuery && Unaccented(sql) is { } plain
+        && !(HasWord(plain, "WITH") && HasAnyWord(plain, "FUNCTION", "PROCEDURE"))
+        && !(HasWord(plain, "EXTERNAL") && HasAnyWord(plain, "DIRECTORY", "LOCATION", "ACCESS", "MODIFY"))
+        && IsQuery(sql);
+
+    private static bool HasAnyWord(string text, params ReadOnlySpan<string> words)
+    {
+        foreach (var word in words)
+        {
+            if (HasWord(text, word))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Longer SQL of an agent is refused before it is looked at.</summary>
     internal const int MaxAgentQuery = 200_000;
