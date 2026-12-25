@@ -379,7 +379,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         await WriteAsync(
             () => SaveCoreAsync(
                 _profiles.FirstOrDefault(p => p.Id == profile.Id) is { } stored
-                    ? (edit is null ? profile : Merged(edit, profile, stored, template: false)) with { CodeSolution = stored.CodeSolution }
+                    ? (edit is null ? profile : Merged(edit, profile, stored, template: false, newPassword is not null)) with { CodeSolution = stored.CodeSolution }
                     : profile,
                 newPassword,
                 cancellationToken),
@@ -387,10 +387,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         Changed?.Invoke();
     }
 
+    /// <exception cref="ConnectionChangedException">Another window changed what protects the connection, and so does this edit.</exception>
     /// <exception cref="ArgumentException">Both changes together make no valid connection.</exception>
-    private static ConnectionProfile Merged(ConnectionEdit edit, ConnectionProfile edited, ConnectionProfile stored, bool template)
+    private static ConnectionProfile Merged(ConnectionEdit edit, ConnectionProfile edited, ConnectionProfile stored, bool template, bool newPassword = false)
     {
-        var merged = edit.Onto(edited, stored);
+        var merged = edit.Onto(edited, stored, newPassword) ?? throw new ConnectionChangedException(ConnectionText.ChangedElsewhere, stored);
         return ConnectionProfileValidator.Validate(merged, template) is { Count: > 0 } errors
             ? throw new ArgumentException(string.Join(" ", errors.Values), nameof(edited))
             : merged;
@@ -515,11 +516,22 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// (<see cref="ConnectionEnvironments.LoseProtection"/>); open sessions keep theirs until connected again.
     /// </summary>
     /// <exception cref="ArgumentException">The list cannot be saved; the message says why.</exception>
-    public async Task SaveEnvironmentsAsync(IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken)
+    /// <exception cref="ConnectionChangedException">The list is no longer <paramref name="opened"/>; nothing was saved.</exception>
+    /// <param name="opened">
+    /// The list the dialog began with: another window may have marked an environment as production since, and the whole list is
+    /// written. Null: not asked.
+    /// </param>
+    public async Task SaveEnvironmentsAsync(
+        IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? opened = null)
     {
         ArgumentNullException.ThrowIfNull(environments);
         await WriteAsync(async () =>
         {
+            if (opened is not null && !_environments.All.SequenceEqual(opened))
+            {
+                throw new ConnectionChangedException(ConnectionText.EnvironmentsChangedElsewhere);
+            }
+
             var problems = ConnectionEnvironments.Problems(environments, _profiles.Concat(_templates).Select(p => p.Kind));
             if (problems.Count > 0)
             {

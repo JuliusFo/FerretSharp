@@ -236,4 +236,12 @@
   <data name="ImportPathInvisible" xml:space="preserve">
     <value>A path or the name of the DbContext contains invisible characters.</value>
   </data>
+  <data name="ChangedElsewhere" xml:space="preserve">
+    <value>Another window changed this connection meanwhile. Nothing was saved: address, user, environment, protection and agents show its current state now. Please check them and enter your changes to them again.</value>
+    <comment>Connection dialog: shown when saving, after the fields were set to the current state</comment>
+  </data>
+  <data name="EnvironmentsChangedElsewhere" xml:space="preserve">
+    <value>Another window changed the environments meanwhile. Nothing was saved: the list shows the current state now. Please enter your changes again.</value>
+    <comment>Environments dialog: shown when saving, after the list was read again</comment>
+  </data>
 </root>

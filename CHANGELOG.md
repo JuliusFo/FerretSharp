@@ -19,7 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An agent's message may have at most 8 MB, at most 16 of its calls wait at once, and it gets at most 1,000 characters of a script's description.
 
 ### Security
-- The connection dialog no longer undoes what another window changed while it was open: a connection made read-only or taken back from agents in the meantime stays so. Renaming a group and moving a connection do the same.
+- The connection dialog no longer undoes what another window changed while it was open: a connection made read-only or taken back from agents in the meantime stays so. If both changed address, user, environment, protection or agents, nothing is saved and the dialog shows the current state. Managing environments, renaming a group and moving a connection no longer write over another window's changes either.
 - The connection dialog refuses a user that also holds a password (`app/secret`); it ended up in the connections file.
 - Withdrawing an agent's access, hiding a column or marking a connection as production also applies to a call that is still running: its rows are no longer handed out.
 - Numbers in the statements of the attached app are masked for agents if any of several connections that fit the app hides columns.

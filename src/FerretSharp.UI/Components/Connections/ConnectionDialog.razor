@@ -363,16 +363,36 @@
         AuditTemplates.Changed += OnTemplateAnswered;
         Form = Request switch
         {
-            { Mode: ConnectionDialogMode.Edit, Profile: { } p } => ConnectionForm.FromProfile(p, Connections.Environments),
+            { Mode: ConnectionDialogMode.Edit, Profile: { } p } => ConnectionForm.FromProfile(Stored(p), Connections.Environments),
             { Mode: ConnectionDialogMode.Duplicate, Profile: { } p } => ConnectionForm.Duplicate(p, Connections.Environments),
             { Mode: ConnectionDialogMode.NewTemplate, Profile: { } p } => ConnectionForm.TemplateFrom(p, Connections.Environments),
             { Mode: ConnectionDialogMode.NewTemplate } => ConnectionForm.NewTemplate(Request.Group, Connections.Environments),
-            { Mode: ConnectionDialogMode.EditTemplate, Profile: { } p } => ConnectionForm.FromTemplate(p, Connections.Environments),
+            { Mode: ConnectionDialogMode.EditTemplate, Profile: { } p } => ConnectionForm.FromTemplate(Stored(p), Connections.Environments),
             _ => ConnectionForm.New(Request.Group, Connections.Environments),
         };
-        _edit = Request is { Mode: ConnectionDialogMode.Edit or ConnectionDialogMode.EditTemplate, Profile: { } saved } ? new(saved, Form.ToProfile().Profile) : null;
+        _edit = Request is { Mode: ConnectionDialogMode.Edit or ConnectionDialogMode.EditTemplate, Profile: { } edited } ? new(Stored(edited), Form.ToProfile().Profile) : null;
         HasStoredPassword = Form.PasswordSourceId is { } source && Connections.GetStoredPassword(source) is not null;
         _shortcut = _savedShortcut = Shortcuts.Map.ConnectionChord(Form.Id); // a copy has a new id: no key
+    }
+
+    /// <summary>
+    /// The connection as it is saved: the one handed over may be that of an open session, which keeps its old settings until it is
+    /// connected again – shown like that, what the dialog says would not be what saving leaves.
+    /// </summary>
+    private ConnectionProfile Stored(ConnectionProfile profile) => Connections.Profiles.Concat(Connections.Templates).FirstOrDefault(p => p.Id == profile.Id) ?? profile;
+
+    /// <summary>
+    /// Another window changed what protects the connection, and so did the user: its current state is shown, with the user's other
+    /// changes (name, group, paths) kept in the fields.
+    /// </summary>
+    private void ShowCurrent(ConnectionProfile edited, ConnectionProfile current)
+    {
+        ConnectionForm FormOf(ConnectionProfile p) =>
+            Form.IsTemplate ? ConnectionForm.FromTemplate(p, Connections.Environments) : ConnectionForm.FromProfile(p, Connections.Environments);
+        var renewed = _edit!.Renewed(edited, current);
+        _edit = new ConnectionEdit(current, FormOf(current).ToProfile().Profile);
+        Form = FormOf(renewed);
+        _submitted = false;
     }
 
     /// <summary>What the edit began with, for saving it beside changes made elsewhere meanwhile; null for a new connection.</summary>
@@ -565,6 +585,11 @@
             {
                 Shell.OfferReconnect(profile); // the open sessions still work with the old settings (review 3.31.0, A8)
             }
+        }
+        catch (ConnectionChangedException ex) when (ex.Current is { } current && _edit is not null)
+        {
+            ShowCurrent(Form.ToProfile().Profile, current);
+            _saveError = ex.Message;
         }
         // ExternalException: the Credential Manager refused the password (a policy, its size limit) – a message, not the
         // error bar (review 3.31.0, A48).

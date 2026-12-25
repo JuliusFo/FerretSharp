@@ -25,7 +25,50 @@ public sealed class ConnectionEditTests
             p => Assert.NotEqual(p.GetValue(Opened), p.GetValue(there))); // a new field needs a value in Other
         Assert.Equal(there, edit.Onto(Opened, there));
         Assert.Equal(here, edit.Onto(here, Opened));
-        Assert.Equal(here with { ReadOnly = there.ReadOnly }, edit.Onto(here with { ReadOnly = Opened.ReadOnly }, there)); // both: the edit wins where it changed something
+        Assert.Equal(there with { Name = "here" }, edit.Onto(Opened with { Name = "here" }, there));
+        Assert.Equal(here with { ScriptFolder = "there" }, edit.Onto(here with { ScriptFolder = Opened.ScriptFolder }, Opened with { ScriptFolder = "there" }));
+        Assert.Equal("here", edit.Onto(Opened with { Name = "here" }, there with { Name = "there" })!.Name); // both: the user of the edit
+    }
+
+    /// <summary>
+    /// Review of this branch: each side was protected in itself, both taken field by field were not – test and writable, data
+    /// without the hidden column, production and writable, a production database released for data.
+    /// </summary>
+    [Fact]
+    public void Two_changes_of_the_protection_are_never_mixed()
+    {
+        Assert.All(
+            new (ConnectionProfile Opened, ConnectionProfile Here, ConnectionProfile There)[]
+            {
+                Case(Opened with { Kind = ConnectionKind.Prod, ReadOnly = true }, p => p with { Kind = ConnectionKind.Test }, p => p with { ReadOnly = false }),
+                Case(Opened with { AgentAccess = AgentAccess.Schema, AgentHiddenColumns = "SALARY" }, p => p with { AgentAccess = AgentAccess.Data }, p => p with { AgentHiddenColumns = null }),
+                Case(Opened with { ReadOnly = true }, p => p with { ReadOnly = false }, p => p with { Kind = ConnectionKind.Prod }),
+                Case(Opened, p => p with { AgentAccess = AgentAccess.Data }, p => p with { Kind = ConnectionKind.Prod, Address = new TnsAliasAddress("PROD", null) }),
+                Case(Opened with { AgentAccess = AgentAccess.Data }, p => p with { AgentHiddenColumns = "IBAN" }, p => p with { AgentHiddenColumns = "SALARY" }),
+                Case(Opened with { AgentAccess = AgentAccess.Data }, p => p with { AgentAccess = AgentAccess.Schema }, p => p with { AgentAccess = AgentAccess.Off }),
+                Case(Opened with { AgentAccess = AgentAccess.Data }, p => p with { AgentAccess = AgentAccess.Off }, p => p with { AgentUi = true }),
+            },
+            c =>
+            {
+                var edit = new ConnectionEdit(c.Opened, c.Opened);
+                Assert.Null(edit.Onto(c.Here, c.There));
+                Assert.Equal(c.There with { Name = "neu" }, edit.Renewed(c.Here with { Name = "neu" }, c.There)); // what the dialog shows then
+                Assert.Equal(c.Here, edit.Onto(c.Here, c.Here)); // both did the same
+            });
+
+        static (ConnectionProfile, ConnectionProfile, ConnectionProfile) Case(ConnectionProfile opened, Func<ConnectionProfile, ConnectionProfile> here, Func<ConnectionProfile, ConnectionProfile> there) =>
+            (opened, here(opened), there(opened));
+    }
+
+    /// <summary>Typed for the user of this edit, it would have replaced the password of another one.</summary>
+    [Fact]
+    public void A_password_never_goes_to_another_login()
+    {
+        var edit = new ConnectionEdit(Opened, Opened);
+
+        Assert.Null(edit.Onto(Opened, Opened with { User = "APP_B" }, newPassword: true));
+        Assert.NotNull(edit.Onto(Opened, Opened with { ReadOnly = !Opened.ReadOnly }, newPassword: true));
+        Assert.NotNull(edit.Onto(Opened, Opened with { User = "APP_B" }));
     }
 
     [Fact]
@@ -36,7 +79,8 @@ public sealed class ConnectionEditTests
         var edit = new ConnectionEdit(saved, shown);
 
         Assert.Equal(shown, edit.Onto(shown, saved));
-        Assert.Equal("Kasse", edit.Onto(shown, saved with { Group = "Kasse" }).Group);
+        Assert.Equal("Kasse", edit.Onto(shown, saved with { Group = "Kasse" })!.Group);
+        Assert.True(edit.Onto(shown, saved with { ReadOnly = !saved.ReadOnly })!.ReadOnly != saved.ReadOnly); // tidying up is no change of the user
     }
 
     [Fact]
@@ -44,10 +88,9 @@ public sealed class ConnectionEditTests
     {
         var project = new ClrProjectLink("Shop.csproj");
         var edit = new ConnectionEdit(Opened, Opened);
+        var file = Opened with { ClrModelFile = "shop.json" };
 
-        var result = edit.Onto(Opened with { ClrProject = project }, Opened with { ClrModelFile = "shop.json" });
-
-        Assert.Equal((project, null), (result.ClrProject, result.ClrModelFile));
-        Assert.Equal((null, "shop.json"), edit.Onto(Opened, Opened with { ClrModelFile = "shop.json" }) is var kept ? (kept.ClrProject, kept.ClrModelFile) : default);
+        Assert.Equal(Opened with { ClrProject = project }, edit.Onto(Opened with { ClrProject = project }, file));
+        Assert.Equal(file, edit.Onto(Opened, file));
     }
 }

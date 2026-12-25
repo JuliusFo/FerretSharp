@@ -55,7 +55,7 @@ public static class ConnectionTemplates
     public static bool LooksLikeLogin(string user)
     {
         var trimmed = user.Trim();
-        var quoted = trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"';
+        var quoted = trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"' && !trimmed[1..^1].Contains('"', StringComparison.Ordinal); // not "app"/"secret"
         return !quoted && trimmed.IndexOfAny(['/', '@']) >= 0;
     }
 
