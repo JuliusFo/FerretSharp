@@ -299,6 +299,25 @@ public sealed class FerretMcpServerTests
         }
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA11: the limit of a free query stood in the way of the editor's larger one.</summary>
+    [Theory]
+    [InlineData("put_sql_in_editor", "does not let agents act in the window")]
+    [InlineData("run_select", "\"sql\" is longer than 20000 characters")]
+    public async Task A_script_for_the_editor_may_be_longer_than_a_free_query(string tool, string message)
+    {
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var result = await client.CallToolAsync(
+                    tool, new Dictionary<string, object?> { ["connection"] = "erp-dev", ["sql"] = "SELECT 1 FROM dual --" + new string('x', 30_000) }, cancellationToken: Ct);
+
+                Assert.Contains(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+            }
+        }
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int seen;
