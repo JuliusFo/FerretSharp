@@ -172,6 +172,36 @@ public sealed class AgentWindowTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// The changes are laid over the table's grid, which reads anew: a value being typed in its own window was gone. The proposal stays until
+    /// it is finished; typed only while the rows are read, it is not applied.
+    /// </summary>
+    [Fact]
+    public async Task An_accepted_proposal_waits_for_a_value_typed_in_the_table_s_own_window()
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await OpenAsync("ERP Test");
+        var table = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var typing = true;
+        _app.Shell.ShowInOwnWindow(table)!.Typing = () => Task.FromResult(typing);
+        _app.ByKeys = (_, _, _) => [Row(9, "Weg")];
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], [])));
+
+        await Lifecycle.AcceptAgentProposalAsync();
+        Assert.NotNull(Lifecycle.AgentProposal);
+
+        typing = false;
+        _app.ByKeys = (_, _, _) =>
+        {
+            typing = true;
+            return [Row(9, "Weg")];
+        };
+        await Lifecycle.AcceptAgentProposalAsync();
+        Assert.Null(Lifecycle.AgentProposal);
+        Assert.Equal(0, table.Changes?.PendingCount ?? 0);
+        Assert.Contains(TextFormat.Format(ShellText.Pending_ValueTyped, table.Caption), _app.Shell.Notice!.Warnings);
+    }
+
+    /// <summary>
     /// All or none. Review M3: a failed proposal left an undo step (Ctrl+Z brought half of it back), and a column dropped since
     /// the proposal threw half-way.
     /// </summary>

@@ -245,14 +245,13 @@ public sealed partial class AgentToolbox
         ExecutionPlan plan;
         try
         {
-            plan = await schema.ExplainAsync(new QuerySpec(text, []), cancellationToken);
+            plan = await WhileReleasedAsync(c, ct => schema.ExplainAsync(new QuerySpec(text, []), ct), cancellationToken);
         }
         catch (PlanUnavailableException ex)
         {
             throw new AgentException($"No plan: {ex.Message}");
         }
 
-        StillReleased(c);
         return new AgentPlan(
             [.. plan.Steps.Take(MaxPlanSteps).Select(s => new AgentPlanStep(
                 s.Id, s.Depth, string.IsNullOrEmpty(s.Options) ? s.Operation : $"{s.Operation} {s.Options}",

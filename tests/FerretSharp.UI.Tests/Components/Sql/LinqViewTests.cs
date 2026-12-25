@@ -117,6 +117,29 @@ public sealed class LinqViewTests : ComponentTest
         Assert.Single(Wrote);
     }
 
+    /// <summary>The other window may take a moment to answer: a second click wrote twice, a closed tab wrote after all.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task While_another_window_is_asked_the_tab_is_busy_and_closed_it_writes_nothing(bool close)
+    {
+        await OpenAsync(null, Write("UPDATE t SET x = x + 1"));
+        var answer = new TaskCompletionSource<bool>();
+        App.Shell.ShowInOwnWindow(App.AddPendingWork(_scope))!.Typing = () => answer.Task;
+
+        var writing = PressWriteAsync();
+        Assert.Empty(_view.FindAll("button.danger-solid:not([disabled])"));
+        if (close)
+        {
+            await DisposeComponentsAsync();
+        }
+
+        answer.SetResult(false);
+        await writing;
+
+        Assert.Equal(close ? 0 : 1, Wrote.Count);
+    }
+
     /// <summary>A20: the question named neither the statement nor that it hits every row, and wrote what the tab held when it was answered.</summary>
     [Fact]
     public async Task Prod_asks_with_the_statement_and_writes_that_one()

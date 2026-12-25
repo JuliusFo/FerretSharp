@@ -17,6 +17,29 @@ public sealed class AgentConnectionsTests : IAsyncDisposable
     private AgentConnections Agents() =>
         new(_app.Hub, _app.Connections, new ReportExceptionSource(_app.Settings, _folder.Combine("report-exceptions.json")));
 
+    /// <summary>A call that reads hears of it at once, whether the release was saved or the connection closed.</summary>
+    [Fact]
+    public async Task A_saved_or_closed_connection_is_told()
+    {
+        var profile = TestApp.Profile("erp-test") with { AgentAccess = AgentAccess.Schema };
+        await _app.Connections.SaveAsync(profile, null, Ct);
+        var scope = await _app.OpenAsync(profile);
+        var agents = Agents();
+        var told = new List<AgentAccess?>();
+        void OnChanged() => told.Add(agents.Open.FirstOrDefault()?.Profile.AgentAccess);
+        agents.Changed += OnChanged;
+
+        await _app.Connections.SaveAsync(profile with { AgentAccess = AgentAccess.Off }, null, Ct);
+        Assert.Contains(AgentAccess.Off, told);
+        await _app.Lifecycle.DisconnectAsync(scope);
+        Assert.Contains(null, told);
+
+        agents.Changed -= OnChanged;
+        var count = told.Count;
+        await _app.Connections.SaveAsync(profile, null, Ct);
+        Assert.Equal(count, told.Count);
+    }
+
     public enum Saved { Unchanged, Withdrawn, WithdrawnAndProd, Deleted, WindowWithdrawn }
 
     /// <summary>

@@ -68,6 +68,13 @@ public sealed partial class WorkspaceLifecycle
             return null;
         }
 
+        if (openTab(rows) is not { } still)
+        {
+            return null;
+        }
+
+        tab = still; // closed while its window was asked: opened again
+
         if (tab.TrackerFor(details(rows), Editing.GateOf(workspaceId)) is not { } tracker)
         {
             refuse(ShellText.Restore_StructureChanged);

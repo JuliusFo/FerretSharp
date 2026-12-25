@@ -116,7 +116,9 @@ public sealed class RowBlocksTests
             Assert.Equal(now == "1,20,3" ? 501 : from, blocks.MovedFrom(500, rows[0].Key is RowKey.None ? Unkeyed(now) : Keyed(now), key => key));
         }
 
-        blocks.Clear();
-        Assert.Null(blocks.MovedFrom(500, Keyed(now), KeyNow)); // another query
+        blocks.ForgetMoved(501);
+        Assert.Equal(500, blocks.MovedFrom(500, Unkeyed("9"), key => key)); // a block before the moved rows is still known
+        blocks.ForgetMoved(500);
+        Assert.Null(blocks.MovedFrom(500, Unkeyed("9"), key => key)); // nothing is selected there any more
     }
 }

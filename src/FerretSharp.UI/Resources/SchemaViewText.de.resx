@@ -2467,4 +2467,7 @@
   <data name="Ddl_ValueTyped" xml:space="preserve">
     <value>Nichts ausgeführt: In einem anderen Fenster des Workspace wird gerade ein Wert eingegeben. Erst abschließen (Enter) oder verwerfen (Esc), dann erneut ausführen.</value>
   </data>
+  <data name="Ddl_WrittenMeanwhile" xml:space="preserve">
+    <value>Nichts ausgeführt: In diesem Workspace wurde inzwischen weiter geschrieben. Sieh dir die Änderungen an und führe dann erneut aus.</value>
+  </data>
 </root>

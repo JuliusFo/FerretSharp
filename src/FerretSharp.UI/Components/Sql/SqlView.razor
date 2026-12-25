@@ -1041,15 +1041,31 @@
             return;
         }
 
-        if (!await TypedElsewhereAsync(runs))
+        if (!await TypedElsewhereAsync(run, runs))
         {
             await ExecuteAsync(run, runs);
         }
     }
 
-    /// <summary>What changes something reads the grids of the workspace anew: not while a value is being typed in another window of it.</summary>
-    private async Task<bool> TypedElsewhereAsync(IReadOnlyList<SqlRun> runs) =>
-        runs.Any(r => !r.Info.IsQuery) && await Lifecycle.TypedElsewhereAsync(Tab);
+    /// <summary>
+    /// What changes something reads the grids of the workspace anew: not while a value is being typed in another window of it. True, too, if
+    /// the run was cancelled while that window was asked.
+    /// </summary>
+    private async Task<bool> TypedElsewhereAsync(TabRun run, IReadOnlyList<SqlRun> runs)
+    {
+        if (runs.All(r => r.Info.IsQuery))
+        {
+            return false;
+        }
+
+        if (await Lifecycle.TypedElsewhereAsync(Tab))
+        {
+            return true;
+        }
+
+        _error = run.IsCancelled ? SqlEditorText.Run_Canceled : _error;
+        return run.IsCancelled;
+    }
 
     /// <summary>
     /// A variable whose column is still being read: without a value it would run as NULL as text, as a number or date it is asked
@@ -1205,7 +1221,19 @@
         _confirm = null;
         try
         {
-            if (await TypedElsewhereAsync(question.Runs) || (discard is not null && !await DiscardAsync(question.Run, discard)))
+            var writtenSince = Lifecycle.Statements.WatchWrites(Tab.WorkspaceId);
+            if (await TypedElsewhereAsync(question.Run, question.Runs))
+            {
+                return;
+            }
+
+            if (discard is not null && writtenSince())
+            {
+                _error = SchemaViewText.Ddl_WrittenMeanwhile;
+                return;
+            }
+
+            if (discard is not null && !await DiscardAsync(question.Run, discard))
             {
                 return;
             }

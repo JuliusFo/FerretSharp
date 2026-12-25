@@ -597,7 +597,7 @@ public sealed partial class WorkspaceLifecycle(
                 return false;
             }
 
-            shell.Notify(DataText.WorkspaceWriting, on: shell.SourceOf(workspace.WorkspaceId));
+            shell.Notify(editing.IsStatementRunning(workspace.WorkspaceId) ? GridText.Editing_StatementRunning : DataText.WorkspaceWriting, on: shell.SourceOf(workspace.WorkspaceId));
             return true;
         }
     }

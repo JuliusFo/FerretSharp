@@ -128,10 +128,8 @@ public sealed partial class AgentToolbox(
     {
         var (c, schema) = Resolve(connection);
         var summary = FindTable(c, schema, table);
-        var details = await schema.GetDetailsAsync(summary, cancellationToken);
-        var info = await schema.GetObjectInfoAsync(summary, cancellationToken);
-        var indexes = await schema.GetIndexesAsync(summary.Ref, cancellationToken);
-        StillReleased(c);
+        var (details, info, indexes) = await WhileReleasedAsync(c, async ct =>
+            (await schema.GetDetailsAsync(summary, ct), await schema.GetObjectInfoAsync(summary, ct), await schema.GetIndexesAsync(summary.Ref, ct)), cancellationToken);
         var entity = c.Mapping?.EntityOf(summary.Ref);
         var hidden = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
         var columns = details.Columns.Select(column => Column(c.Mapping, summary.Ref, column) with { HiddenFromAgents = hidden.Hides(summary, column.Name) ? true : null }).ToList();
@@ -176,8 +174,7 @@ public sealed partial class AgentToolbox(
                 : NotFound(name);
         }
 
-        var ddl = await schema.GetDdlAsync(summary, cancellationToken);
-        StillReleased(c);
+        var ddl = await WhileReleasedAsync(c, ct => schema.GetDdlAsync(summary, ct), cancellationToken);
         return Text(Name(summary.Ref), ddl, null);
     }
 
@@ -192,8 +189,7 @@ public sealed partial class AgentToolbox(
         }
 
         var part = body ? PlSqlPart.Body : PlSqlPart.Spec;
-        var source = await schema.GetSourceAsync(unit, part, cancellationToken);
-        StillReleased(c);
+        var source = await WhileReleasedAsync(c, ct => schema.GetSourceAsync(unit, part, ct), cancellationToken);
         var note = source.IsEmpty ? "No source: the part does not exist or this user may not see it."
             : source.IsWrapped ? "The source is wrapped (obfuscated) and cannot be read."
             : null;

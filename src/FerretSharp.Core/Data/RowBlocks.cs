@@ -72,6 +72,18 @@ public sealed class RowBlocks
     }
 
     /// <summary>
+    /// The rows from <paramref name="from"/> on moved and nothing is selected there any more: what blocks that went held of before says
+    /// nothing about a selection made since.
+    /// </summary>
+    public void ForgetMoved(int from)
+    {
+        foreach (var start in _gone.Keys.Where(start => start >= from).ToList())
+        {
+            _gone.Remove(start);
+        }
+    }
+
+    /// <summary>
     /// Puts <paramref name="row"/> at this grid index (a watched tab read the row again, WP-109); false if its block is no
     /// longer kept.
     /// </summary>

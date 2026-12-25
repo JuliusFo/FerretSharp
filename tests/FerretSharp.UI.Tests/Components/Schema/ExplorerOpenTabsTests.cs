@@ -50,7 +50,11 @@ public sealed class ExplorerOpenTabsTests : ComponentTest
 
         await shown.InvokeAsync(App.Shell.RequestSchemaReload);
 
-        await shown.WaitForAssertionAsync(() => Assert.Contains("NEU", shown.Markup, StringComparison.Ordinal));
+        await shown.WaitForAssertionAsync(() =>
+        {
+            Assert.Contains("NEU", shown.Markup, StringComparison.Ordinal);
+            Assert.False(shown.Find(".sidebar-head button.icon-btn").HasAttribute("disabled")); // free again, nothing else renders it
+        });
         Assert.DoesNotContain("NEU", background.Markup, StringComparison.Ordinal);
     }
 

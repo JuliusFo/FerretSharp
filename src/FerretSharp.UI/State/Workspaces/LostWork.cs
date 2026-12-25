@@ -54,15 +54,19 @@ public static class LostWork
         ArgumentNullException.ThrowIfNull(isLost);
         return [.. workspaces
             .Select(w => closes is not null
-                ? new LostWorkItem(w, PendingIn(w, closes), DraftsIn(shell, w, closes), Committing: false) { IsLost = isLost(w) }
+                ? new LostWorkItem(w, ChangesIn(w, closes, isLost(w)), DraftsIn(shell, w, closes), Committing: false) { IsLost = isLost(w) }
                 : isLost(w)
                 ? new LostWorkItem(w, editing.SummaryOf(w), DraftsIn(shell, w, closes), editing.IsCommitting(w.WorkspaceId)) { IsLost = true }
                 : new LostWorkItem(w, Nothing, DraftsIn(shell, w, closes), Committing: false))
             .Where(i => i.Summary.Pending > 0 || i.Summary.Flushed > 0 || i.Drafts > 0 || i.Committing)];
     }
 
-    private static EditSummary PendingIn(WorkspaceTabs workspace, Func<WorkspaceTab, bool> closes) =>
-        Nothing with { Pending = workspace.TableTabs.Where(t => closes(t)).Sum(t => t.Changes?.PendingCount ?? 0) };
+    /// <param name="lost">What was written is gone with the transaction, too; otherwise it stays there.</param>
+    private static EditSummary ChangesIn(WorkspaceTabs workspace, Func<WorkspaceTab, bool> closes, bool lost)
+    {
+        var changes = workspace.TableTabs.Where(t => closes(t)).Select(t => t.Changes).OfType<ChangeTracker>().ToList();
+        return Nothing with { Pending = changes.Sum(c => c.PendingCount), Flushed = lost ? changes.Sum(c => c.FlushedCount) : 0 };
+    }
 
     private static readonly EditSummary Nothing = new(0, 0, null, Array.Empty<WriteAction>());
 

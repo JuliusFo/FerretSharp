@@ -256,6 +256,14 @@ public sealed class StatementRunner(
         return run is not null ? (run, null) : (null, new StatementOutcome(at, TimeSpan.Zero) { Error = new DatabaseException(refused!), Refused = true });
     }
 
+    /// <summary>Remembers what is written in the workspace; the answer says whether more was since – a confirmed rollback must not take it unseen.</summary>
+    public Func<bool> WatchWrites(Guid workspaceId)
+    {
+        HashSet<Guid> Written() => [.. lifecycle.OpenTransactionOf(workspaceId)?.Summary.Actions.Select(a => a.Id) ?? []];
+        var shown = Written();
+        return () => !Written().IsSubsetOf(shown);
+    }
+
     /// <summary>
     /// DDL would commit the workspace's open write transaction: it is rolled back first, as the confirmation said (WP-22).
     /// Pending edits stay (R4a). False if that did not happen – then nothing may run.
@@ -357,13 +365,17 @@ public sealed class StatementRunner(
         }
 
         // The rollback and the schema read afterwards build every grid of the workspace anew.
+        // Asking the other windows takes a moment: cancelled or written in meanwhile, nothing is rolled back.
+        var writtenSince = WatchWrites(workspaceId);
         var typed = await lifecycle.TypedElsewhereAsync(workspaceId, from);
-        if (typed || (discard is not null && !await DiscardTransactionAsync(discard)))
+        var notStarted = typed ? new DdlRunResult([], null, new DatabaseException(SchemaViewText.Ddl_ValueTyped), null)
+            : cancellationToken.IsCancellationRequested ? new DdlRunResult([], statements[0], null, null, Cancelled: true)
+            : discard is not null && writtenSince() ? new DdlRunResult([], null, new DatabaseException(SchemaViewText.Ddl_WrittenMeanwhile), null)
+            : null;
+        if (notStarted is not null || (discard is not null && !await DiscardTransactionAsync(discard)))
         {
             // Given up during the rollback, the session took the transaction with it (A35).
-            var stayed = Ended(typed
-                ? new DdlRunResult([], null, new DatabaseException(SchemaViewText.Ddl_ValueTyped), null)
-                : new DdlRunResult([], null, null, null, NotDiscarded: true) { SessionGone = lifecycle.OpenTransactionOf(workspaceId) is null });
+            var stayed = Ended(notStarted ?? new DdlRunResult([], null, null, null, NotDiscarded: true) { SessionGone = lifecycle.OpenTransactionOf(workspaceId) is null });
             if (run.Postponed)
             {
                 await FinishAsync(workspaceId, wrote: false, changedSchema: true);

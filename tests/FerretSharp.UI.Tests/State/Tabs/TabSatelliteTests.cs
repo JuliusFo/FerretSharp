@@ -708,7 +708,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
             await _app.Lifecycle.CloseBarAfterErrorAsync(workspace, () => recovered++);
         }
 
-        Assert.Equal((2, DataText.WorkspaceWriting), (recovered, _app.Shell.Notice?.Text));
+        Assert.Equal((2, GridText.Editing_StatementRunning), (recovered, _app.Shell.Notice?.Text));
     }
 
     /// <summary>
