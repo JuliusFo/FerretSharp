@@ -13,11 +13,15 @@ public sealed class FollowDelay(TimeProvider? time = null) : IDisposable
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private CancellationTokenSource? _wait;
 
+    /// <summary>A wait runs: who started it reads after it.</summary>
+    public bool IsWaiting { get; private set; }
+
     /// <summary>Waits <see cref="Delay"/>; true if no other wait started meanwhile and the delay was not cancelled.</summary>
     public async Task<bool> SettledAsync()
     {
         Cancel();
         var wait = _wait = new CancellationTokenSource();
+        IsWaiting = true;
         try
         {
             await Task.Delay(Delay, _time, wait.Token);
@@ -26,6 +30,13 @@ public sealed class FollowDelay(TimeProvider? time = null) : IDisposable
         catch (OperationCanceledException)
         {
             return false;
+        }
+        finally
+        {
+            if (ReferenceEquals(wait, _wait))
+            {
+                IsWaiting = false;
+            }
         }
     }
 

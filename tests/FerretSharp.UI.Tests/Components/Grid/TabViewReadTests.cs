@@ -143,6 +143,44 @@ public sealed class TabViewReadTests : ComponentTest
         Assert.Equal(["2"], Assert.Single(tab.ReadFilter.Conditions).Values);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 write path, A16: a cell of the linked tab is open in its own window. Taken, its value is a pending change, and the
+    /// tab stays with its rows; refused, the editor stays as well, also when the shell renders. Before, the read dropped it without a word.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_linked_tab_does_not_read_over_a_cell_that_is_being_edited(bool taken)
+    {
+        var self = new ForeignKeyInfo("FK", TestApp.Kunden.Ref, ["ID"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared);
+        var source = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        var (view, tab) = await OpenAsync(t => t.LinkTo(new TabLink(source, new FkLink(self, JumpDirection.Outgoing), null, [FilterCondition.Of("ID", FilterOperator.Equals, "1")])));
+        var finish = _grid.Setup<bool?>("finishEdit", _ => true);
+        void Focus(decimal id) => source.Focus.Move(new FocusedTableRow(App.KundenDetails, new FormRow(new RowData(new RowKey.PrimaryKey([id]), [id]), null)), this, moved: true);
+
+        Focus(2);
+        view.Render(); // the shell shows a notice while the tab still waits for the focus to rest
+        Assert.Equal(0, Calls("finishEdit"));
+        await Wait.UntilAsync(() => Calls("finishEdit") == 1, "the open cell to be taken");
+        if (taken)
+        {
+            tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!.AddRow(); // what the editor's value becomes
+        }
+
+        finish.SetResult(taken);
+        await view.WaitForAssertionAsync(() => Assert.Equal(LinkHoldReason.PendingHere, tab.Link!.Hold?.Reason));
+        view.Render();
+
+        Assert.Equal((0, 1), (Calls("refresh"), Calls("finishEdit")));
+        Assert.Equal(["1"], Assert.Single(tab.ReadFilter.Conditions).Values); // what it shows
+
+        finish.SetResult(true); // Esc, or written: nothing holds it any more
+        tab.Changes?.Clear();
+        Focus(3);
+        await Wait.UntilAsync(() => Calls("refresh") == 1, "the rows of the row it follows");
+        Assert.Equal(["3"], Assert.Single(tab.ReadFilter.Conditions).Values);
+    }
+
     [Fact]
     public async Task A_condition_that_cannot_stand_after_WHERE_reads_nothing_and_going_back_reads_the_filter_rows()
     {

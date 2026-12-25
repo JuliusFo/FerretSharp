@@ -513,4 +513,25 @@ public sealed class SqlViewRunTests : ComponentTest
 
         Assert.Equal(SqlEditorText.Run_OutcomeUnknown, Assert.Single(_tab.Results.All).Error?.Message);
     }
+
+    /// <summary>Deep review 3.84.0 write path, A15: DDL ends the transaction – one the question did not name is not rolled back.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_was_written_since_the_question_about_ddl_is_not_rolled_back(bool openBefore)
+    {
+        await OpenAsync("ALTER TABLE kunden ADD (plz VARCHAR2(10))");
+        if (openBefore)
+        {
+            await App.WriteAsync(_scope);
+        }
+
+        await RunAsync();
+        await App.WriteAsync(_scope);
+        await ConfirmAsync();
+
+        Assert.Empty(App.RanDdl);
+        Assert.Equal(openBefore ? 2 : 1, _scope.Workspaces.ActionsOf(_tab.WorkspaceId).Count);
+        Assert.Contains(SchemaViewText.Ddl_WrittenMeanwhile, _view.Markup);
+    }
 }

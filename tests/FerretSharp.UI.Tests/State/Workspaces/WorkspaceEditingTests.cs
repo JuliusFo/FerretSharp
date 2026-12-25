@@ -1329,6 +1329,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(await running);
         await given;
         Assert.Null(next.LastFlush);
+        Assert.All(_app.Editors, editor => Assert.Null(editor.LastFlush)); // nor in the one given up
         Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
     }
 
@@ -1362,6 +1363,59 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.Contains(shown, reloaded);
         Assert.Equal(commitFails, reloaded.Contains(other)); // an undo of a grid write changes only its table
+    }
+
+    /// <summary>A14: another tab of the table shows what was written, not only what is gone again.</summary>
+    [Fact]
+    public async Task A_write_is_read_by_the_other_tabs_of_its_table()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        var same = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        workspace.Add(same);
+        var other = new TableTab(workspace.WorkspaceId, new TableSummary("APP_USER", "AUFTRAG", TableKind.Table));
+        workspace.Add(other);
+        var reloaded = new List<WorkspaceTab>();
+        _app.Shell.TabCommandRequested += (t, command) => reloaded.AddRange(command == TabCommand.Reload ? [t] : []);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+
+        Assert.Equal([tab, same], reloaded.Distinct().OrderBy(t => t == same));
+    }
+
+    /// <summary>
+    /// A20: who holds the lock is asked on the explorer session, which may be busy. The question comes without the names after a moment;
+    /// with the session given up meanwhile it does not come at all.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Who_holds_a_lock_keeps_the_question_waiting_only_for_a_moment(bool givenUp)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        (await EditorAsync(scope)).FailFlush = operations => Locked(operations[0]);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource();
+        _app.OnLockHolders = _ => { asked.TrySetResult(); return answer.Task; };
+        var writing = _app.Editing.FlushAsync(workspace);
+        await asked.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+
+        if (givenUp)
+        {
+            await _app.Lifecycle.ResetSessionAsync(workspace.WorkspaceId);
+            answer.SetResult();
+        }
+        else
+        {
+            _app.Time.Advance(WorkspaceEditing.LockHolderLimit);
+        }
+
+        Assert.False(await writing.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken));
+        Assert.Equal((!givenUp, (IReadOnlyList<LockHolder>?)null), (_app.Editing.Problem is not null, _app.Editing.Problem?.Holders));
+        answer.TrySetResult();
     }
 
     /// <summary>A21: a write from a tab's own window took the place of the commit that waited for an answer; "try again" then only wrote.</summary>
@@ -1445,6 +1499,58 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.True((await running).Cancelled);
         Assert.NotNull(_app.Editing.Problem);
+    }
+
+    /// <summary>A22: a copy or a redone statement likewise.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_or_redo_that_ends_after_its_session_was_given_up_did_not_happen(bool copy)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, _) = AddTab(scope);
+        var editor = await EditorAsync(scope);
+        await _app.WriteAsync(scope);
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldCopy = _ => { reached.SetResult(); return held.Task; };
+
+        var running = copy
+            ? _app.Editing.CopyAsync(workspace, new CopyWrite("KUNDEN", []), ct)
+            : _app.Editing.RedoStatementAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id, ct);
+        await reached.Task.WaitAsync(Wait.Limit, ct);
+        _app.Editing.SessionReset(workspace);
+        held.SetResult();
+
+        Assert.Null(await running);
+    }
+
+    /// <summary>A9, A13: a commit that fails after its session was given up takes nothing back that the new session wrote.</summary>
+    [Fact]
+    public async Task A_commit_that_fails_after_its_session_was_given_up_leaves_the_new_writes_alone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        await _app.WriteAsync(scope);
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        _app.OnCommit = () => { reached.SetResult(); return held.Task; };
+        var hanging = _app.Editing.CommitAsync(workspace);
+        await reached.Task.WaitAsync(Wait.Limit, ct);
+
+        var closing = _app.Lifecycle.ResetSessionAsync(workspace.WorkspaceId);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace)); // on the new session
+        editor.End();
+        held.SetException(new DatabaseException("ORA-03113: Verbindung verloren", "ORA-03113"));
+
+        Assert.False(await hanging);
+        await closing;
+        Assert.Equal((0, 1), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
     }
 
     /// <summary>A29: two rows of a table that references itself, marked for deletion in the order that does not work.</summary>

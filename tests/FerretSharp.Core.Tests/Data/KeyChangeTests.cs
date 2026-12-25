@@ -389,6 +389,26 @@ public class KeyChangeTests
         Assert.Equal(Key(takenBack ? 2 : 1), tracker.KeySince(Key(2), opened));
     }
 
+    /// <summary>A deferred primary key lets two rows swap: what one write moved happened at once, not one after the other.</summary>
+    [Fact]
+    public void Rows_that_swap_their_keys_are_both_followed()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        tracker.SetValue(Row(1, "A"), 0, "2");
+        tracker.SetValue(Row(2, "B"), 0, "1");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>
+        {
+            [tracker.Find(Key(1))!.Id] = Key(2),
+            [tracker.Find(Key(2))!.Id] = Key(1),
+        });
+
+        Assert.Equal((Key(2), Key(1)), (tracker.KeySince(Key(1), opened), tracker.KeySince(Key(2), opened)));
+
+        tracker.UndoFlush(batch);
+        Assert.Equal((Key(1), Key(2)), (tracker.KeySince(Key(1), opened), tracker.KeySince(Key(2), opened)));
+    }
+
     [Fact]
     public void A_deleted_row_is_gone_also_when_another_took_its_key()
     {

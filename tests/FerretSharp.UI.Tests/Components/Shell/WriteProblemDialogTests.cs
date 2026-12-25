@@ -87,4 +87,20 @@ public sealed class WriteProblemDialogTests : ComponentTest
         await dialog.Find("button.danger-solid").ClickAsync(new() { Detail = 1 });
         Assert.Equal([ProblemChoice.Overwrite], answers);
     }
+
+    /// <summary>A11, the question about changed keys likewise; "Cancel" writes nothing and may answer at any click.</summary>
+    [Fact]
+    public async Task The_second_click_of_a_double_click_does_not_write_a_changed_key_either()
+    {
+        var answers = new List<bool>();
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        var dialog = Render<KeyChangeDialog>(p => p
+            .Add(d => d.Question, new KeyChangeQuestion(WriteAttempt.Write(tab.WorkspaceId), tab, [Guid.NewGuid()], [])).Add(d => d.OnAnswer, answers.Add));
+
+        await dialog.Find("button.danger-solid").ClickAsync(new() { Detail = 2 });
+        Assert.Empty(answers);
+
+        await dialog.Find("button.danger-solid").ClickAsync(new() { Detail = 1 });
+        Assert.Equal([true], answers);
+    }
 }

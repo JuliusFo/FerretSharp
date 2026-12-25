@@ -65,6 +65,13 @@ public sealed class TabLink(WorkspaceTab source, FkLink relation, string? result
         return changed;
     }
 
+    /// <summary>The tab kept its rows after all, those of <paramref name="shown"/>: a cell was open when the source moved (deep review 3.84.0 write path, A16).</summary>
+    public void StayWith(IReadOnlyList<FilterCondition> shown)
+    {
+        Filters = shown;
+        Hold = new LinkHold(LinkHoldReason.PendingHere);
+    }
+
     /// <summary>The relationship as the schema has it now (the C# model loaded): the link follows from here on.</summary>
     public void Confirm(FkLink relation)
     {
