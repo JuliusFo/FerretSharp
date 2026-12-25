@@ -297,8 +297,10 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         var tag = $"FS{Guid.NewGuid():N}"[..12].ToUpperInvariant();
         var sql = $"SELECT /* {tag} */ MAX(text) FROM {tag} WHERE id BETWEEN 5 AND 9";
         // One session per environment: ODP.NET runs a statement it has cached again with the plan it had.
-        await using var app = new OracleConnection(oracle.RequireConnectionString());
-        await using var other = new OracleConnection(oracle.RequireConnectionString());
+        // Not from the pool: one opened before the role was granted does not see V$SQL, and the changed optimizer setting would go back into it.
+        var unpooled = new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { Pooling = false }.ConnectionString;
+        await using var app = new OracleConnection(unpooled);
+        await using var other = new OracleConnection(unpooled);
         await app.OpenAsync(Ct);
         await other.OpenAsync(Ct);
         async Task<object?> RunAsync(string text, OracleConnection? session = null)
