@@ -389,8 +389,13 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 
     /// <exception cref="ConnectionChangedException">Another window changed what protects the connection, and so does this edit.</exception>
     /// <exception cref="ArgumentException">Both changes together make no valid connection.</exception>
-    private static ConnectionProfile Merged(ConnectionEdit edit, ConnectionProfile edited, ConnectionProfile stored, bool template, bool newPassword = false)
+    private ConnectionProfile Merged(ConnectionEdit edit, ConnectionProfile edited, ConnectionProfile stored, bool template, bool newPassword = false)
     {
+        if (edited.IsProduction && !edited.In(_environments).IsProduction)
+        {
+            throw new ConnectionChangedException(ConnectionText.ChangedElsewhere, stored); // moved to an environment that was production when the user chose it
+        }
+
         var merged = edit.Onto(edited, stored, newPassword) ?? throw new ConnectionChangedException(ConnectionText.ChangedElsewhere, stored);
         return ConnectionProfileValidator.Validate(merged, template) is { Count: > 0 } errors
             ? throw new ArgumentException(string.Join(" ", errors.Values), nameof(edited))
@@ -521,8 +526,13 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// The list the dialog began with: another window may have marked an environment as production since, and the whole list is
     /// written. Null: not asked.
     /// </param>
+    /// <param name="named">
+    /// The connections the user was told about: one more that would lose its protection, moved there by another window just before this
+    /// write's turn came, refuses it as a changed list does. Null: not asked.
+    /// </param>
     public async Task SaveEnvironmentsAsync(
-        IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? opened = null)
+        IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? opened = null,
+        IReadOnlySet<Guid>? named = null)
     {
         ArgumentNullException.ThrowIfNull(environments);
         await WriteAsync(async () =>
@@ -540,6 +550,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 
             RefuseWithoutFile();
             var list = ConnectionEnvironments.From(environments);
+            if (named is not null && _environments.LoseProtection(list, _profiles.Concat(_templates)).Any(p => !named.Contains(p.Id)))
+            {
+                throw new ConnectionChangedException(ConnectionText.EnvironmentsChangedElsewhere);
+            }
+
             await SaveFileAsync(_profiles, list, _templates, cancellationToken);
 
             _environments = list;

@@ -413,8 +413,24 @@
         : Form.PasswordSourceId is { } source ? Connections.GetStoredPassword(source)
         : null;
 
-    /// <summary>The environments dialog may have changed the list while this dialog is open (WP-103).</summary>
-    protected override void OnParametersSet() => Form.Environments = Connections.Environments;
+    /// <summary>
+    /// The environments dialog may have changed the list while this dialog is open (WP-103), also in another window. If the chosen
+    /// environment is production now, or no longer, the user is told: read-only and the release for agents were chosen beside it.
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        var (before, kind) = (Form.IsProduction, Form.Kind);
+        Form.Environments = Connections.Environments;
+        if (Form.IsProduction == before || !Form.Environments.Contains(kind))
+        {
+            return;
+        }
+
+        _edit = _edit?.In(Form.Environments);
+        _saveError = TextFormat.Format(
+            Form.IsProduction ? ConnectionViewText.ConnectionDialog_NowProduction : ConnectionViewText.ConnectionDialog_NoLongerProduction,
+            ConnectionKindInfo.Label(Form.Environments.Of(kind)));
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

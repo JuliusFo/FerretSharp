@@ -154,7 +154,7 @@
         _error = null;
         try
         {
-            await Connections.SaveEnvironmentsAsync(_draft.ToList(), CancellationToken.None, _opened);
+            await Connections.SaveEnvironmentsAsync(_draft.ToList(), CancellationToken.None, _opened, _named);
             await OnClose.InvokeAsync();
         }
         catch (ConnectionChangedException ex)

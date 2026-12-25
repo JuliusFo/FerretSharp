@@ -60,6 +60,26 @@ public sealed class ConnectionEditTests
             (opened, here(opened), there(opened));
     }
 
+    /// <summary>
+    /// The list of environments took "production" away, or set it, while the edit made the connection writable: its own fields are
+    /// as they were, and the result was protected by neither (review of the last fixes, C2).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_production_flag_of_the_environment_counts_as_a_change_of_the_protection(bool production)
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", IsProduction: production);
+        ConnectionEnvironments With(ConnectionEnvironment environment) => ConnectionEnvironments.From([.. ConnectionEnvironments.Default.All, environment]);
+        var opened = (Opened with { Kind = staging.Kind, ReadOnly = true }).In(With(staging));
+        var there = opened.In(With(staging with { IsProduction = !production }));
+        var edit = new ConnectionEdit(opened, opened);
+
+        Assert.Null(edit.Onto(opened with { ReadOnly = false }, there));
+        Assert.Equal("neu", edit.Onto(opened with { Name = "neu" }, there)!.Name);
+        Assert.False(edit.In(With(staging with { IsProduction = !production })).Onto(there with { ReadOnly = false }, there)!.ReadOnly); // the user was told
+    }
+
     /// <summary>Typed for the user of this edit, it would have replaced the password of another one.</summary>
     [Fact]
     public void A_password_never_goes_to_another_login()
