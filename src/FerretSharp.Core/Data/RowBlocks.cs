@@ -18,6 +18,12 @@ public sealed class RowBlocks
     /// </summary>
     private readonly Dictionary<int, int[]> _gone = [];
 
+    /// <summary>
+    /// Counts up whenever rows no longer stand where they did (<see cref="ForgetMoved"/>, <see cref="Clear"/>): whoever names a row by its
+    /// index says of which count, or means another row (deep review 3.84.0 write path, A2).
+    /// </summary>
+    public int Moves { get; private set; }
+
     /// <summary>Keeps the rows of the block starting at <paramref name="startRow"/> (replacing an older read of it).</summary>
     public void Keep(int startRow, IReadOnlyList<RowData> rows)
     {
@@ -77,6 +83,7 @@ public sealed class RowBlocks
     /// </summary>
     public void ForgetMoved(int from)
     {
+        Moves++;
         foreach (var start in _gone.Keys.Where(start => start >= from).ToList())
         {
             _gone.Remove(start);
@@ -164,6 +171,7 @@ public sealed class RowBlocks
     /// <summary>A new query (filter, sort order): the kept blocks are stale.</summary>
     public void Clear()
     {
+        Moves++;
         _blocks.Clear();
         _gone.Clear();
     }

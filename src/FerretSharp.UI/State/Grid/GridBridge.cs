@@ -220,6 +220,9 @@ public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, i
     /// </summary>
     public int? MovedFrom { get; init; }
 
+    /// <summary><see cref="RowBlocks.Moves"/> with these rows: grid.js sends it along when it names a row by its index.</summary>
+    public int Moves { get; init; }
+
     public static readonly GridPage Failure = new([], -1, true);
 
     /// <summary>The answer to a block a new query superseded.</summary>
@@ -242,6 +245,9 @@ public sealed record GridEdit(Dictionary<string, object?>? Row, string? Error)
     /// <summary>The value was refused, not the edit as such: <see cref="Error"/> may name it (WP-110).</summary>
     [JsonIgnore]
     public bool NamesValue { get; init; }
+
+    /// <summary>The row the value was typed for no longer stands there (said in the status bar): the editor must not open again on another.</summary>
+    public bool Dropped { get; init; }
 }
 
 /// <summary>A loaded row to redraw after deleting/reverting, by row index.</summary>

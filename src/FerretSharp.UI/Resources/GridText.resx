@@ -46,6 +46,9 @@
     <value>Reading rows to change</value>
     <comment>Status bar: rows of a marked range that are not loaded are read in the background before cells are set</comment>
   </data>
+  <data name="Grid_EditRowMoved" xml:space="preserve">
+    <value>The rows were read again meanwhile and stand elsewhere now – nothing was changed, please check the row and try again.</value>
+  </data>
   <data name="Grid_RowsMoved" xml:space="preserve">
     <value>The rows were read again meanwhile and others stand there now – please choose them again.</value>
     <comment>A command of the cell menu or “Set value” that was opened before the rows were read again</comment>

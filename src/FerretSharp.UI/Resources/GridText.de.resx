@@ -39,6 +39,9 @@
   <data name="Fill_ReadLabel" xml:space="preserve">
     <value>Zeilen zum Ändern lesen</value>
   </data>
+  <data name="Grid_EditRowMoved" xml:space="preserve">
+    <value>Die Zeilen wurden inzwischen neu gelesen und stehen jetzt an anderer Stelle – nichts wurde geändert, bitte die Zeile prüfen und noch einmal versuchen.</value>
+  </data>
   <data name="Grid_RowsMoved" xml:space="preserve">
     <value>Die Zeilen wurden inzwischen neu gelesen, dort stehen jetzt andere – bitte noch einmal auswählen.</value>
   </data>

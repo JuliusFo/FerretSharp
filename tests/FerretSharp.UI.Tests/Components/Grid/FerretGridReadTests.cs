@@ -5,6 +5,7 @@ using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.Testing;
 using FerretSharp.UI.Components.Grid;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 using FerretSharp.Core.Display;
 using Microsoft.Extensions.DependencyInjection;
@@ -386,6 +387,61 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.True(await ReadAsync()); // 20 deleted
         Assert.True(await ReadAsync()); // rolled back
         Assert.False(await ReadAsync(grid.RefreshAsync)); // a new query: grid.js lifted everything already
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, A2: an editor opened while the rows were read again gave its value to the row that stood at the index
+    /// by then. grid.js says which rows it has; with others .NET refuses and says so.
+    /// </summary>
+    [Fact]
+    public async Task A_row_named_by_its_index_of_before_the_rows_moved_is_refused()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        var details = App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        view.Render(p => p.Add(g => g.Details, details));
+        RowPage Rows(params int[] ids) => new([.. ids.Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i, $"n{i}"]))], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows(1, 2, 3), Rows(1, 3));
+        var tracker = tab.TrackerFor(details, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        var before = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(grid.ReloadAsync);
+        var after = await view.InvokeAsync(() => grid.GetRows(0, 500, [])); // 2 deleted: 3 stands at its index
+
+        Assert.True((await view.InvokeAsync(() => grid.OnCellEdit(1, null, before.Moves, "c1", "falsch"))).Dropped);
+        Assert.NotNull(await view.InvokeAsync(() => grid.ValidateEdit(1, null, before.Moves, "c1", "falsch")));
+        Assert.Null(await view.InvokeAsync(() => grid.GetEditText(1, null, before.Moves, "c1")));
+        await view.InvokeAsync(() => grid.OnDeleteKey([1], null, before.Moves));
+        await view.InvokeAsync(() => grid.OnPaste(1, null, before.Moves, "c1", "falsch", null, []));
+        await view.InvokeAsync(() => grid.OnFillValue(0, before.Moves, "c1", "falsch", null, [0, 1]));
+        await view.InvokeAsync(() => grid.OnClearMarks(new GridMarks(0, 1, ["c1"], false), before.Moves));
+        await view.InvokeAsync(() => grid.OnFillDown(new GridMarks(0, 1, ["c1"], false), before.Moves));
+
+        Assert.Equal(0, tracker.PendingCount);
+        Assert.Equal(GridText.Grid_EditRowMoved, App.Shell.Notice?.Text);
+
+        Assert.Null((await view.InvokeAsync(() => grid.OnCellEdit(1, null, after.Moves, "c1", "richtig"))).Error);
+        Assert.Equal(new RowKey.PrimaryKey([3m]), Assert.Single(tracker.PendingOperations()).Key);
+    }
+
+    /// <summary>A3: a text box of the page gives line breaks back as LF; the value keeps its own, and an unchanged one is no change.</summary>
+    [Fact]
+    public async Task A_text_typed_over_keeps_the_line_breaks_of_the_value()
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        var details = App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            new RowPage([new RowData(new RowKey.PrimaryKey([1m]), [1m, "Straße 1\r\nHinterhaus"])], true, TimeSpan.Zero));
+        var page = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var tracker = tab.TrackerFor(details, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        Assert.Equal(["c1"], Assert.IsType<List<string>>(page.Rows[0]["__ml"])); // a box of several lines, or the breaks are gone
+
+        await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "Straße 1\nHinterhaus"));
+        Assert.Null(grid.EditFromForm(new GridCell(0, null, 1), 1, "Straße 1\nHinterhaus"));
+        Assert.Equal(0, tracker.PendingCount);
+
+        await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "Straße 2\nHinterhaus"));
+        Assert.Equal("Straße 2\r\nHinterhaus", Assert.Single(tracker.PendingOperations()).Values[1]);
     }
 
     /// <summary>

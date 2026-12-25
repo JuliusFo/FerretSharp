@@ -29,7 +29,7 @@ public sealed partial class GridContractTests
         [nameof(GridOptions.Edit)] =
         [
             "OnPaste", "OnClearMarks", "OnDeleteKey", "OnFillDown", "OnEditHistoryKey", "OnFillValue", "OnCopyNewRow", "ValidateEdit",
-            "GetEditText", "GetFlagsEdit", "GetFlagsEditOf", "OnCellEdit", "OnLobCell",
+            "GetEditText", "GetFlagsEdit", "GetFlagsEditOf", "OnCellEdit", "OnLobCell", "OnEditMoved",
         ],
     };
 

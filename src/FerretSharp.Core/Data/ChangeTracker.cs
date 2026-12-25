@@ -511,6 +511,11 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             return new EditResult(null, DataText.RowGone);
         }
 
+        if (newRow.Deleted is not null)
+        {
+            return new EditResult(null, DataText.RowMarkedForDeletion);
+        }
+
         var info = Table.Columns[column];
         if (OracleTypeMapper.NotEditableReason(Table, info) is { } reason)
         {
@@ -576,6 +581,11 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
         if (!Tracks(newRow))
         {
             return new EditResult(null, DataText.RowGone); // committed or removed meanwhile: the value hung on nothing (A6)
+        }
+
+        if (newRow.Deleted is not null)
+        {
+            return new EditResult(null, DataText.RowMarkedForDeletion);
         }
 
         var info = Table.Columns[column];

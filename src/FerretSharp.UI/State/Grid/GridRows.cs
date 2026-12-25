@@ -10,7 +10,7 @@ namespace FerretSharp.UI.State;
 /// The rows of a table grid as grid.js gets them (R3b, out of FerretGrid – a contract with grid.js, now with tests):
 /// cells by column id (<see cref="GridColumn.IdOf"/>) as display text, null for NULL, plus markers –
 /// <c>__s</c> stage per changed cell ("p" pending, "f" flushed), <c>__d</c> deleted ("p"/"f"), <c>__ro</c> cells that cannot
-/// be edited, <c>__u</c> values the C# model does not know (an enum without member), <c>__t</c> tooltips, <c>__new</c> the
+/// be edited, <c>__ml</c> texts with line breaks, <c>__u</c> values the C# model does not know (an enum without member), <c>__t</c> tooltips, <c>__new</c> the
 /// id of a new row not yet inserted, <c>__n</c> the display value beside a foreign key value and <c>__nm</c> foreign key
 /// values without a row in their target (WP-31), <c>__c</c> cells of an audit row changed against the version before and
 /// <c>__a</c> its action ("i" insert, "d" delete; WP-63); in a watched tab (WP-109) <c>__w</c> "n" for a row that appeared and
@@ -30,6 +30,7 @@ public static class GridRows
         var presentedCells = new PresentedCells(cells);
         var stages = new Dictionary<string, string>();
         var readOnly = new List<string>();
+        var multiline = new List<string>();
         var namedCells = new NamedCells(cells, names);
         for (var i = 0; i < columns; i++)
         {
@@ -47,6 +48,16 @@ public static class GridRows
             {
                 readOnly.Add(id);
             }
+
+            if (LineBreaks.In(value))
+            {
+                multiline.Add(id);
+            }
+        }
+
+        if (multiline.Count > 0)
+        {
+            cells["__ml"] = multiline; // a box of one line would drop the breaks (deep review 3.84.0 write path, A3)
         }
 
         if (stages.Count > 0)

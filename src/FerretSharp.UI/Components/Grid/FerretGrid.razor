@@ -632,11 +632,36 @@
     });
 
     /// <summary>A LOB cell to open in the LOB editor: a loaded row or a new row.</summary>
-    public sealed record LobRequest(RowData? Row, RowChange? NewRow, int Column);
+    public sealed record LobRequest(RowData? Row, RowChange? NewRow, int Column)
+    {
+        /// <summary>When the editor opened, for <see cref="ChangeTracker.KeySince"/>.</summary>
+        public long Opened { get; } = ChangeTracker.Now;
+    }
+
+    /// <summary>
+    /// True (and says so) if grid.js named a loaded row by an index of before the rows moved: a block was read again, its answer is still
+    /// on its way there, and at the index stands another row now (deep review 3.84.0 write path, A2).
+    /// </summary>
+    /// <param name="moves">The <see cref="GridPage.Moves"/> grid.js had.</param>
+    private bool RowsMoved(string? newId, int moves)
+    {
+        if (newId is not null || moves == Blocks.Moves)
+        {
+            return false;
+        }
+
+        OnEditMoved();
+        return true;
+    }
+
+    /// <summary>An editor open on a row that moved was closed: a value typed for one row is never taken for another.</summary>
+    [JSInvokable]
+    public void OnEditMoved() => Shell.Notify(GridText.Grid_EditRowMoved, level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
 
     /// <summary>Double click or Enter on a LOB cell (grid.js).</summary>
     [JSInvokable]
-    public Task OnLobCell(int rowIndex, string? newId, string colId) => GuardAsync(() => OnLobCellCoreAsync(rowIndex, newId, colId));
+    public Task OnLobCell(int rowIndex, string? newId, int moves, string colId) =>
+        GuardAsync(() => RowsMoved(newId, moves) ? Task.CompletedTask : OnLobCellCoreAsync(rowIndex, newId, colId));
 
     private async Task OnLobCellCoreAsync(int rowIndex, string? newId, string colId)
     {
@@ -657,12 +682,12 @@
 
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
     public Task<string?> SetLobAsync(LobRequest request, object? loaded, object? value) =>
-        Editing.SetContentAsync(request.NewRow is null ? request.Row : null, request.NewRow, request.Column, loaded, value);
+        Editing.SetContentAsync(request.NewRow is null ? request.Row : null, request.NewRow, request.Column, loaded, value, request.Opened);
 
     /// <summary>
     /// A grid row: display texts by column id; a row the tab's changes know shows their values (pending, else as stored after
     /// the write, else as loaded – <see cref="RowChange.ValueOf"/>; the reload adopts the stored ones, <see cref="ChangeTracker.Adopt"/>). Extra fields for grid.js: <c>__s</c> stage per column ("p" pending, "f" flushed), <c>__d</c> deleted
-    /// ("p"/"f"), <c>__ro</c> columns whose value cannot be edited, <c>__u</c> columns whose value is no member of
+    /// ("p"/"f"), <c>__ro</c> columns whose value cannot be edited, <c>__ml</c> texts with line breaks, <c>__u</c> columns whose value is no member of
     /// their enum (WP-12), <c>__t</c> extra tooltip per column (the C# member behind a display text), <c>__new</c> id
     /// of a new row.
     /// </summary>
@@ -677,16 +702,18 @@
     /// <summary>The values the cell editors start from and check.</summary>
     private TableCellEdits Edits => new(Details, Presentation, Blocks, Tab.Changes);
 
-    /// <summary>Full value of a cell for the editor (pending value if any); null if it cannot be edited.</summary>
+    /// <summary>Full value of a cell for the editor (pending value if any); null if it cannot be edited: grid.js closes the editor.</summary>
     [JSInvokable]
-    public string? GetEditText(int rowIndex, string? newId, string colId) => Guard(() => Edits.EditText(rowIndex, newId, ColumnIndex(colId)), null);
+    public string? GetEditText(int rowIndex, string? newId, int moves, string colId) =>
+        Guard(() => RowsMoved(newId, moves) ? null : Edits.EditText(rowIndex, newId, ColumnIndex(colId)), null);
 
     /// <summary>
     /// The flags editor of a cell (flags enum stored as its number): which boxes there are and which are ticked comes from
     /// .NET, grid.js only shows them and adds up the ticked values. Null if the cell cannot be edited.
     /// </summary>
     [JSInvokable]
-    public FlagsEdit? GetFlagsEdit(int rowIndex, string? newId, string colId) => Guard(() => Edits.FlagsEdit(rowIndex, newId, ColumnIndex(colId)), null);
+    public FlagsEdit? GetFlagsEdit(int rowIndex, string? newId, int moves, string colId) =>
+        Guard(() => RowsMoved(newId, moves) ? null : Edits.FlagsEdit(rowIndex, newId, ColumnIndex(colId)), null);
 
     /// <summary>
     /// The flags editor for a value typed as digits (the sum): the boxes it ticks and the bits no member stands for as a
@@ -694,18 +721,23 @@
     /// Null if the cell cannot be edited.
     /// </summary>
     [JSInvokable]
-    public FlagsEdit? GetFlagsEditOf(int rowIndex, string? newId, string colId, string text) =>
-        Guard(() => Edits.FlagsEdit(rowIndex, newId, ColumnIndex(colId), text), null);
+    public FlagsEdit? GetFlagsEditOf(int rowIndex, string? newId, int moves, string colId, string text) =>
+        Guard(() => RowsMoved(newId, moves) ? null : Edits.FlagsEdit(rowIndex, newId, ColumnIndex(colId), text), null);
 
     /// <summary>Enter in the editor: the message if the text cannot be taken; the editor then stays open.</summary>
     [JSInvokable]
-    public string? ValidateEdit(int rowIndex, string? newId, string colId, string text) =>
-        Guard(() => Edits.Validate(rowIndex, newId, ColumnIndex(colId), text, RowNotLoaded), CommonText.UnexpectedError);
+    public string? ValidateEdit(int rowIndex, string? newId, int moves, string colId, string text) =>
+        Guard(() => newId is null && moves != Blocks.Moves ? GridText.Grid_EditRowMoved // below the editor, which closes once the rows are there
+            : Edits.Validate(rowIndex, newId, ColumnIndex(colId), FromBox(rowIndex, newId, ColumnIndex(colId), text), RowNotLoaded), CommonText.UnexpectedError);
 
     /// <summary>The user finished editing a cell: check the text in .NET and keep it as a pending change.</summary>
     [JSInvokable]
-    public GridEdit OnCellEdit(int rowIndex, string? newId, string colId, string text) =>
-        Guard(() => Edit(rowIndex, newId, ColumnIndex(colId), text), new GridEdit(null, CommonText.UnexpectedError));
+    public GridEdit OnCellEdit(int rowIndex, string? newId, int moves, string colId, string text) =>
+        Guard(() => RowsMoved(newId, moves) ? new GridEdit(null, GridText.Grid_EditRowMoved) { Dropped = true }
+            : Edit(rowIndex, newId, ColumnIndex(colId), FromBox(rowIndex, newId, ColumnIndex(colId), text)), new GridEdit(null, CommonText.UnexpectedError));
+
+    /// <summary>What was typed into a text box of the page over the cell's value, with the line breaks that has (<see cref="LineBreaks"/>).</summary>
+    private string FromBox(int rowIndex, string? newId, int column, string text) => LineBreaks.Keep(Edits.EditText(rowIndex, newId, column), text);
 
     /// <summary>
     /// A value typed in the form (WP-21): checked and kept like a cell edit, the grid redraws the row. Returns the
@@ -713,7 +745,7 @@
     /// </summary>
     public string? EditFromForm(GridCell cell, int column, string text)
     {
-        var edit = Edit(cell.RowIndex, cell.NewId, column, text);
+        var edit = Edit(cell.RowIndex, cell.NewId, column, FromBox(cell.RowIndex, cell.NewId, column, text));
         if (edit.Row is { } row)
         {
             // A list, not an array: an array would become the params array of CallAsync itself (one object per row for grid.js).
@@ -864,10 +896,10 @@
 
     /// <summary>Del in the grid: the focused new row disappears, otherwise the selected loaded rows are marked for deletion.</summary>
     [JSInvokable]
-    public Task<GridRowUpdate[]> OnDeleteKey(int[] rowIndexes, string? focusedNewId) =>
-        GuardAsync(() => OnDeleteKeyCoreAsync(rowIndexes, focusedNewId), []);
+    public Task<GridRowUpdate[]> OnDeleteKey(int[] rowIndexes, string? focusedNewId, int moves) =>
+        GuardAsync(() => RowsMoved(focusedNewId, moves) ? NoRowsAsync() : Editing.DeleteKeyAsync(rowIndexes, focusedNewId), []);
 
-    private Task<GridRowUpdate[]> OnDeleteKeyCoreAsync(int[] rowIndexes, string? focusedNewId) => Editing.DeleteKeyAsync(rowIndexes, focusedNewId);
+    private static Task<GridRowUpdate[]> NoRowsAsync() => Task.FromResult<GridRowUpdate[]>([]);
 
     /// <summary>Deletes or reverts rows from the context menu; redraws them.</summary>
     public Task ChangeRowsAsync(IReadOnlyList<int> rowIndexes, bool delete) => Editing.ChangeRowsAsync(rowIndexes, delete);
@@ -878,15 +910,23 @@
     /// Ctrl+Enter in a cell editor with marked cells or several selected rows: the typed value for all of them – the
     /// marked cells, or the edited column of the selected rows. The editor shows an error; the grid redraws the rows.
     /// </summary>
+    /// <param name="rowIndex">The row edited: the text keeps the line breaks of its value.</param>
     [JSInvokable]
-    public Task<GridFill> OnFillValue(string colId, string text, GridMarks? marks, int[] selectedRows) =>
-        GuardAsync(() => marks is not null
-            ? Editing.FillAsync(marks, CellFill.Value(text))
-            : Task.FromResult(Editing.FillRows([.. selectedRows.Order()], ColumnIndex(colId), CellFill.Value(text))), GridFill.Refused(CommonText.UnexpectedError));
+    public Task<GridFill> OnFillValue(int rowIndex, int moves, string colId, string text, GridMarks? marks, int[] selectedRows) =>
+        GuardAsync(() =>
+        {
+            if (moves != Blocks.Moves)
+            {
+                return Task.FromResult(GridFill.Refused(GridText.Grid_EditRowMoved));
+            }
+
+            var fill = CellFill.Value(FromBox(rowIndex, null, ColumnIndex(colId), text));
+            return marks is not null ? Editing.FillAsync(marks, fill) : Task.FromResult(Editing.FillRows([.. selectedRows.Order()], ColumnIndex(colId), fill));
+        }, GridFill.Refused(CommonText.UnexpectedError));
 
     /// <summary>Del on marked cells: NULL (WP-59). The grid redraws the rows; a refusal goes to the status bar.</summary>
     [JSInvokable]
-    public Task<GridRowUpdate[]> OnClearMarks(GridMarks marks) => GuardAsync(() => FillCoreAsync(marks, CellFill.Null), []);
+    public Task<GridRowUpdate[]> OnClearMarks(GridMarks marks, int moves) => GuardAsync(() => RowsMoved(null, moves) ? NoRowsAsync() : FillCoreAsync(marks, CellFill.Null), []);
 
     /// <summary>
     /// Ctrl+V on a cell that is not being edited: one value for the marked cells, the focused column of the selected rows
@@ -894,12 +934,12 @@
     /// loaded rows; why nothing was set goes to the status bar.
     /// </summary>
     [JSInvokable]
-    public Task<GridRowUpdate[]> OnPaste(int rowIndex, string? newId, string colId, string? text, GridMarks? marks, int[] selectedRows) =>
-        GuardAsync(() => Editing.PasteAsync(rowIndex, newId, ColumnIndex(colId), text, marks, [.. selectedRows.Order()]), []);
+    public Task<GridRowUpdate[]> OnPaste(int rowIndex, string? newId, int moves, string colId, string? text, GridMarks? marks, int[] selectedRows) =>
+        GuardAsync(() => RowsMoved(newId, moves) ? NoRowsAsync() : Editing.PasteAsync(rowIndex, newId, ColumnIndex(colId), text, marks, [.. selectedRows.Order()]), []);
 
     /// <summary>Ctrl+D on marked cells: the top row's values into the rows below (WP-59).</summary>
     [JSInvokable]
-    public Task<GridRowUpdate[]> OnFillDown(GridMarks marks) => GuardAsync(() => FillCoreAsync(marks, CellFill.Down), []);
+    public Task<GridRowUpdate[]> OnFillDown(GridMarks marks, int moves) => GuardAsync(() => RowsMoved(null, moves) ? NoRowsAsync() : FillCoreAsync(marks, CellFill.Down), []);
 
     /// <summary>A command of the cell menu for marked cells (WP-59): set, redrawn, a refusal in the status bar.</summary>
     public async Task FillAsync(GridMarks marks, CellFill fill)

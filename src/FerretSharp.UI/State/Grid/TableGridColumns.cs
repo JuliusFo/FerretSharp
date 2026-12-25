@@ -82,7 +82,7 @@ public sealed class TableCellEdits(TableDetails details, TablePresentation prese
         }
 
         return blocks.At(rowIndex) is { } row
-            ? EditText(column, changes?.Find(row.Key)?.ValueOf(column) ?? row.Values[column])
+            ? EditText(column, changes?.Find(row.Key) is { } change ? change.ValueOf(column) : row.Values[column]) // a pending NULL is a value, too
             : null;
     }
 

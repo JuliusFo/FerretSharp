@@ -140,8 +140,9 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
 
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
     /// <param name="row">The loaded row as the editor opened it, or null for <paramref name="newRow"/>.</param>
+    /// <param name="opened">When it opened (<see cref="ChangeTracker.Now"/>): only keys written since are followed.</param>
     /// <returns>Why the value was not taken; null if it was.</returns>
-    public async Task<string?> SetContentAsync(RowData? row, RowChange? newRow, int column, object? loaded, object? value)
+    public async Task<string?> SetContentAsync(RowData? row, RowChange? newRow, int column, object? loaded, object? value, long opened)
     {
         if (grid.Changes is not { } changes)
         {
@@ -151,6 +152,17 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         if (grid.WriteRunning)
         {
             return DataText.WorkspaceWriting;
+        }
+
+        if (newRow is { } committed && !changes.Tracks(committed))
+        {
+            // Committed while the editor was open: it is a loaded row now (deep review 3.84.0 write path, A6: the text hung on nothing).
+            if (!committed.IsThere || grid.IndexOf(committed.Key) is not { } place || grid.RowAt(place) is not { } stored)
+            {
+                return grid.RowNotLoaded;
+            }
+
+            (row, newRow, loaded, opened) = (stored, null, committed.ValueOf(column), ChangeTracker.Now);
         }
 
         EditResult result;
@@ -166,7 +178,11 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         {
             // Its primary key may have been written while the editor was open: the row is found under the new one, as in the form. The row
             // as the grid holds it now, not as the editor opened it: after a commit its other columns showed the values of before.
-            var key = changes.KeyNow(row!.Key);
+            if (changes.KeySince(row!.Key, opened) is not { } key)
+            {
+                return DataText.RowGone;
+            }
+
             var target = grid.IndexOf(key) is { } at && grid.RowAt(at) is { } now ? now : row with { Key = key };
             result = changes.SetContent(target, column, loaded, value);
             if (result.IsValid && grid.IndexOf(key) is { } index && grid.RowAt(index) is { } shown) // read again meanwhile: it may stand elsewhere (A3)
