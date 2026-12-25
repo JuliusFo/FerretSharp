@@ -26,7 +26,7 @@ Nicht gebaut: B2 für Kontexte, die per Reflexion registrieren. A4 („Neu verbi
 ## In der App gefunden
 Ein **halb getippter Wert in einem Tab mit eigenem Fenster ging verloren**, sobald das Hauptfenster schrieb, committete oder zurückrollte, ohne Hinweis. Zwei Stellen beendeten den Zelleditor: das Sperren während des Schreibens (`setEditable`) und das Neuladen danach (`reload`).
 - Während des Schreibens bleibt ein offener Editor stehen; .NET lehnt den Wert so lange ab, der Editor öffnet dann wieder mit dem Text.
-- Das Neuladen wartet, bis keine Zelle mehr bearbeitet wird (`editEnded`, `FerretGrid.ReloadAsync`). Ein währenddessen beendeter Wert ist sofort eine ausstehende Änderung (`RowsOutdated`, `RowChange.OnOutdatedRow`); das nächste Lesen legt ihn über die neue Zeile (`ChangeTracker.Adopt`) und lässt fallen, was nichts mehr ändert. Das gilt auch für Füllen und Löschen und bis die neuen Zeilen da sind.
+- Das Neuladen wartet, bis keine Zelle mehr bearbeitet wird (`editEnded`, `FerretGrid.ReloadAsync`). Ein währenddessen beendeter Wert ist sofort eine ausstehende Änderung (`IEditableGrid.IsOutdated`, `RowChange.OnOutdatedRow`); das nächste Lesen legt ihn über die neue Zeile (`ChangeTracker.Adopt`) und lässt fallen, was nichts mehr ändert. Das gilt auch für Füllen und Löschen und bis die neuen Zeilen da sind.
 - Dazu: Ein langer Pfad in der Meldung einer gesperrten Datei lief aus der Karte von „Ins Projekt“.
 
 ## E2E (2026-12-25)
@@ -45,5 +45,9 @@ Testinstanz mit eigener DB, Bedienung per CDP (echte Windows-Eingabe kam nicht d
 
 CDP-Klicks setzen keinen Fensterfokus: Mit einem Tab in eigenem Fenster öffnet „+ LINQ“ im Hauptfenster dann im Workspace des Satelliten (`docs/e2e-testing.md`).
 
-## Nachtrag: Zweiter Durchgang
-SECOND_PASS
+## Nachtrag: Weitere Durchgänge
+Dieselben Agenten lasen nur die Korrekturen, bis nichts Ernstes mehr kam.
+- **C#-Erzeugung (B), drei Durchgänge:** Eine Extension-Methode, die nur der andere Kontext aufruft, zählt nicht mehr (`MayServe`, M). `BINARY_DOUBLE` und `BINARY_FLOAT` behalten die Konvertierung zu ihrem eigenen Typ, der Treiber liest sie nur so (K). Zwei seltene Reste stehen im Backlog.
+- **Mitschnitt und Verbindungen (C), zwei Durchgänge:** Der neue Integrationstest flackerte (1 von 42) und hängt sich jetzt mit derselben Quelle wieder an; ein eigener Test hält `AppCommands` fest (M). Ein Hinweis zur Umgebung, der erst nach dem Klick auf „Speichern“ kommt, bricht das Speichern ab; neue Verbindungen und Duplikate werden ebenso geprüft (K).
+- **Getippter Wert (A), fünf Durchgänge:** Die erste Fassung legte den Wert auf die Zeile von vor dem Commit (S/M), die zweite merkte ihn außerhalb des Trackers, wo er beim Verlassen nicht zählte (S/M). Beim dritten Fund an derselben Stelle wurde der Ansatz ersetzt: Jede Änderung auf einer veralteten Zeile ist sofort ausstehend, das nächste Lesen legt sie über die neue Zeile. Danach noch: Der Vergleichswert früherer Änderungen derselben Zeile bleibt, sonst überschriebe ein Schreiben den Wert eines Kollegen ohne Konflikt (S); veraltet ist eine Zeile, bis ihr eigener Block gelesen ist (M); der LOB-Editor nimmt die jetzt gehaltene Zeile (M); Rückgängig und ein zurückgerollter Schlüssel (K).
+LAST_PASS

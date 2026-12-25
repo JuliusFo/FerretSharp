@@ -204,6 +204,30 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         await FirstEfEventAsync(again);
     }
 
+    /// <summary>What the test below depends on; that one meets a missing lock only in about every second run.</summary>
+    [Fact]
+    public async Task Commands_to_one_app_run_one_after_the_other_and_to_two_apps_side_by_side()
+    {
+        const int app = -1, other = -2;
+        using var release = new ManualResetEventSlim();
+        using var entered = new ManualResetEventSlim();
+        var first = BlockingWork.Run(() => AppCommands.Run(app, () =>
+        {
+            entered.Set();
+            release.Wait(Ct);
+        }));
+        entered.Wait(Ct);
+        var second = BlockingWork.Run(() => AppCommands.Run(app, () => first.IsCompleted || release.IsSet));
+
+        await BlockingWork.Run(() => AppCommands.Run(other, () => { })).WaitAsync(Wait.Limit, Ct); // not held up
+        await Task.Delay(50, Ct);
+        Assert.False(second.IsCompleted);
+        release.Set();
+
+        Assert.True(await second.WaitAsync(Wait.Limit, Ct));
+        await first;
+    }
+
     /// <summary>
     /// Halted right when it is asked for its methods, then detached: that command and the stop waited at the app together, and it
     /// answered no attach any more once it ran on (review of the last fixes, C1; without one after the other within the first rounds).
@@ -213,13 +237,17 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
     {
         await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
         var halted = new SemaphoreSlim(0);
+        var halting = true;
         var source = new EventPipeTraceSource(NullLogger<EventPipeTraceSource>.Instance)
         {
             StopAfter = TimeSpan.FromMilliseconds(200),
             AskingForMethods = () =>
             {
-                app.Suspend();
-                halted.Release();
+                if (halting)
+                {
+                    app.Suspend();
+                    halted.Release();
+                }
             },
         };
         for (var round = 0; round < 8; round++)
@@ -239,9 +267,10 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
             app.Resume();
         }
 
+        halting = false;
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         limited.CancelAfter(TimeSpan.FromMinutes(1));
-        await using var again = _source.AttachAsync(app.Id, limited.Token).GetAsyncEnumerator(limited.Token);
+        await using var again = source.AttachAsync(app.Id, limited.Token).GetAsyncEnumerator(limited.Token); // the same one: it waits for the last stop
         var first = FirstEfEventAsync(again);
         await app.SendAsync("warm");
         await first;

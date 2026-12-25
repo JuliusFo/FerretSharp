@@ -417,7 +417,9 @@
     /// The environments dialog may have changed the list while this dialog is open (WP-103), also in another window. If the chosen
     /// environment is production now, or no longer, the user is told: read-only and the release for agents were chosen beside it.
     /// </summary>
-    protected override void OnParametersSet()
+    protected override void OnParametersSet() => FollowEnvironments();
+
+    private void FollowEnvironments()
     {
         var (before, kind) = (Form.IsProduction, Form.Kind);
         Form.Environments = Connections.Environments;
@@ -426,6 +428,7 @@
             return;
         }
 
+        _environmentNotices++;
         _edit = _edit?.In(Form.Environments);
         _saveError = TextFormat.Format(
             Form.IsProduction ? ConnectionViewText.ConnectionDialog_NowProduction : ConnectionViewText.ConnectionDialog_NoLongerProduction,
@@ -439,6 +442,9 @@
             await _nameInput.FocusAsync();
         }
     }
+
+    /// <summary>How often the user was told that the chosen environment is production now, or no longer.</summary>
+    private int _environmentNotices;
 
     /// <param name="forTest">"Test" needs a password; saving an edited or duplicated connection does not (WP-35: it is asked for when connecting).</param>
     private Dictionary<string, string> Validate(bool forTest = false)
@@ -568,10 +574,11 @@
         _saving = true;
         try
         {
+            var notices = _environmentNotices;
             await CheckProjectAsync();
-            if (Validate().Count > 0)
+            if (Validate().Count > 0 || _environmentNotices != notices)
             {
-                return;
+                return; // told only after the click: the user has not seen it
             }
 
             var profile = Form.ToProfile().Profile;
@@ -609,6 +616,11 @@
         catch (ConnectionChangedException ex) when (ex.Current is { } current && _edit is not null)
         {
             _saveError = ShowCurrent(Form.ToProfile().Profile, current) ? $"{ex.Message} {ConnectionViewText.ConnectionDialog_PasswordDropped}" : ex.Message;
+        }
+        catch (ConnectionChangedException ex) // a new connection or a duplicate: only the environments can have changed
+        {
+            FollowEnvironments();
+            _saveError ??= ex.Message;
         }
         // ExternalException: the Credential Manager refused the password (a policy, its size limit) – a message, not the
         // error bar (review 3.31.0, A48).

@@ -280,6 +280,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             RefuseWithoutFile();
             RefuseIdsOfTheOtherList(new HashSet<Guid>(), new HashSet<Guid> { template.Id });
             var before = _templates.FirstOrDefault(t => t.Id == template.Id);
+            RefuseLostProduction(template, before);
             var edited = edit is not null && before is not null ? Merged(edit, template, before, template: true) : template;
             var saved = (edited with { User = "", TemplateId = null }).WithVisibleNames().In(_environments);
             var updated = _templates.Where(t => t.Id != template.Id).Append(saved).ToList();
@@ -377,25 +378,36 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 
         // Onto the connection as it is when this write's turn comes, not as the caller read it.
         await WriteAsync(
-            () => SaveCoreAsync(
-                _profiles.FirstOrDefault(p => p.Id == profile.Id) is { } stored
-                    ? (edit is null ? profile : Merged(edit, profile, stored, template: false, newPassword is not null)) with { CodeSolution = stored.CodeSolution }
-                    : profile,
-                newPassword,
-                cancellationToken),
+            () =>
+            {
+                var stored = _profiles.FirstOrDefault(p => p.Id == profile.Id);
+                RefuseLostProduction(profile, stored);
+                return SaveCoreAsync(
+                    stored is not null
+                        ? (edit is null ? profile : Merged(edit, profile, stored, template: false, newPassword is not null)) with { CodeSolution = stored.CodeSolution }
+                        : profile,
+                    newPassword,
+                    cancellationToken);
+            },
             cancellationToken);
         Changed?.Invoke();
     }
 
+    /// <summary>Its environment was production when the user chose it, and is not in the list any more: refused, also for a new connection.</summary>
+    /// <exception cref="ConnectionChangedException"/>
+    private void RefuseLostProduction(ConnectionProfile chosen, ConnectionProfile? stored)
+    {
+        // With a name: one of the user's own that was looked up. A profile nobody resolved counts as production, too.
+        if (chosen.Environment is { IsProduction: true, Name: not null } && !chosen.In(_environments).IsProduction)
+        {
+            throw new ConnectionChangedException(ConnectionText.ChangedElsewhere, stored);
+        }
+    }
+
     /// <exception cref="ConnectionChangedException">Another window changed what protects the connection, and so does this edit.</exception>
     /// <exception cref="ArgumentException">Both changes together make no valid connection.</exception>
-    private ConnectionProfile Merged(ConnectionEdit edit, ConnectionProfile edited, ConnectionProfile stored, bool template, bool newPassword = false)
+    private static ConnectionProfile Merged(ConnectionEdit edit, ConnectionProfile edited, ConnectionProfile stored, bool template, bool newPassword = false)
     {
-        if (edited.IsProduction && !edited.In(_environments).IsProduction)
-        {
-            throw new ConnectionChangedException(ConnectionText.ChangedElsewhere, stored); // moved to an environment that was production when the user chose it
-        }
-
         var merged = edit.Onto(edited, stored, newPassword) ?? throw new ConnectionChangedException(ConnectionText.ChangedElsewhere, stored);
         return ConnectionProfileValidator.Validate(merged, template) is { Count: > 0 } errors
             ? throw new ArgumentException(string.Join(" ", errors.Values), nameof(edited))
