@@ -128,6 +128,56 @@ public sealed class ClrModelMappingTests
         Assert.Empty(mapping.Issues);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD1 (code-write, GD11): the export is sorted by name, and the first entity stood for the table –
+    /// <c>db.Autos</c> for all vehicles, with EF's discriminator it reads only the cars.
+    /// </summary>
+    [Fact]
+    public async Task The_root_of_a_hierarchy_stands_for_its_table()
+    {
+        _columns["FAHRZEUG"] = ["ID", "HALTER_ID", "LADUNG"];
+        _columns["HALTER"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "FAHRZEUG", TableKind.Table), new TableSummary(Owner, "HALTER", TableKind.Table));
+        EntityExport OfHierarchy(string name, string? baseType, params PropertyExport[] own) =>
+            Entity(name, "FAHRZEUG", [Prop("Id", "ID"), Prop("HalterId", "HALTER_ID"), .. own])
+                with { BaseType = baseType, PrimaryKey = ["Id"], ForeignKeys = [Fk("Shop.Halter", ["HalterId"], ["Id"], "Halter")] };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(
+            OfHierarchy("Shop.Auto", "Shop.Fahrzeug"), OfHierarchy("Shop.Fahrzeug", null), Entity("Shop.Halter", "HALTER", Prop("Id", "ID")) with { PrimaryKey = ["Id"] },
+            OfHierarchy("Shop.Lkw", "Shop.Fahrzeug", Prop("Ladung", "LADUNG"))), schema, Ct);
+
+        var table = new TableRef(Owner, "FAHRZEUG");
+        Assert.Equal("Shop.Fahrzeug", mapping.EntityOf(table)!.Entity.Name);
+        Assert.Equal(["Shop.Fahrzeug", "Shop.Auto", "Shop.Lkw"], mapping.EntitiesOf(table).Select(e => e.Entity.Name));
+        Assert.Equal("Ladung", mapping.PropertyOf(table, "LADUNG")!.Name);
+        Assert.Equal("Fahrzeug.Halter", Assert.Single(mapping.ForeignKeys).Name);
+        Assert.Empty(mapping.Issues);
+    }
+
+    /// <summary>The same with other entities beside the one that has the rows (MD1): a split table, a keyless type, an owned one.</summary>
+    [Theory]
+    [InlineData("split")]
+    [InlineData("keyless")]
+    [InlineData("owned")]
+    public async Task The_entity_that_has_the_rows_stands_for_its_table(string other)
+    {
+        _columns["KUNDEN"] = ["ID", "NOTIZ"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+        var beside = Entity("Shop.Akte", "KUNDEN", Prop("AkteId", "ID"), Prop("Notiz", "NOTIZ")) with
+        {
+            IsOwned = other == "owned",
+            PrimaryKey = other == "keyless" ? [] : ["AkteId"],
+            ForeignKeys = other == "keyless" ? [] : [Fk("Shop.Kunde", ["AkteId"], ["Id"], null)],
+        };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(beside, Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")) with { PrimaryKey = ["Id"] }), schema, Ct);
+
+        var table = new TableRef(Owner, "KUNDEN");
+        Assert.Equal("Shop.Kunde", mapping.EntityOf(table)!.Entity.Name);
+        Assert.Equal("Id", mapping.PropertyOf(table, "ID")!.Name); // the column both have: generated code sets only the entity's own
+        Assert.Equal("Notiz", mapping.PropertyOf(table, "NOTIZ")!.Name);
+    }
+
     [Fact]
     public async Task A_default_schema_or_an_explicit_one_is_looked_up_there_and_views_count_too()
     {

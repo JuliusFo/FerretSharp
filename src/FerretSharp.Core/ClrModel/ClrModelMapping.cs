@@ -76,13 +76,11 @@ public sealed class ClrModelMapping
 
     public IReadOnlyList<MappingIssue> Issues { get; }
 
-    /// <summary>The entity of a table: the owning one if several share it (owned types, table splitting).</summary>
-    public EntityMapping? EntityOf(TableRef table) =>
-        _byTable.TryGetValue(table, out var entities) ? entities.FirstOrDefault(e => !e.Entity.IsOwned) ?? entities[0] : null;
+    /// <summary>The entity of a table: the one that stands for its rows if several share it (<see cref="Rank"/>).</summary>
+    public EntityMapping? EntityOf(TableRef table) => _byTable.GetValueOrDefault(table)?[0];
 
-    /// <summary>Every entity of a table, owning ones first (<see cref="EntityOf"/> is the first of them); empty without one.</summary>
-    public IEnumerable<EntityMapping> EntitiesOf(TableRef table) =>
-        _byTable.TryGetValue(table, out var entities) ? entities.OrderBy(e => e.Entity.IsOwned) : [];
+    /// <summary>Every entity of a table, <see cref="EntityOf"/> first, owned ones last; empty without one.</summary>
+    public IEnumerable<EntityMapping> EntitiesOf(TableRef table) => _byTable.GetValueOrDefault(table) ?? [];
 
     /// <summary>
     /// The columns of a mapped table or view as read when matching (WP-72: the report shows their types and writes property
@@ -198,9 +196,11 @@ public sealed class ClrModelMapping
         progress?.Report(ClrModelText.StepCompare);
         var mismatches = new List<ColumnMismatch>();
         var columnsByTable = new Dictionary<TableRef, IReadOnlyList<ColumnInfo>>();
-        foreach (var group in located.GroupBy(l => l.Table.Ref))
+        foreach (var sharing in located.GroupBy(l => l.Table.Ref))
         {
-            var table = group.First().Table;
+            var names = sharing.Select(l => l.Entity.Name).ToHashSet(StringComparer.Ordinal);
+            var group = sharing.OrderBy(l => Rank(l.Entity, names)).ToList();
+            var table = group[0].Table;
             var columnInfos = columnsByOwner[table.Owner].GetValueOrDefault(table.Name) ?? [];
             columnsByTable[table.Ref] = columnInfos;
             var columns = columnInfos.Select(c => c.Name).ToList();
@@ -246,7 +246,7 @@ public sealed class ClrModelMapping
             foreach (var column in columnInfos.Where(c => !mapped.Contains(c.Name)
                 && (!c.IsInvisible || (table.Kind == TableKind.Table && c.NeedsValue))).Select(c => c.Name))
             {
-                issues.Add(new MappingIssue(MappingIssueKind.ColumnWithoutProperty, group.First().Entity.Name, null, table.Ref, column,
+                issues.Add(new MappingIssue(MappingIssueKind.ColumnWithoutProperty, group[0].Entity.Name, null, table.Ref, column,
                     TextFormat.Format(ClrModelText.ColumnWithoutProperty, table.DisplayName, column, string.Join(", ", group.Select(g => ShortName(g.Entity.ClrType))))));
             }
         }
@@ -258,6 +258,19 @@ public sealed class ClrModelMapping
             .ToList();
         return new ClrModelMapping(model, entities, issues, ordered, columnsByTable);
     }
+
+    /// <summary>
+    /// Which entity stands for a table several share, the lowest first – the export has them by name, and <c>db.Autos</c> reads only
+    /// some of the vehicles (deep review 3.84.0 clr-model, MD1): the root of a hierarchy before its derived types, the entity with the key
+    /// before one that borrows it (table splitting) and one without; owned types last. By name among equals.
+    /// </summary>
+    /// <param name="sharing">The names of the table's entities.</param>
+    private static int Rank(EntityExport entity, HashSet<string> sharing) =>
+        entity.IsOwned ? 4
+        : entity.BaseType is { } root && sharing.Contains(root) ? 3
+        : entity.PrimaryKey.Count == 0 ? 2
+        : entity.ForeignKeys.Any(f => f.PrincipalEntity != entity.Name && sharing.Contains(f.PrincipalEntity) && f.Properties.SequenceEqual(entity.PrimaryKey, StringComparer.Ordinal)) ? 1
+        : 0;
 
     /// <summary>
     /// Every model foreign key whose properties all map to columns, from each table or view of the dependent entity to
