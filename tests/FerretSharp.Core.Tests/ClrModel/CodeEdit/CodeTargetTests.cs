@@ -109,6 +109,7 @@ public sealed class CodeTargetTests
     [InlineData("gitdir: worktree", true)]
     public async Task Git_is_not_started_in_a_clone_that_leads_to_a_foreign_share(string gitFile, bool started)
     {
+        Assert.SkipUnless(started || OperatingSystem.IsWindows(), "//host/share is a share only on Windows.");
         using var folder = new TestFolder();
         File.WriteAllText(folder.Combine(".git"), gitFile);
         Directory.CreateDirectory(folder.Combine("data"));

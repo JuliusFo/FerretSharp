@@ -237,7 +237,7 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
                     return new CodeChangePlan(workClone!, [], [], [Core.Resources.CodeEditText.Problem_NoEntity]);
                 }
 
-                var scan = CodeScan.Read(workClone!, EntityCodeChanges.Words(entity), cancellationToken);
+                var scan = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, entity), cancellationToken);
                 return EntityCodeChanges.Plan(mapping, table.Before.Table.Ref, table.Changes, scan);
             case CodeChangeRequest.ForDrift drifted:
                 if (ModelDrift.Of(mapping, drifted.Table) is not { } drift)
@@ -245,7 +245,7 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
                     return new CodeChangePlan(workClone!, [], [], [Core.Resources.CodeEditText.Problem_NoEntity]);
                 }
 
-                var words = CodeScan.Read(workClone!, EntityCodeChanges.Words(drift.Entity.Entity), cancellationToken);
+                var words = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, drift.Entity.Entity), cancellationToken);
                 return EntityCodeChanges.Plan(mapping, drifted.Table, drift.Changes(drifted.Choice), words);
             case CodeChangeRequest.ForNewEntity created:
                 var name = created.Name.Trim().Length > 0 ? created.Name.Trim() : EntityCode.SuggestName(mapping.Model, created.Table.Table.Name);

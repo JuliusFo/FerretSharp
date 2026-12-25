@@ -19,8 +19,16 @@ namespace FerretSharp.Core.ClrModel;
 /// </summary>
 public static partial class EntityCodeChanges
 {
-    /// <summary>The identifiers a scan must find files by: the entity's name and the names its configuration uses.</summary>
-    public static IReadOnlyList<string> Words(EntityExport entity) => [ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity"];
+    /// <summary>
+    /// The identifiers a scan must find files by: the entity's name, the names its configuration uses, and the linked context – it
+    /// tells which of several configurations is its own (<see cref="ConfigurationSites"/>), also if it names no entity.
+    /// </summary>
+    public static IReadOnlyList<string> Words(ModelExport model, EntityExport entity)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(entity);
+        return [ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", ClrModelMapping.ShortName(model.ContextType)];
+    }
 
     public static CodeChangePlan Plan(ClrModelMapping mapping, TableRef table, IReadOnlyList<ColumnChange> changes, CodeScan scan)
     {

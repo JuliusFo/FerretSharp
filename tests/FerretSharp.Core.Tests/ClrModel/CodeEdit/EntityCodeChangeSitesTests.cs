@@ -117,6 +117,25 @@ public sealed class EntityCodeChangeSitesTests
         Assert.Equal(!changed, plan.Notes.Any(n => n.Contains("BaseCtx.cs, Zeile 7", StringComparison.Ordinal)));
     }
 
+    /// <summary>GW-6: the linked context is found for that also where it names no entity itself.</summary>
+    [Fact]
+    public async Task The_linked_context_is_read_even_if_it_does_not_name_the_entity()
+    {
+        var mapping = await MappingAsync();
+        using var clone = new FerretSharp.Testing.TestFolder();
+        File.WriteAllText(clone.Combine("Kunde.cs"), Kunde);
+        File.WriteAllText(clone.Combine("Ctx.cs"), "namespace Shop;\npublic class Ctx : DbContext;\n");
+        File.WriteAllText(clone.Combine("Other.cs"), Context("modelBuilder.Entity<Kunde>(b => { b.Property(k => k.Name).HasMaxLength(100); });", name: "Other"));
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(LongerName)] };
+        var words = EntityCodeChanges.Words(mapping.Model, mapping.EntityOf(Kunden.Table.Ref)!.Entity);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), CodeScan.Read(clone.Path, words, TestContext.Current.CancellationToken));
+
+        Assert.Empty(plan.Files);
+        Assert.Contains(plan.Notes, n => n.Contains("Other.cs, Zeile 7", StringComparison.Ordinal));
+    }
+
     /// <summary>GW-5: the work clone maps the new column already, under another name (its model comes with the next build): a second property on it.</summary>
     [Theory]
     [InlineData("", "b.Property(k => k.Mail).HasColumnName(\"E_MAIL\");")]

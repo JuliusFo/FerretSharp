@@ -88,7 +88,7 @@ public sealed class CodeScanTests
         var change = EntityCodeChanges.Plan(mapping, CodeGenerationModel.Kunden.Table.Ref, [], scan);
         var created = NewEntityCode.Plan(mapping, CodeGenerationModel.Termine, [], "Neu", scan);
 
-        Assert.Equal(OperatingSystem.IsWindows() ? ["Kunde.cs", "Locked.cs"] : ["Kunde.cs"], scan.Unreadable); // sharing is only advisory under Linux
+        Assert.Equal(["Kunde.cs", "Locked.cs"], scan.Unreadable); // also under Linux: .NET's own locks count between .NET programs
         Assert.Equal(notes, change.Notes);
         Assert.Equal(notes, created.Notes.Intersect(notes));
         Assert.False(change.CanWrite || created.CanWrite);
