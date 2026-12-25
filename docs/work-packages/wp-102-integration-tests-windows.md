@@ -36,3 +36,6 @@ Eigener Reviewer-Agent, zwei Durchgänge. Entscheidung des Nutzers: „Jo, beheb
 4. **K, behoben:** „Hanging tests“ und der Upload liefen bei jedem früheren Fehlschlag mit; jetzt nur, wenn der Integrationsschritt scheiterte (`steps.integration.conclusion`).
 5. **K, behoben:** Der Heap-Dump ist mit dem Lauf öffentlich – Kommentar am Upload und Satz in `docs/release.md`: der Linux-Job bleibt ohne Secrets.
 - Zweiter Durchgang: alle fünf abgedeckt; nachgezogen: Kennzeichen in der Regel (A), Protokoll mit CI-Ausnahme und diesem Nachtrag (B). Dazu C: Der Neustart-Weg läuft nur noch lokal – scheiterte er nach einem neuen Image, wurde lokal alles übersprungen, `dotnet test` blieb grün. Entscheidung des Nutzers: „B“ (weiter mit 200 statt überspringen). Jetzt läuft alles mit 200 weiter, ein eigener Test scheitert mit dem Grund; lokal mit einem absichtlich falschen Parameter geprüft (1 von 2 Smoke-Tests rot, der andere grün).
+
+## Nachtrag (2026-12-25)
+`processes=1000` und der Neustart sind wieder draußen, auch die CI lief inzwischen in ORA-12516. Die Fixture hält stattdessen den Listener auf dem Laufenden (`fix-flaky-tests.md`).

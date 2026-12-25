@@ -51,8 +51,8 @@ public sealed class SessionActivityTests(OracleContainerFixture oracle) : IAsync
                   RETURN 1;
                 END;
                 """);
+            await oracle.GrantCatalogRoleAsync();
             await ExecuteAsync(System(),
-                $"GRANT SELECT_CATALOG_ROLE TO {OracleIdentifier.Quote(Owner)}",
                 $"CREATE USER {NoRightsUser} IDENTIFIED BY {NoRightsPassword}",
                 $"GRANT CREATE SESSION TO {NoRightsUser}");
             _created = true;

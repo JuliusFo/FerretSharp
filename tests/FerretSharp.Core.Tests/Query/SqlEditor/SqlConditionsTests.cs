@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using FerretSharp.Core.Query;
 
 namespace FerretSharp.Core.Tests.Query.SqlEditor;
@@ -44,27 +43,19 @@ public sealed class SqlConditionsTests
     [Fact]
     public void A_statement_with_tens_of_thousands_of_binds_or_columns_is_read_in_linear_time()
     {
-        var lists = Enumerable.Range(0, 65).Select(l => "t.id IN (" + string.Join(", ", Enumerable.Range(0, 1000).Select(b => $":p{l * 1000 + b}")) + ")");
-        var binds = "SELECT * FROM t WHERE " + string.Join(" OR ", lists);
-        var columns = "SELECT * FROM t WHERE " + string.Join(" AND ", Enumerable.Range(0, 20_000).Select(c => $"t.c{c} = 1"));
-
-        // The best of three: under the load of the other tests one run took 3.5 s of the 3 (deep review 3.83.0 read path, C11).
-        var limit = TimeSpan.FromSeconds(3);
-        var (info, found, took) = Run();
-        for (var i = 0; i < 2 && took >= limit; i++)
-        {
-            (info, found, took) = Run();
-        }
-
-        (SqlStatementInfo, IReadOnlyList<SqlConditionColumn>, TimeSpan) Run()
-        {
-            var watch = Stopwatch.StartNew();
-            return (SqlAnalysis.Analyze(binds), SqlConditions.Of(columns), watch.Elapsed);
-        }
-
-        Assert.Equal(65_000, info.Binds.Count);
-        Assert.Equal(65_000, info.BindUses.Count(u => u.Column == "ID"));
-        Assert.Equal(20_000, found.Count);
-        Assert.True(took < limit, $"took {took}");
+        Growth.AssertLinear(
+            8,
+            lists => (Lists: lists, Sql: "SELECT * FROM t WHERE " + string.Join(" OR ", Enumerable.Range(0, lists)
+                .Select(l => "t.id IN (" + string.Join(", ", Enumerable.Range(0, 1000).Select(b => $":p{l * 1000 + b}")) + ")"))),
+            input =>
+            {
+                var info = SqlAnalysis.Analyze(input.Sql);
+                Assert.Equal(input.Lists * 1000, info.Binds.Count);
+                Assert.Equal(input.Lists * 1000, info.BindUses.Count(u => u.Column == "ID"));
+            });
+        Growth.AssertLinear(
+            2_500,
+            n => (Columns: n, Sql: "SELECT * FROM t WHERE " + string.Join(" AND ", Enumerable.Range(0, n).Select(c => $"t.c{c} = 1"))),
+            input => Assert.Equal(input.Columns, SqlConditions.Of(input.Sql).Count));
     }
 }

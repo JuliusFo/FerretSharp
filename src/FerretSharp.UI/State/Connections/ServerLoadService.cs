@@ -210,6 +210,9 @@ public sealed class ServerLoadService(
     private readonly Dictionary<Guid, ServerLoadView> _views = [];
     private (ServerLoadView View, CancellationTokenSource Stop, Task Loop)? _running;
 
+    /// <summary>The connection whose page is shown, also when its loop gave up.</summary>
+    private Guid? _shown;
+
     public event Action? Changed;
 
     /// <summary>
@@ -253,19 +256,23 @@ public sealed class ServerLoadService(
                 return; // a loop that ended (missing rights) is replaced below
             }
 
+            _shown = profile.Id;
             await StopAsync();
-            if (view.Stopped)
+            if (!view.Stopped) // rights and a refused login do not mend by themselves; „Refresh“ tries again
             {
-                return; // rights and a refused login do not mend by themselves; „Refresh“ tries again
+                Start(view, profile);
             }
-
-            var stop = new CancellationTokenSource();
-            _running = (view, stop, Task.Run(() => RunAsync(view, profile, stop.Token), CancellationToken.None));
         }
         finally
         {
             _switching.Release();
         }
+    }
+
+    private void Start(ServerLoadView view, ConnectionProfile profile)
+    {
+        var stop = new CancellationTokenSource();
+        _running = (view, stop, Task.Run(() => RunAsync(view, profile, stop.Token), CancellationToken.None));
     }
 
     /// <summary>
@@ -281,6 +288,8 @@ public sealed class ServerLoadService(
             {
                 await StopAsync();
             }
+
+            _shown = _shown == profileId ? null : _shown;
 
             // The statement dialog does not open by itself when the page is shown again (review: it came back as a modal).
             var view = For(profileId);
@@ -302,8 +311,7 @@ public sealed class ServerLoadService(
         var view = For(profile.Id);
         if (view.Stopped)
         {
-            (view.Stopped, view.Status, view.Error) = (false, ServerLoadStatus.Idle, null);
-            await ShowAsync(profile);
+            await StartAgainAsync(view, profile);
             return;
         }
 
@@ -316,6 +324,30 @@ public sealed class ServerLoadService(
         if (view.Mode == ServerLoadMode.SinceLoad)
         {
             await LoadSinceLoadAsync(profile);
+        }
+    }
+
+    /// <summary>
+    /// A new loop for a view whose loop gave up. In one go under the gate: that loop may not have returned yet (taken for one that
+    /// runs, nothing would look any more), the page may be left meanwhile, and a second click finds the first one's loop.
+    /// </summary>
+    private async Task StartAgainAsync(ServerLoadView view, ConnectionProfile profile)
+    {
+        await _switching.WaitAsync();
+        try
+        {
+            if (!view.Stopped || _shown != profile.Id)
+            {
+                return;
+            }
+
+            await StopAsync();
+            (view.Stopped, view.Status, view.Error) = (false, ServerLoadStatus.Idle, null);
+            Start(view, profile);
+        }
+        finally
+        {
+            _switching.Release();
         }
     }
 

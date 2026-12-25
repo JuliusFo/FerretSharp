@@ -231,11 +231,14 @@ public sealed class AuditRulesTests
     [Fact]
     public void A_wrong_file_gives_a_few_errors_at_once()
     {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        var error = Assert.Throws<AuditTemplateException>(() => AuditTemplates.Parse(string.Join("\n", Enumerable.Repeat("INSERT INTO T VALUES (1);", 50_000))));
-        Assert.Equal(50, error.Errors.Count);
-        AuditTemplates.Parse(AuditTemplates.DefaultText.Replace("BEGIN", "BEGIN\n" + string.Concat(Enumerable.Repeat("  f({table});\n", 10_000)), StringComparison.Ordinal));
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), watch.Elapsed.ToString());
+        Growth.AssertLinear(
+            6_250,
+            n => string.Join("\n", Enumerable.Repeat("INSERT INTO T VALUES (1);", n)),
+            dump => Assert.Equal(50, Assert.Throws<AuditTemplateException>(() => AuditTemplates.Parse(dump)).Errors.Count));
+        Growth.AssertLinear(
+            1_250,
+            n => AuditTemplates.DefaultText.Replace("BEGIN", "BEGIN\n" + string.Concat(Enumerable.Repeat("  f({table});\n", n)), StringComparison.Ordinal),
+            template => AuditTemplates.Parse(template));
     }
 
     [Fact]

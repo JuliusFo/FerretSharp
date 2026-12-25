@@ -282,7 +282,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
     {
         var (profile, password) = oracle.RequireProfile();
         var connectionString = oracle.RequireConnectionString();
-        await GrantCatalogAsync(profile.User);
+        await oracle.GrantCatalogRoleAsync();
         await using var app = await FakeApp.StartAsync(FakeAppPath, "oracle", connectionString, "-environment=fake-oracle");
 
         // The cursor is read while the app still holds its session: once it ended, a full run's other tests pushed the cursor
@@ -365,16 +365,6 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         Assert.NotNull(done);
         await done;
         return recording.Snapshot();
-    }
-
-    private async Task GrantCatalogAsync(string user)
-    {
-        var system = new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = "system" }.ConnectionString;
-        await using var connection = new OracleConnection(system);
-        await connection.OpenAsync(Ct);
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"GRANT SELECT_CATALOG_ROLE TO {OracleIdentifier.Quote(OracleIdentifier.Normalize(user))}";
-        await command.ExecuteNonQueryAsync(Ct);
     }
 
     [LibraryImport("ntdll.dll")]

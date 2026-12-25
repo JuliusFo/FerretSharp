@@ -18,13 +18,10 @@ public class SqlRedactionTests
     [Fact]
     public void Many_literals_are_masked_in_one_pass()
     {
-        var sql = "BEGIN\n" + string.Concat(Enumerable.Repeat("INSERT INTO t VALUES ('a');\n", 100_000)) + "END;";
-        var watch = System.Diagnostics.Stopwatch.StartNew();
+        static string Block(int literals) => "BEGIN\n" + string.Concat(Enumerable.Repeat("INSERT INTO t VALUES ('a');\n", literals)) + "END;";
 
-        Assert.DoesNotContain("'a'", SqlRedaction.WithoutLiterals(sql), StringComparison.Ordinal);
-        Assert.DoesNotContain("'a'", SqlRedaction.WithoutValues(sql, numbers: false), StringComparison.Ordinal);
-
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), watch.Elapsed.ToString());
+        Growth.AssertLinear(5_000, Block, sql => Assert.DoesNotContain("'a'", SqlRedaction.WithoutLiterals(sql), StringComparison.Ordinal));
+        Growth.AssertLinear(5_000, Block, sql => Assert.DoesNotContain("'a'", SqlRedaction.WithoutValues(sql, numbers: false), StringComparison.Ordinal));
     }
 
     [Theory]

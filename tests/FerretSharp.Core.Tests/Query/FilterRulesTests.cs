@@ -124,10 +124,6 @@ public class FilterRulesTests
     {
         var column = new ColumnInfo("BEGINN", "TIMESTAMP(6) WITH TIME ZONE", null, false, null, 6, true, false, null, 1);
         Assert.True(ValueInput.TryParseFilterDate(column, "   2026-03-15 23:30 +05:00" + new string(' ', 100), out _)); // blanks around it count not
-        var long_ = "a" + new string(' ', 100_000) + "b"; // without the limit about 5 s
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-
-        Assert.False(ValueInput.TryParseFilterDate(column, long_, out _));
-        Assert.InRange(watch.ElapsedMilliseconds, 0, 1_000);
+        Growth.AssertLinear(10_000, n => "a" + new string(' ', n) + "b", text => Assert.False(ValueInput.TryParseFilterDate(column, text, out _)));
     }
 }

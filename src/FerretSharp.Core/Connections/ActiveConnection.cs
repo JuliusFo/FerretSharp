@@ -203,7 +203,14 @@ public sealed class ActiveConnection(
 
         var requested = Stopwatch.GetTimestamp();
         var startedAt = DateTimeOffset.Now;
-        await _gate.WaitAsync(CancellationToken.None);
+        var free = _gate.Wait(0, CancellationToken.None);
+        if (!free)
+        {
+            await _gate.WaitAsync(CancellationToken.None);
+        }
+
+        // Only a wait for the previous attempt: a busy machine alone showed one where there was none.
+        var waited = free ? TimeSpan.Zero : Stopwatch.GetElapsedTime(requested);
         if (_disposed)
         {
             // Started late (a busy pool), after the connection was closed: nobody would close what it opens (review 3.83.0, A7).
@@ -217,7 +224,7 @@ public sealed class ActiveConnection(
         using var measure = DbMeasure.Begin(DbAction.Connect); // WP-86: what each step did on the database
         try
         {
-            BeginSteps(startedAt, Stopwatch.GetElapsedTime(requested), measure);
+            BeginSteps(startedAt, waited, measure);
             // Connecting from here on, also while the old sessions close (side by side, some seconds over a silent VPN).
             ConnectCancelled = false;
             Set(ConnectionStatus.Connecting, profile);

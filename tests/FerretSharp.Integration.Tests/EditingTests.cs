@@ -240,7 +240,7 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
     [Fact]
     public async Task Lock_holders_name_the_workspace_that_holds_the_lock()
     {
-        await GrantCatalogRoleAsync();
+        await oracle.GrantCatalogRoleAsync();
         await ExecuteAsync("INSERT INTO ED_TYPES (ID, TXT) VALUES (350, 'x')");
         await using var a = await OpenAsync("Bug 3711");
         await using var explorer = await OpenAsync("Explorer");
@@ -264,7 +264,7 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
     [Fact]
     public async Task A_statement_waiting_for_a_row_lock_names_the_session_holding_it()
     {
-        await GrantCatalogRoleAsync();
+        await oracle.GrantCatalogRoleAsync();
         await ExecuteAsync("INSERT INTO ED_TYPES (ID, TXT) VALUES (360, 'x')");
         await using var a = await OpenAsync("Workspace A");
         await using var b = await OpenAsync("Workspace B");
@@ -971,24 +971,5 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
         Assert.Equal(TransactionMode.ReadOnly, a.Editor.Transaction.Mode);
         Assert.Empty(a.Editor.Actions);
         Assert.Null(await RowAsync(a, table, 800));
-    }
-
-    /// <summary>As SYSTEM (same password as the app user in the gvenzl image); new sessions get the role.</summary>
-    private async Task GrantCatalogRoleAsync()
-    {
-        var system = new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = "system" };
-        await using var connection = new OracleConnection(system.ConnectionString);
-        try
-        {
-            await connection.OpenAsync(Ct);
-        }
-        catch (OracleException ex)
-        {
-            Assert.Skip($"SYSTEM login not possible: {ex.Message}");
-        }
-
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"GRANT SELECT_CATALOG_ROLE TO {OracleIdentifier.Quote(Owner)}";
-        await command.ExecuteNonQueryAsync(Ct);
     }
 }

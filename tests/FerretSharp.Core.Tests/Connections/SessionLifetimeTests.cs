@@ -196,16 +196,11 @@ public sealed class SessionLifetimeTests : IDisposable
         open.All.Returns(actives);
         using var keepAlive = new ConnectionKeepAlive(open, new AppSettingsService(new SettingsStore(_folder.Combine("s.json")), AppSettings.Default), _time);
         var round = keepAlive.TickAsync();
-        var advanced = 0;
-        while (!round.IsCompleted && advanced < 20)
-        {
-            _time.Advance(ConnectionKeepAlive.PingTimeout);
-            advanced++;
-            await Task.Delay(100, Ct);
-        }
+        await Wait.UntilAsync(() => Volatile.Read(ref pinged) == 12, "all pings side by side");
 
-        Assert.Equal(12, pinged);
-        Assert.True(advanced <= 1, $"the round took {advanced} x 30 s");
+        _time.Advance(ConnectionKeepAlive.PingTimeout);
+
+        await round.WaitAsync(Wait.Limit, Ct);
     }
 
     /// <summary>Review 3.83.0, A12: "Disconnect session" during the unlock opened a session that saw the workspace unlocked.</summary>

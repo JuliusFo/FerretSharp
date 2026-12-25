@@ -39,8 +39,8 @@ public sealed class PlanTests(OracleContainerFixture oracle) : IAsyncLifetime
                 "INSERT INTO PL_T SELECT LEVEL, 'x' || LEVEL FROM DUAL CONNECT BY LEVEL <= 1200",
                 "COMMIT",
                 "BEGIN DBMS_STATS.GATHER_TABLE_STATS(USER, 'PL_T'); END;");
+            await oracle.GrantCatalogRoleAsync();
             await ExecuteAsync(System(),
-                $"GRANT SELECT_CATALOG_ROLE TO {OracleIdentifier.Quote(Owner)}",
                 $"CREATE USER {NoRightsUser} IDENTIFIED BY {NoRightsPassword}",
                 $"GRANT CREATE SESSION TO {NoRightsUser}",
                 $"CREATE USER {HeapPlanUser} IDENTIFIED BY {HeapPlanPassword} QUOTA UNLIMITED ON USERS",

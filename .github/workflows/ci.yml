@@ -66,7 +66,7 @@ jobs:
       # the hang dump writes *_hang.log with the running tests, dumps the process and ends the run before the job's timeout.
       # Heap, not Mini: an await that never returns sits on no thread, only the heap shows its state machine (dotnet-dump
       # analyze, dumpasync). xUnit's --long-running would say it earlier, but dotnet test shows the test app's output only
-      # after a failure. The container keeps processes=200 here (OracleContainerFixture).
+      # after a failure.
       - name: Integration tests (Oracle in Docker)
         id: integration
         run: >-

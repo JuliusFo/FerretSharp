@@ -20,15 +20,14 @@ public class OracleSmokeTests(OracleContainerFixture oracle)
     }
 
     /// <summary>
-    /// The fixture carries on with <c>processes=200</c> if raising it fails (WP-102): the other tests still run, this one
-    /// says why – else ORA-12516 would come back in bursts without a hint.
+    /// The fixture carries on if the listener is not kept up to date (WP-102): the other tests still run, this one says
+    /// why – else ORA-12516 would come back in bursts without a hint.
     /// </summary>
     [Fact]
-    public void Processes_are_raised_outside_ci()
+    public void The_listener_is_kept_up_to_date()
     {
         oracle.RequireConnectionString();
-        Assert.SkipWhen(OracleContainerFixture.InCi, "The CI keeps the image's processes=200.");
 
-        Assert.True(oracle.ProcessesProblem is null, $"Raising processes failed, the tests ran with 200: {oracle.ProcessesProblem}");
+        Assert.True(oracle.ListenerProblem is null, $"ORA-12516 may come: {oracle.ListenerProblem}");
     }
 }
