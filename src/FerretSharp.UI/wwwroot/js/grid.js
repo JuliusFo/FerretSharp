@@ -540,6 +540,9 @@ class FerretFlagsEditor {
     await commitEdit(this.params, this.eGui, this.value(), fill);
   }
   afterGuiAttached() {
+    // The double click that opened it marked a word of the cell, which stays behind the popup – no box takes the marking, as the
+    // focused text box of the multi-line editor does.
+    window.getSelection()?.removeAllRanges();
     this.list.addEventListener('keydown', e => {
       // Space ticks as before; other characters type (a number or the start of a label).
       const char = typedCharOf(e);
