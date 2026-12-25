@@ -634,8 +634,9 @@
     /// <summary>A LOB cell to open in the LOB editor: a loaded row or a new row.</summary>
     public sealed record LobRequest(RowData? Row, RowChange? NewRow, int Column)
     {
-        /// <summary>When the editor opened, for <see cref="ChangeTracker.KeySince"/>.</summary>
-        public long Opened { get; } = ChangeTracker.Now;
+        /// <summary>Since when the row has its key, for <see cref="ChangeTracker.KeySince"/>: when its block came, not when the editor opened –
+        /// right after a write the grid still holds it under the key of before (code review R24, 3).</summary>
+        public long Shown { get; init; } = ChangeTracker.Now;
     }
 
     /// <summary>
@@ -658,6 +659,13 @@
     [JSInvokable]
     public void OnEditMoved() => Shell.Notify(GridText.Grid_EditRowMoved, level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
 
+    /// <summary>
+    /// An editor open while the rows were read again was closed, its cell holds another value now: taken, the typed one would have replaced
+    /// what nobody had seen (code review R24, 9).
+    /// </summary>
+    [JSInvokable]
+    public void OnEditValueChanged() => Shell.Notify(GridText.Grid_EditValueChanged, level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
+
     /// <summary>Double click or Enter on a LOB cell (grid.js).</summary>
     [JSInvokable]
     public Task OnLobCell(int rowIndex, string? newId, int moves, string colId) =>
@@ -672,17 +680,17 @@
         }
         else if (Blocks.At(rowIndex) is { } row)
         {
-            await OnLobOpen.InvokeAsync(new LobRequest(row, null, column));
+            await OnLobOpen.InvokeAsync(new LobRequest(row, null, column) { Shown = Blocks.CameAt(rowIndex) });
         }
     }
 
     /// <summary>Opens the LOB editor for a cell of a loaded row (context menu).</summary>
     public Task OpenLobAsync(int rowIndex, int column) =>
-        Blocks.At(rowIndex) is { } row ? OnLobOpen.InvokeAsync(new LobRequest(row, null, column)) : Task.CompletedTask;
+        Blocks.At(rowIndex) is { } row ? OnLobOpen.InvokeAsync(new LobRequest(row, null, column) { Shown = Blocks.CameAt(rowIndex) }) : Task.CompletedTask;
 
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
     public Task<string?> SetLobAsync(LobRequest request, object? loaded, object? value) =>
-        Editing.SetContentAsync(request.NewRow is null ? request.Row : null, request.NewRow, request.Column, loaded, value, request.Opened);
+        Editing.SetContentAsync(request.NewRow is null ? request.Row : null, request.NewRow, request.Column, loaded, value, request.Shown);
 
     /// <summary>
     /// A grid row: display texts by column id; a row the tab's changes know shows their values (pending, else as stored after
@@ -1190,7 +1198,7 @@
         Tab.Watch?.Rows.Saw(page.Rows); // not new when a watch round reads them (WP-109)
         var rows = page.Rows.Select(GridRow).ToList();
         var lastRow = loaded.Page(startRow, asked, page, block.Counted, first: fresh);
-        var movedFrom = Blocks.MovedFrom(startRow, page.Rows, KeyNow);
+        var movedFrom = Blocks.MovedFrom(startRow, page.Rows, (key, came) => Tab.Changes is { } changes ? changes.KeySince(key, came) : key);
         if (movedFrom is { } moved)
         {
             Blocks.ForgetMoved(moved);
@@ -1252,8 +1260,8 @@
     /// </summary>
     [JSInvokable]
     public Task OnCellContextMenu(
-        int rowIndex, string colId, int[] selectedRows, GridMarks? marks, double x, double y, double viewportWidth, double viewportHeight) =>
-        GuardAsync(() => OnCellContextMenuCoreAsync(rowIndex, colId, selectedRows, marks, x, y, viewportWidth, viewportHeight));
+        int rowIndex, int moves, string colId, int[] selectedRows, GridMarks? marks, double x, double y, double viewportWidth, double viewportHeight) =>
+        GuardAsync(() => RowsMoved(null, moves) ? Task.CompletedTask : OnCellContextMenuCoreAsync(rowIndex, colId, selectedRows, marks, x, y, viewportWidth, viewportHeight));
 
     private async Task OnCellContextMenuCoreAsync(
         int rowIndex, string colId, int[] selectedRows, GridMarks? marks, double x, double y, double viewportWidth, double viewportHeight)

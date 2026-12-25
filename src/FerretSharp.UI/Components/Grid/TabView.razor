@@ -1334,12 +1334,14 @@ else if (_dockShown == DockPanel.Inspector)
         // write path, A16). Taken first, it is a pending change, and the tab holds as with any other; refused, the editor says why.
         if (Tab.RowsStale && IsActive && _grid is { } grid)
         {
-            _cellHolds = !await grid.FinishEditAsync();
-            if (_cellHolds || Tab.Changes is { PendingCount: > 0 })
+            var open = !await grid.FinishEditAsync();
+            if ((open || Tab.Changes is { PendingCount: > 0 }) && Tab.HoldLink(open ? LinkHoldReason.CellOpen : LinkHoldReason.PendingHere))
             {
-                Tab.HoldLink();
+                _cellHolds = open;
                 return;
             }
+
+            _cellHolds = false;
         }
 
         if (Tab.RowsStale && IsActive && _details is not null)

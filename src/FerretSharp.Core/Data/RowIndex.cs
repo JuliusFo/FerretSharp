@@ -27,7 +27,12 @@ internal sealed class RowIndex
     /// Where rows went with each write, undo and rollback, oldest first; no key: the row was not there (deleted, not inserted yet). What
     /// one of them moved has one moment – two rows that swap their keys do so at once.
     /// </summary>
-    private readonly List<(long Moment, RowChange Change, RowKey? From, RowKey? To)> _moves = [];
+    private readonly List<(long Moment, Guid Change, RowKey? From, RowKey? To)> _moves = [];
+
+    /// <summary>Moves kept: past them, what was shown before is no longer followed (<see cref="KeySince"/> says "not there").</summary>
+    internal const int MaxMoves = 10_000;
+
+    private long _forgottenUpTo = -1;
 
     private static long _now;
 
@@ -60,14 +65,22 @@ internal sealed class RowIndex
     public RowKey KeyNow(RowKey key) =>
         !_byKey.ContainsKey(key) && _movedFrom.TryGetValue(key, out var change) ? change.Key : key;
 
-    /// <summary>The key a row has now that had <paramref name="key"/> at <paramref name="moment"/>; null if it was deleted since.</summary>
+    /// <summary>
+    /// The key a row has now that had <paramref name="key"/> at <paramref name="moment"/>; null if it was deleted since, or the moment lies
+    /// before what is remembered (<see cref="MaxMoves"/>).
+    /// </summary>
     public RowKey? KeySince(RowKey key, long moment)
     {
+        if (moment < _forgottenUpTo)
+        {
+            return null;
+        }
+
         RowKey? now = key;
-        RowChange? gone = null;
+        Guid? gone = null;
         foreach (var (at, change, from, to) in _moves)
         {
-            if (at > moment && (now is null ? from is null && ReferenceEquals(change, gone) : now.Equals(from)))
+            if (at > moment && (now is null ? from is null && change == gone : now.Equals(from)))
             {
                 (now, gone, moment) = (to, to is null ? change : null, at); // once per write: its moves happen together
             }
@@ -77,7 +90,16 @@ internal sealed class RowIndex
     }
 
     /// <summary>A write, its undo or a rollback begins: what <see cref="NoteMove"/> takes until the next one happened together.</summary>
-    public void BeginMoves() => _moment = Interlocked.Increment(ref _now);
+    public void BeginMoves()
+    {
+        if (_moves.Count > MaxMoves)
+        {
+            _forgottenUpTo = _moves[^1].Moment;
+            _moves.Clear();
+        }
+
+        _moment = Interlocked.Increment(ref _now);
+    }
 
     private long _moment;
 
@@ -86,7 +108,7 @@ internal sealed class RowIndex
     {
         if (!Equals(from, to))
         {
-            _moves.Add((_moment, change, from, to));
+            _moves.Add((_moment, change.Id, from, to));
         }
     }
 

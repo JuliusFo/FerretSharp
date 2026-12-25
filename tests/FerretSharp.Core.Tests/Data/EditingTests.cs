@@ -862,4 +862,46 @@ public class EditingTests
         var change = tracker.Find(new RowKey.PrimaryKey([1m]))!;
         Assert.Equal(("Schulz", "Schulz"), (change.ValueOf(I("NAME")), change.ExpectedOf(I("NAME"))));
     }
+
+    /// <summary>
+    /// Code review R24, 1: a colleague wrote the cell after it was edited, and F5 showed the row again. Taken back and repeated, the edit
+    /// counted as made on the colleague's value and overwrote it unasked.
+    /// </summary>
+    [Theory]
+    [InlineData("delete, undo")]
+    [InlineData("revert, undo")]
+    [InlineData("discard all, undo")]
+    [InlineData("undo, redo")]
+    [InlineData("a refused proposal")]
+    public void An_edit_taken_back_and_repeated_keeps_what_it_was_made_on(string how)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier"), I("NAME"), "Müller");
+        tracker.Adopt([Row(1, "Lang")]);
+        switch (how)
+        {
+            case "delete, undo":
+                tracker.Delete(Row(1, "Lang"));
+                tracker.UndoEdit();
+                break;
+            case "revert, undo":
+                tracker.Revert(new RowKey.PrimaryKey([1m]));
+                tracker.UndoEdit();
+                break;
+            case "discard all, undo":
+                tracker.DiscardPending();
+                tracker.UndoEdit();
+                break;
+            case "undo, redo":
+                tracker.UndoEdit();
+                tracker.RedoEdit();
+                break;
+            default:
+                tracker.AllOrNone(t => { t.SetValue(Row(1, "Lang"), I("NAME"), "Lang"); return (List<string>)["no"]; });
+                break;
+        }
+
+        var operation = Assert.Single(tracker.PendingOperations());
+        Assert.Equal(("Müller", "Meier"), (operation.Values[I("NAME")], operation.Expected[I("NAME")]));
+    }
 }

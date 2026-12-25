@@ -1729,4 +1729,66 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.Equal(1, editor.Commits);
     }
+
+    /// <summary>Code review R24, 2: a redo of two rows – "overwrite" the first, "discard" the second – ended without ending the first answer.</summary>
+    [Fact]
+    public async Task Overwrite_is_over_with_a_redo_that_ends_with_discard()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => operations.FirstOrDefault(o => editor.LastFlush!.Overwrite?.Contains(o.Change.Id) != true) is { } first
+            ? new ConcurrencyConflictException(first, []) : null;
+        Assert.False(await _app.Editing.RedoGridAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id));
+        await _app.Editing.ResolveAsync(ProblemChoice.Overwrite);
+        await _app.Editing.ResolveAsync(ProblemChoice.Discard);
+        Assert.Equal((null, 1), (_app.Editing.Problem, tab.Changes.PendingCount));
+
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+        Assert.NotNull(_app.Editing.Problem); // asked again
+    }
+
+    /// <summary>Code review R24, 4: written, marked deleted, then the transaction ended without a commit – the row is nowhere, the tab without changes.</summary>
+    [Fact]
+    public async Task A_new_row_deleted_in_a_transaction_that_ended_leaves_no_change_behind()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        var added = tab.Changes!.AddRow();
+        tab.Changes.SetValue(added, 0, "7");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        tab.Changes.Delete(new RowData(added.Key, [added.ValueOf(0), null]));
+
+        _app.Editing.SessionReset(workspace);
+
+        Assert.False(tab.Changes.HasChanges);
+    }
+
+    /// <summary>C: an undo that comes back after its session was given up takes nothing back in the new one.</summary>
+    [Fact]
+    public async Task An_undo_that_ends_after_its_session_was_given_up_changes_nothing()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldUndo = () => { reached.SetResult(); return held.Task; };
+
+        var undoing = _app.Editing.UndoLastAsync(workspace);
+        await reached.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace);
+        var notice = _app.Shell.Notice;
+        held.SetResult();
+
+        Assert.False(await undoing);
+        Assert.Same(notice, _app.Shell.Notice);
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
 }

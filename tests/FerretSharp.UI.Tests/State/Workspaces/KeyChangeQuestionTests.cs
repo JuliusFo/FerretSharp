@@ -347,4 +347,24 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
         Assert.False(await _app.Editing.FlushAsync(workspace));
         Assert.NotNull(_app.Editing.KeyQuestion);
     }
+
+    /// <summary>C: still counting while its session was given up, the question is not asked in the new one.</summary>
+    [Fact]
+    public async Task Keys_counted_for_a_session_given_up_are_not_asked_about()
+    {
+        var (workspace, tab, _) = await OpenAsync();
+        var counted = false;
+        _app.CountRows = _ =>
+        {
+            counted = true;
+            _app.Editing.SessionReset(workspace);
+            return 3;
+        };
+        tab.Changes!.SetValue(Row(1, "Meier"), 0, "7");
+
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+
+        Assert.True(counted);
+        Assert.Null(_app.Editing.KeyQuestion);
+    }
 }

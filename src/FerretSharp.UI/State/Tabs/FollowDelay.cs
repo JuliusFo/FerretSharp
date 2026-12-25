@@ -46,6 +46,7 @@ public sealed class FollowDelay(TimeProvider? time = null) : IDisposable
         if (_wait is { } wait)
         {
             _wait = null;
+            IsWaiting = false;
             wait.Cancel();
             wait.Dispose();
         }

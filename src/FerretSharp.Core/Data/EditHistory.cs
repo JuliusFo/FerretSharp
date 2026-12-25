@@ -5,6 +5,12 @@ namespace FerretSharp.Core.Data;
 /// <summary>The pending state of a row at one point of the edit history; <c>NewRowIndex</c> -1: not listed as a new row.</summary>
 internal sealed record RowState(RowChange Change, IReadOnlyDictionary<int, object?> Pending, ChangeStage? Deleted, int NewRowIndex)
 {
+    /// <summary>
+    /// What the pending columns were edited on (<see cref="RowChange.ExpectedOf"/>): taken back or repeated after F5, the edit still
+    /// conflicts with what someone else wrote (code review R24, 1).
+    /// </summary>
+    public IReadOnlyDictionary<int, object?> EditedOn { get; init; } = new Dictionary<int, object?>();
+
     /// <summary>A row before an edit created its change: nothing pending, not listed.</summary>
     public static RowState Untouched(RowChange change) => new(change, new Dictionary<int, object?>(), null, -1);
 

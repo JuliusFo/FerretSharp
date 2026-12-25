@@ -123,16 +123,23 @@ internal sealed class FakeDataEditor(Func<Func<Task>?> onCommit, Func<string, Ex
         }));
     }
 
-    public Task<IReadOnlyList<WriteAction>> UndoToAsync(Guid actionId, Guid newest, CancellationToken cancellationToken) => Task.FromResult(Locked(() =>
-    {
-        if (_started is null)
-        {
-            throw new RefusedException(DataText.ActionNoLongerOpen);
-        }
+    /// <summary>An undo waits for this (a silent path).</summary>
+    public Func<Task>? HoldUndo { get; set; }
 
-        _log.SavepointFor(actionId, newest);
-        return _log.TakeBack(actionId);
-    }));
+    public async Task<IReadOnlyList<WriteAction>> UndoToAsync(Guid actionId, Guid newest, CancellationToken cancellationToken)
+    {
+        await (HoldUndo?.Invoke() ?? Task.CompletedTask);
+        return Locked(() =>
+        {
+            if (_started is null)
+            {
+                throw new RefusedException(DataText.ActionNoLongerOpen);
+            }
+
+            _log.SavepointFor(actionId, newest);
+            return _log.TakeBack(actionId);
+        });
+    }
 
     public async Task<WriteAction> RedoAsync(Guid actionId, CancellationToken cancellationToken)
     {

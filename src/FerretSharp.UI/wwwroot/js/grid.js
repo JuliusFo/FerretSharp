@@ -953,6 +953,19 @@ export function create(elementId, dotnet, columns, options) {
     dotnet.invokeMethodAsync('OnEditMoved').catch(callFailed);
   }
 
+  // The rows stay, but the cell being edited came with another value: typed over what the user saw, it would replace someone else's
+  // value unasked.
+  function dropChangedEditor(startRow, rows) {
+    const changed = api.getEditingCells().some(c => {
+      const row = c.rowPinned ? null : rows[c.rowIndex - startRow];
+      const shown = row && api.getDisplayedRowAtIndex(c.rowIndex)?.data;
+      return shown && shown[c.colId] !== row[c.colId];
+    });
+    if (!changed) return;
+    api.stopEditing(true);
+    dotnet.invokeMethodAsync('OnEditValueChanged').catch(callFailed);
+  }
+
   function followFocus(gridApi, rowIndex, pinned, how) {
     clearMarks(); // the selected rows take over
     if (pinned) {
@@ -1587,7 +1600,7 @@ export function create(elementId, dotnet, columns, options) {
         span = null;
       }
       const selected = marks ? [e.rowIndex] : api.getSelectedNodes().map(n => n.rowIndex).filter(i => i != null);
-      dotnet.invokeMethodAsync('OnCellContextMenu', e.rowIndex, colId, selected, marks,
+      dotnet.invokeMethodAsync('OnCellContextMenu', e.rowIndex, editState.moves, colId, selected, marks,
         e.event.clientX, e.event.clientY, window.innerWidth, window.innerHeight).catch(callFailed);
     },
     datasource: {
@@ -1603,6 +1616,7 @@ export function create(elementId, dotnet, columns, options) {
           failed.delete(params.startRow);
           if (page.movedFrom != null) liftMoved(page.movedFrom);
           else if (page.moves !== editState.moves) dropEditor(0); // another query: every row stands elsewhere
+          dropChangedEditor(params.startRow, page.rows);
           editState.moves = page.moves;
           params.successCallback(page.rows, page.lastRow);
           const more = rowCountAfter(page.lastRow, params.startRow + page.rows.length, api.isLastRowIndexKnown(), api.getDisplayedRowCount());

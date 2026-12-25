@@ -12,6 +12,9 @@ public sealed class RowBlocks
 
     private readonly Dictionary<int, IReadOnlyList<RowData>> _blocks = [];
 
+    /// <summary>When each block came (<see cref="ChangeTracker.Now"/>): what was written since moved its rows on, what before did not.</summary>
+    private readonly Dictionary<int, long> _came = [];
+
     /// <summary>
     /// Which rows stood in a block that went, as hashes (2 KB a block): AG Grid keeps rows of it selected by their index, and read again
     /// other rows may stand there (<see cref="MovedFrom"/>).
@@ -29,6 +32,7 @@ public sealed class RowBlocks
     {
         ArgumentNullException.ThrowIfNull(rows);
         _blocks[startRow] = rows;
+        _came[startRow] = ChangeTracker.Now;
         _gone.Remove(startRow);
         while (_blocks.Count > MaxBlocks)
         {
@@ -47,14 +51,15 @@ public sealed class RowBlocks
     /// other rows from there on. Rows added behind the held ones move nothing. A block that had to go (<see cref="MaxBlocks"/>) is compared
     /// with what stood in it then. Null if nothing moved or the block was never read. Ask before <see cref="Keep"/>.
     /// </summary>
-    /// <param name="keyNow">
-    /// The key a held row has now if its primary key was changed and written (<see cref="ChangeTracker.KeyNow"/>); in a block that went,
-    /// such a row counts as moved.
+    /// <param name="keySince">
+    /// The key a held row has now if its primary key was changed and written since the block came, null if it is gone
+    /// (<see cref="ChangeTracker.KeySince"/> – the last known move may be another row's, code review R24, 3); in a block that went, such a
+    /// row counts as moved.
     /// </param>
-    public int? MovedFrom(int startRow, IReadOnlyList<RowData> rows, Func<RowKey, RowKey> keyNow)
+    public int? MovedFrom(int startRow, IReadOnlyList<RowData> rows, Func<RowKey, long, RowKey?> keySince)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        ArgumentNullException.ThrowIfNull(keyNow);
+        ArgumentNullException.ThrowIfNull(keySince);
         if (!_blocks.TryGetValue(startRow, out var held))
         {
             if (!_gone.TryGetValue(startRow, out var gone))
@@ -66,9 +71,10 @@ public sealed class RowBlocks
             return same < gone.Length ? startRow + same : null;
         }
 
+        var came = _came[startRow];
         for (var i = 0; i < held.Count; i++)
         {
-            if (i >= rows.Count || !rows[i].IsSameRow(held[i]) && !rows[i].IsSameRow(held[i] with { Key = keyNow(held[i].Key) }))
+            if (i >= rows.Count || keySince(held[i].Key, came) is not { } key || !rows[i].IsSameRow(held[i] with { Key = key }))
             {
                 return startRow + i;
             }
@@ -109,6 +115,10 @@ public sealed class RowBlocks
 
         return false;
     }
+
+    /// <summary>When the block with this grid index came, for <see cref="ChangeTracker.KeySince"/>; now if it is not kept.</summary>
+    public long CameAt(int index) =>
+        _blocks.FirstOrDefault(b => index >= b.Key && index < b.Key + b.Value.Count) is { Value: not null } block ? _came[block.Key] : ChangeTracker.Now;
 
     /// <summary>The row with this grid index; null if its block is no longer (or not yet) kept.</summary>
     public RowData? At(int index)

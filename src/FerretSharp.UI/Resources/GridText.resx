@@ -53,6 +53,9 @@
   <data name="Grid_EditRowMoved" xml:space="preserve">
     <value>The rows were read again meanwhile and stand elsewhere now – nothing was changed, please check the row and try again.</value>
   </data>
+  <data name="Grid_EditValueChanged" xml:space="preserve">
+    <value>The value of this cell was read again meanwhile and is another one now – what you typed was not taken, please check it and type again.</value>
+  </data>
   <data name="Grid_RowsMoved" xml:space="preserve">
     <value>The rows were read again meanwhile and others stand there now – please choose them again.</value>
     <comment>A command of the cell menu or “Set value” that was opened before the rows were read again</comment>
@@ -2115,6 +2118,10 @@
   <data name="Link_HoldNotShown" xml:space="preserve">
     <value>Stays here: the result in the source tab no longer shows the columns of the relationship.</value>
     <comment>Linked tab (WP-113) following a SQL or LINQ result that was changed and run again</comment>
+  </data>
+  <data name="Link_HoldCellOpen" xml:space="preserve">
+    <value>Stays here: a cell is being edited in this tab. It follows again with the next row you choose in the source.</value>
+    <comment>Linked tab (WP-113)</comment>
   </data>
   <data name="Link_HoldPendingHere" xml:space="preserve">
     <value>Stays here: this tab has pending changes. Write or discard them, and it follows again.</value>

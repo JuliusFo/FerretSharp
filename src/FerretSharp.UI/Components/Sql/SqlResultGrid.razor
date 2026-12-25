@@ -674,7 +674,7 @@
     /// </summary>
     [JSInvokable]
     public Task OnCellContextMenu(
-        int rowIndex, string colId, int[] selectedRows, GridMarks? marks, double x, double y, double viewportWidth, double viewportHeight) =>
+        int rowIndex, int moves, string colId, int[] selectedRows, GridMarks? marks, double x, double y, double viewportWidth, double viewportHeight) =>
         GuardAsync(() => OnCellContextMenuCoreAsync(rowIndex, colId, selectedRows, marks, x, y, viewportWidth, viewportHeight));
 
     private Task OnCellContextMenuCoreAsync(

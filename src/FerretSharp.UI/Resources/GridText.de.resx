@@ -45,6 +45,9 @@
   <data name="Grid_EditRowMoved" xml:space="preserve">
     <value>Die Zeilen wurden inzwischen neu gelesen und stehen jetzt an anderer Stelle – nichts wurde geändert, bitte die Zeile prüfen und noch einmal versuchen.</value>
   </data>
+  <data name="Grid_EditValueChanged" xml:space="preserve">
+    <value>Der Wert dieser Zelle wurde inzwischen neu gelesen und ist jetzt ein anderer – deine Eingabe wurde nicht übernommen, bitte prüfen und noch einmal eingeben.</value>
+  </data>
   <data name="Grid_RowsMoved" xml:space="preserve">
     <value>Die Zeilen wurden inzwischen neu gelesen, dort stehen jetzt andere – bitte noch einmal auswählen.</value>
   </data>
@@ -1668,6 +1671,9 @@
   </data>
   <data name="Link_HoldNotShown" xml:space="preserve">
     <value>Bleibt stehen: Das Ergebnis im Quell-Tab zeigt die Spalten der Beziehung nicht mehr.</value>
+  </data>
+  <data name="Link_HoldCellOpen" xml:space="preserve">
+    <value>Bleibt stehen: In diesem Tab wird gerade eine Zelle bearbeitet. Er folgt wieder mit der nächsten Zeile, die du in der Quelle wählst.</value>
   </data>
   <data name="Link_HoldPendingHere" xml:space="preserve">
     <value>Bleibt stehen: Dieser Tab hat ausstehende Änderungen. Schreibe oder verwirf sie, dann folgt er wieder.</value>

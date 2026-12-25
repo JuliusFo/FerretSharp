@@ -145,7 +145,7 @@
             <p><strong>@ShellText.Leave_Again</strong></p>
         }
         <Fmt Text="@ShellText.Dialogs_RollbackQuestion"><Arg0><strong>@FullName(rollbackTabs.WorkspaceId)</strong></Arg0></Fmt>
-        <OpenChangesList Summary="rollbackSummary" Heading="@ShellText.Dialogs_RollbackActions" />
+        <OpenChangesList Summary="rollbackSummary" Heading="@ShellText.Dialogs_RollbackActions" PendingText="@ShellText.Dialogs_RollbackPendingTab" />
     </ConfirmDialog>
 }
 

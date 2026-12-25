@@ -7,7 +7,7 @@
     <ul class="commit-list">
         @foreach (var (table, rows) in ShowPending ? Summary.PendingTabs : [])
         {
-            <li>@TextFormat.Format(ShellText.Dialogs_CommitPendingTab, table, rows)</li>
+            <li>@TextFormat.Format(PendingText ?? ShellText.Dialogs_CommitPendingTab, table, rows)</li>
         }
         @foreach (var action in Summary.Actions.Reverse())
         {
@@ -27,4 +27,8 @@
     /// <summary>List the pending changes too (needs <see cref="WorkspaceEditing.SnapshotOf"/>); DDL rolls back only the written ones (R4a).</summary>
     [Parameter]
     public bool ShowPending { get; set; } = true;
+
+    /// <summary>A line of a tab's pending changes, with table and number; by default that they are written before the commit.</summary>
+    [Parameter]
+    public string? PendingText { get; set; }
 }

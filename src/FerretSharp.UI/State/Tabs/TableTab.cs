@@ -468,15 +468,21 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// <summary>The link's conditions of the rows the grid shows, while <see cref="RowsStale"/>.</summary>
     private IReadOnlyList<FilterCondition>? _shownFilters;
 
-    /// <summary>The tab keeps the rows it shows although its source moved: a cell is open, or its value became a pending change.</summary>
-    public void HoldLink()
+    /// <summary>
+    /// The tab keeps the rows it shows although its source moved: a cell is open, or its value became a pending change. False if there is no
+    /// link (any more) that could hold them.
+    /// </summary>
+    public bool HoldLink(LinkHoldReason why)
     {
-        if (Link is { } link && RowsStale && _shownFilters is { } shown)
+        if (Link is not { } link || !RowsStale || _shownFilters is not { } shown)
         {
-            link.StayWith(shown);
-            RowsStale = false;
-            LinkChanged?.Invoke();
+            return false;
         }
+
+        link.StayWith(shown, why);
+        RowsStale = false;
+        LinkChanged?.Invoke();
+        return true;
     }
 
     /// <summary>

@@ -429,4 +429,46 @@ public class KeyChangeTests
         var change = tracker.Find(Key(id))!;
         tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [change.Id] = Key(decimal.Parse(newId, System.Globalization.CultureInfo.InvariantCulture)) });
     }
+
+    /// <summary>Code review R24, 3: rows that handed their keys on in one write stand elsewhere, although each key is still there.</summary>
+    [Theory]
+    [InlineData("3")]
+    [InlineData("2")] // a deferred primary key: they swap
+    public void Rows_that_hand_their_keys_on_count_as_moved(string first)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var blocks = new RowBlocks();
+        blocks.Keep(0, [Row(1, "X"), Row(2, "Y")]);
+        tracker.SetValue(Row(1, "X"), 0, first);
+        tracker.SetValue(Row(2, "Y"), 0, "1");
+        var to = decimal.Parse(first, System.Globalization.CultureInfo.InvariantCulture);
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [tracker.Find(Key(1))!.Id] = Key(to), [tracker.Find(Key(2))!.Id] = Key(1) });
+
+        Assert.Equal(0, blocks.MovedFrom(0, [Row(1, "Y"), Row(to, "X")], tracker.KeySince));
+        Assert.Equal(Key(to), tracker.KeySince(Key(1), blocks.CameAt(0))); // an editor opened before the rows are read again
+
+        blocks.Keep(0, [Row(1, "Y"), Row(to, "X")]);
+        Assert.Null(blocks.MovedFrom(0, [Row(1, "Y"), Row(to, "X")], tracker.KeySince));
+    }
+
+    /// <summary>Code review R24, 6: past what is remembered a row counts as gone – never as the one that has its key now.</summary>
+    [Fact]
+    public void Moves_are_remembered_only_so_far()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var before = ChangeTracker.Now;
+        for (var i = 0; i <= RowIndex.MaxMoves; i++)
+        {
+            tracker.SetValue(tracker.AddRow(), 0, (100 + i).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        var rows = tracker.PendingOperations();
+        tracker.MarkFlushed(rows, rows.Select((o, i) => (o.Change.Id, Key(100 + i))).ToDictionary(r => r.Id, r => r.Item2));
+        tracker.Clear();
+        Assert.Equal(Key(1), tracker.KeySince(Key(1), before));
+
+        Write(tracker, 1, "5");
+        Assert.Null(tracker.KeySince(Key(1), before));
+        Assert.Equal(Key(5), tracker.KeySince(Key(5), ChangeTracker.Now));
+    }
 }

@@ -168,7 +168,7 @@ public sealed class TabViewReadTests : ComponentTest
         }
 
         finish.SetResult(taken);
-        await view.WaitForAssertionAsync(() => Assert.Equal(LinkHoldReason.PendingHere, tab.Link!.Hold?.Reason));
+        await view.WaitForAssertionAsync(() => Assert.Equal(taken ? LinkHoldReason.PendingHere : LinkHoldReason.CellOpen, tab.Link!.Hold?.Reason));
         view.Render();
 
         Assert.Equal((0, 1), (Calls("refresh"), Calls("finishEdit")));

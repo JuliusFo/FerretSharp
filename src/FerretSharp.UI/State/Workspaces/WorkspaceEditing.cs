@@ -723,6 +723,10 @@ public sealed partial class WorkspaceEditing(
         {
             await ContinueAsync(problem.Attempt);
         }
+        else
+        {
+            ClearDecisions(problem.WorkspaceId); // "overwrite" chosen for another of its rows is over as well (code review R24, 2)
+        }
     }
 
     /// <summary>
@@ -832,6 +836,11 @@ public sealed partial class WorkspaceEditing(
     {
         RestorePending(workspace);
         Forget(workspace.WorkspaceId);
+        foreach (var tracker in Trackers(workspace))
+        {
+            tracker.KeepAsUndone([]); // nothing can be redone: a new row written and marked deleted is gone for good (code review R24, 4)
+        }
+
         shell.ReloadTableTabs(workspace.WorkspaceId);
     }
 

@@ -103,7 +103,7 @@ public sealed class RowChange
     /// column keeps what it held when it was edited, also after the row was read again – someone else's value there is a conflict.
     /// </summary>
     public object? ExpectedOf(int column) =>
-        !IsWritten(column) && !_loaded.ContainsKey(column) && _editedOn.TryGetValue(column, out var edited) ? edited : HeldBy(column);
+        !IsWritten(column) && _editedOn.TryGetValue(column, out var edited) ? edited : HeldBy(column);
 
     /// <summary>The value the row shows without its pending one.</summary>
     internal object? HeldBy(int column) =>
@@ -247,7 +247,7 @@ public sealed class RowChange
     }
 
     /// <summary>Back to a pending state of the edit history (WP-30); flushed values stay as they are.</summary>
-    internal void RestorePending(IReadOnlyDictionary<int, object?> pending, ChangeStage? deleted)
+    internal void RestorePending(IReadOnlyDictionary<int, object?> pending, ChangeStage? deleted, IReadOnlyDictionary<int, object?> editedOn)
     {
         _pending.Clear();
         foreach (var (column, value) in pending)
@@ -257,7 +257,15 @@ public sealed class RowChange
 
         Deleted = deleted;
         ForgetEditedOn();
+        foreach (var (column, value) in editedOn)
+        {
+            _editedOn[column] = value;
+        }
     }
+
+    /// <summary>What the pending columns were edited on, for <see cref="RestorePending"/>; a written one goes by the write.</summary>
+    internal IReadOnlyDictionary<int, object?> EditedOn() =>
+        IsNew ? [] : _pending.Keys.Where(c => !IsWritten(c)).ToDictionary(c => c, ExpectedOf);
 
     /// <param name="written">
     /// The values an UPDATE or INSERT wrote; null for a delete (everything pending). A redo writes only its own columns – a
@@ -1229,7 +1237,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     private void Apply(RowState state)
     {
         var change = state.Change;
-        change.RestorePending(state.Pending, state.Deleted);
+        change.RestorePending(state.Pending, state.Deleted, state.EditedOn);
         if (change.IsNew && !change.IsInserted)
         {
             _rows.RemoveNew(change);
@@ -1245,7 +1253,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     }
 
     private RowState State(RowChange change) =>
-        new(change, new Dictionary<int, object?>(change.PendingValues), change.Deleted, _rows.NewRowIndex(change));
+        new(change, new Dictionary<int, object?>(change.PendingValues), change.Deleted, _rows.NewRowIndex(change)) { EditedOn = change.EditedOn() };
 
     /// <summary>One edit done: its step goes on the history (if it changed anything) and ends redo.</summary>
     private void Remember(IReadOnlyList<RowState> before) => _edits.Remember(before, State);
