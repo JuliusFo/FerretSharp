@@ -65,8 +65,7 @@
         if (_focus && _open && _search is not null)
         {
             _focus = false;
-            await Dom.InvokeVoidAsync("returnFocus", _pop);
-            await _search.FocusAsync();
+            await Dom.InvokeVoidAsync("openPopover", _pop);
         }
     }
 

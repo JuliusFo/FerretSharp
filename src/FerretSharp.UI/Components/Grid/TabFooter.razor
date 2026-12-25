@@ -79,7 +79,7 @@
     else if (Tab.WatchEnd is { } end)
     {
         <span class="@(end.Error is null ? null : "error")">
-            @(end.Error is { } error ? TextFormat.Format(GridText.Watch_EndedError, error) : TextFormat.Format(GridText.Watch_EndedTime, (int)TabWatch.MaxDuration.TotalMinutes))
+            <span class="footer-message" title="@end.Error">@(end.Error is { } error ? TextFormat.Format(GridText.Watch_EndedError, error) : TextFormat.Format(GridText.Watch_EndedTime, (int)TabWatch.MaxDuration.TotalMinutes))</span>
             <button class="status-btn" @onmousedown:preventDefault="true" @onclick="() => StartWatchAsync(end.Interval)">@GridText.Watch_GoOn</button>
             <button class="icon-btn" title="@CommonText.Close" @onclick="Tab.DismissWatchEnd">@Icons.Close</button>
         </span>
@@ -91,7 +91,7 @@
     <span class="footer-text" title="@SortText">@SortText</span>
     @if (_countError is { } countError)
     {
-        <span class="error">@countError.Display <button class="link-btn" @onclick="() => Shell.ShowError(countError, Active.Profile?.MasksValues == true)">@CommonText.Details</button></span>
+        <span class="error"><span class="footer-message" title="@countError.Display">@countError.Display</span> <button class="link-btn" @onclick="() => Shell.ShowError(countError, Active.Profile?.MasksValues == true)">@CommonText.Details</button></span>
     }
     <span class="spacer"></span>
     <span class="footer-text" title="@TextFormat.Format(GridText.Footer_RowKey, RowKeyText)">@TextFormat.Format(GridText.Footer_RowKey, RowKeyText)</span>

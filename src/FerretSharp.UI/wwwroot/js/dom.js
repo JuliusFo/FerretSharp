@@ -80,8 +80,14 @@ export function focusMenu(id) {
   menu?.focus();
 }
 
-/** A popover with a search field opened (find a column, the connection switcher): the focus goes back when it closes. */
-export { returnFocus };
+/**
+ * A popover with a search field opened (find a column, the connection switcher): the field takes the focus, which goes back when
+ * the popover closes. One call – between two, a key typed right after opening went to the grid.
+ */
+export function openPopover(box) {
+  returnFocus(box);
+  box?.querySelector('input')?.focus();
+}
 
 /** The size of the window, for placing a right-click menu Blazor opened (its mouse event does not carry it). */
 export function viewportSize() {

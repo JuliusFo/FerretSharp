@@ -923,6 +923,10 @@ code.condition { font: 12px var(--mono); white-space: pre-wrap; }
 /* One line (R25): in a narrow tab the texts wrapped into three lines of 30px. The sort order and the row key give way first. */
 .tab-footer { overflow: hidden; white-space: nowrap; }
 .tab-footer > span:not(.spacer, .footer-text, .error), .tab-footer > button { flex: none; }
+/* An error gives way too, its buttons ("Details", "Go on") do not (code review R25, M2). */
+.tab-footer > .error { flex: 0 1 auto; min-width: 0; }
+.tab-footer > .error > button { flex: none; }
+.footer-message { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab-footer > .footer-text { display: block; flex: 0 1 auto; min-width: 64px; overflow: hidden; text-overflow: ellipsis; }
 .tab-footer .error { color: var(--danger); }
 .tab-footer .warn { color: var(--warn); }

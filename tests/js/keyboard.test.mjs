@@ -2,7 +2,7 @@
 // (UI.Tests, JsTests) through `node --test`; on its own: node --test tests/js
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { install, neighbor, returnFocus, uninstall } from '../../src/FerretSharp.UI/wwwroot/js/keyboard.js';
+import { install, neighbor, returnFocus, topDialog, uninstall } from '../../src/FerretSharp.UI/wwwroot/js/keyboard.js';
 
 /** An element as far as keyboard.js looks at it. `inside` names the selectors `closest` answers. */
 class FakeElement {
@@ -17,7 +17,8 @@ class FakeElement {
   contains(other) { return other === this || this.children.includes(other); }
   closest(selector) { return this.inside[selector] ?? null; }
   getClientRects() { return this.isConnected ? [{}] : []; }
-  querySelector() { return this.focused ?? null; }
+  querySelector() { return this.focused ?? this.modal ?? null; }
+  addEventListener() {}
   focus() { page.activeElement = this; }
   dispatchEvent(event) { this.clicks.push(event.detail); }
 }
@@ -25,6 +26,7 @@ class FakeElement {
 let page;
 let listeners;
 let observers;
+let backdrops;
 
 /** Blazor drew the page: what the observers of the removed boxes see. */
 const drawn = () => observers.forEach(callback => callback());
@@ -35,8 +37,11 @@ const close = box => { box.isConnected = false; page.activeElement = page.body; 
 beforeEach(() => {
   uninstallIfNeeded();
   listeners = {};
+  backdrops = [];
   observers = [];
-  page = { body: new FakeElement(), activeElement: null, addEventListener: (type, f) => { listeners[type] = f; }, removeEventListener() {} };
+  page = { body: new FakeElement(), activeElement: null, addEventListener: (type, f, capture) => { listeners[type === 'keydown' && capture ? 'heldKey' : type] = f; }, removeEventListener() {},
+    querySelectorAll: () => backdrops, hasFocus: () => true };
+  globalThis.getComputedStyle = element => ({ zIndex: String(element.level ?? 60) });
   page.activeElement = page.body;
   Object.assign(globalThis, {
     document: page, Element: FakeElement, HTMLElement: FakeElement,
@@ -126,6 +131,63 @@ test('a field that opens its list on focus is left alone', () => {
   close(box);
 
   assert.equal(page.activeElement, page.body);
+});
+
+/** An open dialog: its backdrop with the box in it. */
+function dialog(level, ...inside) {
+  const [backdrop, box] = [new FakeElement(), new FakeElement()];
+  box.children.push(...inside);
+  Object.assign(backdrop, { level, modal: box });
+  backdrops.push(backdrop);
+  return box;
+}
+
+test('with a dialog still open below, a disabled opener gives the focus to that dialog, not behind it', () => {
+  const [cell, run, confirmation] = [new FakeElement(), new FakeElement(), new FakeElement()];
+  const below = dialog(60, run);
+  focus(cell);
+  focus(run);
+  returnFocus(confirmation);
+  run.disabled = true;
+
+  close(confirmation);
+
+  assert.equal(page.activeElement, below);
+});
+
+test('the dialog on top is the one with the highest level, not the last in the page', () => {
+  const late = dialog(61);
+  dialog(60);
+
+  assert.equal(topDialog(), late);
+});
+
+test('a focus given up by a click beside everything is not brought back', () => {
+  const [field, box] = [new FakeElement(), new FakeElement()];
+  focus(field);
+  listeners.focusout({ target: field, relatedTarget: null });
+  returnFocus(box);
+
+  close(box);
+
+  assert.equal(page.activeElement, page.body);
+});
+
+test('the key that closed the box does not repeat into the element that has the focus again', () => {
+  const [write, box] = [new FakeElement(), new FakeElement()];
+  focus(write);
+  returnFocus(box);
+  close(box);
+  const held = more => {
+    const event = { type: 'keydown', repeat: true, stopped: false, preventDefault() {}, stopImmediatePropagation() { this.stopped = true; }, ...more };
+    listeners.heldKey(event);
+    return event.stopped;
+  };
+
+  assert.equal(held(), true);
+  assert.equal(held(), true);
+  listeners.keyup({ type: 'keyup' });
+  assert.equal(held(), false);
 });
 
 const press = (target, key, more = {}) => {

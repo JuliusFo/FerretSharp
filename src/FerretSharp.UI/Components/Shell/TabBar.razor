@@ -13,7 +13,7 @@
     @if (Shell.BarTabs.Any(t => t.Pinned))
     {
         @* WP-34: the pinned tabs stay at the left while the bar scrolls. *@
-        <div class="tabs-pinned">
+        <div class="tabs-pinned" data-covers>
             @foreach (var tab in Shell.BarTabs.Where(t => t.Pinned))
             {
                 @TabItem(tab)

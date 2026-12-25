@@ -279,8 +279,7 @@
         _wasOpen = Shell.SwitcherOpen;
         if (justOpened && _search is not null)
         {
-            await Dom.InvokeVoidAsync("returnFocus", _pop);
-            await _search.FocusAsync();
+            await Dom.InvokeVoidAsync("openPopover", _pop);
         }
 
         if (_scrollToHighlight)

@@ -263,7 +263,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   <img src="images/query-builder-light.png" alt="Relationship diagram of a table two levels deep, with a dashed relationship from the C# model, and the query built in it as LINQ">
 </picture>
 
-- **Relationship diagram**: the "Relations" view of a table – parents left, children right, one or two levels, "+n"
+- **Relationship diagram**: the "Relationships" view of a table – parents left, children right, one or two levels, "+n"
   handles to go further, kinds of relationship to switch off, zoom, copy as Mermaid for a ticket.
 - **Every way between two tables**: "Path to …" lists each chain of relationships to another table, shortest first and
   without a limit, in a diagram of all of them; leave out tables every way passes, and turn a way into a query. Drag the
@@ -665,6 +665,7 @@ The defaults – every one of them can be changed under *Settings › Shortcuts*
 | <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>9</kbd> | Switch to the first to ninth workspace (pinned first); a key you gave to another action or a connection stays there |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Apply filters · run the statement at the cursor (SQL) · run the code (LINQ) |
 | <kbd>F5</kbd> | Refresh |
+| <kbd>Tab</kbd>, <kbd>←</kbd> <kbd>→</kbd>, <kbd>Enter</kbd> | Go to the tab bar, move along the tabs, show one; the same with <kbd>↑</kbd> <kbd>↓</kbd> for the connections on the start page |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find a column · search in the editor |
 | <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> | Back / forward along foreign-key jumps |
 | <kbd>Alt</kbd>+<kbd>Enter</kbd> | Form view of the focused row · compare the selected rows |

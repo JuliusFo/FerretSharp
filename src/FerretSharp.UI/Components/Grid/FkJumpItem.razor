@@ -30,11 +30,11 @@ else
     {
         <span class="ctx-table">
             @FkTargets.Label(Active, Jump.Table)
+            @Source
             @if (Columns is not null)
             {
                 <span class="ctx-via">@Columns</span>
             }
-            @Source
         </span>
         @if (Jump.Direction == JumpDirection.Outgoing || !Jump.IsAvailable)
         {

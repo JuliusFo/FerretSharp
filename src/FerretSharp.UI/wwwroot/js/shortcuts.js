@@ -1,6 +1,8 @@
 // Keyboard shortcuts (WP-25: changeable in the settings). Global combos (e.g. "ctrl+shift+o") are caught before the grid
 // and the editors and forwarded to .NET; local ones (the grid's form key) are only looked up here by grid.js.
 // The text form is KeyChord's in FerretSharp.Core – keep keyOf in step with KeyChord.NormalizeKey.
+import { topDialog } from './keyboard.js';
+
 let handler = null;
 let recording = null;
 const local = new Map();
@@ -37,8 +39,7 @@ const inDialogEditor = e => e.target instanceof Element && !!e.target.closest('.
 // editor): the search of the first editor of the dialog in front opens – .NET ignores shortcuts behind a dialog, and the
 // key did nothing until a click into the text. Monaco's own key, whatever "Find column" is bound to. False without one.
 function findInDialog() {
-  const modal = [...document.querySelectorAll('.modal')].filter(el => el.getClientRects().length > 0).pop();
-  const host = modal?.querySelector('.monaco-host[id]');
+  const host = topDialog()?.querySelector('.monaco-host[id]');
   if (!host) return false;
   import('./monaco.js').then(m => m.find(host.id)).catch(err => console.error('Find failed', err));
   return true;
