@@ -137,9 +137,12 @@ public static class EntityCode
         // The configuration.
         var lines = new List<string>();
         var isView = table.Table.Kind != TableKind.Table;
-        if (!UsesConvention(model) || PropertyCode.UpperSnake(name) != table.Table.Name)
+        // A table of another schema needs it (deep review 3.84.0 code-write, GD10) – unless a synonym leads there, found by its own name.
+        var tableName = table.Table.DisplayName;
+        var schema = table.Table.Synonym is null && table.Table.Owner != mapping.DefaultOwner ? table.Table.Owner : null;
+        if (schema is not null || !UsesConvention(model) || PropertyCode.UpperSnake(name) != tableName)
         {
-            lines.Add(isView ? $"builder.ToView({CSharpCode.String(table.Table.Name)});" : $"builder.ToTable({CSharpCode.String(table.Table.Name)});");
+            lines.Add($"builder.{(isView ? "ToView" : "ToTable")}({CSharpCode.String(tableName)}{(schema is null ? "" : $", {CSharpCode.String(schema)}")});");
         }
 
         if (table.PrimaryKey.Count > 0)

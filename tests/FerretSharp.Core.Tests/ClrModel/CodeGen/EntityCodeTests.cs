@@ -184,4 +184,34 @@ public sealed class EntityCodeTests
         Assert.DoesNotContain("HasOne", code.Configuration, StringComparison.Ordinal);
         Assert.Contains("FK_AUFTRAG_CODE verweist auf KUNDEN.LEGACY_CODE, die keine Property hat: keine Navigation.", code.Notes);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD10: a table of another schema was mapped without it – EF read the connection's schema
+    /// (ORA-00942, or another table of that name). A synonym of the own schema is found without one, under its own name.
+    /// </summary>
+    [Fact]
+    public async Task A_table_of_another_schema_is_mapped_with_it()
+    {
+        var mapping = await MappingAsync();
+        TableDetails Lager(TableKind kind, SynonymInfo? synonym = null) => new(new TableSummary("ERP", "LAGER", kind, synonym),
+            [Col("LAGER_ID", "NUMBER", precision: 9, scale: 0, nullable: false)], ["LAGER_ID"], [], false);
+
+        Assert.Contains("builder.ToTable(\"LAGER\", \"ERP\");", EntityCode.Write(mapping, Lager(TableKind.Table), [], "Lager").Configuration, StringComparison.Ordinal);
+        Assert.Contains("builder.ToView(\"LAGER\", \"ERP\");", EntityCode.Write(mapping, Lager(TableKind.View), [], "Lager").Configuration, StringComparison.Ordinal);
+        Assert.Contains("builder.ToTable(\"LAGERORT\");",
+            EntityCode.Write(mapping, Lager(TableKind.Table, new SynonymInfo(Owner, "LAGERORT")), [], "Lager").Configuration, StringComparison.Ordinal);
+    }
+
+    /// <summary>GD10: also where the project names its tables by convention – the convention knows no schema.</summary>
+    [Fact]
+    public async Task A_table_of_another_schema_is_named_under_a_convention_too()
+    {
+        var mapping = await MappingAsync(extra:
+            [.. Enumerable.Range(1, 60).Select(i => new EntityExport($"Shop.E{i}", $"Shop.E{i}", false, null, $"E{i}", null, null, null, [], [], []))]);
+        var lager = new TableDetails(new TableSummary("ERP", "LAGER", TableKind.Table), [Col("LAGER_ID", "NUMBER", precision: 9, scale: 0, nullable: false)], ["LAGER_ID"], [], false);
+        var own = lager with { Table = lager.Table with { Owner = Owner } };
+
+        Assert.DoesNotContain("ToTable", EntityCode.Write(mapping, own, [], "Lager").Configuration, StringComparison.Ordinal);
+        Assert.Contains("builder.ToTable(\"LAGER\", \"ERP\");", EntityCode.Write(mapping, lager, [], "Lager").Configuration, StringComparison.Ordinal);
+    }
 }
