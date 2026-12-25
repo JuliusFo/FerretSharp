@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Reload schema* in the command palette, as the ↻ at the top of the explorer does; give it a key under *Settings › Shortcuts*.
 
 ### Changed
-- Hints, table heads, column types and `NULL` are easier to read: every text color now has a contrast of at least 4.5:1, in the light and the dark theme. The accent of the light theme is a little darker.
+- Hints, table heads, column types and `NULL` are easier to read: text now has a contrast of at least 4.5:1 on the backgrounds of the app, in the light and the dark theme. The accent of the light theme is a little darker.
 - Tabs, the connections on the start page and the rows of *Usage*, *App statements* and *Server load* can be used with the keyboard: Tab goes to them, the arrow keys move between tabs and connections, Enter opens.
 - The cell menu names the column where two foreign keys lead to the same table.
 - *Escape* closes the question about a refused or conflicting write like *Cancel*; the changes stay pending.

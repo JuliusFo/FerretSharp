@@ -61,3 +61,4 @@ Im Backlog (`docs/backlog/grid.md`, `docs/backlog/schema.md`, `docs/backlog/bugs
 - „+“ im Explorer heißt auch unter „PL/SQL“ und „Skripte“ „Neue Tabelle“.
 - Sehr schmal (Tab unter etwa 560 px): Das Wertfeld einer Filterzeile läuft aus dem Bereich.
 - Prod-Rot auf Weiß 3,7 bis 3,9:1 (Badge).
+- Unter 4,5:1 bleiben auch blasse Texte auf markierten Flächen (Typ in der gewählten Zeile einer Liste oder des Formulars rund 4,0 bis 4,4) und die Tastenhinweise auf aktiven Knöpfen (3,7 bis 4,2).
