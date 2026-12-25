@@ -819,4 +819,24 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         _runner.StartConsoleAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>()).Returns(console);
         Assert.Equal("wieder da", (await consoles.RunAsync("x", "", Ct)).ResultType);
     }
+
+    /// <summary>MS1: a watcher that failed over a build output left as it was is replaced all the same – without telling of a new build.</summary>
+    [Fact]
+    public async Task A_failed_watcher_is_replaced_also_when_the_build_is_the_same()
+    {
+        WatchBuildsQuickly();
+        CustomersOf(() => ["KUNDE_ID"]);
+        await LoadedAsync();
+        var changed = 0;
+        _models.BuildOutputChanged += () => Interlocked.Increment(ref changed);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var dead = _models.Watcher!;
+
+        dead.OnBroken();
+        await Task.Run(() => _time.Advance(BuildQuiet), Ct);
+
+        await Wait.UntilAsync(() => _models.Watcher is { } watcher && watcher != dead, "a new watcher");
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the model is loaded");
+        Assert.Equal(0, changed);
+    }
 }

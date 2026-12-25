@@ -198,4 +198,72 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         await Wait.UntilAsync(() => models.State.Phase == ClrModelPhase.Loaded);
         Assert.Equal(1, models.Mapping!.MappedEntityCount);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS1: Windows switches a watcher off whose folder went away (a share behind a VPN that dropped).
+    /// The file loaded again right after, but the dead watcher stayed: a colleague's next export was never noticed.
+    /// </summary>
+    [Fact]
+    public async Task A_folder_that_was_gone_for_a_moment_is_watched_again()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere the watcher does not fail this way.");
+        var share = Directory.CreateDirectory(_folder.Combine("share")).FullName;
+        var file = Path.Combine(share, "Shop.Data.ferretmodel.json");
+        await ModelFile.WriteAsync(file, Model("KundeId"), Origin, Ct);
+        await _active.ConnectAsync(_profile with { ClrModelFile = file }, Ct);
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the file is loaded");
+
+        File.Delete(file);
+        Directory.Delete(share);
+        Directory.CreateDirectory(share);
+        var second = Origin with { Commit = "2222222" };
+        await ModelFile.WriteAsync(file, Model("KundeId"), second, Ct);
+        await ReloadedAsync(second);
+
+        var third = Origin with { Commit = "3333333" };
+        await ModelFile.WriteAsync(file, Model("KundeId"), third, Ct);
+        await ReloadedAsync(third);
+    }
+
+    private async Task ReloadedAsync(ModelFileOrigin origin)
+    {
+        for (var waited = 0; _models.State.Origin != origin || _models.State.Phase != ClrModelPhase.Loaded; waited += 20)
+        {
+            Assert.True(waited < 10_000, $"The file of commit {origin.Commit} was not loaded.");
+            await Task.Run(() => _time.Advance(Quiet), Ct);
+            await Task.Delay(20, Ct);
+        }
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS2: whether the folder of the model file exists was asked under the lock the UI thread takes
+    /// when it disconnects: on a share that did not answer the window stood still until its timeout.
+    /// </summary>
+    [Fact]
+    public async Task A_share_that_does_not_answer_does_not_hold_up_disconnecting()
+    {
+        await ModelFile.WriteAsync(_file, Model("KundeId"), Origin, Ct);
+        using var arrived = new ManualResetEventSlim();
+        using var hold = new ManualResetEventSlim();
+        using var passed = new ManualResetEventSlim();
+        _models.LookingAtFolder = _ =>
+        {
+            arrived.Set();
+            hold.Wait(Wait.Limit * 2, CancellationToken.None);
+            passed.Set();
+        };
+        try
+        {
+            await _active.ConnectAsync(_profile, Ct);
+            Assert.True(arrived.Wait(Wait.Limit, Ct));
+
+            await Task.Run(() => _active.DisconnectAsync(), Ct).WaitAsync(Wait.Limit, Ct);
+            await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.None, "the model is gone with the connection");
+        }
+        finally
+        {
+            hold.Set();
+            Assert.True(passed.Wait(Wait.Limit, CancellationToken.None)); // the events must not be disposed under it
+        }
+    }
 }

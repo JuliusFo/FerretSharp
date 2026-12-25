@@ -19,6 +19,13 @@ public sealed class BuildOutputWatcher : IDisposable
     private int _seen;
     private int _reported;
 
+    /// <summary>A watcher that fails sooner than this, without an event before, is on a folder that cannot be watched.</summary>
+    private static readonly TimeSpan Settled = TimeSpan.FromSeconds(10);
+
+    private readonly TimeProvider _time;
+    private readonly long _started;
+    private bool _broken;
+
     /// <param name="directory">The output folder, or the project folder if there is no output yet (<paramref name="depsOnly"/>).</param>
     /// <param name="depsOnly">Only a deps.json counts (watching the project folder: obj is written by every design-time build).</param>
     /// <param name="changed">Called on a thread-pool thread.</param>
@@ -33,6 +40,8 @@ public sealed class BuildOutputWatcher : IDisposable
         Directory = directory;
         File = file;
         _depsOnly = depsOnly;
+        _time = time ?? TimeProvider.System;
+        _started = _time.GetTimestamp();
         _timer = new QuietTimer(quiet, () =>
         {
             if (Volatile.Read(ref _disposed) == 0)
@@ -41,14 +50,29 @@ public sealed class BuildOutputWatcher : IDisposable
                 changed();
             }
         }, time);
-        // Broken: too many changes at once (the buffer overflowed) – something changed for sure.
-        _watcher = FileWatch.Create(directory, file ?? "*", file is null, OnChanged, () =>
-        {
-            _timer.Touch();
-            Interlocked.Increment(ref _seen);
-        });
+        _watcher = FileWatch.Create(directory, file ?? "*", file is null, OnChanged, OnBroken);
         _watcher.EnableRaisingEvents = true;
     }
+
+    /// <summary>
+    /// The watcher failed: too many changes at once (the buffer overflowed), its folder was deleted, the share went away.
+    /// Something changed for sure, and after anything but an overflow it reports nothing any more: whoever reads again takes a
+    /// new one (deep review 3.84.0 clr-model, MS1). Not so for a share that refuses to watch: each new one would fail like the
+    /// first, and the model be read every few seconds.
+    /// </summary>
+    internal void OnBroken()
+    {
+        if (Seen > 0 || _time.GetElapsedTime(_started) >= Settled)
+        {
+            Volatile.Write(ref _broken, true);
+        }
+
+        _timer.Touch();
+        Interlocked.Increment(ref _seen);
+    }
+
+    /// <summary>It failed after it had worked: a new one takes its place with the next load.</summary>
+    internal bool NeedsReplacing => Volatile.Read(ref _broken);
 
     /// <summary>Watches one file (WP-64: a linked model file); it need not exist yet. Its folder must.</summary>
     /// <param name="changed">Called on a thread-pool thread.</param>

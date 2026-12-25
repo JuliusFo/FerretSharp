@@ -87,6 +87,18 @@ public sealed class ClrModelManager : IDisposable
         }
     }
 
+    /// <summary>The watcher itself (tests: to make it fail).</summary>
+    internal BuildOutputWatcher? Watcher
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _watcher;
+            }
+        }
+    }
+
     /// <summary>The files of the build output the current model was read from (to ignore watcher events without a change).</summary>
     private IReadOnlyDictionary<string, FileStamp>? _loadedFiles;
 
@@ -508,37 +520,73 @@ public sealed class ClrModelManager : IDisposable
             }
         }
 
-        BuildOutputWatcher? old = null;
+        Watch(directory, files, w => w.File is null && w.Directory == directory && w.DepsOnly == depsOnly,
+            () => new BuildOutputWatcher(directory!, depsOnly, _buildQuiet, () => OnBuildOutputChanged(link!), _time), owner);
+    }
+
+    /// <summary>
+    /// Keeps the current watcher if it is the <paramref name="same"/> and works, else puts a new one in its place – without one
+    /// "Neu laden" and the console's own check still see a new build or file. Looking at the folder and starting to watch wait
+    /// for a share that does not answer: not under the lock, which the UI thread takes when it disconnects or a link changes
+    /// (deep review 3.84.0 clr-model, MS2).
+    /// </summary>
+    /// <param name="directory">Null: nothing is watched any more.</param>
+    /// <param name="files">The files of the build output read now (<see cref="_loadedFiles"/>).</param>
+    private void Watch(string? directory, IReadOnlyDictionary<string, FileStamp>? files, Func<BuildOutputWatcher, bool> same, Func<BuildOutputWatcher> create,
+        CancellationTokenSource? owner)
+    {
         lock (_lock)
         {
-            if (owner is not null && !ReferenceEquals(_loading, owner))
+            if (!Owns(owner))
             {
                 return;
             }
 
-            _loadedFiles = files;
-            if (_watcher is { File: null } current && current.Directory == directory && current.DepsOnly == depsOnly)
+            if (_watcher is { NeedsReplacing: false } current && same(current))
             {
+                _loadedFiles = files;
                 return;
             }
+        }
 
-            old = _watcher;
-            _watcher = null;
-            if (directory is not null && Directory.Exists(directory))
+        BuildOutputWatcher? watcher = null;
+        if (directory is not null)
+        {
+            LookingAtFolder?.Invoke(directory);
+            if (Directory.Exists(directory))
             {
                 try
                 {
-                    _watcher = new BuildOutputWatcher(directory, depsOnly, _buildQuiet, () => OnBuildOutputChanged(link!), _time);
+                    watcher = create();
                 }
                 catch (Exception ex) when (ex is IOException or ArgumentException or PlatformNotSupportedException)
                 {
-                    // no watcher: "Neu laden" and the console's own check still see a new build
+                    // it cannot be watched
                 }
+            }
+        }
+
+        BuildOutputWatcher? old;
+        lock (_lock)
+        {
+            if (Owns(owner))
+            {
+                (old, _watcher, _loadedFiles) = (_watcher, watcher, files);
+            }
+            else
+            {
+                old = watcher; // superseded meanwhile: the newer load has its own
             }
         }
 
         old?.Dispose();
     }
+
+    /// <summary>Whether <paramref name="owner"/> is still the current load (under <see cref="_lock"/>); null, the end of the connection, always is.</summary>
+    private bool Owns(CancellationTokenSource? owner) => owner is null || ReferenceEquals(_loading, owner);
+
+    /// <summary>Tests: called with a folder before it is looked at, on the thread of the load (to hold it like a share that does not answer).</summary>
+    internal Action<string>? LookingAtFolder { get; set; }
 
     /// <summary>
     /// Watches a linked model file (WP-64): a new export copied over it reloads the model. Its folder must exist; without
@@ -547,36 +595,9 @@ public sealed class ClrModelManager : IDisposable
     private void WatchFile(string path, CancellationTokenSource owner)
     {
         var full = Path.GetFullPath(path);
-        BuildOutputWatcher? old = null;
-        lock (_lock)
-        {
-            if (!ReferenceEquals(_loading, owner))
-            {
-                return;
-            }
-
-            _loadedFiles = null;
-            if (_watcher is { File: not null } current && string.Equals(Path.Combine(current.Directory, current.File), full, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            old = _watcher;
-            _watcher = null;
-            if (Directory.Exists(Path.GetDirectoryName(full)))
-            {
-                try
-                {
-                    _watcher = BuildOutputWatcher.ForFile(full, _buildQuiet, () => OnModelFileChanged(path), _time);
-                }
-                catch (Exception ex) when (ex is IOException or ArgumentException or PlatformNotSupportedException)
-                {
-                    // no watcher: "Neu laden" reads the file again
-                }
-            }
-        }
-
-        old?.Dispose();
+        Watch(Path.GetDirectoryName(full), null,
+            w => w.File is not null && string.Equals(Path.Combine(w.Directory, w.File), full, StringComparison.OrdinalIgnoreCase),
+            () => BuildOutputWatcher.ForFile(full, _buildQuiet, () => OnModelFileChanged(path), _time), owner);
     }
 
     /// <summary>The linked model file was replaced or changed: read it again.</summary>
@@ -609,6 +630,11 @@ public sealed class ClrModelManager : IDisposable
             {
                 if (BuildFiles.Same(loaded, BuildFiles.List(watcher.Directory)))
                 {
+                    if (watcher.NeedsReplacing)
+                    {
+                        _ = LoadAsync(useCache: true, buildChanged: false, freshColumns: false); // the same build, but nobody watches it any more
+                    }
+
                     return; // touched, not changed (e.g. an up-to-date build)
                 }
             }
