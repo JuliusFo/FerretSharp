@@ -14,4 +14,12 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!-- TraceEvent copies its native helpers for every architecture into each project that builds for any CPU, and from there
+       into the app: about 8 MB for arm64 and x86, which FerretSharp (win-x64) never loads. The amd64 ones stay. -->
+  <Target Name="RemoveForeignTraceEventHelpers" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <None Remove="@(None)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(None.Link)', '^(arm64|x86)[\\/](KernelTraceControl|msdia140)\b'))" />
+    </ItemGroup>
+  </Target>
+
 </Project>

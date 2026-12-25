@@ -48,7 +48,7 @@ Components
 4. Microsoft.Diagnostics.Tracing.TraceEvent 3.2.8 (with the helpers it
    brings: Microsoft.Diagnostics.FastSerialization.dll, Dia2Lib.dll,
    TraceReloggerLib.dll, KernelTraceControl.dll and msdia140.dll in the
-   folders amd64, arm64 and x86)
+   folder amd64)
    Copyright (c) Microsoft Corporation. All rights reserved.
    License: MIT (section C)
    https://github.com/microsoft/perfview
