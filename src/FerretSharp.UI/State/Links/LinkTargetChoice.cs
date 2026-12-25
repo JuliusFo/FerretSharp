@@ -59,8 +59,12 @@ public sealed class LinkTargetChoice
     /// </summary>
     public bool Elsewhere => Chosen is { } chosen && chosen != _request.Match.Profile && !_request.Match.Candidates.Contains(chosen);
 
-    /// <summary>The connection found by name only is the target (<see cref="LinkConnectionMatch.AddressDiffers"/>).</summary>
-    public bool AddressDiffers => _request.Match.AddressDiffers && Target is { } target && target == _request.Match.Profile;
+    /// <summary>
+    /// The target was found by name only (<see cref="LinkConnectionMatch.AddressDiffers"/>) – or, before the choice, all of several
+    /// candidates were: connections of the same name in several groups (deep review 3.84.0 outside-input, OL2).
+    /// </summary>
+    public bool AddressDiffers => _request.Match.AddressDiffers
+        && (Target is { } target ? target == _request.Match.Profile || _request.Match.Candidates.Contains(target) : _request.Match.Candidates.Count > 0);
 
     /// <summary>Shows the list of all connections; the one found or picked stays picked.</summary>
     public void ChooseOther()

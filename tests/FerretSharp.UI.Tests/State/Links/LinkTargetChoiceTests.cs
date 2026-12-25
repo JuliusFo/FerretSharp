@@ -79,6 +79,27 @@ public sealed class LinkTargetChoiceTests
         Assert.False(byName.AddressDiffers);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OL2: two connections of the link's name at other addresses were offered as if they fitted,
+    /// without a word about the address – with one of that name the dialog warned.
+    /// </summary>
+    [Fact]
+    public void Several_connections_found_by_name_only_warn_before_and_after_the_choice()
+    {
+        var a = Profile("Test", "db11", group: "Kunde A");
+        var b = Profile("Test", "db12", group: "Kunde B");
+        ConnectionProfile[] profiles = [a, b, Kasse];
+        var choice = new LinkTargetChoice(Request("Test", "db99", profiles), profiles);
+
+        Assert.True(choice.AddressDiffers);
+        choice.Choose(b);
+        Assert.True(choice.AddressDiffers);
+        choice.ChooseOther();
+        choice.Choose(Kasse); // the dialog names the link's connection for it
+        Assert.False(choice.AddressDiffers);
+        Assert.True(choice.Elsewhere);
+    }
+
     [Fact]
     public void The_search_narrows_suggestions_and_groups()
     {
