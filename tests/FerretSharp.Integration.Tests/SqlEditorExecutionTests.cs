@@ -2,6 +2,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Schema;
 using Oracle.ManagedDataAccess.Client;
 
 namespace FerretSharp.Integration.Tests;
@@ -118,6 +119,53 @@ public sealed class SqlEditorExecutionTests(OracleContainerFixture oracle) : IAs
         Assert.Equal(new LobValue("Łódź", 4), row[2]);
         Assert.Equal(new LobValue(null, 5), row[3]);
         Assert.Null(row[4]);
+    }
+
+    /// <summary>
+    /// Review 3.31.0, A35 expected a LONG to end at 32,767 characters, what the session fetches of one with the row
+    /// (<see cref="OracleSession.LongFetchSize"/>). The driver gets the rest with <c>GetValue</c>: nothing is cut, on a page and in an export.
+    /// </summary>
+    [Fact]
+    public async Task A_long_comes_whole()
+    {
+        string[] texts = [string.Concat(Enumerable.Repeat("aü€b", 10_000)), "kurz", string.Concat(Enumerable.Repeat("0123456789", 12_000)) + "Ende"];
+        await using (var setup = new OracleConnection(oracle.RequireConnectionString()))
+        {
+            await setup.OpenAsync(Ct);
+            await using var command = setup.CreateCommand();
+            command.CommandText = "CREATE TABLE SX_LONG (ID NUMBER(10) PRIMARY KEY, TEXT LONG)";
+            await command.ExecuteNonQueryAsync(Ct);
+            command.CommandText = "INSERT INTO SX_LONG VALUES (:id, :text)";
+            for (var id = 0; id < texts.Length; id++)
+            {
+                command.Parameters.Clear();
+                command.Parameters.Add("id", OracleDbType.Int32, id, System.Data.ParameterDirection.Input);
+                command.Parameters.Add("text", OracleDbType.Long, texts[id], System.Data.ParameterDirection.Input);
+                await command.ExecuteNonQueryAsync(Ct);
+            }
+
+            command.Parameters.Clear();
+            command.CommandText = "CREATE VIEW SX_LONG_VIEW AS SELECT 1 AS n FROM dual WHERE 1 IN (" + string.Concat(Enumerable.Repeat("1 +\n", 10_000)) + "1)";
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        await using var connection = await OpenAsync("SQL long");
+        var query = new QuerySpec("SELECT id, text FROM sx_long ORDER BY id", []);
+        var page = await connection.Data.ReadSqlAsync(query, 0, 10, Ct);
+        var exported = new List<object?>();
+        await connection.Data.ReadSqlAllAsync(query, ["ID", "TEXT"], (block, _, _) =>
+        {
+            exported.AddRange(block.Select(r => r.Values[1]));
+            return Task.FromResult(true);
+        }, Ct);
+        var view = await connection.Data.ReadSqlAsync(new QuerySpec("SELECT text_length, text FROM user_views WHERE view_name = 'SX_LONG_VIEW'", []), 0, 10, Ct);
+
+        Assert.Equal(ColumnCategory.Long, ColumnCategories.Of(page.Columns[1].Column));
+        Assert.Equal(texts.Select(t => t.Length), page.Rows.Select(r => (r[1] as string)?.Length ?? -1));
+        Assert.Equal(texts, page.Rows.Select(r => r[1]));
+        Assert.Equal(texts, exported);
+        Assert.Equal((decimal)view.Rows.Single()[0]!, ((string)view.Rows.Single()[1]!).Length);
+        Assert.True(((string)view.Rows.Single()[1]!).Length > OracleSession.LongFetchSize);
     }
 
     /// <summary>
