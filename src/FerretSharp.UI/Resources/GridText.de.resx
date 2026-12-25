@@ -1965,6 +1965,15 @@
   <data name="Relation_UnknownInLink" xml:space="preserve">
     <value>Der Link filtert über Beziehungen, die diese Verbindung nicht kennt – ausgeschaltet: {0}</value>
   </data>
+  <data name="Relation_WaitsForModel" xml:space="preserve">
+    <value>Warte auf das C#-Modell – der Filter nutzt vielleicht eine seiner Beziehungen …</value>
+  </data>
+  <data name="Relation_DoNotWait" xml:space="preserve">
+    <value>Nicht warten</value>
+  </data>
+  <data name="Relation_DoNotWaitTitle" xml:space="preserve">
+    <value>Öffnet die Tabelle sofort, mit diesem Filter ausgeschaltet</value>
+  </data>
   <data name="Relation_Loading" xml:space="preserve">
     <value>Lade die Tabellen des Beziehungsfilters …</value>
   </data>

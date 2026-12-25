@@ -151,6 +151,50 @@ public sealed class ClrModelManager : IDisposable
 
     public ClrModelState State { get; private set; } = ClrModelState.None;
 
+    /// <summary>
+    /// A model is linked and its load has not ended: the schema may not have the model's relationships yet. True from the moment of
+    /// connecting, before <see cref="State"/> says "Loading".
+    /// </summary>
+    public bool IsPending
+    {
+        get
+        {
+            if (CurrentLink is null && CurrentModelFile is null)
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                return _reading is not null;
+            }
+        }
+    }
+
+    /// <summary>Done once no load is under way (<see cref="IsPending"/>), also one that failed. Continues on the caller's context.</summary>
+    public async Task WhenLoadedAsync(CancellationToken cancellationToken)
+    {
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Check()
+        {
+            if (!IsPending)
+            {
+                ended.TrySetResult();
+            }
+        }
+
+        Changed += Check;
+        try
+        {
+            Check();
+            await ended.Task.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            Changed -= Check;
+        }
+    }
+
     public bool IsBuilding { get; private set; }
 
     /// <summary>
@@ -222,7 +266,7 @@ public sealed class ClrModelManager : IDisposable
             }
 
             _loading?.Cancel();
-            _loading = cts = new CancellationTokenSource();
+            _loading = cts = new CancellationTokenSource(); // not _reading: the relationships are there meanwhile, nobody waits for this
         }
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cts.Token, cancellationToken);

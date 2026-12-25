@@ -2494,6 +2494,18 @@
     <value>The link filters over relationships this connection does not know – switched off: {0}</value>
     <comment>{0} = tables</comment>
   </data>
+  <data name="Relation_WaitsForModel" xml:space="preserve">
+    <value>Waiting for the C# model – the filter may use one of its relationships …</value>
+    <comment>OL1: a link filters over a relationship the schema does not know while the C# model is still loading</comment>
+  </data>
+  <data name="Relation_DoNotWait" xml:space="preserve">
+    <value>Do not wait</value>
+    <comment>OL1: ends the wait of Relation_WaitsForModel</comment>
+  </data>
+  <data name="Relation_DoNotWaitTitle" xml:space="preserve">
+    <value>Opens the table now, with this filter switched off</value>
+    <comment>Tooltip of Relation_DoNotWait</comment>
+  </data>
   <data name="Relation_Loading" xml:space="preserve">
     <value>Loading the tables of the relationship filter …</value>
     <comment>Below the filter bar while the tab waits for their structure, with Cancel beside it</comment>

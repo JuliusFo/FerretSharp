@@ -594,6 +594,17 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public bool FitToStructure { get; set; }
 
+    /// <summary>
+    /// A filter from outside goes over a relationship the connection does not know, although it may in a moment: its C# model is still
+    /// loading. Fitted now, the filter went off for good and the grid showed every row (deep review 3.84.0 outside-input, OL1).
+    /// </summary>
+    public bool WaitsForModel(ClrModelManager models, RelationLookup relations)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+        ArgumentNullException.ThrowIfNull(relations);
+        return FitToStructure && models.IsPending && AppliedFilters.Any(f => f is { Enabled: true, Relation: { } relation } && relations.Unknown(relation, Table.Ref) is not null);
+    }
+
     /// <summary>Columns the user pinned to the left, in pin order (without the always pinned primary key).</summary>
     public IReadOnlyList<string> PinnedColumns { get; set; } = [];
 
@@ -982,6 +993,12 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         // A link whose source is not among the tabs (cannot happen: leaving ends it) is saved as the filter rows it gives.
         var source = Link is { } link ? IndexOf(workspaceTabs, link.Source) : -1;
         var (edited, applied) = Link is not null && source < 0 ? (WithLink(EditedFilters()), ShownFilters) : (EditedFilters(), AppliedFilters);
+        if (FitToStructure)
+        {
+            // Not checked against the schema yet, and a restored tab is not: a path from outside comes back switched off.
+            (edited, applied) = (Unchecked(edited), Unchecked(applied));
+        }
+
         return new TabState(Table.Ref, Mode, edited, applied, Sorts, FirstVisibleRow)
         {
             Link = Link is { } kept && source >= 0
@@ -999,6 +1016,9 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
             Detail = _detail?.ToState(),
         };
     }
+
+    private static IReadOnlyList<FilterCondition> Unchecked(IReadOnlyList<FilterCondition> filters) =>
+        [.. filters.Select(f => f.Relation is null ? f : f with { Enabled = false })];
 
     private static int IndexOf(IReadOnlyList<WorkspaceTab> tabs, WorkspaceTab tab)
     {
