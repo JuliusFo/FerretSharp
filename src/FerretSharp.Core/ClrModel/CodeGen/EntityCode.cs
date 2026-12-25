@@ -283,7 +283,7 @@ public static class EntityCode
     }
 
     /// <summary>The key property a column's declared foreign key references; null without one.</summary>
-    private static (EntityExport Entity, PropertyExport Property)? KeyOf(ClrModelMapping mapping, IEnumerable<ForeignKeyInfo> outgoing, string column)
+    public static (EntityExport Entity, PropertyExport Property)? KeyOf(ClrModelMapping mapping, IEnumerable<ForeignKeyInfo> outgoing, string column)
     {
         foreach (var fk in outgoing.Where(f => f.Source == FkSource.Declared))
         {

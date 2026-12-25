@@ -214,4 +214,22 @@ public sealed class EntityCodeTests
         Assert.DoesNotContain("ToTable", EntityCode.Write(mapping, own, [], "Lager").Configuration, StringComparison.Ordinal);
         Assert.Contains("builder.ToTable(\"LAGER\", \"ERP\");", EntityCode.Write(mapping, lager, [], "Lager").Configuration, StringComparison.Ordinal);
     }
+
+    /// <summary>GD9: a property copied on its own fits the key too, and a navigation whose property has another type is only a reason.</summary>
+    [Fact]
+    public async Task A_copied_property_takes_the_type_of_its_key_and_a_navigation_that_cannot_be_says_why()
+    {
+        var column = Col("KUNDEN_REF", "NUMBER", precision: 10, scale: 0);
+        var reference = new ForeignKeyInfo("FK_KUNDEN_REF", Kunden.Table.Ref, ["KUNDEN_REF"], Kunden.Table.Ref, ["KUNDE_ID"], FkSource.Declared);
+        var mapping = await MappingAsync(kunden: [.. Kunden.Columns, column]);
+        var mapped = await MappingAsync(kunden: [.. Kunden.Columns, column], kunde: e => e with
+        {
+            Properties = [.. e.Properties, new PropertyExport("KundenRef", "long", true, false, "KUNDEN_REF", null, null, null, false, null)],
+        });
+
+        Assert.Contains("public int? KundenRef { get; set; }", EntityCode.Property(mapping, mapping.EntityOf(Kunden.Table.Ref)!, column, [reference]), StringComparison.Ordinal);
+        Assert.Contains("HasForeignKey(x => x.KundenRef);", EntityCode.Navigation(mapping, reference, [reference])!, StringComparison.Ordinal);
+        Assert.Equal("// Kunde\n// FK_KUNDEN_REF: KundenRef (long) passt nicht zum Schlüssel Kunde.KundeId (int) – keine Navigation, EF Core braucht denselben Typ.",
+            EntityCode.Navigation(mapped, reference, [reference]));
+    }
 }

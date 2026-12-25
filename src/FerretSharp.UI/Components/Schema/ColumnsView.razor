@@ -234,7 +234,7 @@
     @if (_csharpFor is { } csharpColumn && mapping is not null && entity is not null && Details.IndexOf(csharpColumn) is var at and >= 0)
     {
         <h2>@TextFormat.Format(SchemaViewText.Designer_CSharpHeading, ClrModelMapping.ShortName(entity.Entity.ClrType))</h2>
-        <PropertySuggestions Suggestions="@(new[] { PropertyCode.Suggest(mapping.Model, Details.Columns[at]) })" />
+        <PropertySuggestions Suggestions="@(new[] { PropertyCode.Suggest(mapping.Model, Details.Columns[at], EntityCode.KeyOf(mapping, Active.Schema?.OutgoingOf(Details.Table.Ref) ?? [], csharpColumn)) })" />
     }
     @if (_entityName is not null && mapping is not null && entity is null)
     {
