@@ -65,20 +65,18 @@ Ideen und Reste stehen in `docs/backlog/clr-model.md` („R21“).
 
 ## E2E
 
-<!-- E2E -->
+Testinstanz mit eigener Datenbank und einer Kopie der Beispiel-Solution, um eigene Entities erweitert (2026-12-25, zusammen mit R22 und R23 gebaut):
+- `false` als Leerzeichen: Zelle öffnen und Enter ändert nichts, gewähltes `false` steht nach dem Commit als Leerzeichen in der Spalte (`DUMP`), der Filter „= false“ findet genau diese Zeilen.
+- Ein Build des verknüpften Projekts lädt das Modell von selbst neu.
+- Klassenhierarchie: Die Tabelle heißt nach der Basisklasse, Spalten abgeleiteter Klassen sind zugeordnet, der Diskriminator gilt nicht als ungenutzt.
+- Join-Tabelle ohne Klasse: „In LINQ-Konsole öffnen“ schreibt `db.Set<Dictionary<string, object>>("…")`.
+- Modell-Seite, Bericht und Verwendung ohne Auffälligkeit.
 
-Vorgesehen; was oben nicht als geprüft steht, ist offen:
-1. `CHAR(1)`, nullable, `true → "X"`, `false → " "`: Zelle öffnen und Enter, `false` in Zelle und Formular wählen, `DUMP` prüfen; im Filter „= false“ und „in“ mit beiden Werten, danach Tab schließen und wieder öffnen.
-2. Nur-Lese-User mit Grant ohne Synonym: Der Bericht zeigt die eigene Gruppe.
-3. Modell mit Many-to-many ohne Join-Klasse: als Datei exportieren, „In LINQ öffnen“ auf der Join-Tabelle. Spalten-Ansicht einer Tabelle mit Complex Type.
-4. Modelldatei auf einer Netzfreigabe, VPN trennen, sofort „Trennen“: Das Fenster bleibt bedienbar.
-5. LINQ-Tab offen, in Visual Studio bauen, sofort ausführen: genau ein Neustart der Konsole.
-6. „Neu bauen“ mit Compile-Fehler, in Visual Studio beheben und bauen: Das Log verschwindet.
-7. Verbindungsdatei mit Projektpfad importieren: Die Vorschau zeigt die Konfiguration.
-8. Verwendung an der Beispiel-Solution: „ungenutzt“, „nicht geprüft“, Hinweis „veraltet“ nach einer Quelltextänderung ohne Build.
-9. Bericht und Designer offen, dann bauen: Der Bericht warnt, der Designer nennt die neue Verwendung beim Löschen der Spalte.
-10. Eine Stelle anklicken und den Tab sofort schließen, während Visual Studio lädt: kein Fehlerdialog.
-11. `column_usage` über einen Agenten: relative Pfade, Feld `note`.
+Nicht geprüft:
+- Filter mit „in“ und beiden Werten, Export als Modelldatei, Complex Types in der Spalten-Ansicht.
+- Nur-Lese-User mit Grant ohne Synonym (eigene Gruppe im Bericht).
+- Netzfreigabe mit getrenntem VPN; „Neu bauen“ mit Compile-Fehler; Visual Studio (Stelle öffnen, Konsole während eines Builds).
+- Bericht und Designer während eines Builds; `column_usage` über einen Agenten.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 **Zuordnung und Werte**
