@@ -49,7 +49,7 @@
     <value>{0} ist jetzt {1}: den Typ von {2} ({3}) bitte von Hand prüfen.</value>
   </data>
   <data name="Note_OtherEntities" xml:space="preserve">
-    <value>{0} bilden diese Tabelle ebenfalls ab – geändert wird nur {1}.</value>
+    <value>Diese Tabelle bilden auch ab: {0} – geändert wird nur {1}.</value>
   </data>
   <data name="Note_AlreadyDeclared" xml:space="preserve">
     <value>{1} deklariert {0} schon – es wird nicht noch einmal angelegt. Nach deinem Build kennt das Modell es.</value>

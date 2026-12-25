@@ -146,7 +146,49 @@ Orte ab `src/`: `CG` = `FerretSharp.Core/ClrModel/CodeGen`, `CE` = `FerretSharp.
 
 ## Mutations-Stichprobe
 
-<!-- MUTATION -->
+Ein eigener Agent hat 90 Brüche in einem Build einzeln eingeschaltet (Stand nach den Korrekturen des ersten Code-Reviews). **37 fing kein Test**, davon jetzt 30 mit neuen oder erweiterten Tests. Die übrigen sieben sind gleichwertig, zweite Sperren hinter einer ersten oder schon durch einen Integrationstest gehalten. Ein Fehler im Produktcode war nicht darunter.
+
+Die Überlebenden:
+
+| Mutation | Ort | Jetzt gefangen von |
+|---|---|---|
+| Einfügen an der Stelle einer Entfernung erst danach | `CodeChangePlan` | `A_column_name_takes_the_place_of_an_attribute_that_goes` |
+| nicht zurückgesetzte Datei (Fehler beim Zurücksetzen) nicht gemeldet | `CodeChangeWriter` | `A_file_that_fails_after_others_were_written_puts_those_back` (Fall "gone") |
+| uncommittete Datei nicht erkannt, wenn der Clone-Ordner unter der Git-Wurzel liegt | `CodeTarget` | kein Test: Work-Klon ist immer die Git-Wurzel (WorkCloneChoices.RootOf); der Zweig greift nicht |
+| neue Zeile nicht mehr zuerst in die Konfigurationsklasse | `ConfigurationSites` | `A_new_column_goes_into_the_part_with_the_properties_and_the_configuration_class` |
+| Konfiguration einer View zählt als fremde | `ConfigurationSites` | `The_configuration_of_a_view_is_the_entitys` |
+| neue Property in die erste partial-Datei statt in die mit den Properties | `EntityCodeChanges` | `A_new_column_goes_into_the_part_with_the_properties_and_the_configuration_class` |
+| Typ einer Property mit Converter wird ersetzt | `EntityCodeChanges` | kein Test: allein gleichbedeutend: ProviderClrType und Values sperren auch; alle drei weg = E22, gefangen |
+| Enum-Typ wird durch int/string ersetzt | `EntityCodeChanges` | kein Test: allein gleichbedeutend, wie E5 |
+| IsRequired(false) bleibt bei NOT NULL, [Required] geht auch bei NOT NULL | `EntityCodeChanges` | `A_string_that_becomes_not_null_`… (erweitert) |
+| neue Nachkommastellen fehlen im HasColumnType | `EntityCodeChanges` | `A_store_type_keeps_its_spelling_`… (Fall) |
+| negative Skala wird nicht ersetzt | `EntityCodeChanges` | `The_precision_of_an_attribute_follows_the_column` (Fall) |
+| entfernte Schlüsselspalte ohne Hinweis | `EntityCodeChanges` | `A_dropped_key_names_the_key_its_navigation_and_another_entity_on_the_table` |
+| Navigation der entfernten FK-Property ohne Hinweis | `EntityCodeChanges` | `A_dropped_key_names_the_key_its_navigation_and_another_entity_on_the_table` |
+| zweite Entity auf derselben Tabelle nicht genannt | `EntityCodeChanges` | `A_dropped_key_names_the_key_its_navigation_and_another_entity_on_the_table` |
+| using trotz global using | `NewEntityCode` | `What_the_project_uses_globally_gets_no_using` |
+| Registrierung mit festem Namen modelBuilder | `NewEntityCode` | `The_context_gets_a_using_for_another_namespace_`… (erweitert) |
+| using-Alias zählt als using des Namespace | `CodeScan` | `The_context_gets_a_using_for_another_namespace_`… (erweitert) |
+| GlobalUsings.cs wird nicht gelesen | `CodeScan` | `What_the_project_uses_globally_gets_no_using` |
+| zweite Spalte eines Verbund-FK nimmt den Typ der ersten Schlüsselspalte | `EntityCode` | `A_foreign_key_to_a_unique_key_of_two_columns_names_it_and_takes_the_type_of_each` |
+| HasPrincipalKey fehlt bei FK auf Unique-Spalte | `EntityCode` | `A_foreign_key_to_a_unique_key_of_two_columns_names_it_and_takes_the_type_of_each` |
+| FK-Property ohne Converter des Schlüssels | `PropertyCode` | `A_foreign_key_property_takes_the_converter_of_the_key` |
+| negatives Intervall positiv | `CSharpCode` | `Dates_use_constructors_only_as_precise_as_needed` (erweitert) |
+| Wert der Property einer anderen Entity gesetzt | `CSharpRows` | `A_value_of_another_entity_on_the_table_is_a_comment` |
+| Gruppe ohne Klammern bei „(a) && (b)“ | `LinqFilter` | kein Test: keine Bedingung hat heute die Form „(a) && (b)“ |
+| Set<Dictionary> ohne Namen | `LinqFilter` | kein Test: hält ModelHostTests (Integration, Z. 151) – nur gelesen |
+| 1:1-Navigation als Any() | `LinqFilter.Relations` | `A_one_to_one_child_is_asked_as_a_reference` |
+| Navigation des falschen FK (Rechnungs- statt Lieferadresse) | `LinqFilter.Relations` | `Of_two_navigations_to_an_entity_the_one_over_the_columns_of_the_relationship_is_taken` |
+| zweite Sortierung aufsteigend statt absteigend | `QueryCode` | `An_order_the_c_sharp_code_cannot_have_is_named` (erweitert) |
+| Verbundschlüssel nur über die erste Spalte verbunden | `QueryCode` | `A_step_through_the_context_compares_every_column_of_the_relationship` |
+| abgebrochenes Schreiben bleibt auf „Schreiben“ hängen | `ProjectCodeChange` | kein Test: das Token endet nur mit der Ansicht (Dispose), niemand sieht den Zustand |
+| alter Plan wird in der Wartezeit geschrieben (Schutz im Klick) | `ProjectCodeChangeView.razor` | kein Test: zweite Sperre hinter dem gesperrten Knopf; beide weg = U10 |
+| abgelehnte Dateien gelten als geschrieben (Änderung verschwindet) | `ProjectCodeChangeView.razor` | `Only_a_change_written_whole_counts_as_written_and_its_results_stay` |
+| gewählter Ordner der Entity ignoriert | `ProjectCodeChangeView.razor` | `A_new_entity_goes_to_the_folder_chosen` |
+| Plan während des Schreibens geht verloren | `ProjectCodeChangeView.razor` | `Another_request_locks_the_old_plan_and_is_planned_after_a_write` (writing: true) |
+| Ergebnis verschwindet beim Neuladen des Modells | `ProjectCodeChangeView.razor` | `Only_a_change_written_whole_counts_as_written_and_its_results_stay` |
+| inzwischen verknüpfter Clone wird beschrieben | `ProjectCodeChangeView.razor` | `A_work_clone_a_connection_links_meanwhile_is_not_written` |
+| alter Plan in der Wartezeit schreibbar (Knopf und Klick) | `ProjectCodeChangeView.razor` | `Another_request_locks_the_old_plan_and_is_planned_after_a_write` (writing: false) |
 
 ## Anhang – Landkarte (Stand `3bd7d945`)
 

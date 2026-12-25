@@ -486,7 +486,7 @@ public sealed class EntityCodeChangeSitesTests
         [
             "KundeId (KUNDE_ID) gehört zum Schlüssel – HasKey bitte von Hand anpassen.",
             "Die Navigation Partner nutzt KundeId als Fremdschlüssel – bitte von Hand anpassen.",
-            "KundeKurz bilden diese Tabelle ebenfalls ab – geändert wird nur Kunde.",
+            "Diese Tabelle bilden auch ab: KundeKurz – geändert wird nur Kunde.",
         ], plan.Notes);
     }
 }

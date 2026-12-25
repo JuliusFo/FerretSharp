@@ -59,7 +59,7 @@
     <comment>{0}: column; {1}: new Oracle type; {2}: property; {3}: its C# type</comment>
   </data>
   <data name="Note_OtherEntities" xml:space="preserve">
-    <value>{0} also map this table – only {1} is changed.</value>
+    <value>Also mapped to this table: {0} – only {1} is changed.</value>
     <comment>{0}: list of entity names; {1}: the entity that is changed</comment>
   </data>
   <data name="Note_AlreadyDeclared" xml:space="preserve">
