@@ -32,7 +32,6 @@ Umbauten ohne sichtbare Wirkung: am ehesten, wenn ein Schritt den Bereich ohnehi
 - Struktur (R10, B6-Rest, wahlweise): `ConnectionKindInfo` heißt seit WP-103 nach der Umgebung, nicht nach der Art – Umbenennung in `EnvironmentInfo`.
 - Kleine Kopien ohne Abweichung (Review 3.83.0, B4 und B5): `AuditGroupTemplates` heißt nach einem von drei Nutzern, sein Block steht dreimal im Markup; `KindText(CompareKind)` zweimal; Adresse + „(TNS)“ fünfmal; Lade-Gerüst `GrantListView`/`SynonymListView`.
 - Rendern: Jede Zellbearbeitung rendert jeden besuchten Tab aller Verbindungen (R5b gemessen: ~0,07 ms je Tab und Bearbeitung, bei 26 Tabs ~2 ms). Falls es mit sehr vielen Tabs spürbar wird: `ShouldRender` an `TabFrame` mit einem Schlüssel je Tab (aktiv, `StructureVersion`, `Mode`, Schreibbarkeit, Änderungszähler am `ChangeTracker`) – Vorsicht bei Zurück/Vor und einem von außen geänderten Modus (`r5b-structure.md`).
-- Kontrast der Warnfarben im hellen Modus: `--warn` auf Weiß 3,5:1, PK-Plakette 3,2:1 (R5b hat nur den Dunkelmodus angehoben, hell blieb unverändert; R8 hat `--warn-text` für Text auf der Warnfläche, die Plakette nicht).
 
 ## Doku und Bilder
 

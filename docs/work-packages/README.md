@@ -12,7 +12,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
 | **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-123 |
-| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R24 beides in einem Release) | R1 … R24 |
+| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R25 beides in einem Release) | R1 … R25 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
 
@@ -269,6 +269,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-backlog-input-selection.md) | Eingaben und Auswahl, die falsch enden; Abfrage eines Agenten endet mit ihm | Core `RowBlocks`, `AgentToolbox`; UI `WorkspaceLifecycle`, `LostWork`, `StatementRunner` | – | (0058, 0066, 0073) |
 | [Fixes](fix-write-path-leftovers.md) | Zwei Reste aus R24: LOB-Text über fremder Änderung, Eingabe beim Neuaufbau eines Tabs | Core `RowChange.SetLoaded`; UI `WorkspaceLifecycle.RebuildChangedTabsAsync`, `TableTab.StructureHeld` | – | (0007) |
 | [Fix](fix-lob-conflict-without-key.md) | Geänderte LOBs in Tabellen ohne Primärschlüssel werden auf Konflikt geprüft | Core `ChangeTracker.UpdateOf` | – | (0007, 0008) |
+| [R25](r25-review-ui.md) | Oberfläche an der laufenden App geprüft: Tastatur, Kontrast, schmale Fenster, Texte | `keyboard.js`, `ModalFrame` (`dom.js openDialog`), Text-Tokens in `ferretsharp.css`, `TabBar`, `FkJumpLists.ColumnsOf`; `ContrastTests` | – | – |
 
 ## Neues Protokoll
 
