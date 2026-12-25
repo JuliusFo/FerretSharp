@@ -208,18 +208,22 @@ public static partial class PropertyCode
     /// The type in <c>HasConversion&lt;T&gt;()</c> where the project chose only that and EF the converter: an enum or Guid as text, a
     /// TimeSpan as ticks. The export names no converter then, only what is stored; without the line EF reads another type from the
     /// column (deep review 3.84.0 code-write, GD8; code review of R22, finding 3). Null where EF stores that type anyway (measured
-    /// with the Oracle provider 8.23): the export does not tell the two apart.
+    /// with the Oracle provider 8.23): the export does not tell the two apart. So never from one number to another: a <c>decimal</c>
+    /// on <c>HasColumnType("NUMBER(10)")</c> is exported as stored as <c>int</c>, and that line at a <c>NUMBER(12,2)</c> cut off
+    /// the decimals (review of the last fixes, B1). EF reads a number column into every number type without it.
     /// </summary>
     private static string? StoredAs(PropertyExport property) => property switch
     {
         { Converter: not null } or { ProviderClrType: null } => null,
         { ClrType: "string" or "char" or "Uri" or "IPAddress", ProviderClrType: "string" } => null,
-        { ClrType: "sbyte", ProviderClrType: "short" } or { ClrType: "ushort", ProviderClrType: "int" }
-            or { ClrType: "uint", ProviderClrType: "long" } or { ClrType: "ulong", ProviderClrType: "decimal" } => null,
+        { ClrType: var type, ProviderClrType: { } stored } when IsNumber(type) && IsNumber(stored) => null,
         { ProviderClrType: "string", ClrType: not "byte[]" and var type } when type.EndsWith("[]", StringComparison.Ordinal) || type.Contains('<', StringComparison.Ordinal) => null, // a list, as JSON
         { ProviderClrType: not "string", ClrType: not "bool", Values: not null } => null, // an enum as a number
         _ => property.ProviderClrType,
     };
+
+    private static bool IsNumber(string type) =>
+        type is "byte" or "sbyte" or "short" or "ushort" or "int" or "uint" or "long" or "ulong" or "decimal" or "double" or "float";
 
     /// <summary>
     /// The CLR default of a type where it is a value of its own (<c>false</c>, <c>0</c>) and what the database stores for it; null
@@ -229,7 +233,7 @@ public static partial class PropertyCode
     {
         "bool" => ("false", values is null ? "0" : values.FirstOrDefault(v => v.ClrValue == "False")?.ProviderValue),
         "TimeSpan" => ("TimeSpan.Zero", "0"),
-        "byte" or "sbyte" or "short" or "ushort" or "int" or "uint" or "long" or "ulong" or "decimal" or "double" or "float" => ("0", "0"),
+        _ when IsNumber(type) => ("0", "0"),
         _ when values is not null => ("0", values.FirstOrDefault(v => v.ClrValue == "0")?.ProviderValue), // an enum
         _ => null,
     };

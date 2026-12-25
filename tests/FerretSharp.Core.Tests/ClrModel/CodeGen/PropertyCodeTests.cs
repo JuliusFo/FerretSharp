@@ -261,6 +261,7 @@ public class PropertyCodeTests
     [InlineData("uint", "long", 10, null, "")]
     [InlineData("ulong", "decimal", 20, null, "")]
     [InlineData("Kundenart", "int", 3, null, "")]
+    [InlineData("long", "int", 18, null, "")] // from HasColumnType("NUMBER(10)") at the other column: 3000000000 became negative
     public void Another_type_ef_stores_by_its_own_converter_keeps_its_conversion(string type, string provider, int precision, string? @default, string conversion)
     {
         IReadOnlyList<ValueMapping>? values = type switch
@@ -276,6 +277,21 @@ public class PropertyCodeTests
         Assert.Equal($"public {type} Wert {{ get; set; }}", suggestion.Declaration);
         Assert.Equal($"builder.Property(x => x.Wert){conversion};", suggestion.Configuration);
         Assert.Equal(@default == "5", suggestion.Notes.Any(n => n.Contains("statt TimeSpan.Zero", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Review of the last fixes, B1: EF casts a <c>decimal</c> on <c>HasColumnType("NUMBER(10)")</c> to int by itself. Taken for the
+    /// project's choice, the line went to a column with decimals and cut them off.
+    /// </summary>
+    [Fact]
+    public void A_cast_ef_makes_for_a_column_without_decimals_does_not_go_to_one_with_them()
+    {
+        var model = Model(Prop("Betrag", "decimal", "BETRAG", provider: "int"));
+
+        var suggestion = PropertyCode.Suggest(model, Col("BETRAG", "NUMBER", precision: 12, scale: 2, nullable: false));
+
+        Assert.Equal("public decimal Betrag { get; set; }", suggestion.Declaration);
+        Assert.Equal("builder.Property(x => x.Betrag).HasPrecision(12, 2);", suggestion.Configuration);
     }
 
     /// <summary>
