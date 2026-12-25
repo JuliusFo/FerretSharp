@@ -78,4 +78,29 @@ public sealed class RowBlocksTests
         blocks.Clear();
         Assert.Null(blocks.At(0));
     }
+
+    /// <summary>What is selected by position means other rows once they moved: 1, 2, 3 were held, then read again.</summary>
+    [Theory]
+    [InlineData("1,2,3", false)]
+    [InlineData("1,2,3,4", false)] // added behind
+    [InlineData("1,3,4", true)] // 2 deleted, 4 moved up
+    [InlineData("0,1,2,3", true)]
+    [InlineData("1,2", true)] // the last one is gone
+    [InlineData("1,20,3", false)] // the key of 2 was changed to 20
+    [InlineData("1,30,3", true)]
+    public void Rows_read_again_moved_if_a_held_one_is_not_where_it_was(string now, bool moved)
+    {
+        static IReadOnlyList<RowData> Keyed(string ids) => [.. ids.Split(',').Select(id => new RowData(new RowKey.PrimaryKey([id]), [id]))];
+        static IReadOnlyList<RowData> Unkeyed(string ids) => [.. ids.Split(',').Select(id => new RowData(RowKey.None.Instance, [id]))];
+        // 3 → 30 is a move of before: a row has the key 3 again.
+        static RowKey KeyNow(RowKey key) => key is RowKey.PrimaryKey { Values: [string id] } && id is "2" or "3" ? new RowKey.PrimaryKey([id + "0"]) : key;
+        var blocks = new RowBlocks();
+        blocks.Keep(500, Keyed("1,2,3"));
+
+        Assert.Equal(moved, blocks.Moved(500, Keyed(now), KeyNow));
+        Assert.False(blocks.Moved(0, Keyed(now), KeyNow)); // not held: nothing is known
+
+        blocks.Keep(500, Unkeyed("1,2,3")); // a view: by the values
+        Assert.Equal(moved || now == "1,20,3", blocks.Moved(500, Unkeyed(now), KeyNow));
+    }
 }

@@ -39,6 +39,16 @@ export function arrivedIn(span, from, to) {
   return start < end ? [start, end] : null;
 }
 
+/**
+ * Whether the selected rows go when the rows from index `from` on stand elsewhere now (written, committed, a watched tab read
+ * again): AG Grid keeps the selection by index, it would mean other rows. Rows selected above stay the same ones, and so does
+ * Ctrl+A – all rows, wherever they stand.
+ */
+export function liftsSelection(from, selected, span) {
+  if (span && span.from === 0 && span.to === Infinity) return false;
+  return selected.some(row => row >= from) || (!!span && span.to >= from);
+}
+
 // ---------- marked cells (WP-58) ----------
 // A cell is { row, col }: the row's index and the column's id. Columns count in display order (`order`: the ids of the
 // displayed columns, pinned ones first).

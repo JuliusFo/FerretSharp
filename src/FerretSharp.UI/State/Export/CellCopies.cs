@@ -238,7 +238,7 @@ public static class CellCopies
             var block = found.ToList();
             if (before is not null)
             {
-                if (block.Count == 0 || !SameRow(block[0], before))
+                if (block.Count == 0 || !block[0].IsSameRow(before))
                 {
                     refused(GridText.Marks_Shifted);
                     return null;
@@ -249,7 +249,7 @@ public static class CellCopies
 
             if (after is not null)
             {
-                if (block.Count <= count || !SameRow(block[count], after))
+                if (block.Count <= count || !block[count].IsSameRow(after))
                 {
                     refused(GridText.Marks_Shifted);
                     return null;
@@ -271,15 +271,6 @@ public static class CellCopies
 
         return rows;
     }
-
-    /// <summary>
-    /// The same row of the database: by key; rows without one (a view, a result of the SQL editor) by their values, as
-    /// <see cref="RowKey.PrimaryKey"/> compares them (RAW by content).
-    /// </summary>
-    private static bool SameRow(RowData read, RowData loaded) =>
-        read.Key is RowKey.None || loaded.Key is RowKey.None
-            ? new RowKey.PrimaryKey(read.Values) == new RowKey.PrimaryKey(loaded.Values)
-            : read.Key == loaded.Key;
 
     /// <summary>Rows of the range whose block is not loaded.</summary>
     private static int Missing(Func<int, RowData?> rowAt, int from, int to) =>

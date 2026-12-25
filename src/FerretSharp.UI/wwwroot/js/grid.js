@@ -3,7 +3,7 @@
 
 import { comboOf, localCombo, setEditFinisher } from './shortcuts.js';
 import {
-  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, releasedAt, spanOf,
+  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, liftsSelection, markOf, markedColumns, movedEnd, rectOf, releasedAt, spanOf,
 } from './gridSelection.js';
 import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
@@ -892,6 +892,19 @@ export function create(elementId, dotnet, columns, options) {
     if (nodes.length > 0) gridApi.setNodesSelected({ nodes, newValue: true });
   }
 
+  // The rows from `from` on no longer stand where they did (GridPage.Moved): what was selected or marked there would mean
+  // other rows – a second Del took the one below the deleted.
+  function liftMoved(from) {
+    if (liftsSelection(from, selectedRows(), span)) {
+      span = null;
+      api.deselectAll();
+    }
+    if (rect && rect.bottom >= from) {
+      onDragEnd(); // still marking by mouse
+      clearCells();
+    }
+  }
+
   function followFocus(gridApi, rowIndex, pinned, how) {
     clearMarks(); // the selected rows take over
     if (pinned) {
@@ -1352,7 +1365,8 @@ export function create(elementId, dotnet, columns, options) {
       selectionTimer = null;
       if (grids.get(elementId) !== api) return; // destroyed or created anew meanwhile
       const marks = marksOf();
-      dotnet.invokeMethodAsync('OnSelectionChanged', api.getSelectedNodes().length, span?.to === Infinity,
+      // Not getSelectedNodes().length: after Ctrl+A rows deleted since stay in it, without a row index.
+      dotnet.invokeMethodAsync('OnSelectionChanged', selectedRows().length, span?.to === Infinity,
         marks && !marks.whole ? marks.toRow - marks.fromRow + 1 : 0, marks?.columns.length ?? 0, !!marks?.whole).catch(callFailed);
     }, 60);
   }
@@ -1525,10 +1539,12 @@ export function create(elementId, dotnet, columns, options) {
             return;
           }
           failed.delete(params.startRow);
+          if (page.moved) liftMoved(params.startRow);
           params.successCallback(page.rows, page.lastRow);
           const more = rowCountAfter(page.lastRow, params.startRow + page.rows.length, api.isLastRowIndexKnown(), api.getDisplayedRowCount());
           if (more !== null) api.setRowCount(more, false);
           selectArrived(api, params.startRow, params.startRow + page.rows.length);
+          if (page.moved) reportSelection(); // Ctrl+A stays, over fewer rows
           flashWatched(api, page.rows.map((_, i) => api.getDisplayedRowAtIndex(params.startRow + i)));
           if (restoreRow !== null) restoreScroll(params.startRow, params.startRow + page.rows.length, page.lastRow);
         } catch (e) {
@@ -1627,7 +1643,10 @@ export function focusRow(elementId, rowIndex, colId, pinned, keepFocus, select) 
   }
 }
 
-/** Fetches the cached blocks again without moving (after writing): the rows show what the transaction holds. */
+/**
+ * Fetches the cached blocks again without moving (after writing): the rows show what the transaction holds. Selected rows and
+ * marked cells stay unless their rows moved (liftMoved).
+ */
 export function reload(elementId) {
   const api = grids.get(elementId);
   if (!api) return;

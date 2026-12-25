@@ -122,7 +122,20 @@ public sealed record OutOfRangeTime(string Text)
 /// <summary>Value of a column that is only checked for NULL (LONG, XMLTYPE, object types …).</summary>
 public sealed record NotNullMarker(string DataType);
 
-public sealed record RowData(RowKey Key, IReadOnlyList<object?> Values);
+public sealed record RowData(RowKey Key, IReadOnlyList<object?> Values)
+{
+    /// <summary>
+    /// The same row of the database, read twice: by key; rows without one (a view, a result of the SQL editor) by their
+    /// values, as <see cref="RowKey.PrimaryKey"/> compares them (RAW by content).
+    /// </summary>
+    public bool IsSameRow(RowData other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Key is RowKey.None || other.Key is RowKey.None
+            ? new RowKey.PrimaryKey(Values) == new RowKey.PrimaryKey(other.Values)
+            : Key == other.Key;
+    }
+}
 
 /// <param name="IsLastPage">Fewer rows than requested were returned.</param>
 /// <param name="DataAsOf">Start of the read-only snapshot the page was read in (locked profiles); null otherwise.</param>

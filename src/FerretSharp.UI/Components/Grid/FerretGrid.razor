@@ -1146,6 +1146,7 @@
         Tab.Watch?.Rows.Saw(page.Rows); // not new when a watch round reads them (WP-109)
         var rows = page.Rows.Select(GridRow).ToList();
         var lastRow = loaded.Page(startRow, asked, page, block.Counted, first: fresh);
+        var moved = Blocks.Moved(startRow, page.Rows, KeyNow);
         Blocks.Keep(startRow, page.Rows);
         if (loaded.AllLoaded)
         {
@@ -1163,7 +1164,7 @@
         DisplayNamesOf.Queue(page.Rows.Select(ValuesOf)); // names come after the block, the rows are redrawn then
         _auditChanges?.Queue(page.Rows); // so do an audit table's changes against the version before (WP-63)
 
-        return new GridPage(rows, lastRow);
+        return new GridPage(rows, lastRow) { Moved = moved };
     }
 
     /// <param name="Counted">The number of rows, counted because the page was empty.</param>

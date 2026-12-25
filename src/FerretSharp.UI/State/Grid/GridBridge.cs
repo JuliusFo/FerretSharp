@@ -214,6 +214,12 @@ public sealed record GridSort(string ColId, string Sort);
 /// <param name="Superseded">Failed only because a new query took over: grid.js does not ask for the block again on its account.</param>
 public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, int LastRow, bool Failed = false, bool Superseded = false)
 {
+    /// <summary>
+    /// The block was held before, and its rows no longer stand where they did: AG Grid selects by position, so grid.js lifts
+    /// the selected rows and marked cells from here on.
+    /// </summary>
+    public bool Moved { get; init; }
+
     public static readonly GridPage Failure = new([], -1, true);
 
     /// <summary>The answer to a block a new query superseded.</summary>

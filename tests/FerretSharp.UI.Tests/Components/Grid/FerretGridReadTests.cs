@@ -348,6 +348,36 @@ public sealed class FerretGridReadTests : ComponentTest
     }
 
     /// <summary>
+    /// AG Grid selects by position: after a written delete the next row stood there selected, and a second Del took it (code review
+    /// R20). grid.js is told that the rows moved – not after every Ctrl+S, the selection would be lost each time.
+    /// </summary>
+    [Fact]
+    public async Task A_reload_says_whether_the_rows_still_stand_where_they_did()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Rows(params int[] ids) => new([.. ids.Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i]))], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            Rows(1, 2, 3), Rows(1, 2, 3), Rows(1, 20, 3), Rows(1, 20, 3), Rows(1, 3), Rows(1, 20, 3), Rows(7, 8));
+        async Task<bool> ReadAsync(Func<Task>? before = null)
+        {
+            await view.InvokeAsync(before ?? grid.ReloadAsync);
+            return (await view.InvokeAsync(() => grid.GetRows(0, 500, []))).Moved;
+        }
+
+        Assert.False(await ReadAsync(() => Task.CompletedTask)); // the first read
+        Assert.False(await ReadAsync());
+        var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        tracker.SetValue(grid.RowAt(1)!.Loaded!, 0, "20");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [grid.RowAt(1)!.Change!.Id] = new RowKey.PrimaryKey([20m]) });
+        Assert.False(await ReadAsync()); // the same row under its new key
+        tracker.Clear(); // committed
+        Assert.False(await ReadAsync());
+        Assert.True(await ReadAsync()); // 20 deleted
+        Assert.True(await ReadAsync()); // rolled back
+        Assert.False(await ReadAsync(grid.RefreshAsync)); // a new query: grid.js lifted everything already
+    }
+
+    /// <summary>
     /// A reload reads in a new snapshot whichever block comes first, the others stay in it; rows that are gone leave the held ones, and
     /// rows read beside them come in the same order from the same snapshot (C1).
     /// </summary>
