@@ -49,6 +49,30 @@ internal sealed class RowIndex
     public RowKey KeyNow(RowKey key) =>
         !_byKey.ContainsKey(key) && _movedFrom.TryGetValue(key, out var change) ? change.Key : key;
 
+    /// <summary>
+    /// The key an outdated row will be read under: as <see cref="KeyNow"/>, but back at the loaded one where the write that changed it
+    /// was rolled back – whichever of the two it is still shown with.
+    /// </summary>
+    public RowKey KeyOnReload(RowKey key)
+    {
+        if (_byKey.ContainsKey(key))
+        {
+            return key;
+        }
+
+        var moved = _movedFrom.GetValueOrDefault(key) ?? _movedFrom.Values.FirstOrDefault(c => c.IsRolledBack && c.Key.Equals(key));
+        return moved is null ? key : moved.IsRolledBack ? moved.LoadedKey : moved.Key;
+    }
+
+    /// <summary>Rows were read since a rollback: a row with such a key is one of its own now.</summary>
+    public void ForgetRolledBackKeys()
+    {
+        foreach (var key in _movedFrom.Where(m => m.Value.IsRolledBack).Select(m => m.Key).ToList())
+        {
+            _movedFrom.Remove(key);
+        }
+    }
+
     public int NewRowIndex(RowChange change) => _newRows.IndexOf(change);
 
     public void AddNew(RowChange change) => _newRows.Add(change);

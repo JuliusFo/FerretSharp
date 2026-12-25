@@ -472,7 +472,10 @@ public sealed class GridEditingTests
 
         public bool WriteRunning { get; set; }
 
-        public bool RowsOutdated { get; set; }
+        /// <summary>By default none.</summary>
+        public Func<RowKey, bool> Outdated { get; set; } = _ => false;
+
+        public bool IsOutdated(RowKey key) => Outdated(key);
 
         public Dictionary<int, RowData> Rows { get; } = [];
 

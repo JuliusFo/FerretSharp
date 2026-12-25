@@ -550,8 +550,8 @@ public class EditingTests
         tracker.Clear();
 
         Assert.True(tracker.SetValue(first, I("NAME"), "Alt", outdated: true).IsValid); // as before the commit: pending all the same
-        tracker.Delete([second], outdated: true);
-        tracker.SetCells([third], [I("NAME"), I("BETRAG")], CellFill.Value("11"), outdated: true);
+        tracker.Delete([second], outdated: _ => true);
+        tracker.SetCells([third], [I("NAME"), I("BETRAG")], CellFill.Value("11"), outdated: _ => true);
         Assert.Equal(3, tracker.PendingCount);
 
         Assert.True(tracker.Adopt([Row(7, "neu", 20m), Row(2, "neu", 20m), Row(3, "neu", 11m)]));
@@ -568,6 +568,63 @@ public class EditingTests
         tracker.SetValue(Row(4, "Alt"), I("NAME"), "neu", outdated: true);
         tracker.Adopt([Row(4, "neu")]);
         Assert.Null(tracker.Find(new RowKey.PrimaryKey([4m]))); // committed as typed: nothing left to write
+    }
+
+    /// <summary>
+    /// What was pending on the row before it became outdated keeps what it is compared with: laid over as a whole, a value somebody
+    /// else committed there was overwritten without a conflict. So does a LOB, whose editor read its own reference.
+    /// </summary>
+    [Fact]
+    public void An_earlier_change_of_an_outdated_row_still_conflicts_with_somebody_elses()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = Row(1, "Alt", 10m);
+        tracker.SetValue(row, I("NAME"), "Meins");
+        tracker.SetValue(row, I("BETRAG"), "12", outdated: true);
+        tracker.SetValue(row, I("NAME"), "Meins2", outdated: true);
+        tracker.SetContent(row, I("NOTIZ"), "geladen", "neu", outdated: true);
+
+        tracker.Adopt([Row(1, "Kollege", 11m)]);
+
+        var expected = Assert.Single(tracker.PendingOperations()).Expected;
+        Assert.Equal(("Alt", 11m, "geladen"), (expected[I("NAME")], expected[I("BETRAG")], expected[I("NOTIZ")]));
+    }
+
+    /// <summary>Written before its row was read again and taken back after that: the next read lays it over once more.</summary>
+    [Fact]
+    public void A_change_on_an_outdated_row_whose_write_is_taken_back_is_laid_over_again()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = Row(1, "Alt", 10m);
+        tracker.SetValue(row, I("NAME"), "neu", outdated: true);
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.Adopt([Row(1, "neu", 20m)]);
+        tracker.UndoFlush(batch);
+
+        tracker.Adopt([Row(1, "Alt", 20m)]);
+
+        Assert.Equal((20m, "neu"), (tracker.Find(row.Key)!.ValueOf(I("BETRAG")), tracker.Find(row.Key)!.ValueOf(I("NAME"))));
+    }
+
+    /// <summary>A changed key that was rolled back: the row is read under the old one again, whichever it is still shown with.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public void A_change_on_an_outdated_row_whose_new_key_was_rolled_back_goes_to_the_old_key(int shown)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Alt"), I("ID"), "7");
+        var change = tracker.Find(new RowKey.PrimaryKey([1m]))!;
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [change.Id] = new RowKey.PrimaryKey([7m]) });
+        tracker.Clear();
+        batch.NoteRolledBack();
+
+        tracker.SetValue(Row(shown, "Alt"), I("NAME"), "neu", outdated: true);
+        Assert.NotNull(tracker.Find(new RowKey.PrimaryKey([1m])));
+
+        tracker.Adopt([Row(1, "Alt")]);
+        tracker.SetValue(Row(7, "Andere"), I("NAME"), "x", outdated: true); // read since: another row
+        Assert.NotNull(tracker.Find(new RowKey.PrimaryKey([7m])));
     }
 
     [Fact]

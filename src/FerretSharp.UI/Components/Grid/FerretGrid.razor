@@ -498,7 +498,7 @@
             return; // the one that waits reads the same rows
         }
 
-        _reloadWaits = _rowsOutdated = true;
+        _reloadWaits = true;
         try
         {
             await Bridge.EditEndedAsync();
@@ -735,13 +735,9 @@
     /// <summary>A reload waits for the open cell editor (<see cref="ReloadAsync"/>).</summary>
     private bool _reloadWaits;
 
-    /// <summary>
-    /// From a reload on until its rows are here: the ones shown are those of before the write, commit or rollback. A change made
-    /// meanwhile is laid over the row read anew (<see cref="ChangeTracker.Adopt"/>).
-    /// </summary>
-    private bool _rowsOutdated;
-
-    bool IEditableGrid.RowsOutdated => _rowsOutdated;
+    /// <summary>From a reload on until its block was read, which may fail or be dropped by a scroll.</summary>
+    bool IEditableGrid.IsOutdated(RowKey key) =>
+        _reloadWaits || Blocks.IndexOf(key) is { } index && !Tab.Loaded.IsCurrent(Blocks.Starts.Where(s => s <= index).DefaultIfEmpty(0).Max());
 
     /// <summary>
     /// A value typed in the form (WP-21): checked and kept like a cell edit, the grid redraws the row. Returns the
@@ -1180,7 +1176,6 @@
 
         var page = block.Page;
         var laidOver = Tab.Changes?.Adopt(page.Rows) == true; // written rows show what the database holds (review 3.75.0 write path, A1)
-        _rowsOutdated = _reloadWaits;
         if (laidOver)
         {
             ChangesMade(); // one of them may have turned out to be no change

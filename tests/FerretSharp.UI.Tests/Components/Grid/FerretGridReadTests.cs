@@ -431,7 +431,8 @@ public sealed class FerretGridReadTests : ComponentTest
         Core.Schema.ColumnInfo Text(string column, int position) => new(column, "VARCHAR2", 50, true, null, null, true, false, null, position);
         App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], Text("NAME", 2), Text("ORT", 3), Text("LAND", 4)] };
         var (grid, tab, data, view) = await OpenAsync();
-        RowPage Row(params object?[] values) => new([new RowData(new RowKey.PrimaryKey([1m]), values)], true, TimeSpan.Zero);
+        RowPage Row(params object?[] values) => new(
+            [new RowData(new RowKey.PrimaryKey([1m]), values), new RowData(new RowKey.PrimaryKey([2m]), [2m, .. values.Skip(1)])], true, TimeSpan.Zero);
         data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
             _ => Row(1m, "alt", "Bonn", "DE"), _ => throw new Core.Connections.DatabaseException("slow", "ORA-01013"), _ => Row(1m, "neu", "Köln", "DE"));
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
@@ -444,12 +445,33 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.Single(js.Invocations["reload"]);
         Assert.True((await view.InvokeAsync(() => grid.GetRows(0, 500, []))).Failed);
         Assert.Equal(1, tab.Changes!.PendingCount); // counts before leaving, whatever the read does
-        await view.InvokeAsync(() => grid.OnFillValue("c3", "AT", null, [0])); // still the rows of before
+        await view.InvokeAsync(() => grid.OnFillValue("c3", "AT", null, [0, 1])); // still the rows of before
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
 
         var change = tab.Changes.Find(new RowKey.PrimaryKey([1m]))!;
         Assert.Equal(("neu", place, "AT"), (change.ValueOf(1), change.ValueOf(2), change.ValueOf(3)));
         Assert.Equal(pending + 1, change.PendingColumns.Count);
+        Assert.Equal("neu", tab.Changes.Find(new RowKey.PrimaryKey([2m]))!.ValueOf(1)); // changed only after the read had failed
+    }
+
+    /// <summary>The blocks are read one after the other: the rows of one still to come are those of before the commit.</summary>
+    [Fact]
+    public async Task A_row_is_outdated_until_its_own_block_was_read_again()
+    {
+        var (grid, _, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Page(0, 500, false), Page(500, 20, true), Page(0, 500, false), Page(500, 20, true));
+        var (first, second) = ((RowKey)new RowKey.PrimaryKey([0m]), (RowKey)new RowKey.PrimaryKey([510m]));
+        (bool, bool) Outdated() => (((IEditableGrid)grid).IsOutdated(first), ((IEditableGrid)grid).IsOutdated(second));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(() => grid.GetRows(500, 1000, []));
+        Assert.Equal((false, false), Outdated());
+
+        await view.InvokeAsync(grid.ReloadAsync);
+        Assert.Equal((true, true), Outdated());
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        Assert.Equal((false, true), Outdated());
+        await view.InvokeAsync(() => grid.GetRows(500, 1000, []));
+        Assert.Equal((false, false), Outdated());
     }
 
     /// <summary>The tab may have another grid by then: the one that went must not touch what it shows.</summary>
