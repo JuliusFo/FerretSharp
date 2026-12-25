@@ -482,6 +482,47 @@ public sealed class SessionLifetimeTests : IDisposable
         Assert.Equal(2, await behind.WaitAsync(Wait.Limit, Ct));
     }
 
+    /// <summary>
+    /// The gate lets the next read in before the lost session is closed: that one meets the dead connection and ends with its error,
+    /// not with the gate's cancel (review of the last fixes, 5). Lost again on the next session, it says so.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_read_that_meets_a_session_another_one_found_lost_runs_on_the_next(bool lostAgain)
+    {
+        var reads = new ReadSession(_connections, _connector, _time);
+        reads.Attach(_profile);
+        var gone = new DatabaseException("gone", "ORA-03113");
+        var (waits, lost) = (new TaskCompletionSource(), new TaskCompletionSource());
+        var runs = 0;
+        var behind = reads.ReadAsync(async (_, _) =>
+        {
+            if (Interlocked.Increment(ref runs) == 2)
+            {
+                return lostAgain ? throw gone : 2;
+            }
+
+            waits.TrySetResult();
+            await lost.Task;
+            throw gone;
+        }, Ct);
+        await waits.Task.WaitAsync(Wait.Limit, Ct);
+        await Assert.ThrowsAsync<DatabaseException>(() => reads.ReadAsync<int>((_, _) => throw gone, Ct));
+        lost.SetResult();
+
+        if (lostAgain)
+        {
+            await Assert.ThrowsAsync<DatabaseException>(() => behind.WaitAsync(Wait.Limit, Ct));
+        }
+        else
+        {
+            Assert.Equal(2, await behind.WaitAsync(Wait.Limit, Ct));
+        }
+
+        Assert.Equal(2, runs);
+    }
+
     /// <summary>Review 3.83.0, C5: not on a read session the test built itself.</summary>
     [Fact]
     public async Task The_agents_session_of_a_connection_is_read_only_on_a_writable_profile()

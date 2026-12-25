@@ -140,14 +140,17 @@ public sealed class ReadSession(
     /// The session is gone. A read that only waited behind the one that found out runs once on the next session: it ended as
     /// "cancelled", without a word, and its block stayed empty (review of fix-backlog-core).
     /// </summary>
-    private void DropLost(Lease lease)
+    /// <returns>Whether this call is the first to find out.</returns>
+    private bool DropLost(Lease lease)
     {
+        bool found;
         lock (_lock)
         {
-            lease.GivenUp = true;
+            (found, lease.GivenUp) = (!lease.GivenUp, true);
         }
 
         Drop(lease);
+        return found;
     }
 
     /// <summary>The connection is open: reads may open a session of <paramref name="profile"/>.</summary>
@@ -380,20 +383,21 @@ public sealed class ReadSession(
     {
         try
         {
-            return await ReadOnceAsync(read, cancellationToken);
+            return await ReadOnceAsync(read, first: true, cancellationToken);
         }
         catch (WaitedBehindHangException)
         {
             // Ended without its own doing, the tab stayed empty and said nothing (code review R13, 5). Once: a line that hangs
             // again ends it.
-            return await ReadOnceAsync(read, cancellationToken);
+            return await ReadOnceAsync(read, first: false, cancellationToken);
         }
     }
 
     /// <summary>The session went under a read that only waited there, given up for another one.</summary>
     private sealed class WaitedBehindHangException(Exception inner) : OperationCanceledException(inner.Message, inner);
 
-    private async Task<T> ReadOnceAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    /// <param name="first">Not run again yet: a loss another call found out about is no error of this one.</param>
+    private async Task<T> ReadOnceAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, bool first, CancellationToken cancellationToken)
     {
         Lease lease;
         Func<Task<bool>>? lineGone;
@@ -442,7 +446,12 @@ public sealed class ReadSession(
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost)
         {
-            DropLost(lease);
+            // Another read or the keep-alive found out first, and this one came to the dead session before it was closed.
+            if (!DropLost(lease) && first && MayRunAgain(lease))
+            {
+                throw new WaitedBehindHangException(ex);
+            }
+
             if (lineGone is null || await lineGone())
             {
                 throw;
