@@ -153,6 +153,7 @@ public sealed class AgentUiToolsTests
     [InlineData("key changed", "a proposal does not change keys")]
     [InlineData("lob", "a proposal does not set LOBs")]
     [InlineData("hidden", "has no column \"EMAIL\"")]
+    [InlineData("key hidden", "its key is hidden from agents")]
     [InlineData("twice", "the row is changed twice")]
     [InlineData("not a number", "Change 1: ID:")]
     [InlineData("values of a delete", "a delete takes the key only")]
@@ -169,7 +170,7 @@ public sealed class AgentUiToolsTests
     [InlineData("too large", "more than 200000 characters")]
     public async Task A_proposal_that_does_not_fit_the_table_is_refused(string what, string message)
     {
-        await OpenAsync(kind: what == "prod" ? ConnectionKind.Prod : ConnectionKind.Dev);
+        await OpenAsync(kind: what == "prod" ? ConnectionKind.Prod : ConnectionKind.Dev, hidden: what == "key hidden" ? "*.ID" : "*.EMAIL");
         var (table, changes) = what switch
         {
             "prod" => ("KUNDEN", new[] { Change("delete", [("ID", "1")]) }),
@@ -179,6 +180,7 @@ public sealed class AgentUiToolsTests
             "key changed" => ("KUNDEN", [Change("update", [("ID", "1")], ("ID", "2"))]),
             "lob" => ("KUNDEN", [Change("update", [("ID", "1")], ("NOTIZ", "x"))]),
             "hidden" => ("KUNDEN", [Change("update", [("ID", "1")], ("EMAIL", "x"))]),
+            "key hidden" => ("KUNDEN", [Change("insert", null, ("NAME", "x"))]),
             "twice" => ("KUNDEN", [Change("delete", [("ID", "1")]), Change("update", [("ID", "1")], ("NAME", "x"))]),
             "not a number" => ("KUNDEN", [Change("insert", null, ("ID", "abc"))]),
             "values of a delete" => ("KUNDEN", [Change("delete", [("ID", "1")], ("NAME", "x"))]),

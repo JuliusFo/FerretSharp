@@ -124,7 +124,40 @@ Orte ab `src/`: `AG` = `FerretSharp.Core/Agent`, `MCP` = `FerretSharp.Mcp`, `CT`
 
 ## Mutations-Stichprobe
 
-<!-- MUTATION -->
+Ein eigener Agent hat 100 Brüche in einem Build einzeln eingeschaltet (Stand nach den Korrekturen des ersten Code-Reviews). **27 fing kein Test**, davon jetzt 26 mit neuen oder erweiterten Tests; der letzte ist gleichwertig zum Original. Ein Fehler im Produktcode war nicht darunter. Größte Lücke: Dass eine entzogene Freigabe auch den laufenden Aufruf stoppt, war nur bei drei von elf Werkzeugen geprüft.
+- Nicht gebrochen: Pfadprüfungen, `SafeDelete`, Credential Manager und die Teile im App-Projekt (`McpPipe`, `LinkPipe`, `ProtocolRegistration`).
+
+Die Überlebenden:
+
+| Mutation | Ort | Jetzt gefangen von |
+|---|---|---|
+| Längengrenze der Abfrage weg | `AgentSql` | `ReadOnlyTests.A_query_of_an_agent_has_a_longest_length` |
+| Hints gehen mit den Kommentaren verloren | `AgentSql` | `ReadOnlyTests.Hints_stay_in_a_query_of_an_agent` |
+| EXTERNAL MODIFY erlaubt | `AgentSql` | `ReadOnlyTests.A_query_of_an_agent_holds_no_function_clause_and_nothing_that_may_be_read_otherwise` |
+| interne Pakete (KUPC$ …) erlaubt | `AgentSql` | `ReadOnlyTests.A_query_of_an_agent_holds_no_function_clause_and_nothing_that_may_be_read_otherwise` |
+| get_ddl prüft die Freigabe danach nicht | `AgentToolbox` | `AgentToolboxTests.What_was_read_while_the_release_was_taken_back_is_not_handed_out` |
+| plsql_source prüft die Freigabe danach nicht | `AgentToolbox` | `AgentToolboxTests.What_was_read_while_the_release_was_taken_back_is_not_handed_out` |
+| search_plsql prüft die Freigabe danach nicht | `AgentToolbox` | `AgentToolboxTests.What_was_read_while_the_release_was_taken_back_is_not_handed_out` |
+| column_usage prüft die Freigabe danach nicht | `AgentToolbox` | `AgentToolboxTests.What_was_read_while_the_release_was_taken_back_is_not_handed_out` |
+| describe_table prüft die Freigabe danach nicht | `AgentToolbox` | `AgentToolboxTests.What_was_read_while_the_release_was_taken_back_is_not_handed_out` |
+| query_table: Freigabe vor dem Lesen nicht geprüft | `AgentToolbox.Data` | `AgentDataToolsTests.A_table_is_not_read_once_the_release_was_tightened` |
+| count: Freigabe vor dem Lesen nicht geprüft | `AgentToolbox.Data` | `AgentDataToolsTests.A_table_is_not_read_once_the_release_was_tightened` |
+| run_select: Freigabe nach dem Lesen nicht geprüft | `AgentToolbox.Data` | `AgentDataToolsTests.Rows_read_while_the_user_tightened_the_release_are_not_handed_out` |
+| Vorschlag über einen ausgeblendeten Schlüssel | `AgentToolbox.Ui` | `AgentUiToolsTests.A_proposal_that_does_not_fit_the_table_is_refused` |
+| server_load: Freigabe danach nicht geprüft | `AgentToolbox.Diagnostics` | `AgentDiagnosticsToolsTests.The_load_read_while_the_release_was_taken_back_is_not_handed_out` |
+| lock_waits: Freigabe danach nicht geprüft | `AgentToolbox.Diagnostics` | `AgentDiagnosticsToolsTests.The_load_read_while_the_release_was_taken_back_is_not_handed_out` |
+| Skript mit Fehlern im Kopf läuft | `AgentToolbox.Scripts` | `AgentScriptToolsTests.A_script_that_is_not_one_query_or_values_that_do_not_fit_are_refused` |
+| run_script: Freigabe vor dem Lesen nicht geprüft | `AgentToolbox.Scripts` | `AgentScriptToolsTests.A_script_stops_once_the_release_was_tightened` |
+| run_script: Freigabe nach dem Lesen nicht geprüft | `AgentToolbox.Scripts` | `AgentScriptToolsTests.A_script_stops_once_the_release_was_tightened` |
+| Protokoll wächst unbegrenzt | `AgentCallLog` | `AgentCallLogTests.Only_the_latest_calls_are_kept_newest_first` |
+| Überschreiben einer Prod-Verbindung mit anderer Umgebung ohne Schreibschutz | `ConnectionImportPlan` | `ImportReviewTests.Overwriting_a_prod_connection_changes_its_kind_only_when_picked_on_purpose` |
+| Import bringt „Agenten dürfen im Fenster handeln“ mit | `ConnectionImportPlan` | `ConnectionImportPlanTests.Export_reads_back_with_new_ids` |
+| Import ersetzt die eigene Audit-Vorlage | `ConnectionImportPlan` | `ImportReviewTests.Local_paths_of_another_computer_do_not_replace_the_own_ones` |
+| geänderter Schreibschutz seit der Vorschau nicht bemerkt | `ConnectionImportPlan` | gleichwertig, nicht getestet |
+| Kerberos-Verbindung als normale übernommen | `SqlDeveloperConnections` | `ImportReaderTests.SQL_Developer_logins_of_another_kind_are_shown_with_the_reason` |
+| zwei passende Umgebungen: nicht die mit Produktion | `ConnectionKindGuess` | `ImportReaderTests.A_guess_finds_the_users_own_environments_too` |
+| Umbruch im Namen eines @target | `ScriptHeader` | `ScriptHeadersTests.A_line_break_in_a_header_line_never_reaches_the_body` |
+| Variantenwähler (U+E0100…) gelten als sichtbar | `VisibleText` | `VisibleTextTests.A_filler_is_hidden_and_an_emoji_keeps_its_selector_only_where_asked` |
 
 ## Anhang – Landkarte (Stand `3bd7d945`)
 

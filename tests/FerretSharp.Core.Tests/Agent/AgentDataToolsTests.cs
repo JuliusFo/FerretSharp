@@ -430,11 +430,30 @@ public sealed class AgentDataToolsTests
     public async Task A_free_query_does_not_start_once_the_release_was_tightened()
     {
         var connection = await OpenAsync(hidden: null);
-        _rows.OnRead = () => _open[0] = connection with { Profile = connection.Profile with { AgentAccess = AgentAccess.Off } }; // while it asks for links
+        _rows.OnLinkProbe = () => _open[0] = connection with { Profile = connection.Profile with { AgentAccess = AgentAccess.Off } };
 
         await Assert.ThrowsAsync<AgentException>(() => Box.RunSelectAsync("erp-dev", "SELECT * FROM KUNDEN", null, 10, Ct));
 
         Assert.Null(_rows.Query);
+    }
+
+    /// <summary>The structure is read first, over the VPN: tightened meanwhile, no row is asked for.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_table_is_not_read_once_the_release_was_tightened(bool count)
+    {
+        var connection = await OpenAsync();
+        _reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            _open[0] = connection with { Profile = connection.Profile with { AgentAccess = AgentAccess.Off } };
+            return new TableDetails(Kunden, KundenColumns, ["ID"], [], false);
+        });
+
+        await Assert.ThrowsAsync<AgentException>(() =>
+            count ? Box.CountAsync("erp-dev", "KUNDEN", [], Ct) : (Task)Box.QueryTableAsync("erp-dev", "KUNDEN", [], [], null, 10, 0, Ct));
+
+        Assert.Null(_rows.Details);
     }
 
     [Fact]
@@ -458,6 +477,9 @@ public sealed class AgentDataToolsTests
 
         /// <summary>What happens while a read runs.</summary>
         public Action? OnRead { get; set; }
+
+        /// <summary>What happens while the question for database links runs.</summary>
+        public Action? OnLinkProbe { get; set; }
 
         public TableDetails? Details { get; private set; }
 
@@ -495,13 +517,14 @@ public sealed class AgentDataToolsTests
 
         public Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken)
         {
-            OnRead?.Invoke();
             if (query.Sql == OracleCatalogProbes.DbLinks)
             {
+                OnLinkProbe?.Invoke();
                 LinkProbes++;
                 return Task.FromResult(new SqlPage([], Links ? [[1m]] : [], true, TimeSpan.Zero));
             }
 
+            OnRead?.Invoke();
             (Query, Take) = (query, take);
             return Task.FromResult(Sql ?? new SqlPage([], [], true, TimeSpan.Zero));
         }

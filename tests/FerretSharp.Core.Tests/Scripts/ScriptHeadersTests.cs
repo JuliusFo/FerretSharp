@@ -72,7 +72,7 @@ public sealed class ScriptHeadersTests
     {
         var header = new ScriptHeader(null, [new(broken, SqlVariableType.Text)], ["-- @connections " + broken])
         {
-            Targets = [new ScriptTarget(broken, "T", "C")],
+            Targets = [new ScriptTarget(broken, "T", "C"), new ScriptTarget("x", broken, broken)],
         };
         const string body = "SELECT 1 FROM dual";
 

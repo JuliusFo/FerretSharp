@@ -24,6 +24,7 @@ public sealed class VisibleTextTests
     [InlineData("Production\u3164", "Production", "Production")]
     [InlineData("Pro\u2800duction\u115F\u1160\uFFA0\u034F", "Production", "Production")]
     [InlineData("Production\uFE0F", "Production", "Production")]
+    [InlineData("Production\U000E0100", "Production", "Production")] // the selectors beyond the first plane
     [InlineData("❤\uFE0F ERP", "❤ ERP", "❤\uFE0F ERP")]
     [InlineData("❤\uFE0F\uFE0F ERP", "❤ ERP", "❤\uFE0F ERP")]
     [InlineData("1\uFE0F\u20E3 ERP 1\uFE0F", "1\u20E3 ERP 1", "1\uFE0F\u20E3 ERP 1")]

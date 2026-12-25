@@ -203,10 +203,12 @@ public sealed class EntityCodeChangesTests
         var mapping = await MappingAsync();
         var draft = TableDraft.Of(Kunden);
         draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "NOTIZ" ? c with { Column = c.Column with { Nullable = false } } : c)] };
+        var configurations = Configurations.Replace("        b.HasIndex", "        b.Property(k => k.Notiz).IsRequired(false).IsUnicode();\n        b.HasIndex", StringComparison.Ordinal);
 
-        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(configurations: configurations));
 
         Assert.Equal(Entity.Replace("public string? Notiz { get; set; }", "public string Notiz { get; set; } = \"\";", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
+        Assert.Equal(configurations.Replace(".IsRequired(false)", "", StringComparison.Ordinal), TextOf(plan, "Configurations.cs")); // it would keep the column optional
     }
 
     /// <summary>C5: a class without a property to go behind.</summary>
@@ -348,6 +350,7 @@ public sealed class EntityCodeChangesTests
     /// </summary>
     [Theory]
     [InlineData("Umsatz", "HasColumnType(\"decimal(12,2)\")", "HasColumnType(\"decimal(15,2)\")", false)]
+    [InlineData("Umsatz", "HasColumnType(\"NUMBER(12)\")", "HasColumnType(\"NUMBER(15,2)\")", false)] // the column's scale, not written yet
     [InlineData("ErstelltAm", "HasColumnType(\"DATE\")", null, true)]
     [InlineData("Name", "HasColumnType(\"NCHAR VARYING(100)\")", "HasColumnType(\"NCHAR VARYING(150)\")", false)] // a synonym of NVARCHAR2 (fourth pass, K-f)
     public async Task A_store_type_keeps_its_spelling_and_is_named_only_when_the_column_type_changes(string property, string configured, string? expected, bool named)

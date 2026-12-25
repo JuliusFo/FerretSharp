@@ -106,10 +106,12 @@ public class ImportReviewTests
     }
 
     /// <summary>Review 3.31.0, A5: overwriting made a saved Prod connection Dev – only "read-only" was kept.</summary>
-    [Fact]
-    public void Overwriting_a_prod_connection_changes_its_kind_only_when_picked_on_purpose()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // unlocked by the user: that was for Prod, not for what the import makes of it
+    public void Overwriting_a_prod_connection_changes_its_kind_only_when_picked_on_purpose(bool readOnly)
     {
-        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(DbeaverDataSources), Ct), [SavedProd]);
+        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(DbeaverDataSources), Ct), [SavedProd with { ReadOnly = readOnly }]);
         var row = plan.Rows.Single(r => r.Candidate.Name == "erp-test");
         plan.SelectAll(false);
         row.User = "erp_app";
@@ -190,15 +192,18 @@ public class ImportReviewTests
         var colleague = SavedProd with
         {
             Id = Guid.NewGuid(), ClrProject = new ClrProjectLink(@"D:\kollege\Erp.Data.csproj"), ScriptFolder = @"D:\kollege\sql",
+            AuditTemplatePath = @"D:\kollege\audit.json",
         };
+        var own = SavedProd with { AuditTemplatePath = @"C:\mein\audit.json" };
         var plan = new ConnectionImportPlan(
-            ConnectionImportReader.Read(Utf8(FerretSharpConnections.Export([colleague], includeLocalPaths: true)), Ct), [SavedProd]);
+            ConnectionImportReader.Read(Utf8(FerretSharpConnections.Export([colleague], includeLocalPaths: true)), Ct), [own]) { TakeLocalPaths = true };
         Assert.Single(plan.Rows).Selected = true;
 
         var saved = Assert.Single(plan.Build());
 
         Assert.Equal(@"C:\mein\Erp.Data.csproj", saved.ClrProject!.ProjectFile);
         Assert.Equal(@"C:\mein\sql", saved.ScriptFolder);
+        Assert.Equal(@"C:\mein\audit.json", saved.AuditTemplatePath);
     }
 
     [Fact]

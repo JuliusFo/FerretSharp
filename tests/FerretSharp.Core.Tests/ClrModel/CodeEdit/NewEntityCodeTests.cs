@@ -179,6 +179,7 @@ public sealed class NewEntityCodeTests
         Write(clone, "Shop.Data/Configurations/KundeConfiguration.cs",
             "namespace Shop.Data.Configurations;\n\npublic class KundeConfiguration : IEntityTypeConfiguration<Kunde>\n{\n    public void Configure(EntityTypeBuilder<Kunde> builder)\n    {\n    }\n}\n");
         var context = """
+            using Data = Shop.Data.Configurations; // sees no name of it
             using Microsoft.EntityFrameworkCore;
 
             namespace Shop;
@@ -188,9 +189,9 @@ public sealed class NewEntityCodeTests
                 public DbSet<Kunde> Kunden { get; set; } = null!;
                 public DbSet<Kunde> Auftrag { get; set; } = null!;
 
-                protected override void OnModelCreating(ModelBuilder modelBuilder)
+                protected override void OnModelCreating(ModelBuilder model)
                 {
-                    modelBuilder.ApplyConfiguration(new KundeConfiguration());
+                    model.ApplyConfiguration(new KundeConfiguration());
                 }
             }
             """.ReplaceLineEndings("\n");
@@ -202,10 +203,10 @@ public sealed class NewEntityCodeTests
         Assert.Equal(context
                 .Replace("using Microsoft.EntityFrameworkCore;\n", "using Microsoft.EntityFrameworkCore;\nusing Shop.Data.Configurations;\n", StringComparison.Ordinal)
                 .Replace("    public DbSet<Kunde> Auftrag { get; set; } = null!;\n", "    public DbSet<Kunde> Auftrag { get; set; } = null!;\n    public DbSet<Auftrag> Auftrag2 { get; set; } = null!;\n", StringComparison.Ordinal)
-                .Replace("        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n", "        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n        modelBuilder.ApplyConfiguration(new AuftragConfiguration());\n", StringComparison.Ordinal),
+                .Replace("        model.ApplyConfiguration(new KundeConfiguration());\n", "        model.ApplyConfiguration(new KundeConfiguration());\n        model.ApplyConfiguration(new AuftragConfiguration());\n", StringComparison.Ordinal),
             plan.Files.Single(f => f.Relative.EndsWith("Ctx.cs", StringComparison.Ordinal)).NewText);
 
-        Write(clone, "Shop.Data/Ctx.cs", context.Replace("        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n", "", StringComparison.Ordinal));
+        Write(clone, "Shop.Data/Ctx.cs", context.Replace("        model.ApplyConfiguration(new KundeConfiguration());\n", "", StringComparison.Ordinal));
         Assert.Contains(Plan(mapping, clone).Notes, n => n.StartsWith("AuftragConfiguration bitte von Hand in OnModelCreating eintragen", StringComparison.Ordinal));
     }
 
@@ -327,5 +328,24 @@ public sealed class NewEntityCodeTests
         Assert.Contains("public Kundenart Kundenart { get; set; }", entity, StringComparison.Ordinal);
         Assert.Equal(hasUsing, entity!.StartsWith("using Shop.Enums;\n", StringComparison.Ordinal));
         Assert.Equal(enumNamespace is null, plan.Notes.Contains("Der Namespace von Kundenart ist unbekannt – das using bitte von Hand ergänzen."));
+    }
+
+    /// <summary>A <c>global using</c> of the project, in a file that names nothing else: neither a new file nor the context gets that using again.</summary>
+    [Fact]
+    public async Task What_the_project_uses_globally_gets_no_using()
+    {
+        using var clone = new TestFolder();
+        Write(clone, "App/GlobalUsings.cs", "global using Microsoft.EntityFrameworkCore;\nglobal using Shop.Data.Configurations;\n");
+        Write(clone, "App/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
+        Write(clone, "App/Data/KundeConfiguration.cs", "namespace Shop.Data.Configurations;\n\npublic class KundeConfiguration : IEntityTypeConfiguration<Kunde>;\n");
+        const string context = "namespace Shop;\n\npublic class Ctx : DbContext\n{\n    protected override void OnModelCreating(ModelBuilder modelBuilder)\n    {\n"
+                               + "        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n    }\n}\n";
+        Write(clone, "App/Ctx.cs", context);
+
+        var plan = Plan(await MappingAsync(), clone);
+
+        Assert.StartsWith("using Microsoft.EntityFrameworkCore.Metadata.Builders;\n\nnamespace Shop.Data.Configurations;\n",
+            plan.Files.Single(f => f.Relative == Path.Combine("App", "Data", "AuftragConfiguration.cs")).NewText, StringComparison.Ordinal);
+        Assert.StartsWith("namespace Shop;\n", plan.Files.Single(f => f.Relative == Path.Combine("App", "Ctx.cs")).NewText, StringComparison.Ordinal);
     }
 }

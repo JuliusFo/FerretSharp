@@ -206,6 +206,23 @@ public sealed class AgentDiagnosticsToolsTests
         await _load.Received(anyWaits ? 1 : 0).ReadBlockingSessionsAsync(Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA3: other sessions and their SQL are not handed out either once the release is gone.</summary>
+    [Fact]
+    public async Task The_load_read_while_the_release_was_taken_back_is_not_handed_out()
+    {
+        await OpenAsync();
+        var open = _open[0];
+        _load.ReadActiveSessionsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            _open.Clear();
+            return [];
+        });
+
+        await Assert.ThrowsAsync<AgentException>(() => Box.ServerLoadAsync("erp", null, null, null, null, Ct));
+        _open.Add(open);
+        await Assert.ThrowsAsync<AgentException>(() => Box.LockWaitsAsync("erp", Ct));
+    }
+
     /// <summary>Decision of the user: the app's statements only with their own switch in Settings › Agents, off by default.</summary>
     [Theory]
     [InlineData(false, true, "App statements for agents")]

@@ -53,6 +53,20 @@ public class ImportReaderTests
         Assert.DoesNotContain(file.Candidates, c => c.Name == "Webshop");
     }
 
+    /// <summary>Taken as a plain login they would ask for a password the user does not have.</summary>
+    [Theory]
+    [InlineData("KERBEROS_AUTHENTICATION", "Kerberos wird nicht unterstützt.")]
+    [InlineData("IS_PROXY", "Proxy-Verbindungen werden nicht unterstützt.")]
+    public void SQL_Developer_logins_of_another_kind_are_shown_with_the_reason(string property, string reason)
+    {
+        var file = ReadContent(Utf8($$"""
+            { "connections": [ { "name": "ERP", "info": { "hostname": "db", "port": "1521", "serviceName": "ERP", "user": "app", "{{property}}": "true" } } ] }
+            """));
+
+        var candidate = Assert.Single(file.Candidates);
+        Assert.Equal((reason, null), (candidate.Unsupported, candidate.Profile));
+    }
+
     [Fact]
     public async Task DBeaver_data_sources_take_kind_folder_and_the_users_from_the_credentials_beside_them()
     {
@@ -212,6 +226,7 @@ public class ImportReaderTests
     [InlineData("erp-abn-2", "env-abnahme")]
     [InlineData("ERP Abnahme Test", "test")]
     [InlineData("ERP Staging Test", "env-staging")]
+    [InlineData("ERP Abnahme Staging", "env-staging")] // two fit: the production one, wherever it stands in the list
     [InlineData("ERP Prod Abnahme", "prod")]
     [InlineData("ERP Sonstiges", "other")]
     public void A_guess_finds_the_users_own_environments_too(string name, string expected)
