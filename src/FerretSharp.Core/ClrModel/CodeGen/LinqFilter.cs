@@ -470,7 +470,11 @@ public static partial class LinqFilter
         };
 
         /// <summary><c>x.Wert &gt; 5</c>; strings through <c>string.Compare</c> (EF translates it to the plain comparison).</summary>
-        private string Compare(string symbol, string text) => CompareCode(symbol, Literal(text));
+        private string Compare(string symbol, string text) => CompareCode(symbol, Operand(Literal(text)));
+
+        /// <summary>A combination of flags in parentheses: <c>==</c> binds tighter than <c>|</c> (CS0019, deep review 3.84.0 code-write, GD2).</summary>
+        private string Operand(string literal) =>
+            values is not null && literal.Contains(" | ", StringComparison.Ordinal) ? $"({literal})" : literal;
 
         private string CompareCode(string symbol, string value) =>
             IsString && symbol is not ("==" or "!=")

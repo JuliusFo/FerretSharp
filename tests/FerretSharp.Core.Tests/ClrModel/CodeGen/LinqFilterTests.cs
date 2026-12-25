@@ -252,4 +252,29 @@ public sealed class LinqFilterTests
     [Fact]
     public void Without_an_entity_there_is_nothing_to_generate() =>
         Assert.Equal(ClrModelText.NoEntity, LinqFilter.Unavailable(TablePresentation.Plain(CodeGenerationModel.Kunden))); // the reason, not any text (review 3.54.0, C9)
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD2: <c>==</c> binds tighter than <c>|</c> – <c>x.Rechte == A | B</c> does not compile
+    /// (CS0019). In a list and as a parameter's value a combination needs no parentheses.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.Equals, new[] { "3" }, "x.Kundenart == (Kundenart.Privat | Kundenart.Gewerbe)")]
+    [InlineData(FilterOperator.NotEquals, new[] { "3" }, "x.Kundenart != (Kundenart.Privat | Kundenart.Gewerbe)")]
+    [InlineData(FilterOperator.Between, new[] { "1", "3" }, "x.Kundenart >= Kundenart.Privat && x.Kundenart <= (Kundenart.Privat | Kundenart.Gewerbe)")]
+    [InlineData(FilterOperator.In, new[] { "1", "3" }, "new Kundenart[] { Kundenart.Privat, Kundenart.Privat | Kundenart.Gewerbe }.Contains(x.Kundenart)")]
+    public async Task A_combination_of_flags_is_compared_in_parentheses(FilterOperator op, string[] values, string expected)
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "Kundenart" ? p : p with { IsFlagsEnum = true, Values = [.. p.Values!.Take(2)] })],
+        });
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside);
+
+        Assert.Equal($".Where(x => {expected})", LinqFilter.Build(presentation, [new FilterCondition("KUNDENART", op, values)]).Text);
+    }
+
+    /// <summary>GD2: a text holding " | " is no combination.</summary>
+    [Fact]
+    public async Task A_text_with_a_bar_stays_as_it_is() =>
+        Assert.Equal(".Where(x => x.Name == \"A | B\")", await WhereAsync(FilterCondition.Of("NAME", FilterOperator.Equals, "A | B")));
 }
