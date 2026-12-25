@@ -9,7 +9,7 @@ EF Core 8 and `Oracle.EntityFrameworkCore`, and it maps the sample database (`to
 | `…Entities` | Entity classes with doc comments, enums, a base class for master data |
 | `…Data` | `AppDbContext(DbContextOptions options)`, one `IEntityTypeConfiguration` per entity, a generic base configuration, own value converters (bool ↔ `'J'`/`'N'`, enum ↔ upper-case name), a naming convention in code (`KundeId` → `KUNDE_ID`, tables upper case) |
 | `…Services` | Queries and writes for the usage in the code: filters with and without index, `ExecuteUpdate`, setters, object initializers, raw SQL, a generic method |
-| `…App` | A console app that runs the services in a loop, with lazy loading: attach to it in *App statements*, find its statements in the server load |
+| `…App` | A console app that runs the services in a loop, with lazy loading: attach to it in *App statements*, find its statements in the server load. Reads only; `--write` adds two committed writes per round |
 | `…Tests` | xUnit tests without a database: a use in here does not count as used |
 | `…Reports` | Left unbuilt by the setup script: FerretSharp names it as not built and offers *Build projects* |
 

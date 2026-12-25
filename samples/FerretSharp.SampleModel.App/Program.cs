@@ -3,7 +3,8 @@
 //
 //   SAMPLE_CONNECTION          connection string (environment variable: the command line of a process is readable)
 //   --loop <ms>                a round every <ms> until Ctrl+C; without it one round
-//   --read-only                leaves out the round's two writes (the note of one order, the lock flag of one customer)
+//   --write                    two writes per round, committed: the note of one order, the lock flag of one customer. Off by
+//                              default – only for a database made for this (tools/e2e/New-LinkedSample.ps1)
 //   anything else              ignored (e.g. -environment=shop-test, which FerretSharp matches to a connection)
 using FerretSharp.SampleModel.Data;
 using FerretSharp.SampleModel.Entities;
@@ -12,12 +13,12 @@ using Microsoft.EntityFrameworkCore;
 
 if (Environment.GetEnvironmentVariable("SAMPLE_CONNECTION") is not { Length: > 0 } connection)
 {
-    Console.Error.WriteLine("Set SAMPLE_CONNECTION, e.g. User Id=ferret;Password=…;Data Source=127.0.0.1:1522/FREEPDB1");
+    Console.Error.WriteLine("Set SAMPLE_CONNECTION to a sample database of its own; tools/e2e/New-LinkedSample.ps1 creates one and prints the value.");
     return 1;
 }
 
 var loop = Option("--loop") is { } every ? TimeSpan.FromMilliseconds(int.Parse(every, System.Globalization.CultureInfo.InvariantCulture)) : (TimeSpan?)null;
-var writes = !args.Contains("--read-only");
+var writes = args.Contains("--write");
 var options = new DbContextOptionsBuilder<AppDbContext>()
     .UseOracle(connection)
     .UseLazyLoadingProxies(p => p.IgnoreNonVirtualNavigations())
