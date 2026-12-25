@@ -48,7 +48,7 @@ public static partial class PropertyCode
         var elsewhere = model.Entities
             .SelectMany(e => e.Properties.Where(p => !p.IsShadow && p.Column == column.Name)
                 .Where(p => !ColumnTypeCheck.Check(e, p, anyTable, column, readOnly: false).Any(m => m.Kind == ColumnMismatchKind.Type)))
-            .GroupBy(p => (p.Name, p.ClrType, p.Converter, StoredAs: StoredAs(p)))
+            .GroupBy(p => (p.Name, p.ClrType, p.Converter, StoredAs: StoredAs(p, column)))
             .OrderByDescending(g => g.Count())
             .FirstOrDefault();
         if (elsewhere is not null)
@@ -75,7 +75,7 @@ public static partial class PropertyCode
         if (key is var (principal, references) && references.ClrType != type
             && !ColumnTypeCheck.Check(principal, references, anyTable, column, readOnly: false).Any(m => m.Kind == ColumnMismatchKind.Type))
         {
-            (type, converter, values, storedAs) = (references.ClrType, references.Converter, references.Values, StoredAs(references));
+            (type, converter, values, storedAs) = (references.ClrType, references.Converter, references.Values, StoredAs(references, column));
             notes.Clear();
             notes.Add(TextFormat.Format(ClrModelText.PropertyLikeKey, $"{ClrModelMapping.ShortName(principal.ClrType)}.{references.Name}"));
         }
@@ -210,13 +210,15 @@ public static partial class PropertyCode
     /// column (deep review 3.84.0 code-write, GD8; code review of R22, finding 3). Null where EF stores that type anyway (measured
     /// with the Oracle provider 8.23): the export does not tell the two apart. So never from one number to another: a <c>decimal</c>
     /// on <c>HasColumnType("NUMBER(10)")</c> is exported as stored as <c>int</c>, and that line at a <c>NUMBER(12,2)</c> cut off
-    /// the decimals (review of the last fixes, B1). EF reads a number column into every number type without it.
+    /// the decimals (review of the last fixes, B1). EF reads a NUMBER into every number type without it – not a <c>BINARY_DOUBLE</c> or
+    /// <c>BINARY_FLOAT</c>, whose own type the conversion then names.
     /// </summary>
-    private static string? StoredAs(PropertyExport property) => property switch
+    private static string? StoredAs(PropertyExport property, ColumnInfo column) => property switch
     {
         { Converter: not null } or { ProviderClrType: null } => null,
         { ClrType: "string" or "char" or "Uri" or "IPAddress", ProviderClrType: "string" } => null,
-        { ClrType: var type, ProviderClrType: { } stored } when IsNumber(type) && IsNumber(stored) => null,
+        { ClrType: var type, ProviderClrType: { } stored } when IsNumber(type) && IsNumber(stored)
+            && (column.DataType, stored) is not (("BINARY_DOUBLE", "double") or ("BINARY_FLOAT", "float")) => null,
         { ProviderClrType: "string", ClrType: not "byte[]" and var type } when type.EndsWith("[]", StringComparison.Ordinal) || type.Contains('<', StringComparison.Ordinal) => null, // a list, as JSON
         { ProviderClrType: not "string", ClrType: not "bool", Values: not null } => null, // an enum as a number
         _ => property.ProviderClrType,

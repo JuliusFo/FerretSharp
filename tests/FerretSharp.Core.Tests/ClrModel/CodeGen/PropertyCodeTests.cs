@@ -294,6 +294,15 @@ public class PropertyCodeTests
         Assert.Equal("builder.Property(x => x.Betrag).HasPrecision(12, 2);", suggestion.Configuration);
     }
 
+    /// <summary>The driver reads these two only as their own type (its code; second pass of the review, B).</summary>
+    [Theory]
+    [InlineData("decimal", "double", "BINARY_DOUBLE", ".HasConversion<double>()")]
+    [InlineData("double", "float", "BINARY_FLOAT", ".HasConversion<float>()")]
+    [InlineData("decimal", "double", "NUMBER", "")]
+    public void A_binary_number_keeps_the_conversion_to_its_own_type(string type, string stored, string dataType, string conversion) =>
+        Assert.Equal($"builder.Property(x => x.Wert){conversion};",
+            PropertyCode.Suggest(Model(Prop("Wert", type, "WERT", provider: stored)), Col("WERT", dataType, nullable: false)).Configuration);
+
     /// <summary>
     /// Code review of R22, finding 3: only enums and bools kept <c>HasConversion&lt;string&gt;()</c> – a Guid stored as text was
     /// mapped to RAW(16), as the same column elsewhere and as the key a foreign key references. EF stores a char as text anyway.

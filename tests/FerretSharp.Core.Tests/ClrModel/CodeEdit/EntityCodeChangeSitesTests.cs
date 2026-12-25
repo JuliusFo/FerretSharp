@@ -182,6 +182,8 @@ public sealed class EntityCodeChangeSitesTests
     [InlineData("assembly", "assembly", true)]
     [InlineData("typeof(Ctx).Assembly", "extension", true)] // a method both may call takes them (review of the last fixes, B2)
     [InlineData(null, "extension", true)]
+    [InlineData("typeof(Ctx).Assembly", "their extension", false)] // only the other context calls it
+    [InlineData("typeof(Ctx).Assembly", "their new", false)]
     public async Task Configurations_from_an_assembly_are_those_of_its_project(string? assembly, string theirs, bool changed)
     {
         using var clone = new FerretSharp.Testing.TestFolder();
@@ -203,9 +205,12 @@ public sealed class EntityCodeChangeSitesTests
             {
                 "new" => "modelBuilder.ApplyConfiguration(new KundeConfiguration());",
                 "assembly" or "extension" => "modelBuilder.ApplyConfigurationsFromAssembly(typeof(ArchivCtx).Assembly);",
+                "their extension" or "their new" => "modelBuilder.AddStammdaten();",
                 _ => "",
             }, "Shop.Archiv", "ArchivCtx")),
-            (Path.Combine("Archiv", "ModelBuilderExtensions.cs"), theirs == "extension"
+            (Path.Combine("Archiv", "ModelBuilderExtensions.cs"), theirs == "their new"
+                ? "namespace Shop.Archiv;\npublic static class ModelBuilderExtensions\n{\n    public static void AddStammdaten(this ModelBuilder modelBuilder) =>\n        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n}\n"
+                : theirs.EndsWith("extension", StringComparison.Ordinal)
                 ? "namespace Shop.Archiv;\npublic static class ModelBuilderExtensions\n{\n    public static void AddStammdaten(this ModelBuilder modelBuilder) =>\n        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ModelBuilderExtensions).Assembly);\n}\n"
                 : ""),
         ]);
