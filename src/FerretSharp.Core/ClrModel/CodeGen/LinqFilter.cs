@@ -447,6 +447,17 @@ public static partial class LinqFilter
                 return CSharpValue.Fails(ClrModelText.ParameterNotForDays);
             }
 
+            // EF binds the text as NVARCHAR2, which Oracle compares without padding the shorter side: 'AB' found no 'AB   ' of a
+            // CHAR(5) (deep review 3.84.0 code-write, GD-V1; measured). The values of a list stand in the SQL as literals.
+            var padded = OracleTypes.IsFixedChar(column.DataType) && column.Length != 1
+                         && filter.Op is not (FilterOperator.In or FilterOperator.Contains or FilterOperator.StartsWith or FilterOperator.EndsWith);
+            if (padded && (IsString ? filter.Values.Any(string.IsNullOrWhiteSpace)
+                    : property.Values?.Any(v => v.ProviderValue is { } stored && stored.Length < column.Length) == true))
+            {
+                return CSharpValue.Fails(ClrModelText.ParameterNotForPadding);
+            }
+
+            string Side(string name) => padded && IsString ? $"{name}.TrimEnd()" : name;
             var day = ByDay && Date(filter.Values[0]).DateOnly;
             switch (filter.Op)
             {
@@ -474,7 +485,7 @@ public static partial class LinqFilter
                     var to = Declare(name + "To", type, Literal(filter.Values[1]));
                     return new CSharpValue(ByDay
                         ? DayCode(DateRange.Of(filter.Op, Date(filter.Values[0]), Date(filter.Values[1]))!.Value, bound => Expression(bound.Value == 0 ? from : to, bound), parens: false)
-                        : $"{CompareCode(">=", from)} && {CompareCode("<=", to)}");
+                        : $"{CompareCode(">=", Side(from), Side(m))} && {CompareCode("<=", Side(to), Side(m))}");
             }
 
             var value = Declare(name, type, Literal(filter.Values[0]));
@@ -487,7 +498,7 @@ public static partial class LinqFilter
 
             if (!day)
             {
-                return new CSharpValue(CompareCode(Symbol(filter.Op), value));
+                return new CSharpValue(CompareCode(Symbol(filter.Op), Side(value), Side(m)));
             }
 
             var range = DateRange.Of(filter.Op, Date(filter.Values[0])) ?? throw NotForDates(filter.Op);
@@ -509,10 +520,11 @@ public static partial class LinqFilter
         private string Operand(string literal) =>
             values is not null && literal.Contains(" | ", StringComparison.Ordinal) ? $"({literal})" : literal;
 
-        private string CompareCode(string symbol, string value) =>
+        /// <param name="member">The member's side if it is not the bare member (without the padding of a CHAR).</param>
+        private string CompareCode(string symbol, string value, string? member = null) =>
             IsString && symbol is not ("==" or "!=")
-                ? $"string.Compare({m}, {value}) {symbol} 0"
-                : $"{m} {symbol} {value}";
+                ? $"string.Compare({member ?? m}, {value}) {symbol} 0"
+                : $"{member ?? m} {symbol} {value}";
 
         private string DateLiteral(FilterDate day) => Literal(day.Bound);
 

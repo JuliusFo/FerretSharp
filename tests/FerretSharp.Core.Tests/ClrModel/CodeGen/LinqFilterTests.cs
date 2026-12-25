@@ -370,4 +370,42 @@ public sealed class LinqFilterTests
         Assert.Equal("a.Kunde!.ErstelltAm == null", Assert.Single(LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(),
             [isNull with { Column = "ERSTELLT_AM" }], p => LinqFilter.Member("a.Kunde!", p), "a.Kunde", null).Conditions));
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD-V1 (measured): EF binds a string parameter as NVARCHAR2, and Oracle compares that without
+    /// padding the shorter side – <c>x.Code == code</c> found no 'AB   ' in a CHAR(5), the literal does. A list goes into the SQL as literals.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.Equals, new[] { "ab" }, "x.Name.TrimEnd() == p.TrimEnd()")]
+    [InlineData(FilterOperator.NotEquals, new[] { "ab" }, "x.Name.TrimEnd() != p.TrimEnd()")]
+    [InlineData(FilterOperator.Lte, new[] { "ab" }, "string.Compare(x.Name.TrimEnd(), p.TrimEnd()) <= 0")]
+    [InlineData(FilterOperator.Between, new[] { "a", "b" }, "string.Compare(x.Name.TrimEnd(), pFrom.TrimEnd()) >= 0 && string.Compare(x.Name.TrimEnd(), pTo.TrimEnd()) <= 0")]
+    [InlineData(FilterOperator.In, new[] { "a", "b" }, "p.Contains(x.Name)")]
+    public async Task A_parameter_on_a_char_column_is_compared_without_the_padding(FilterOperator op, string[] values, string expected)
+    {
+        var terms = LinqFilter.Terms(await CharNameAsync(), [new FilterCondition("NAME", op, values)], property => LinqFilter.Member("x", property), null, ["p"]);
+
+        Assert.Equal(expected, Assert.Single(terms.Conditions));
+    }
+
+    /// <summary>GD-V1: a text of blanks only has nothing left without them, and an enum's text cannot be trimmed: no parameter then.</summary>
+    [Fact]
+    public async Task What_cannot_be_compared_without_the_padding_is_no_parameter()
+    {
+        LinqTerms Terms(TablePresentation presentation, string column, string value) =>
+            LinqFilter.Terms(presentation, [FilterCondition.Of(column, FilterOperator.Equals, value)], property => LinqFilter.Member("x", property), null, ["p"]);
+        var presentation = await CharNameAsync("STATUS");
+
+        Assert.Contains("CHAR", Assert.Single(Terms(await CharNameAsync(), "NAME", " ").Skipped), StringComparison.Ordinal);
+        Assert.Contains("CHAR", Assert.Single(Terms(presentation, "STATUS", "AKTIV").Skipped), StringComparison.Ordinal);
+        Assert.Equal("x.Gesperrt == p", Assert.Single(Terms(presentation, "GESPERRT", "J").Conditions)); // 'J' fills its CHAR(1)
+    }
+
+    /// <summary>The customers with one text column as CHAR.</summary>
+    private static async Task<TablePresentation> CharNameAsync(string column = "NAME")
+    {
+        IReadOnlyList<ColumnInfo> columns = [.. CodeGenerationModel.Kunden.Columns.Select(c => c.Name == column ? c with { DataType = "CHAR" } : c)];
+        return TablePresentation.Create(
+            CodeGenerationModel.Kunden with { Columns = columns }, await CodeGenerationModel.MappingAsync(kunden: columns), ClrNameDisplay.Beside);
+    }
 }

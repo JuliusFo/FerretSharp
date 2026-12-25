@@ -465,4 +465,7 @@
   <data name="NullNotNullable" xml:space="preserve">
     <value>NULL, die Property ist aber nicht nullbar</value>
   </data>
+  <data name="ParameterNotForPadding" xml:space="preserve">
+    <value>Eine CHAR-Spalte ist mit Leerzeichen aufgefüllt, und dieser Wert lässt sich als Parameter nicht ohne sie vergleichen – „als Parameter“ abwählen.</value>
+  </data>
 </root>

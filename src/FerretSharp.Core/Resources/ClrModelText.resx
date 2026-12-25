@@ -596,4 +596,8 @@
     <value>NULL, but the property is not nullable</value>
     <comment>Comment in generated C# objects behind the property name, and reason in the warning</comment>
   </data>
+  <data name="ParameterNotForPadding" xml:space="preserve">
+    <value>A CHAR column is padded with blanks, and this value cannot be compared without them as a parameter – untick “as parameter”.</value>
+    <comment>Why a condition on a CHAR column (an enum shorter than the column, or a value of blanks only) cannot become a parameter of generated LINQ code</comment>
+  </data>
 </root>
