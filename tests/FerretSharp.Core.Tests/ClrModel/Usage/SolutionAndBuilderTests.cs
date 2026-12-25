@@ -236,6 +236,24 @@ public sealed class SolutionAndBuilderTests : IDisposable
         Assert.True(BuildOutputLocator.FindAssembly(computed, "Debug").IsTestProject);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD4: without a solution only the linked project is read. Entities in another project were
+    /// all "unused" then, with no hint that nothing using them had been looked at.
+    /// </summary>
+    [Fact]
+    public async Task Entities_of_a_project_that_was_not_read_are_never_unused()
+    {
+        var data = Project("Shop.Data/Shop.Data.csproj");
+        var dll = Built(data, "Shop.Data");
+        File.Copy(typeof(CodeUsageBuilder).Assembly.Location, dll, overwrite: true); // an assembly without the entities
+        File.SetLastWriteTimeUtc(dll, DateTime.UtcNow.AddHours(-1));
+
+        var result = await new CodeUsageBuilder(_folder.Combine("cache")).BuildAsync(new ClrProjectLink(data), null, CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(Assert.Single(result.Projects).Uses);
+        Assert.Empty(result.Index.Unused());
+    }
+
     [Fact]
     public async Task Without_a_project_defining_an_entity_type_every_project_not_built_is_missing()
     {

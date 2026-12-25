@@ -258,6 +258,8 @@ public sealed class IlUsageScannerTests
 
         Assert.Equal(Samples + "EntityBase", customer.BaseType);
         Assert.Equal([Samples + "IHasName"], customer.Interfaces);
+        Assert.Equal(["Name", "Email", "Unused", "Orders"], customer.Properties);
+        Assert.Equal(["Name"], customer.VirtualProperties); // it implements IHasName.Name
         Assert.Equal(["Microsoft.EntityFrameworkCore.IEntityTypeConfiguration`1"],
             Assert.Single(Uses.Types, t => t.Type == Samples + "CustomerConfiguration").Interfaces);
         Assert.DoesNotContain(Uses.Types, t => t.Type.Contains('<'));

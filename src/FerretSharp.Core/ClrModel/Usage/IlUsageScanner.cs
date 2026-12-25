@@ -26,6 +26,17 @@ public static class IlUsageScanner
 
     private const string ExpressionType = "System.Linq.Expressions.Expression`1";
 
+    private const string DbSetType = "Microsoft.EntityFrameworkCore.DbSet`1";
+
+    private const string EfNamespace = "Microsoft.EntityFrameworkCore.";
+
+    /// <summary>
+    /// What a method that maps takes. A list, not "every builder of EF": since EF Core 10 the lambda of an <c>ExecuteUpdate</c>
+    /// takes an <c>UpdateSettersBuilder</c>, and that one writes.
+    /// </summary>
+    private static readonly FrozenSet<string> ModelBuilders = FrozenSet.Create(StringComparer.Ordinal,
+        "ModelBuilder", "ModelConfigurationBuilder", "EntityTypeBuilder", "EntityTypeBuilder`1", "OwnedNavigationBuilder", "OwnedNavigationBuilder`2");
+
     private static readonly FrozenSet<short> Loads = new[]
     {
         OpCodes.Ldloc, OpCodes.Ldloc_S, OpCodes.Ldloc_0, OpCodes.Ldloc_1, OpCodes.Ldloc_2, OpCodes.Ldloc_3,
@@ -139,19 +150,22 @@ public static class IlUsageScanner
                 var typeName = _names.Of(typeHandle).Name;
                 if (!typeName.Contains('<', StringComparison.Ordinal))
                 {
+                    var properties = type.GetProperties().Select(reader.GetPropertyDefinition).ToList();
                     Types.Add(new TypeLink(
                         typeName,
                         type.BaseType.IsNil ? null : _names.Of(type.BaseType).Name,
                         type.GetInterfaceImplementations()
                             .Select(i => _names.Of(reader.GetInterfaceImplementation(i).Interface).Name)
-                            .ToList()));
+                            .ToList(),
+                        properties.Select(p => reader.GetString(p.Name)).ToList(),
+                        properties.Where(IsVirtual).Select(p => reader.GetString(p.Name)).ToList()));
                 }
 
                 foreach (var methodHandle in type.GetMethods())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var method = reader.GetMethodDefinition(methodHandle);
-                    if (method.RelativeVirtualAddress != 0)
+                    if (method.RelativeVirtualAddress != 0 && !IsPrintMembers(method))
                     {
                         ScanBody(pe.GetMethodBody(method.RelativeVirtualAddress).GetILContent(), typeHandle, methodHandle);
                     }
@@ -159,9 +173,34 @@ public static class IlUsageScanner
             }
         }
 
+        private bool IsVirtual(PropertyDefinition property)
+        {
+            var accessors = property.GetAccessors();
+            return Is(accessors.Getter) || Is(accessors.Setter);
+
+            bool Is(MethodDefinitionHandle accessor) =>
+                !accessor.IsNil && reader.GetMethodDefinition(accessor).Attributes.HasFlag(MethodAttributes.Virtual);
+        }
+
+        /// <summary>
+        /// The <c>PrintMembers</c> the compiler adds to a record (deep review 3.84.0 clr-model, MD17): it reads every property for
+        /// <c>ToString</c>, so none was ever "unused", and the place shown was one nobody wrote. Only this method: a record's
+        /// <c>Deconstruct</c> stands for code (<c>var (a, b) = …</c>), and other generated methods hold written code (lambdas).
+        /// </summary>
+        private bool IsPrintMembers(MethodDefinition method) =>
+            reader.StringComparer.Equals(method.Name, "PrintMembers")
+            && method.GetCustomAttributes().Select(a => reader.GetCustomAttribute(a).Constructor)
+                .Any(c => Method(c)?.Declaring.Name == "System.Runtime.CompilerServices.CompilerGeneratedAttribute");
+
+        /// <summary>The method takes one of EF's model builders: what it names is mapped, not used (MD18).</summary>
+        private bool Maps(MethodDefinitionHandle method) =>
+            reader.GetMethodDefinition(method).DecodeSignature(_names, null).ParameterTypes
+                .Any(p => p.Name.StartsWith(EfNamespace, StringComparison.Ordinal) && ModelBuilders.Contains(p.Name[(p.Name.LastIndexOf('.') + 1)..]));
+
         private void ScanBody(ImmutableArray<byte> il, TypeDefinitionHandle typeHandle, MethodDefinitionHandle methodHandle)
         {
             Caller? caller = null;
+            bool? maps = null;
             var points = (ImmutableArray<SequencePoint>?)null;
             // ExecuteUpdate(s => s.SetProperty(x => x.Email, …)) is an expression tree: the compiler names SetProperty
             // (ldtoken) before it builds the arguments, so the next getter named is the property written.
@@ -225,8 +264,10 @@ public static class IlUsageScanner
                     {
                         caller ??= Callers.Of(reader, typeHandle, methodHandle, _names);
                         points ??= SequencePoints(methodHandle);
+                        maps ??= Maps(methodHandle);
                         var (document, line) = Locate(points.Value, start);
-                        var use = new CodeUse(found.Type, found.Member, isSelector ? CodeUseKind.Write : found.Kind, caller.Type, caller.Method, document, line);
+                        var use = new CodeUse(found.Type, found.Member, isSelector ? CodeUseKind.Write : found.Kind, caller.Type, caller.Method, document, line,
+                            maps.Value ? true : null);
                         if (use.Kind == CodeUseKind.Expression && !onValue)
                         {
                             pending.Add(use);
@@ -247,7 +288,13 @@ public static class IlUsageScanner
                     else if (pending.Count > 0 && opCode.FlowControl == FlowControl.Call && method is { } taker && !BuildsTrees(taker)
                         && Signature(MetadataTokens.EntityHandle(token)) is { } signature)
                     {
-                        if (TakesTree(signature))
+                        if (TakesTree(signature) && taker.Name == "HasQueryFilter")
+                        {
+                            // Part of every query, not mapping (deep review 3.84.0 clr-model, MD3). No "Filter": that one is
+                            // for the queries the code writes itself, whose columns are looked up in the indexes.
+                            Flush(pending, CodeUseKind.Expression, inMapping: false);
+                        }
+                        else if (TakesTree(signature))
                         {
                             Flush(pending, IsFilter(taker) ? CodeUseKind.Filter : CodeUseKind.Expression);
                         }
@@ -268,11 +315,11 @@ public static class IlUsageScanner
             Flush(pending, CodeUseKind.Expression);
         }
 
-        private void Flush(List<CodeUse> pending, CodeUseKind kind)
+        private void Flush(List<CodeUse> pending, CodeUseKind kind, bool? inMapping = null)
         {
             foreach (var use in pending)
             {
-                Uses.Add(use with { Kind = kind });
+                Uses.Add(use with { Kind = kind, InMapping = inMapping ?? use.InMapping });
             }
 
             pending.Clear();
@@ -357,20 +404,25 @@ public static class IlUsageScanner
                 return Accessor(method.Declaring, method.Name, isToken);
             }
 
-            if (isToken || method.Name != "Set" || method.Declaring.Name != DbContextType)
+            // Also of an interface of the solution the context implements (IAppDbContext.Set<T>(), MD6).
+            var handle = MetadataTokens.EntityHandle(token);
+            if (isToken || method.Name != "Set"
+                || (method.Declaring.Name != DbContextType && !(IsOfSolution(method.Declaring) && Signature(handle)?.ReturnType.Name == DbSetType)))
             {
                 return null;
             }
 
-            var arguments = reader.GetMethodSpecification((MethodSpecificationHandle)MetadataTokens.EntityHandle(token)).DecodeSignature(_names, null);
-            return arguments is [{ IsDefined: true } entity] && solution.Contains(entity.Assembly!)
+            var arguments = reader.GetMethodSpecification((MethodSpecificationHandle)handle).DecodeSignature(_names, null);
+            return arguments is [var entity] && IsOfSolution(entity)
                 ? (entity.Name, "", CodeUseKind.Query)
                 : null;
         }
 
+        private bool IsOfSolution(TypeName type) => type.Assembly is { } assembly && solution.Contains(assembly);
+
         private (string, string, CodeUseKind)? Accessor(TypeName type, string method, bool isToken)
         {
-            if (!type.IsDefined || !solution.Contains(type.Assembly!))
+            if (!IsOfSolution(type))
             {
                 return null;
             }

@@ -160,6 +160,24 @@ public sealed class ModelHostTests
         Assert.False(article.Properties.Single(p => p.Name == "Locked").IsShadow);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD3: a tenant column only the query filter names, a concurrency token and a discriminator
+    /// were "unused" – without them every query or save fails.
+    /// </summary>
+    [Fact]
+    public async Task Columns_ef_core_reads_itself_are_marked()
+    {
+        var link = FakeEfModelLink("FilteredContext");
+        var result = await Runner().ReadModelAsync(link, BuildOutputLocator.Find(link), Ct);
+
+        Assert.Null(result.Error);
+        string[] Needed(string entity) => [.. result.Model!.Entities.Single(e => e.Name.EndsWith("." + entity, StringComparison.Ordinal)).Properties
+            .Where(p => p.NeededByEf == true).Select(p => p.Name).Order(StringComparer.Ordinal)];
+        Assert.Equal(["Kind", "OwnerId", "Site", "Tenant", "Version"], Needed("Vehicle"));
+        Assert.Equal(["Kind", "OwnerId", "Site", "Tenant", "Version"], Needed("Truck"));
+        Assert.Equal(["Name"], Needed("Thing"));
+    }
+
     [Fact]
     public async Task An_unknown_context_type_is_reported()
     {

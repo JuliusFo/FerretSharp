@@ -163,6 +163,100 @@ public sealed class CodeUsageIndexTests
         Assert.DoesNotContain(index.Unused(), u => u.Property.Name == "Id");
     }
 
+    /// <summary>The entities of the second half of the samples, with the context the project links.</summary>
+    private static (CodeUsageIndex Index, EntityExport Parcel, EntityExport Shipment, EntityExport Stop) Parcels()
+    {
+        EntityExport Entity(string name, params string[] properties) =>
+            new(name, Samples + name, false, null, name.ToUpperInvariant(), null, null, null, [.. properties.Select(p => Property(p, p.ToUpperInvariant()))], [], [],
+                name == "Parcel" ? "Parcels" : null);
+
+        var (parcel, shipment, stop) = (Entity("Parcel", "Carrier", "Route", "Tenant"), Entity("Shipment", "Code"), Entity("Stop", "Number", "Place"));
+        var model = new ModelExport(ModelExport.CurrentFormatVersion, "8.0.0", Samples + "ParcelContext", "options", null, [parcel, shipment, stop]);
+        return (CodeUsageIndex.Build(model, [Scanned.Value with { IsTest = false }]), parcel, shipment, stop);
+    }
+
+    private static bool Unused(CodeUsageIndex index, EntityExport entity, string property) =>
+        index.IsUnused(entity, entity.Properties.Single(p => p.Name == property));
+
+    /// <summary>Deep review 3.84.0 clr-model, MD6: a service that gets the context as an interface queried nothing.</summary>
+    [Fact]
+    public void Queries_through_an_interface_of_the_context_are_queries_of_the_table()
+    {
+        var (index, parcel, _, _) = Parcels();
+
+        Assert.Equal([("All", false), ("Rest", false), ("get_Parcels", true)],
+            index.ForEntity(parcel).Select(u => (u.Use.CallerMethod, u.IsMapping)).OrderBy(u => u.CallerMethod, StringComparer.Ordinal));
+        Assert.Equal(Samples + "IParcelContext", index.ForEntity(parcel).Single(u => u.Use.CallerMethod == "All").Via);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD3 (1, 4) and MD18: a query property of the context uses the columns it filters by, a
+    /// query filter those of every query; an extension method on the ModelBuilder only maps them.
+    /// </summary>
+    [Fact]
+    public void A_query_of_the_context_uses_a_column_and_a_mapping_method_elsewhere_does_not()
+    {
+        var (index, parcel, _, _) = Parcels();
+
+        Assert.False(Unused(index, parcel, "Carrier"));
+        Assert.False(Unused(index, parcel, "Tenant"));
+        Assert.All(index.ForProperty(parcel, "Route"), u => Assert.True(u.IsMapping));
+        Assert.Equal(["MapParcels", "OnModelCreating"], index.ForProperty(parcel, "Route").Select(u => u.Use.CallerMethod).Order());
+        Assert.True(Unused(index, parcel, "Route"));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD17: PrintMembers of a record reads every property, and nobody wrote it. A positional
+    /// record keeps the reads of its Deconstruct: its constructor writes the fields, which the scan does not see.
+    /// </summary>
+    [Fact]
+    public void What_the_compiler_adds_to_a_record_is_no_use_but_its_deconstruction_is()
+    {
+        var (index, _, shipment, stop) = Parcels();
+
+        Assert.Empty(index.ForProperty(shipment, "Code"));
+        Assert.True(Unused(index, shipment, "Code"));
+        Assert.Equal(["Deconstruct"], index.ForProperty(stop, "Place").Select(u => u.Use.CallerMethod));
+        Assert.False(Unused(index, stop, "Place"));
+    }
+
+    private const string Audited = "Common.EntityBase";
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD3 and MD4: "unused" only where every use would have been seen. The base class
+    /// <c>Common.EntityBase</c> and the interface <c>Common.IHasName</c> are of a package: calls through them are not kept.
+    /// </summary>
+    [Theory]
+    [InlineData("Email", CodeUseState.Unused)]
+    [InlineData("ChangedAt", CodeUseState.TypeNotRead)] // declared in the base class of the package
+    [InlineData("Name", CodeUseState.TypeNotRead)] // implements the interface of the package
+    [InlineData("_rating", CodeUseState.TypeNotRead)] // a field, or declared in the base class: not known which
+    [InlineData("RowVersion", CodeUseState.Used)] // EF reads it with every save
+    public void A_property_is_unused_only_if_all_code_reaching_it_was_read(string property, CodeUseState expected)
+    {
+        var kunde = new EntityExport("Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+            [Property("Email", "EMAIL"), Property("ChangedAt", "CHANGED_AT"), Property("Name", "NAME"), Property("_rating", "RATING"), Property("RowVersion", "V") with { NeededByEf = true }], [], []);
+        var model = Model() with { Entities = [kunde] };
+        var assembly = Scanned.Value with
+        {
+            IsTest = false,
+            Types = [new TypeLink("Shop.Kunde", Audited, ["Common.IHasName"], ["Email", "Name", "RowVersion"], ["Name"])],
+            Uses = [],
+        };
+
+        Assert.Equal(expected, CodeUsageIndex.Build(model, [assembly]).StateOf(kunde, kunde.Properties.Single(p => p.Name == property)));
+    }
+
+    /// <summary>MD3 (3): mapped to a field (<c>builder.Property("_email")</c>) – the type was read and has no such property.</summary>
+    [Fact]
+    public void A_property_without_a_getter_is_not_called_unused()
+    {
+        var index = Index();
+
+        Assert.Equal(CodeUseState.NoGetter, index.StateOf(Entity(index, "Customer"), Property("_email", "EMAIL_RAW")));
+        Assert.Equal(CodeUseState.NoGetter, index.StateOf(Entity(index, "Customer"), Property("Version", "VERSION", shadow: true)));
+    }
+
     [Fact]
     public void Uses_in_a_test_assembly_are_shown_but_do_not_count()
     {

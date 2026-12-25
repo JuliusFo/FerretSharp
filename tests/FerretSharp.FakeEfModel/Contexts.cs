@@ -145,6 +145,48 @@ public class OwnClosedConnectionContext(DbContextOptions<OwnClosedConnectionCont
     protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Thing>().ToTable("THINGS");
 }
 
+public class Vehicle
+{
+    public int Id { get; set; }
+
+    public string Kind { get; set; } = "";
+
+    public int Tenant { get; set; }
+
+    public string Site { get; set; } = "";
+
+    public int Version { get; set; }
+
+    public int OwnerId { get; set; }
+
+    public Thing? Owner { get; set; }
+
+    public string Colour { get; set; } = "";
+}
+
+public class Truck : Vehicle
+{
+    public int Load { get; set; }
+}
+
+/// <summary>Columns EF Core reads itself (deep review 3.84.0 clr-model, MD3): token, discriminator, query filter.</summary>
+public class FilteredContext(DbContextOptions<FilteredContext> options) : DbContext(options)
+{
+    private readonly int _tenant = 1;
+
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Vehicle>(e =>
+        {
+            e.HasDiscriminator(v => v.Kind).HasValue<Vehicle>("V").HasValue<Truck>("T");
+            e.Property(v => v.Version).IsConcurrencyToken();
+            e.HasQueryFilter(v => v.Tenant == _tenant && EF.Property<string>(v, "Site") != "" && v.Owner!.Name != "");
+        });
+    }
+}
+
 /// <summary>Configures itself in <c>OnConfiguring</c>; there is no constructor taking options.</summary>
 public class SelfConfiguredContext : DbContext
 {

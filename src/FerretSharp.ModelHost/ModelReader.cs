@@ -27,15 +27,16 @@ internal static class ModelReader
             }
         }
 
+        var filtered = FilterMembers.Of(model);
         var entities = model.GetEntityTypes()
             .OrderBy(e => e.Name, StringComparer.Ordinal)
-            .Select(e => ReadEntity(e) with { DbSet = e.HasSharedClrType ? null : dbSets.GetValueOrDefault(e.ClrType) })
+            .Select(e => ReadEntity(e, filtered) with { DbSet = e.HasSharedClrType ? null : dbSets.GetValueOrDefault(e.ClrType) })
             .ToList();
         return new ModelExport(ModelExport.CurrentFormatVersion, efVersion, contextType.FullName ?? contextType.Name, createdBy,
             model.GetDefaultSchema(), entities, CultureInfo.CurrentUICulture.Name);
     }
 
-    private static EntityExport ReadEntity(IEntityType entity)
+    private static EntityExport ReadEntity(IEntityType entity, IReadOnlyCollection<(Type Type, string Member)> filtered)
     {
         var table = entity.GetTableName();
         var schema = entity.GetSchema();
@@ -48,7 +49,20 @@ internal static class ModelReader
             : null;
         StoreObjectIdentifier? viewStore = view is not null ? StoreObjectIdentifier.View(view, viewSchema) : null;
 
-        var properties = entity.GetProperties().Select(p => ReadProperty(p, store, viewStore)).ToList();
+        // What EF reads whatever the code does (deep review 3.84.0 clr-model, MD3): the token of every update, the column that
+        // tells derived types apart, and what the query filters name – a foreign key through its navigations, too.
+        var inFilters = filtered.Where(f => f.Type.IsAssignableFrom(entity.ClrType) || entity.ClrType.IsAssignableFrom(f.Type))
+            .Select(f => f.Member).ToHashSet(StringComparer.Ordinal);
+        var discriminator = TryGet(entity.FindDiscriminatorProperty);
+        bool NeededByEf(IProperty property) =>
+            property.IsConcurrencyToken || property == discriminator || inFilters.Contains(property.Name)
+            || property.GetContainingForeignKeys().Any(k =>
+                (k.DependentToPrincipal is { } navigation && filtered.Any(f => f.Member == navigation.Name && f.Type.IsAssignableFrom(k.DeclaringEntityType.ClrType)))
+                || (k.PrincipalToDependent is { } inverse && filtered.Any(f => f.Member == inverse.Name && f.Type.IsAssignableFrom(k.PrincipalEntityType.ClrType))));
+
+        var properties = entity.GetProperties()
+            .Select(p => ReadProperty(p, store, viewStore) with { NeededByEf = NeededByEf(p) ? true : null })
+            .ToList();
         var foreignKeys = entity.GetForeignKeys().Select(fk => new ForeignKeyExport(
             fk.Properties.Select(p => p.Name).ToList(),
             fk.PrincipalEntityType.Name,

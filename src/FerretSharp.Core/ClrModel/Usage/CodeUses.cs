@@ -32,10 +32,20 @@ public enum CodeUseKind
 /// <param name="CallerMethod">The method as written (<c>GetOffene</c>, also for code in its lambdas and async state machine).</param>
 /// <param name="Document">Source file as the PDB has it (the build's path); null without a PDB.</param>
 /// <param name="Line">1-based line; null without a PDB or for hidden code.</param>
-public sealed record CodeUse(string Type, string Member, CodeUseKind Kind, string CallerType, string CallerMethod, string? Document, int? Line);
+/// <param name="InMapping">
+/// The method takes one of EF's model builders (<c>ModelBuilder</c>, <c>EntityTypeBuilder&lt;T&gt;</c> …): it maps, wherever it is
+/// written (an extension method, the scaffolded <c>OnModelCreatingPartial</c>). Null = no; false = the condition of a query
+/// filter, which every query of the entity uses although it is written in mapping code.
+/// </param>
+public sealed record CodeUse(string Type, string Member, CodeUseKind Kind, string CallerType, string CallerMethod, string? Document, int? Line, bool? InMapping = null);
 
 /// <summary>A type defined in a scanned assembly and what it derives from, by full name (inheritance across assemblies).</summary>
-public sealed record TypeLink(string Type, string? BaseType, IReadOnlyList<string> Interfaces);
+/// <param name="Properties">The properties it declares itself.</param>
+/// <param name="VirtualProperties">
+/// Those of <paramref name="Properties"/> that code may reach by another name: overriding, or implementing an interface (the
+/// compiler makes them virtual). If that base class or interface was not read, their uses through it are not known.
+/// </param>
+public sealed record TypeLink(string Type, string? BaseType, IReadOnlyList<string> Interfaces, IReadOnlyList<string> Properties, IReadOnlyList<string> VirtualProperties);
 
 /// <summary>What <see cref="IlUsageScanner"/> found in one assembly; cached by <see cref="Mvid"/>.</summary>
 /// <param name="SolutionAssemblies">The assembly names uses were kept for (sorted); a cached result for another set is read again.</param>
@@ -55,7 +65,8 @@ public sealed record AssemblyUses(
     /// 2: the property an <c>ExecuteUpdate</c> sets is a write, no longer an expression. 3: conditions of <c>Where</c>,
     /// <c>Any</c>, <c>First</c> … are filters. 4: no filter from a value the condition compares with, a tree kept in a
     /// variable or passed in a <c>params</c> array, or <c>All</c>. 5: callers in async lambdas and in lambdas of top-level
-    /// statements are named by their method.
+    /// statements are named by their method. 6: types list their properties; mapping methods outside the context and its
+    /// configurations are marked, query filters in it count; <c>Set&lt;T&gt;()</c> of an interface of the context is a query; no <c>PrintMembers</c>.
     /// </summary>
-    public const int CurrentFormatVersion = 5;
+    public const int CurrentFormatVersion = 6;
 }
