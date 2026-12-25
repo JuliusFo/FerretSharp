@@ -30,11 +30,11 @@ public static class AuditDesignRules
     /// <summary>
     /// Whether the table has an audit table, for the rules above: never for a new table, and taken as none while there is
     /// no template (the plan names the broken one); unknown (null) while its audit objects are read, after reading them
-    /// failed and when a template turned up that they were not read by – taken as "none", the plan created an existing
+    /// failed and when a template turned up, or names other objects, that they were not read by – taken as "none", the plan created an existing
     /// audit table, and a box ticked while reading became the user's choice (code review 2026-10-28).
     /// </summary>
     /// <param name="templateMissing">There is no usable template now (the file is read again when it changes).</param>
-    /// <param name="read">What was read of the audit objects (<see cref="AuditRead.State"/>).</param>
+    /// <param name="read">What was read of the audit objects (<see cref="AuditRead.StateFor"/>).</param>
     public static bool? HasAuditTable(bool newTable, bool templateMissing, AuditState? read) =>
         newTable || templateMissing ? false : read is null ? null : read.AuditTable is not null;
 }

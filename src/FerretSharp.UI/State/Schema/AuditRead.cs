@@ -12,24 +12,32 @@ public sealed class AuditRead
 {
     private int _generation;
     private bool _unknown; // the last read failed or there was no template: stays while reading again
+    private AuditState? _state;
+    private AuditNames? _names; // the latest read looked for these
 
-    /// <summary>What the schema has; null while reading, after a failed read and when there was no template to read by.</summary>
-    public AuditState? State { get; private set; }
+    /// <summary>
+    /// What the schema has; null while reading, after a failed read, when there was no template to read by, and when the
+    /// template meanwhile names other objects: planned with what the old names found, the script created an audit table the
+    /// schema has, or changed the trigger of another.
+    /// </summary>
+    /// <param name="names">The template's names now; null without a usable template (what was read still holds).</param>
+    public AuditState? StateFor(AuditNames? names) =>
+        names is null || _names is null || (names.AuditTable, names.Trigger) == (_names.AuditTable, _names.Trigger) ? _state : null;
 
     /// <summary>The latest read is running: the designer shows no script and "Reload" is locked.</summary>
     public bool Reading { get; private set; }
 
     /// <summary>
     /// Whether there is an audit table is not known though there could be: the read failed or there was no template to
-    /// read by – also while reading again (code review 2026-10-28: after a missing template, the hint went away meanwhile).
-    /// The designer says so and offers "Reload".
+    /// read by – also while reading again (code review 2026-10-28: after a missing template, the hint went away meanwhile) –,
+    /// or it was read by other names (<see cref="StateFor"/>). The designer says so and offers "Reload".
     /// </summary>
-    public bool Unread => _generation > 0 && State is null && (_unknown || !Reading);
+    public bool UnreadFor(AuditNames? names) => _generation > 0 && StateFor(names) is null && (_unknown || !Reading);
 
-    /// <summary>A read starts; the number is passed to <see cref="End"/>.</summary>
-    public int Begin()
+    /// <summary>A read of the objects <paramref name="names"/> says starts; the number is passed to <see cref="End"/>.</summary>
+    public int Begin(AuditNames names)
     {
-        State = null;
+        (_state, _names) = (null, names);
         Reading = true;
         return ++_generation;
     }
@@ -47,7 +55,7 @@ public sealed class AuditRead
 
         Reading = false;
         _unknown = !succeeded;
-        State = succeeded ? read ?? AuditState.None : null;
+        _state = succeeded ? read ?? AuditState.None : null;
         return true;
     }
 
@@ -55,6 +63,6 @@ public sealed class AuditRead
     public void WithoutTemplate()
     {
         _generation++;
-        (State, Reading, _unknown) = (null, false, true);
+        (_state, Reading, _unknown) = (null, false, true);
     }
 }
