@@ -667,4 +667,32 @@ public class QueryCodeTests
             Assert.Equal(["AUFTRAG → POSITION: column ARTIKEL_ID of the order has no property – the C# code may choose another row than the SQL."], code.Notes);
         }
     }
+
+    /// <summary>Deep review 3.84.0 code-write, GD18: a parameter named as the lambda of a step through the context does not compile (CS0136).</summary>
+    [Fact]
+    public async Task A_parameter_gives_way_to_the_lambda_of_a_step_through_the_context()
+    {
+        var state = QueryDesignState.Empty
+            .Update([], n => Columns(n, "NR") with { Filters = [new QueryFilter(FilterCondition.Of("NR", FilterOperator.Equals, "5"), "k")] })
+            .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => n with { Filters = [new QueryFilter(FilterCondition.Of("UMSATZ", FilterOperator.Gt, "0"))] });
+
+        var code = await BuildAsync(state, change: NoNavigations);
+
+        Assert.Contains(
+            "Filter(ShopContext db, int k2) => a =>\r\n        a.Nr == k2\r\n        && db.Kunden.Where(k => k.Id == a.KundeId).FirstOrDefault()!.Umsatz > 0m;",
+            code.Code, StringComparison.Ordinal);
+    }
+
+    /// <summary>GD18: the model has <c>@event</c> as <c>event</c> – as a value of the root it is a name of its own and needs the <c>@</c> everywhere.</summary>
+    [Fact]
+    public async Task A_value_named_by_a_keyword_gets_its_at()
+    {
+        var state = QueryDesignState.Empty.Update([], n => Columns(n, "NR"));
+
+        var code = await BuildAsync(state, change: e =>
+            [.. e.Select(x => x.Name != "Shop.Auftrag" ? x : x with { Properties = [.. x.Properties.Select(p => p.Name == "Nr" ? p with { Name = "event" } : p)] })]);
+
+        Assert.Contains("    @event = a.@event,", code.Code, StringComparison.Ordinal);
+        Assert.Contains("public int @event { get; init; }", code.Code, StringComparison.Ordinal);
+    }
 }

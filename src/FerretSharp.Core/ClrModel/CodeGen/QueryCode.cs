@@ -388,6 +388,7 @@ public static class QueryCodeBuilder
             if (!node.IsChosenChild)
             {
                 _lambdas.Add(lambda);
+                _names.Add(lambda); // a parameter of the predicate around it gives way (CS0136, deep review 3.84.0 code-write, GD18)
             }
 
             // A parent is named after its key property (Bearbeiter for BearbeiterId) – two keys to one table keep apart.
@@ -606,6 +607,7 @@ public static class QueryCodeBuilder
 
         // --- Values -------------------------------------------------------------------------------------------------------
 
+        /// <param name="Name">The value's member as written: <c>@event</c> for a keyword.</param>
         private sealed record Value(QueryNode Node, PropertyExport Property, string Name, string Type, bool Cast);
 
         private List<Value> Values()
@@ -639,7 +641,7 @@ public static class QueryCodeBuilder
                         Note(TextFormat.Format(ClrModelText.QueryNameInvalid, invalid, code.Name + property.Name));
                     }
 
-                    values.Add(new Value(node, property, Unique(own ?? code.Name + property.Name), type, cast));
+                    values.Add(new Value(node, property, CSharpCode.Identifier(Unique(own ?? code.Name + property.Name)), type, cast));
                 }
             }
 
