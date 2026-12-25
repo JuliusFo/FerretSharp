@@ -26,7 +26,7 @@ Nicht gebaut: B2 für Kontexte, die per Reflexion registrieren. A4 („Neu verbi
 ## In der App gefunden
 Ein **halb getippter Wert in einem Tab mit eigenem Fenster ging verloren**, sobald das Hauptfenster schrieb, committete oder zurückrollte, ohne Hinweis. Zwei Stellen beendeten den Zelleditor: das Sperren während des Schreibens (`setEditable`) und das Neuladen danach (`reload`).
 - Während des Schreibens bleibt ein offener Editor stehen; .NET lehnt den Wert so lange ab, der Editor öffnet dann wieder mit dem Text.
-- Das Neuladen wartet, bis keine Zelle mehr bearbeitet wird (`editEnded`, `FerretGrid.ReloadAsync`). Ein währenddessen beendeter Wert wird sofort geprüft, aber erst auf die neu gelesene Zeile gelegt (`HoldEdit`, `TakeHeldEdits`); auf der alten Zeile blieb verdeckt, was der Commit an ihr geändert hatte. Findet er keine Zeile mehr, nennt ihn ein Hinweis.
+- Das Neuladen wartet, bis keine Zelle mehr bearbeitet wird (`editEnded`, `FerretGrid.ReloadAsync`). Ein währenddessen beendeter Wert ist sofort eine ausstehende Änderung (`RowsOutdated`, `RowChange.OnOutdatedRow`); das nächste Lesen legt ihn über die neue Zeile (`ChangeTracker.Adopt`) und lässt fallen, was nichts mehr ändert. Das gilt auch für Füllen und Löschen und bis die neuen Zeilen da sind.
 - Dazu: Ein langer Pfad in der Meldung einer gesperrten Datei lief aus der Karte von „Ins Projekt“.
 
 ## E2E (2026-12-25)

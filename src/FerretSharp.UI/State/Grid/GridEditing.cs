@@ -19,6 +19,12 @@ public interface IEditableGrid
     /// </summary>
     bool WriteRunning { get; }
 
+    /// <summary>
+    /// The rows shown are those of before a write, commit or rollback, their reload is on its way: a change made on them is laid over
+    /// the rows read then.
+    /// </summary>
+    bool RowsOutdated { get; }
+
     /// <summary>A loaded row by its grid index; null if its block is not (or no longer) loaded.</summary>
     RowData? RowAt(int rowIndex);
 
@@ -125,10 +131,10 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
 
         if (newId is not null || grid.RowAt(rowIndex) is not { } row)
         {
-            return new GridEdit(null, newId is not null ? GridText.Grid_NewRowWritten : grid.RowNotLoaded); // written from another window
+            return new GridEdit(null, newId is not null ? GridText.Grid_NewRowGone : grid.RowNotLoaded); // written from another window
         }
 
-        result = changes.SetValue(row, column, text);
+        result = changes.SetValue(row, column, text, grid.RowsOutdated);
         grid.ChangesMade();
         if (result.IsValid)
         {
@@ -206,7 +212,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
 
         var rows = Loaded(rowIndexes);
-        changes.Delete([.. rows.Select(r => r.Row)]);
+        changes.Delete([.. rows.Select(r => r.Row)], grid.RowsOutdated);
         grid.ChangesMade();
         return [.. rows.Select(r => new GridRowUpdate(r.Index, Draw(changes, r.Row)))];
     }
@@ -222,7 +228,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         var rows = Loaded(rowIndexes);
         if (delete)
         {
-            changes.Delete([.. rows.Select(r => r.Row)]);
+            changes.Delete([.. rows.Select(r => r.Row)], grid.RowsOutdated);
         }
         else
         {
@@ -374,7 +380,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
     private GridFill Fill(IReadOnlyList<(int Index, RowData Row)> rows, IReadOnlyList<int> columns, CellFill fill)
     {
         var changes = grid.Changes!;
-        var result = changes.SetCells([.. rows.Select(r => r.Row)], columns, fill);
+        var result = changes.SetCells([.. rows.Select(r => r.Row)], columns, fill, grid.RowsOutdated);
         if (result.Error is not null)
         {
             return GridFill.RefusedValue(result.Error); // Refusal said everything else before

@@ -534,6 +534,42 @@ public class EditingTests
         Assert.Null(update.Values[I("BETRAG")]);
     }
 
+    /// <summary>
+    /// A row shown as it was before a commit (its reload waited for a cell editor in another window): a change made on it is laid over
+    /// the row read then. On the old values another column stayed as before, a delete ran into a conflict with the user's own commit,
+    /// and typing the old value again was no change.
+    /// </summary>
+    [Fact]
+    public void A_change_on_an_outdated_row_is_laid_over_the_row_read_next()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var (first, second, third) = (Row(1, "Alt", 10m), Row(2, "Alt", 10m), Row(3, "Alt", 10m));
+        tracker.SetValue(first, I("ID"), "7"); // the key changes with the commit, too
+        var moved = tracker.Find(first.Key)!;
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [moved.Id] = new RowKey.PrimaryKey([7m]) });
+        tracker.Clear();
+
+        Assert.True(tracker.SetValue(first, I("NAME"), "Alt", outdated: true).IsValid); // as before the commit: pending all the same
+        tracker.Delete([second], outdated: true);
+        tracker.SetCells([third], [I("NAME"), I("BETRAG")], CellFill.Value("11"), outdated: true);
+        Assert.Equal(3, tracker.PendingCount);
+
+        Assert.True(tracker.Adopt([Row(7, "neu", 20m), Row(2, "neu", 20m), Row(3, "neu", 11m)]));
+
+        var operations = tracker.PendingOperations().ToDictionary(o => o.Key!);
+        Assert.Equal("neu", operations[new RowKey.PrimaryKey([7m])].Expected[I("NAME")]);
+        Assert.Equal(20m, operations[second.Key].Expected[I("BETRAG")]);
+        Assert.Equal([I("NAME")], operations[third.Key].Values.Keys); // 11 stands there already
+        Assert.Equal(20m, tracker.Find(new RowKey.PrimaryKey([7m]))!.ValueOf(I("BETRAG")));
+
+        Assert.False(tracker.Adopt([Row(3, "später", 12m)])); // once: from here on it compares with what the user saw
+        Assert.Equal("neu", tracker.PendingOperations().Single(o => o.Key!.Equals(third.Key)).Expected[I("NAME")]);
+
+        tracker.SetValue(Row(4, "Alt"), I("NAME"), "neu", outdated: true);
+        tracker.Adopt([Row(4, "neu")]);
+        Assert.Null(tracker.Find(new RowKey.PrimaryKey([4m]))); // committed as typed: nothing left to write
+    }
+
     [Fact]
     public void A_written_row_takes_what_the_next_read_finds_and_gives_it_back_when_the_write_is_taken_back()
     {

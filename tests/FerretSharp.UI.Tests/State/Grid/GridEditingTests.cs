@@ -472,6 +472,8 @@ public sealed class GridEditingTests
 
         public bool WriteRunning { get; set; }
 
+        public bool RowsOutdated { get; set; }
+
         public Dictionary<int, RowData> Rows { get; } = [];
 
         public List<IReadOnlyList<object?>> Queued { get; } = [];

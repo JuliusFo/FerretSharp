@@ -2517,16 +2517,8 @@
   <data name="Inspector_NeededByEf" xml:space="preserve">
     <value>No code uses the property itself, but EF Core needs the column (key, concurrency token, discriminator or query filter).</value>
   </data>
-  <data name="Grid_TypedNotTaken" xml:space="preserve">
-    <value>The value “{0}” you typed was not taken: {1}</value>
-    <comment>Notice after a write from another window, while the value was being typed; {0} the value, {1} the reason</comment>
-  </data>
-  <data name="Grid_TypedRowGone" xml:space="preserve">
-    <value>The row is no longer where it was.</value>
-    <comment>Reason in “The value … was not taken”</comment>
-  </data>
-  <data name="Grid_NewRowWritten" xml:space="preserve">
-    <value>The new row was written meanwhile. Close the editor with Esc and enter the value in the loaded row.</value>
-    <comment>Below the cell editor: the row was written from another window</comment>
+  <data name="Grid_NewRowGone" xml:space="preserve">
+    <value>The new row was written or discarded meanwhile. Esc closes the editor.</value>
+    <comment>Below the cell editor: the row was written or rolled back from another window</comment>
   </data>
 </root>

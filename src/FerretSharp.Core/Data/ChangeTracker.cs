@@ -60,6 +60,12 @@ public sealed class RowChange
 
     public bool IsNew => Original is null;
 
+    /// <summary>
+    /// Made on a row shown as it was before a write, commit or rollback: the next read lays it over the row as it is
+    /// (<see cref="ChangeTracker.Adopt"/>).
+    /// </summary>
+    internal bool OnOutdatedRow { get; set; }
+
     /// <summary>A new row that has been inserted (flushed) in the workspace's transaction.</summary>
     public bool IsInserted { get; internal set; }
 
@@ -397,11 +403,16 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     public RowKey KeyNow(RowKey key) => _rows.KeyNow(key);
 
     /// <summary>Edit a cell of a loaded row.</summary>
-    public EditResult SetValue(RowData row, int column, string text)
+    /// <param name="outdated">
+    /// The row is shown as it was before a write, commit or rollback, its reload is on its way. The value is pending in any case then:
+    /// what stood there before is no longer what the database holds, so whether it changes anything only the next read tells.
+    /// </param>
+    public EditResult SetValue(RowData row, int column, string text, bool outdated = false)
     {
         Gate.ThrowIfHeld();
         var info = Table.Columns[column];
-        var existing = _rows.Find(row.Key);
+        var key = KeyOf(row, outdated);
+        var existing = _rows.Find(key);
         if (OracleTypeMapper.NotEditableReason(Table, info) is { } reason)
         {
             return new EditResult(null, reason);
@@ -429,12 +440,16 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
         }
 
         var before = existing is null ? null : State(existing);
-        var change = existing ?? new RowChange(row.Key, row.Values);
-        change.Set(column, parsed.Value, EqualsExpected(change, column, parsed.Value));
+        var change = existing ?? new RowChange(key, row.Values);
+        change.Set(column, parsed.Value, !outdated && EqualsExpected(change, column, parsed.Value));
+        change.OnOutdatedRow |= outdated;
         _rows.Keep(change);
         Remember([before ?? RowState.Untouched(change)]);
         return new EditResult(change, null);
     }
+
+    /// <summary>The key a row is tracked under: one shown from before a write may have another by now.</summary>
+    private RowKey KeyOf(RowData row, bool outdated) => outdated ? KeyNow(row.Key) : row.Key;
 
     /// <summary>Edit a cell of a new row that is not inserted yet.</summary>
     public EditResult SetValue(RowChange newRow, int column, string text)
@@ -547,17 +562,20 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     public void Delete(RowData row) => Delete([row]);
 
     /// <summary>Marks loaded rows for deletion (Del on several rows): one step in the edit history (WP-59).</summary>
-    public void Delete(IReadOnlyList<RowData> rows)
+    /// <param name="outdated">As in <see cref="SetValue(RowData, int, string, bool)"/>.</param>
+    public void Delete(IReadOnlyList<RowData> rows, bool outdated = false)
     {
         Gate.ThrowIfHeld();
         var before = new List<RowState>(rows.Count);
         foreach (var row in rows.DistinctBy(r => r.Key))
         {
-            var existing = _rows.Find(row.Key);
-            var change = existing ?? new RowChange(row.Key, row.Values);
+            var key = KeyOf(row, outdated);
+            var existing = _rows.Find(key);
+            var change = existing ?? new RowChange(key, row.Values);
             before.Add(existing is null ? RowState.Untouched(change) : State(existing));
             change.DiscardPending();
             change.Deleted ??= ChangeStage.Pending;
+            change.OnOutdatedRow |= outdated;
             _rows.Keep(change);
         }
 
@@ -573,7 +591,8 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// named, so are rows marked for deletion and numbers too precise to edit here. One step in the edit history.
     /// </summary>
     /// <param name="rows">The rows top to bottom, as loaded (a fill down takes the first one's values, as shown).</param>
-    public CellFillResult SetCells(IReadOnlyList<RowData> rows, IReadOnlyList<int> columns, CellFill fill)
+    /// <param name="outdated">As in <see cref="SetValue(RowData, int, string, bool)"/>.</param>
+    public CellFillResult SetCells(IReadOnlyList<RowData> rows, IReadOnlyList<int> columns, CellFill fill, bool outdated = false)
     {
         Gate.ThrowIfHeld();
         if (FillRefusal(rows.Count, fill) is { } refusal)
@@ -618,14 +637,15 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
                 continue;
             }
 
-            var existing = _rows.Find(row.Key);
+            var key = KeyOf(row, outdated);
+            var existing = _rows.Find(key);
             if (existing?.Deleted is not null)
             {
                 deleted++;
                 continue;
             }
 
-            var change = existing ?? new RowChange(row.Key, row.Values);
+            var change = existing ?? new RowChange(key, row.Values);
             var state = existing is null ? RowState.Untouched(change) : State(existing);
             var touched = false;
             foreach (var (column, value) in values)
@@ -636,13 +656,14 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
                     continue;
                 }
 
-                change.Set(column, value, EqualsExpected(change, column, value));
+                change.Set(column, value, !outdated && EqualsExpected(change, column, value));
                 cells++;
                 touched = true;
             }
 
             if (touched)
             {
+                change.OnOutdatedRow |= outdated;
                 before.Add(state);
                 changed.Add(row.Key);
                 _rows.Keep(change);
@@ -927,18 +948,39 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// as its values and as the reference for the next write (review 3.75.0 write path, A1) – an inserted row showed NULL where
     /// a default, an identity or a trigger had filled it, and an edit back to NULL was taken for "unchanged". Only rows with
     /// written changes: their rows are locked by this transaction, so nobody else changed them since. A row only edited keeps
-    /// comparing with the values it was edited on.
+    /// comparing with the values it was edited on – unless those were outdated already then: the change is laid over the row as it is
+    /// now, and what it does not change any more is none. (Kept on the row of before, a commit from another window stayed hidden
+    /// behind it, and the value of before typed again counted as no change.)
     /// </summary>
-    public void Adopt(IEnumerable<RowData> rows)
+    /// <returns>Whether changes made on outdated rows were laid over the ones read.</returns>
+    public bool Adopt(IEnumerable<RowData> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
+        var laidOver = false;
         foreach (var row in rows)
         {
-            if (_rows.Find(row.Key) is { HasFlushed: true, Deleted: null or ChangeStage.Pending } change)
+            if (_rows.Find(row.Key) is not { Deleted: null or ChangeStage.Pending } change || !(change.HasFlushed || change.OnOutdatedRow))
             {
-                change.Store(row.Values);
+                continue;
             }
+
+            change.Store(row.Values);
+            if (!change.OnOutdatedRow)
+            {
+                continue;
+            }
+
+            laidOver = true;
+            change.OnOutdatedRow = false;
+            foreach (var column in change.PendingColumns.Where(c => EqualsExpected(change, c, change.ValueOf(c))).ToList())
+            {
+                change.DiscardPending(column);
+            }
+
+            _rows.Keep(change);
         }
+
+        return laidOver;
     }
 
     /// <summary>A value as the database stores it in <paramref name="column"/> (CHAR padded, DATE without fractions).</summary>
