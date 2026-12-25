@@ -165,6 +165,28 @@ Entry points easily missed (review 3.83.0): a profile edited while its connectio
 
 **Angles:** ED data out (1, 2, 3), ER data across and back (5, 6, 7), ES state (4; of 1, 5 and 7: stale choices, two actions at once, cancel, silent VPN), EG guards (8; outside sources: values, names and comments from the database, sheet and file names, the clipboard, the saved start point in the workspace file, the target connection's schema), ET tests.
 
+## clr-model (C#-Modell und Verwendung im Code)
+
+**Bounds** (proposal, not confirmed): *Model:* from linking a project or model file to a connection, through finding its build, the copy it runs from, the helper process that reads the model, cache and model file, to the model laid over the schema, and from there to every name, type, enum text, relationship and mismatch the app shows; and how all of that follows a new build, another link, DDL, a reload of the schema and the end of the connection. Including "Rebuild" and "Build projects". *Usage:* from the solution of the linked project through its built assemblies and PDBs to the places on a column, table or statement, "unused", "filtered without index" and origin in code; work clones, the branch beside them and opening a place in the editor. *Helper processes:* starting, restarting and ending them, also the LINQ console's. Not part: what a LINQ run executes (sql-run), generated C# and changes to the project (code-write), attaching to a running app, how a cell shows or takes a value once its mapping is known (read-path, write-path).
+
+**Start at:** `ClrModelManager`, `ClrModelMapping`, `ColumnTypeCheck`, `ValueTable`, `TablePresentation`, `ModelTableSignatures`; `BuildOutput`/`BuildOutputLocator`, `BuildOutputShadow`, `BuildOutputWatcher`, `ModelHostRunner`, `DotNetCli`, `ChildProcesses`, `ModelCache`, `ModelFile`, `ModelFileCheck`, `ModelExport`; in the ModelHost `Program`, `ModelReader`, `ContextFactory`; `LinqConsoleHost` (start and end), `LinqConsoleService` (start, stop), `LinqConsoleRestart`; `CodeUsageService`, `CodeUsageBuilder`, `CodeUsageIndex`, `IlUsageScanner`, `AssemblyMethods`, `MethodSource`, `CodeOriginFinder`, `SolutionFile`, `GitFolder`, `WorkClones`, `WorkCloneMapping`; in the UI `PresentationService`, `CodeUsageRows`, `CodeUsageOpener`, `CodeOriginRows`, `ModelPage`, `UsageView`, `UsageBuildNote`, `WorkCloneDialog`; in the App `CodeEditorLauncher`, `ChildJob`.
+
+**Read first:** `docs/architecture.md` (C# model); rules `clr-model.md`, `code-usage.md`; ADRs 0009, 0010, 0016, 0030, 0037; `docs/backlog/clr-model.md`.
+
+Entry points easily missed (review 3.84.0): `BeginReconnect` (raises `Changed` on the UI thread), `SchemaAfterConnect`, a new target framework, another DbContext of the same project, the connection dialog while typing (`PathProbe`), the table designer and the agents as readers of the index, the model in quick search, SQL hints and audit tables.
+
+**Size:** about 11,300 lines in full plus named members of the shared files (2026-12-25) – above the guide of 10,000. Usage in the code could become a flow of its own (proposal, not confirmed).
+
+**Invariants** (proposal, not confirmed):
+1. What the app shows of the model is what the build of the linked project says for this table and column: names, types, enum texts, relationships. What does not match the schema is said, and nothing is guessed silently.
+2. Model, relationships, usage, console and page always belong to the same link, build and connection. An older load never replaces a newer one, a failed one keeps the last good model and says so, and after a new build, DDL or another link nothing old stays without a hint.
+3. "Unused" and "no index" are said only when it is certain; what could make it wrong (project not built, stale, not readable, no PDB) is said. Every place leads to the right file and line, in the clone the user works in.
+4. The user's project is only read: no build is blocked, no file of it changed or deleted, nothing built without asking, and no code of it ever reaches a real database.
+5. Every helper process ends with its console, connection or the app, its copy is let go, and neither the UI thread nor another connection waits for it.
+6. Files from outside (model file, build output, solution, PDB, Git folder) cannot run code beyond what linking a project means, reach paths elsewhere, or break the app when damaged.
+
+**Angles** (proposal, not confirmed): MD data (1, 3), MS state (2, 5), MG guards (4, 6; outside sources: model file, deps.json and runtimeconfig, answers of the helper process, solution and project files, assemblies and PDBs, `.git`, settings of work clones), MT tests.
+
 ## code-write (C#-Code erzeugen und ins Projekt schreiben)
 
 **Bounds** (proposal, not confirmed): *Generated:* rows as C# objects and `HasData`, filters and relationship filters as LINQ, the query from the relationship diagram, an entity or property from a table – from the command to the text on the clipboard, in the LINQ console or in a preview. *Written:* from a column, table or mismatch through the plan of changes, preview and diff to the files in the work clone, and what happens when something changed meanwhile. Including the report page as the place where mismatches start. Not part: reading the model and the usage (clr-model), running LINQ (sql-run), DDL.

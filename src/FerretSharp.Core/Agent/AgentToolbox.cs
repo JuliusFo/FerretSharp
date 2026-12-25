@@ -110,7 +110,7 @@ public sealed partial class AgentToolbox(
         }
 
         limit = Math.Clamp(limit, 1, MaxObjects);
-        var tables = ObjectSearch.FindTables(schema.Tables, query, t => EntityName(c.Mapping, t));
+        var tables = ObjectSearch.FindTables(schema.Tables, query, t => EntityNames(c.Mapping, t));
         var units = ObjectSearch.FindPlSql(schema.PlSqlObjects, query);
         var found = tables.Count + units.Count;
         var objects = tables.Select(t => new AgentObject(Name(t.Ref), KindOf(t.Kind), SynonymOf(t.Synonym), EntityName(c.Mapping, t.Ref), t.IsInvalid))
@@ -337,7 +337,12 @@ public sealed partial class AgentToolbox(
 
         if (matches.Count == 0 && dot < 0 && c.Mapping is { } mapping)
         {
-            matches = [.. schema.Tables.Where(t => mapping.EntityOf(t.Ref) is { } e && Same(ClrModelMapping.ShortName(e.Entity.ClrType), name))];
+            matches = [.. schema.Tables.Where(t => EntityName(mapping, t.Ref) is { } entity && Same(entity, name))];
+            if (matches.Count == 0)
+            {
+                // A derived or owned type: its rows are in the table another entity stands for (code review of R21, 6).
+                matches = [.. schema.Tables.Where(t => EntityNames(mapping, t.Ref).Any(e => Same(e, name)))];
+            }
         }
 
         // One name, several owners: the connection's own schema wins (as in the explorer), else the agent has to choose.
@@ -403,8 +408,12 @@ public sealed partial class AgentToolbox(
 
     private static string Cut(string text, int max) => text.Length > max ? text[..max] + "…" : text;
 
-    private static string? EntityName(ClrModelMapping? mapping, TableRef table) =>
-        mapping?.EntityOf(table) is { } entity ? ClrModelMapping.ShortName(entity.Entity.ClrType) : null;
+    /// <summary>The entity that stands for the table.</summary>
+    private static string? EntityName(ClrModelMapping? mapping, TableRef table) => EntityNames(mapping, table).FirstOrDefault();
+
+    /// <summary>Every entity on the table, the one that stands for it first.</summary>
+    private static IEnumerable<string> EntityNames(ClrModelMapping? mapping, TableRef table) =>
+        mapping?.EntitiesOf(table).Select(e => ClrModelMapping.ShortName(e.Entity.ClrType)) ?? [];
 
     private static string Name(TableRef table) => Name(table.Owner, table.Name);
 

@@ -194,7 +194,7 @@ public static class IlUsageScanner
 
         /// <summary>The method takes one of EF's model builders: what it names is mapped, not used (MD18).</summary>
         private bool Maps(MethodDefinitionHandle method) =>
-            reader.GetMethodDefinition(method).DecodeSignature(_names, null).ParameterTypes
+            _names.SignatureOf(reader.GetMethodDefinition(method)).ParameterTypes
                 .Any(p => p.Name.StartsWith(EfNamespace, StringComparison.Ordinal) && ModelBuilders.Contains(p.Name[(p.Name.LastIndexOf('.') + 1)..]));
 
         private void ScanBody(ImmutableArray<byte> il, TypeDefinitionHandle typeHandle, MethodDefinitionHandle methodHandle)
@@ -357,8 +357,8 @@ public static class IlUsageScanner
 
             return handle.Kind switch
             {
-                HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)handle).DecodeSignature(_names, null),
-                HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)handle).DecodeMethodSignature(_names, null),
+                HandleKind.MethodDefinition => _names.SignatureOf(reader.GetMethodDefinition((MethodDefinitionHandle)handle)),
+                HandleKind.MemberReference => _names.SignatureOf(reader.GetMemberReference((MemberReferenceHandle)handle)),
                 _ => null,
             };
         }
@@ -412,7 +412,7 @@ public static class IlUsageScanner
                 return null;
             }
 
-            var arguments = reader.GetMethodSpecification((MethodSpecificationHandle)handle).DecodeSignature(_names, null);
+            var arguments = _names.ArgumentsOf(reader.GetMethodSpecification((MethodSpecificationHandle)handle));
             return arguments is [var entity] && IsOfSolution(entity)
                 ? (entity.Name, "", CodeUseKind.Query)
                 : null;
@@ -460,6 +460,36 @@ internal sealed partial class TypeNames(MetadataReader reader, string assemblyNa
 
     private int _nesting;
 
+    /// <summary>The levels of the signatures being decoded right now: a type in one may be a specification with its own.</summary>
+    private int _levels;
+
+    public MethodSignature<TypeName> SignatureOf(MethodDefinition method) =>
+        Decode(method.Signature, isType: false, () => method.DecodeSignature(this, null));
+
+    public MethodSignature<TypeName> SignatureOf(MemberReference method) =>
+        Decode(method.Signature, isType: false, () => method.DecodeMethodSignature(this, null));
+
+    public ImmutableArray<TypeName> ArgumentsOf(MethodSpecification method) =>
+        Decode(method.Signature, isType: false, () => method.DecodeSignature(this, null));
+
+    private TypeName Of(TypeSpecification type) => Decode(type.Signature, isType: true, () => type.DecodeSignature(this, null));
+
+    /// <summary>The only way to a <c>Decode…Signature</c>: the decoder itself has no limit (<see cref="SignatureNesting"/>).</summary>
+    private T Decode<T>(BlobHandle signature, bool isType, Func<T> decode)
+    {
+        var blob = reader.GetBlobReader(signature);
+        var levels = SignatureNesting.Of(ref blob, isType);
+        _levels += levels;
+        try
+        {
+            return _levels > SignatureNesting.Max ? throw new BadImageFormatException() : decode();
+        }
+        finally
+        {
+            _levels -= levels;
+        }
+    }
+
     private TypeName Nested(EntityHandle outer)
     {
         try
@@ -493,7 +523,7 @@ internal sealed partial class TypeNames(MetadataReader reader, string assemblyNa
     {
         HandleKind.TypeDefinition => Of((TypeDefinitionHandle)handle),
         HandleKind.TypeReference => Of((TypeReferenceHandle)handle),
-        HandleKind.TypeSpecification => reader.GetTypeSpecification((TypeSpecificationHandle)handle).DecodeSignature(this, null),
+        HandleKind.TypeSpecification => Of(reader.GetTypeSpecification((TypeSpecificationHandle)handle)),
         _ => new TypeName("?", null),
     };
 

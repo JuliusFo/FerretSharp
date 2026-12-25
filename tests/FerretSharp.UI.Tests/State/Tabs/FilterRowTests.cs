@@ -48,6 +48,26 @@ public sealed class FilterRowTests
         Assert.All(row.ToCondition().Values, Assert.Empty);
     }
 
+    /// <summary>
+    /// Code review of R21, 5: "= false", stored as a blank, was no value any more once the operator was "≠" or "in". Several
+    /// values stay text for an operator that takes one.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.Equals, FilterOperator.NotEquals, " ", " ")]
+    [InlineData(FilterOperator.Equals, FilterOperator.In, " ", " ")]
+    [InlineData(FilterOperator.In, FilterOperator.Equals, " ", " ")]
+    [InlineData(FilterOperator.In, FilterOperator.Equals, " |X", "; X")]
+    [InlineData(FilterOperator.Equals, FilterOperator.Contains, "AB ", "AB")]
+    public void A_picked_value_stays_the_same_for_an_operator_that_takes_it(FilterOperator from, FilterOperator to, string picked, string expected)
+    {
+        var row = new FilterRow { Column = "GESPERRT", Op = from };
+        row.Pick(picked.Split('|'));
+
+        row.Op = to;
+
+        Assert.Equal([expected], row.ToCondition().Values);
+    }
+
     /// <summary>A missing upper bound stays missing – the row says so – and is not the lower one again (C9).</summary>
     [Fact]
     public void Between_without_an_upper_bound_is_refused()

@@ -850,11 +850,13 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         IReadOnlyList<string> columns = ["KUNDE_ID"];
         CustomersOf(() => columns);
         await LoadedAsync();
+        var loadedAt = _models.State.LoadedAt;
         File.Delete(_deps); // "Rebuild" cleaned the output, the compiler gave up
         await _models.LoadAsync();
         var failed = _models.State;
         Assert.Equal(ClrModelPhase.Failed, failed.Phase);
         Assert.NotNull(failed.Mapping);
+        Assert.Equal(loadedAt, failed.LoadedAt); // the page says how old the model shown is
 
         columns = ["KUNDE_ID", "FAX"];
         await _active.Schema!.RefreshAsync(Ct);
@@ -933,6 +935,58 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
 
         Assert.True(ReportsFax);
         Assert.Contains(_models.Mapping!.NewColumns, c => c.Column == "FAX"); // as after a remap: a rename pair with it is preselected
+    }
+
+    /// <summary>
+    /// The cache through the manager: linking a project takes the model exported from the same build, "Reload" always reads the project.
+    /// A build that ends during the export leaves no model in the cache that passes as its own (R4a).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_cached_model_serves_the_same_build_and_reload_reads_the_project(bool builtMeanwhile)
+    {
+        _models.Dispose();
+        _models = new ClrModelManager(_runner, _active, _connections, new ModelCache(_folder.Combine("cache"), _folder.Combine("host.dll")), TimeSpan.FromHours(1));
+        var reads = 0;
+        _runner.ReadModelAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>()).Returns(_ =>
+        {
+            if (++reads == 1 && builtMeanwhile)
+            {
+                File.WriteAllText(_dll, "neuer Build");
+            }
+
+            return Model();
+        });
+        await _connections.SaveAsync(_profile, null, Ct);
+        await LoadedAsync();
+
+        await _connections.SaveAsync(_profile with { ClrProject = null }, null, Ct);
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.None, "the model to go");
+        await _connections.SaveAsync(_profile, null, Ct);
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the model to come back");
+
+        Assert.Equal((builtMeanwhile ? 2 : 1, !builtMeanwhile), (reads, _models.State.CachedAt is not null)); // the page says that it is from the cache
+        reads = 0;
+        await _models.LoadAsync();
+        Assert.Equal((1, null), (reads, _models.State.CachedAt));
+    }
+
+    /// <summary>"Rebuild" shows the model of the new build at once, not only when the watcher sees it; a failed one leaves the model as it is.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task A_build_of_the_project_reads_the_model_again_only_if_it_succeeded(int exitCode)
+    {
+        CustomersOf(() => ["KUNDE_ID"]);
+        await LoadedAsync();
+        var before = _models.Mapping;
+        _runner.BuildAsync(Arg.Any<ClrProjectLink>(), Arg.Any<CancellationToken>(), Arg.Any<Action?>()).Returns(new DotNetRun(exitCode, ""));
+
+        await _models.BuildAsync();
+
+        Assert.Equal(exitCode == 0, _models.Mapping != before);
+        Assert.Equal(ClrModelPhase.Loaded, _models.State.Phase);
     }
 
     /// <summary>MS7: the log of a failed build stayed under a model loaded from a later build made elsewhere, and under another project.</summary>

@@ -90,16 +90,19 @@ public sealed class ReadGuardTests(OracleContainerFixture oracle)
     }
 
     /// <summary>
-    /// OA2: a function handed over in a literal is refused by Oracle 23 (ORA-32034). If this fails with another version, an agent's
-    /// free query can bring its own writing function, and <c>run_select</c> has to be looked at again.
+    /// OA2: Oracle 23 runs a query from a literal, with a function of its own only by way of <c>NEWCONTEXT</c>. The words in the literal
+    /// can be put together, so agents may not name what runs it.
     /// </summary>
     [Fact]
-    public async Task Dbms_xmlgen_takes_no_function_in_its_query()
+    public async Task Dbms_xmlgen_runs_a_function_from_a_literal_so_agents_cannot_name_it()
     {
-        var error = await Assert.ThrowsAsync<OracleException>(() => ScalarAsync(
-            "SELECT DBMS_XMLGEN.GETXML('WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f AS n FROM dual') FROM dual"));
+        const string query = "'WI' || 'TH FUNC' || 'TION f RETURN NUMBER IS BEGIN RETURN 4711; END; SELECT f AS n FROM dual'";
+        var direct = await Assert.ThrowsAsync<OracleException>(() => ScalarAsync($"SELECT DBMS_XMLGEN.GETXML({query}) FROM dual"));
+        const string throughContext = $"SELECT DBMS_XMLGEN.GETXML(DBMS_XMLGEN.NEWCONTEXT({query})) FROM dual";
 
-        Assert.Contains("ORA-32034", error.Message, StringComparison.Ordinal);
+        Assert.Contains("ORA-32034", direct.Message, StringComparison.Ordinal);
+        Assert.Contains("4711", await ScalarAsync(throughContext), StringComparison.Ordinal);
+        Assert.Equal(AgentSqlRefusal.Package, AgentSql.Check(throughContext).Refusal);
     }
 
     private async Task<string?> ScalarAsync(string sql)

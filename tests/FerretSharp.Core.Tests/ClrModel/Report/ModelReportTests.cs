@@ -33,8 +33,8 @@ public sealed class ModelReportTests
 
     private async Task<SchemaCache> SchemaAsync(TableSummary[] tables, ForeignKeyInfo[] foreignKeys, PrimaryKeyInfo[] keys, AuditTemplate? audit = null)
     {
-        _reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns(tables);
-        _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
+        _reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns(tables.Where(t => t.Synonym is null).ToList());
+        _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(new SynonymTargets(tables.Where(t => t.Synonym is not null).ToList(), []));
         _reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(foreignKeys);
         _reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(keys);
         _reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>)_columns);
@@ -161,6 +161,38 @@ public sealed class ModelReportTests
         Assert.Equal(["SHOP"], report.Owners);
     }
 
+    /// <summary>
+    /// Entities on tables of another schema bring that schema into the report. A view takes no insert and no constraint, and a
+    /// relationship over more columns than the primary key has cannot become one as it is.
+    /// </summary>
+    [Fact]
+    public async Task Other_schemas_count_and_views_need_neither_a_value_nor_a_constraint()
+    {
+        _columns["KUNDE"] = [Column("ID", 1), Column("LAND_ID", 2), Column("MANDANT", 3)];
+        _columns["V_KUNDE"] = [Column("ID", 1), Column("LAND_ID", 2), Column("NAME", 3)];
+        _columns["LAND"] = [Column("ID", 1), Column("MANDANT", 2)];
+        TableSummary OfStamm(string name) => new("STAMM", name, TableKind.Table, new SynonymInfo(Owner, name));
+        var schema = await SchemaAsync([new(Owner, "KUNDE", TableKind.Table), new(Owner, "V_KUNDE", TableKind.View), OfStamm("LAND"), OfStamm("REGION")], [],
+            [new PrimaryKeyInfo(new TableRef("STAMM", "LAND"), ["ID"])]);
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns([new(new(Owner, "FERN"), null)]);
+        ForeignKeyExport ToLand(string navigation, params string[] more) => new(["LandId", .. more], "Shop.Land", ["Id", .. more], navigation, null, false);
+        var model = new ModelExport(4, "8.0.11", "Shop.ShopContext", "options", null,
+        [
+            Entity("Kunde", "KUNDE", [Prop("Id", "ID"), Prop("LandId", "LAND_ID"), Prop("Mandant", "MANDANT")], [ToLand("Land"), ToLand("LandDesMandanten", "Mandant")]),
+            Entity("Sicht", "KUNDE", [Prop("Id", "ID"), Prop("LandId", "LAND_ID")], [ToLand("Land")]) with { Table = null, View = "V_KUNDE" },
+            Entity("Land", "LAND", [Prop("Id", "ID"), Prop("Mandant", "MANDANT")]) with { Schema = "STAMM" },
+            Entity("Fern", "FERN", [Prop("Id", "ID")]),
+        ]);
+
+        var report = ModelReport.Build(await ClrModelMapping.BuildAsync(model, schema, Ct), schema, ReportExceptions.Empty);
+
+        Assert.Equal([Owner, "STAMM"], report.Owners);
+        Assert.Equal([new TableRef("STAMM", "REGION")], report.Tables.Select(t => t.Table.Ref));
+        Assert.Equal([("NAME", false)], report.Columns.Select(c => (c.Column.Name, c.RequiredWithoutDefault)));
+        Assert.Equal([("Kunde.Land", true), ("Kunde.LandDesMandanten", false), ("Sicht.Land", false)], report.ModelOnly.Select(r => (r.Relation.Name, r.ConstraintPossible)));
+        Assert.Equal([(MappingIssueKind.EntityNotListed, "Shop.Fern")], report.ModelWithoutMatch.Select(i => (i.Kind, i.Entity)));
+    }
+
     [Fact]
     public async Task Navigation_code_for_a_foreign_key_the_model_lacks()
     {
@@ -251,5 +283,14 @@ public sealed class ModelReportTests
         Assert.Contains(issues, i => i is { Kind: ModelIssueKind.TableWithoutEntity, Subject: "GUTSCHEIN" } && i.Table == Gutschein);
         Assert.Contains(issues, i => i is { Kind: ModelIssueKind.DbOnlyRelation } && i.Subject.StartsWith("FK_AUFTRAG_LAGER: ", StringComparison.Ordinal));
         Assert.Equal(2, issues.Count(i => i.Kind == ModelIssueKind.ModelOnlyRelation));
+
+        // Another UI language: other messages, the same entries – or everything would be "new since your last visit".
+        using (UiCulture.Use("en"))
+        {
+            var (english, _) = await ShopAsync();
+            var inEnglish = ModelReportIssues.Of(ModelReport.Build(english, schema, ReportExceptions.Empty));
+            Assert.NotEqual(issues.Select(i => i.Detail), inEnglish.Select(i => i.Detail));
+            Assert.Equal(issues.Select(i => i.Key), inEnglish.Select(i => i.Key));
+        }
     }
 }

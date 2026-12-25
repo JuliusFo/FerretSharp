@@ -161,7 +161,32 @@ public sealed class CodeUsageRowsTests : IDisposable
         }
     }
 
-    /// <summary>MD2 for the report: a second entity on the table reads the column, so it is not offered as an unused one.</summary>
+    /// <summary>
+    /// Code review of R21, 3: a table that holds only an owned type (<c>OwnsMany</c>) showed no queries, though the navigation of
+    /// its owner loads it everywhere. Beside its owner an owned type still adds none.
+    /// </summary>
+    [Theory]
+    [InlineData("POSITIONEN", 1)]
+    [InlineData("KUNDEN", 0)]
+    public async Task A_table_of_an_owned_type_shows_the_navigations_that_load_it(string table, int expected)
+    {
+        var positionen = Table("POSITIONEN", "KUNDE_ID", "MENGE");
+        var model = Model with
+        {
+            Entities =
+            [
+                .. Model.Entities,
+                new EntityExport("Position", "Shop.Position", true, null, table, null, null, null, [Property("KundeId", "KUNDE_ID")], ["KundeId"],
+                    [new ForeignKeyExport(["KundeId"], "Kunde", ["KundeId"], null, "Positionen", false)]),
+            ],
+        };
+        var mapping = await MappingAsync(model, Kunden, positionen);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false, Use("Positionen", "Rechnung", 5))]);
+
+        Assert.Equal(expected, index.NavigationsTo(mapping, new TableRef(Owner, table)).Count);
+    }
+
+    /// <summary>MD2 for the report: a second entity on the table reads the column, so it is not offered as an unused one. Tests keep a property in the code.</summary>
     [Fact]
     public async Task The_report_lists_no_column_another_entity_on_the_table_uses()
     {
@@ -170,10 +195,10 @@ public sealed class CodeUsageRowsTests : IDisposable
             Entities = [.. Model.Entities, new EntityExport("Adresse", "Shop.Adresse", false, null, "KUNDEN", null, null, null, [Property("Ort", "NAME")], [], [])],
         };
         var mapping = await MappingAsync(model, Kunden);
-        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false, Use("Ort", "Etikett", 3, type: "Shop.Adresse"))]);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false, Use("Ort", "Etikett", 3, type: "Shop.Adresse")), Assembly("Shop.Tests", true, Use("Email", "KundenTests", 30))]);
 
         Assert.Equal(["Email", "Name"], index.Unused().Select(u => u.Property.Name).Order());
-        Assert.Equal(["Email"], ModelReport.Unused(mapping, index).Select(u => u.Property.Name));
+        Assert.Equal([("Email", true)], ModelReport.Unused(mapping, index).Select(u => (u.Property.Name, u.UsedInTests)));
     }
 
     /// <summary>
@@ -279,6 +304,45 @@ public sealed class CodeUsageRowsTests : IDisposable
                 "Column NAME (Name) is used in the code at 4 places (Export.Run, Import.Run, KundenService.Run, …): the build breaks once the property is removed.",
                 "Column EMAIL (Email) is renamed and used in the code at 1 places (KundenTests.Run): the mapping of the property must follow.",
             ], notes);
+        }
+    }
+
+    /// <summary>
+    /// Code review of R21, 12: a concurrency token, a column of a complex type and one whose uses the scan cannot see were
+    /// dropped without a word, though the columns view says it. Only a column that is surely unused has nothing to say.
+    /// </summary>
+    [Fact]
+    public async Task Dropping_a_column_only_ef_core_needs_or_nobody_checked_warns_too()
+    {
+        var model = Model with
+        {
+            Entities =
+            [
+                Model.Entities[0] with
+                {
+                    Properties = [Property("KundeId", "ID"), Property("Version", "VERSION") with { NeededByEf = true }, Property("_note", "NOTE") with { IsShadow = true }, Property("Email", "EMAIL")],
+                    OtherColumns = [new OtherColumnExport("Adresse.Ort", "ORT")],
+                },
+            ],
+        };
+        var table = Table("KUNDEN", "ID", "VERSION", "NOTE", "EMAIL", "ORT", "FREI");
+        var mapping = await MappingAsync(model, table);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false)]);
+
+        using (UiCulture.Use("en"))
+        {
+            Assert.Equal(
+            [
+                "Column VERSION (Version) is not used in the code itself, but EF Core needs it (key, concurrency token, discriminator or query filter): queries or saves fail at run time without it.",
+                "Column NOTE (_note): no use found in the code, but there may be one. " + ModelViewText.Usage_ShadowTitle + ".",
+                "Column ORT is mapped as Adresse.Ort: the queries of its entity fail at run time without it.",
+            ], CodeUsageRows.DropNotes(mapping, index, table.Table.Ref, table.Columns.Skip(1).Select(c => (c.Name, (string?)null))));
+            Assert.Equal(
+            [
+                "Column VERSION (Version) is renamed: its mapping in the project must follow.",
+                "Column ORT (Adresse.Ort) is renamed: its mapping in the project must follow.",
+                "Column EMAIL (Email) is renamed: its mapping in the project must follow.", // no code uses it, but EF Core names it in every query
+            ], CodeUsageRows.DropNotes(mapping, index, table.Table.Ref, [("VERSION", "V"), ("ORT", "O"), ("EMAIL", "MAIL"), ("FREI", "F")]));
         }
     }
 
