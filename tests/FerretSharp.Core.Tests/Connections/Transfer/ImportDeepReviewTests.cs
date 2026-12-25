@@ -116,6 +116,31 @@ public class ImportDeepReviewTests
         Assert.True(plan.HasLocalPaths); // the choice can be taken back
     }
 
+    /// <summary>Code review R23, 10: the DbContext of a project went into connections.json at any length, and the preview did not name it.</summary>
+    [Theory]
+    [InlineData("Shop.ShopContext", true)]
+    [InlineData(null, true)]
+    [InlineData("Shop.ShopContext\u3164", false)]
+    [InlineData("long", false)]
+    public void The_DbContext_is_shown_and_judged_with_its_project(string? context, bool accepted)
+    {
+        context = context == "long" ? new string('x', 100_000) : context;
+        var plan = PlanOf(Saved with { User = "erp", ClrProject = new ClrProjectLink("C:\\Dev\\Shop.csproj", "Release", context) });
+        var row = Assert.Single(plan.Rows);
+
+        Assert.True(row.CanImport); // left out with its project
+        Assert.InRange(Assert.Single(row.ShownPaths).Length, 1, 400);
+        Assert.True(VisibleText.IsClean(row.ShownPaths[0]));
+
+        plan.TakeLocalPaths = true;
+
+        Assert.Equal(accepted, row.CanImport);
+        if (accepted)
+        {
+            Assert.Equal($"C:\\Dev\\Shop.csproj (Release{(context is null ? "" : ", " + context)})", row.ShownPaths[0]);
+        }
+    }
+
     /// <summary>OI6: one value that is no text (a lone surrogate) cost the whole file.</summary>
     [Fact]
     public void A_value_that_is_no_text_costs_only_itself()
