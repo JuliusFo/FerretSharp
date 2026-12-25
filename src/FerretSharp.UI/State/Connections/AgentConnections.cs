@@ -30,6 +30,21 @@ public sealed class AgentConnections(ConnectionHub hub, ConnectionManager saved,
             }),
     ];
 
+    public event Action? Changed
+    {
+        add
+        {
+            hub.Changed += value;
+            saved.Changed += value;
+        }
+
+        remove
+        {
+            hub.Changed -= value;
+            saved.Changed -= value;
+        }
+    }
+
     /// <summary>
     /// The profile agents see for an open connection: the stricter of the open and the saved one (<see cref="Access"/>). The
     /// window checks it again when it acts for an agent (review of WP-99 M3: a switch withdrawn while a proposal waited).

@@ -1148,6 +1148,11 @@
         var rows = page.Rows.Select(GridRow).ToList();
         var lastRow = loaded.Page(startRow, asked, page, block.Counted, first: fresh);
         var movedFrom = Blocks.MovedFrom(startRow, page.Rows, KeyNow);
+        if (movedFrom is { } moved)
+        {
+            Blocks.ForgetMoved(moved);
+        }
+
         Blocks.Keep(startRow, page.Rows);
         if (loaded.AllLoaded)
         {

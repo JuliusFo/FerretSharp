@@ -38,6 +38,26 @@ public sealed class ExplorerOpenTabsTests : ComponentTest
         Assert.Single(shown.FindAll(".table-item.open.active"));
     }
 
+    /// <summary>"Reload schema" from the palette reads as the ↻ does – once, and only for the connection shown.</summary>
+    [Fact]
+    public async Task Reload_schema_reads_the_shown_connection_again()
+    {
+        var test = await App.OpenAsync(TestApp.Profile("Test"));
+        var dev = await App.OpenAsync(TestApp.Profile("Dev"));
+        var background = Render(test);
+        var shown = Render(dev);
+        App.Tables = [TestApp.Kunden, new TableSummary("APP_USER", "NEU", TableKind.Table)];
+
+        await shown.InvokeAsync(App.Shell.RequestSchemaReload);
+
+        await shown.WaitForAssertionAsync(() =>
+        {
+            Assert.Contains("NEU", shown.Markup, StringComparison.Ordinal);
+            Assert.False(shown.Find(".sidebar-head button.icon-btn").HasAttribute("disabled")); // free again, nothing else renders it
+        });
+        Assert.DoesNotContain("NEU", background.Markup, StringComparison.Ordinal);
+    }
+
     protected override async ValueTask DisposeAsyncCore()
     {
         try

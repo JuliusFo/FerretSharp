@@ -564,11 +564,24 @@
         await RunningAsync(async token =>
         {
             Begin(RunPhase.Writing);
+
+            // Asked with the tab taken: before, a second click wrote twice. Closed or cancelled meanwhile, nothing is written.
+            if (await Lifecycle.TypedElsewhereAsync(Tab))
+            {
+                return;
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                _error = SqlEditorText.Run_Canceled;
+                return;
+            }
+
             outcome = await Lifecycle.Statements.WriteAsync(Tab, statement, log: null, token);
         });
         if (outcome is null)
         {
-            return; // another run was going on
+            return; // another run was going on, or a value is being typed in another window
         }
 
         if (outcome.Cancelled)

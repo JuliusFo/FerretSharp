@@ -4,7 +4,8 @@ namespace FerretSharp.Mcp;
 /// What an agent sends, up to <paramref name="most"/> bytes a message: MCP over streams is one JSON message per line, and the SDK
 /// collects a line of any length in memory. A longer one reads as the end of the stream, which ends the session.
 /// </summary>
-internal sealed class MessageLimitStream(Stream inner, int most, Action exceeded) : Stream
+/// <param name="ended">The agent is gone, or its session ends: nothing more is read. May be called more than once.</param>
+internal sealed class MessageLimitStream(Stream inner, int most, Action exceeded, Action ended) : Stream
 {
     private int _line;
     private bool _ended;
@@ -26,7 +27,17 @@ internal sealed class MessageLimitStream(Stream inner, int most, Action exceeded
             return 0;
         }
 
-        var count = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        int count;
+        try
+        {
+            count = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            ended(); // the pipe broke: the relay's process is gone
+            throw;
+        }
+
         return Checked(buffer.Span, count);
     }
 
@@ -39,6 +50,12 @@ internal sealed class MessageLimitStream(Stream inner, int most, Action exceeded
 
     private int Checked(ReadOnlySpan<byte> buffer, int count)
     {
+        if (count == 0 && buffer.Length > 0)
+        {
+            ended();
+            return 0;
+        }
+
         var read = buffer[..count];
         var end = read.LastIndexOf((byte)'\n');
         _line = end < 0 ? _line + count : count - end - 1;
@@ -49,6 +66,7 @@ internal sealed class MessageLimitStream(Stream inner, int most, Action exceeded
 
         _ended = true;
         exceeded();
+        ended();
         return 0;
     }
 

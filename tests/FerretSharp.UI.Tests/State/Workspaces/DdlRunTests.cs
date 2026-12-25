@@ -99,6 +99,33 @@ public sealed class DdlRunTests
     }
 
     /// <summary>
+    /// The other windows are asked first whether a value is being typed (up to 2 s): cancelled, or written in meanwhile, the open transaction
+    /// was rolled back all the same (review of `fix-backlog-input-selection`).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Nothing_is_rolled_back_if_the_run_was_cancelled_or_more_was_written_while_another_window_was_asked(bool cancel)
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = scope.Workspaces.Active!.Id;
+        await app.WriteAsync(scope);
+        using var cancelled = new CancellationTokenSource();
+        app.Shell.ShowInOwnWindow(app.AddPendingWork(scope))!.Typing = async () =>
+        {
+            await (cancel ? cancelled.CancelAsync() : app.WriteAsync(scope));
+            return false;
+        };
+
+        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), app.WorkspaceOf(scope), null, _ => { }, cancelled.Token);
+
+        Assert.Equal((cancel, false), (result.Cancelled, result.Succeeded));
+        Assert.Equal(cancel ? 1 : 2, app.Lifecycle.OpenTransactionOf(workspace)?.Summary.Actions.Count);
+        Assert.Empty(app.RanDdl);
+    }
+
+    /// <summary>
     /// R4a: a statement the schema path refuses stopped the run with an unhandled programming error, after the statements
     /// before it had run (DDL commits each one). All are checked first; nothing runs, nothing is rolled back.
     /// </summary>

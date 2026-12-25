@@ -129,6 +129,47 @@ public sealed class SqlViewRunTests : ComponentTest
         Assert.Empty(_view.FindAll($"button[title='{SqlEditorText.PlSql_RunWithoutCommitTitle}']"));
     }
 
+    /// <summary>
+    /// A statement that writes reads the grids of the workspace anew: not while a value is being typed in a tab's own window – and, run
+    /// from such a window, not while one is in the window of the connection. A query runs.
+    /// </summary>
+    [Theory]
+    [InlineData("UPDATE kunden SET name = 'a' WHERE id = 1", false, false)]
+    [InlineData("UPDATE kunden SET name = 'a'", false, false)] // asked first: every row
+    [InlineData("UPDATE kunden SET name = 'a' WHERE id = 1", true, false)]
+    [InlineData("SELECT 1 FROM dual", false, true)]
+    public async Task A_writing_statement_waits_for_a_value_typed_in_another_window(string sql, bool fromOwnWindow, bool runs)
+    {
+        await OpenAsync(sql);
+        var typing = true;
+        if (fromOwnWindow)
+        {
+            App.Shell.ShowInOwnWindow(_tab)!.Typing = () => Task.FromResult(false);
+            App.Window.Typing = () => Task.FromResult(typing);
+        }
+        else
+        {
+            App.Shell.ShowInOwnWindow(App.AddPendingWork(_scope))!.Typing = () => Task.FromResult(typing);
+        }
+
+        async Task StartAsync()
+        {
+            await RunAsync();
+            if (_view.HasComponent<ConfirmDialog>())
+            {
+                await ConfirmAsync();
+            }
+        }
+
+        await StartAsync();
+        Assert.Equal(runs ? [sql] : [], Ran);
+        Assert.Equal(!runs, App.Shell.Notice is not null);
+
+        typing = false;
+        await StartAsync();
+        Assert.Equal([sql], Ran);
+    }
+
     // ---------- which values ----------
 
     /// <summary>A2: Ctrl+Enter, F5 and Alt+X do not leave the field – a value taken only then ran with the one before.</summary>

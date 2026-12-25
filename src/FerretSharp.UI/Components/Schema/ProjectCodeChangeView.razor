@@ -132,6 +132,10 @@
             {
                 <p class="hint small">@SchemaViewText.CodeChange_AfterWrite</p>
             }
+            else
+            {
+                <p class="hint small">@SchemaViewText.CodeChange_AfterRefusal <button type="button" class="link-btn" @onclick="() => Replan(0)">@SchemaViewText.CodeChange_Reload</button></p>
+            }
         }
         else if (plan.Files.Count == 0 && plan.Problems.Count == 0)
         {

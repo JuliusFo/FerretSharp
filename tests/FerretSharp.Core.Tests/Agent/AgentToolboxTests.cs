@@ -343,6 +343,12 @@ public sealed class AgentToolboxTests
     private sealed class Connections(List<AgentConnection> open) : IAgentConnections
     {
         public IReadOnlyList<AgentConnection> Open => open;
+
+        public event Action? Changed
+        {
+            add { }
+            remove { }
+        }
     }
 
     /// <summary>WP-103: an agent sees the name of an own environment and whether it is production (the limits follow the flag).</summary>

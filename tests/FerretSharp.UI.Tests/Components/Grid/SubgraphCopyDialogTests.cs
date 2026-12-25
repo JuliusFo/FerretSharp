@@ -89,6 +89,24 @@ public sealed class SubgraphCopyDialogTests : ComponentTest
         Assert.True(_closed);
     }
 
+    /// <summary>The copy reads the target's grids anew: it waits for a value typed in a tab's own window there.</summary>
+    [Fact]
+    public async Task A_copy_waits_for_a_value_typed_in_a_window_of_the_target()
+    {
+        var dialog = await RenderAsync();
+        await ReadAsync(dialog);
+        var typing = true;
+        App.Shell.ShowInOwnWindow(App.AddPendingWork(_target))!.Typing = () => Task.FromResult(typing);
+
+        await ClickAsync(dialog, "footer", CopyViewText.Copy);
+        Assert.False(_closed);
+        Assert.Empty(_target.Workspaces.ActionsOf(_target.Workspaces.Active!.Id));
+
+        typing = false;
+        await ClickAsync(dialog, "footer", CopyViewText.Copy);
+        Assert.True(_closed);
+    }
+
     [Fact]
     public async Task A_written_copy_says_so_and_closes()
     {

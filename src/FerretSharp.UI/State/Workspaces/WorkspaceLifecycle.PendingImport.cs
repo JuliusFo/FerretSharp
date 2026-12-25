@@ -1,5 +1,6 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.Resources;
 
@@ -60,6 +61,20 @@ public sealed partial class WorkspaceLifecycle
             return null;
         }
 
+        // The grid reads anew below: a value being typed in it would be gone. Asking takes a moment, so the workspace is checked again.
+        if ((await TypingInAsync(PageOf(tab)) ? TextFormat.Format(ShellText.Pending_ValueTyped, tab.Caption) : refusal(rows)) is { } since)
+        {
+            refuse(since);
+            return null;
+        }
+
+        if (openTab(rows) is not { } still)
+        {
+            return null;
+        }
+
+        tab = still; // closed while its window was asked: opened again
+
         if (tab.TrackerFor(details(rows), Editing.GateOf(workspaceId)) is not { } tracker)
         {
             refuse(ShellText.Restore_StructureChanged);
@@ -79,5 +94,15 @@ public sealed partial class WorkspaceLifecycle
 
         shell.RequestTabCommand(tab, TabCommand.Reload); // the grid lays the pending changes over its rows, new ones on top
         return (rows, applied);
+    }
+
+    /// <summary>The page that shows the tab – its own window, or the window of its connection –, to ask whether a value is being typed there.</summary>
+    private Func<Task<bool>>? PageOf(TableTab tab)
+    {
+        var scope = ScopeOf(tab.WorkspaceId);
+        return tab.Satellite is { } satellite ? satellite.Typing
+            : hub.WindowOf(scope) is var home && home.Current == scope && scope.Workspaces.Active?.Id == tab.WorkspaceId
+                && shell.FindWorkspace(tab.WorkspaceId)?.ActiveTab == tab ? home.Typing
+            : null;
     }
 }

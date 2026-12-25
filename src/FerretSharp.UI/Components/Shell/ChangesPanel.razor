@@ -68,7 +68,7 @@
                         <div class="changes-group-head">
                             <button class="link-btn changes-table" title="@ShellText.Changes_ShowTab" @onclick="() => Shell.ActivateTab(tab)">@tab.Table.DisplayName</button>
                             <span class="spacer"></span>
-                            <button class="link-btn" title="@ShellText.Changes_DiscardTabTitle" disabled="@busy" @onclick="() => Discard(tab, t => t.DiscardPending())">@CommonText.Discard</button>
+                            <button class="link-btn" title="@ShellText.Changes_DiscardTabTitle" disabled="@busy" @onclick="() => DiscardAsync(tab, t => t.DiscardPending())">@CommonText.Discard</button>
                         </div>
                         @foreach (var row in group.Rows)
                         {
@@ -78,7 +78,7 @@
                                     <span class="change-key" title="@(string.Join(", ", tab.Changes!.Table.PrimaryKey))">@(row.Key ?? ShellText.Changes_NewRow)</span>
                                     <span class="spacer"></span>
                                     <button class="icon-btn ghost small" title="@ShellText.Changes_ShowRow" @onclick="() => Shell.ShowRow(tab, row.Change)">@Icons.ShowRow</button>
-                                    <button class="icon-btn ghost small" title="@ShellText.Changes_DiscardRowTitle" disabled="@busy" @onclick="() => Discard(tab, t => DiscardRow(t, row))">@Icons.Close</button>
+                                    <button class="icon-btn ghost small" title="@ShellText.Changes_DiscardRowTitle" disabled="@busy" @onclick="() => DiscardAsync(tab, t => DiscardRow(t, row))">@Icons.Close</button>
                                 </div>
                                 @foreach (var cell in row.Cells)
                                 {
@@ -94,7 +94,7 @@
                                         </span>
                                         @if (row.Kind == OperationKind.Update)
                                         {
-                                            <button class="icon-btn ghost small" title="@ShellText.Changes_DiscardCellTitle" disabled="@busy" @onclick="() => Discard(tab, t => t.Revert(row.Change, cell.Column))">@Icons.Close</button>
+                                            <button class="icon-btn ghost small" title="@ShellText.Changes_DiscardCellTitle" disabled="@busy" @onclick="() => DiscardAsync(tab, t => t.Revert(row.Change, cell.Column))">@Icons.Close</button>
                                         }
                                     </div>
                                 }
@@ -215,10 +215,13 @@
         await Lifecycle.UndoToAsync(workspace, action.Id, newest.Id);
     }
 
-    /// <summary>Discards pending changes of a tab; its grid fetches the loaded rows again and redraws.</summary>
-    private void Discard(TableTab tab, Action<ChangeTracker> discard)
+    /// <summary>
+    /// Discards pending changes of a tab; its grid fetches the loaded rows again and redraws – not while a value is being typed in it, in a
+    /// window of its own.
+    /// </summary>
+    private async Task DiscardAsync(TableTab tab, Action<ChangeTracker> discard)
     {
-        if (tab.Changes is not { } tracker)
+        if (await Lifecycle.TypedInOwnWindowAsync(tab) || tab.Changes is not { } tracker)
         {
             return;
         }

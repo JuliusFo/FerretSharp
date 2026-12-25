@@ -53,12 +53,12 @@
 
 @if (Editing.Problem is { } problem)
 {
-    <WriteProblemDialog @key="problem" Problem="problem" Wait="Settings.Current.LockWaitSeconds" OnChoice="Editing.ResolveAsync" />
+    <WriteProblemDialog @key="problem" Problem="problem" Wait="Settings.Current.LockWaitSeconds" OnChoice="Lifecycle.ResolveProblemAsync" />
 }
 
 @if (Editing.KeyQuestion is { } keyQuestion)
 {
-    <KeyChangeDialog @key="keyQuestion" Question="keyQuestion" OnAnswer="Editing.AnswerKeyQuestionAsync" />
+    <KeyChangeDialog @key="keyQuestion" Question="keyQuestion" OnAnswer="Lifecycle.AnswerKeyQuestionAsync" />
 }
 
 @if (Lifecycle.AgentProposal is { } agentProposal)

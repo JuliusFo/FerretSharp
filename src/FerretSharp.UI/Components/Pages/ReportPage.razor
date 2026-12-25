@@ -421,15 +421,15 @@
     {
         var missing = report.MissingTables.Count();
         var hidden = report.Tables.Count(t => t.IsHidden);
-        var coverage = report.TablesInScope == 0 ? 100 : (int)Math.Floor(100.0 * report.TablesMapped / report.TablesInScope);
+        int? coverage = report.TablesInScope == 0 ? null : (int)Math.Floor(100.0 * report.TablesMapped / report.TablesInScope); // an empty schema is not "100 %"
         var issues = report.ModelWithoutMatch;
         var (errors, warnings, hints) = Severities(report);
         var possible = report.ModelOnly.Count(r => r.ConstraintPossible);
         return @<div class="report-tiles">
             <div class="report-tile-group">
                 <h3>@ModelViewText.Report_TilesCoverage</h3>
-                <div class="report-coverage"><span>@ModelViewText.Report_TablesWithEntity</span><span><b>@report.TablesMapped</b> / @report.TablesInScope · @coverage %</span></div>
-                <div class="report-bar"><span style="width: @(coverage.ToString(CultureInfo.InvariantCulture))%"></span></div>
+                <div class="report-coverage"><span>@ModelViewText.Report_TablesWithEntity</span><span><b>@report.TablesMapped</b> / @report.TablesInScope@(coverage is { } percent ? $" · {percent} %" : "")</span></div>
+                <div class="report-bar"><span style="width: @((coverage ?? 0).ToString(CultureInfo.InvariantCulture))%"></span></div>
                 @Tile(missing, "warn", ModelViewText.Report_Tables, hidden > 0 ? TextFormat.Plural(hidden, ModelViewText.Report_TablesHiddenOne, ModelViewText.Report_TablesHiddenOther) : null, ReportPart.Tables)
                 @Tile(report.Columns.Count, "warn", ModelViewText.Report_Columns,
                     TextFormat.Plural(report.Columns.Select(c => c.Entity.Table.Ref).Distinct().Count(), ModelViewText.Report_ColumnsWhatOne, ModelViewText.Report_ColumnsWhatOther), ReportPart.Columns)

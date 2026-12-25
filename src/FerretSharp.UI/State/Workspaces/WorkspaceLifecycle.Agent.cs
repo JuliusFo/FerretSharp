@@ -167,6 +167,20 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
+        // A value being typed in the table's own window would be gone: the proposal waits until it is finished.
+        foreach (var tab in shell.FindWorkspace(view.WorkspaceId)?.TableTabs.Where(t => t.Table.Ref == view.Proposal.Table).ToList() ?? [])
+        {
+            if (await TypedInOwnWindowAsync(tab))
+            {
+                return;
+            }
+        }
+
+        if (!ReferenceEquals(AgentProposal, view))
+        {
+            return; // answered by another click meanwhile
+        }
+
         AgentProposal = null;
         _agentProposalAnswered = _time.GetUtcNow();
         shell.NotifyChanged();

@@ -77,6 +77,11 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
+
+        // The agent gone: the SDK waits for a call that still runs, and its query loaded the database up to the time limit for an
+        // answer nobody reads (E2E, fix-night-review-followup).
+        using var gone = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var session = gone.Token;
         var options = new McpServerOptions
         {
             ServerInfo = new Implementation { Name = AgentSetup.ServerName, Title = "FerretSharp", Version = Version },
@@ -85,15 +90,27 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
             Handlers = new McpServerHandlers
             {
                 ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = [.. _tools.Select(Describe)] }),
-                CallToolHandler = (request, ct) => new ValueTask<CallToolResult>(CallAsync(request.Params, ct)),
+                CallToolHandler = async (request, ct) =>
+                {
+                    using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, session);
+                    try
+                    {
+                        return await CallAsync(request.Params, either.Token);
+                    }
+                    catch (OperationCanceledException) when (session.IsCancellationRequested && !ct.IsCancellationRequested)
+                    {
+                        return Failed("The session ended."); // read by nobody; thrown on, the SDK logs it as an unhandled exception
+                    }
+                },
             },
         };
 
         await using var limited = new MessageLimitStream(
-            input, MaxMessageBytes, () => _logger.LogWarning("An agent sent a message of more than {Bytes} bytes; its session ends", MaxMessageBytes));
+            input, MaxMessageBytes, () => _logger.LogWarning("An agent sent a message of more than {Bytes} bytes; its session ends", MaxMessageBytes),
+            () => _ = gone.CancelAsync());
         await using var transport = new StreamServerTransport(limited, output, AgentSetup.ServerName, loggers);
         await using var server = McpServer.Create(transport, options, loggers);
-        using var session = log.SessionStarted();
+        using var connected = log.SessionStarted();
         _logger.LogInformation("Agent connected over MCP");
         try
         {

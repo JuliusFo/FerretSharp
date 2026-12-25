@@ -910,7 +910,9 @@ export function create(elementId, dotnet, columns, options) {
   // The rows from `from` on no longer stand where they did (GridPage.MovedFrom): what was selected or marked there would mean
   // other rows – a second Del took the one below the deleted.
   function liftMoved(from) {
-    if (liftsSelection(from, selectedRows(), span)) {
+    // By id, the row's index in this row model: a node whose block AG Grid dropped has no rowIndex left, but the row read there next takes
+    // its selection over (E2E 2026-12-25).
+    if (liftsSelection(from, api.getSelectedNodes().map(n => Number(n.id)), span)) {
       span = null;
       api.deselectAll();
     }
