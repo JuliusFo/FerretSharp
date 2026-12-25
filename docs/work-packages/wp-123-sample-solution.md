@@ -36,6 +36,8 @@ Auto-Lauf von `/branch-code-review` (eigener Reviewer-Agent, Befunde nachgeprüf
 4. K `09-shop.sql` scheiterte an vorhandenen Artikeln und ließ einen halben Stand zurück. **Behoben:** ergänzt nur Fehlendes, `ROLLBACK` bei einem Fehler.
 5. K Aus einem Worktree wurde der Haupt-Checkout als `-Root` angenommen. **Behoben:** Jeder Ordner unter einer `FerretSharp.slnx` wird abgelehnt.
 
-Skript und SQL haben keinen automatischen Test (für `tools/` gibt es keine); jede Ablehnung und beide Fälle des SQL sind gegen einen eigenen Container geprüft, unter PowerShell 5.1 und 7. Vorher schon da und im Backlog: Fünf ältere Skripte der Beispiel-DB committen bei einem Fehler Teilstände.
+Skript und SQL haben keinen automatischen Test (für die PowerShell- und SQL-Skripte in `tools/` gibt es keine); jede Ablehnung und beide Fälle des SQL sind gegen einen eigenen Container geprüft, unter PowerShell 5.1 und 7. Vorher schon da und im Backlog: Fünf ältere Skripte der Beispiel-DB lassen nach einem Fehler einen halben Stand zurück, zwei ohne `ROLLBACK`, drei durch ihr DDL.
+
+**Durchgang 2** (geprüft `28a58101..d236f4fd`): kein S, kein M, 2× K in der Doku (Ursache im Backlog-Eintrag, Satz über fehlende Tests in `tools/`). **Behoben**; diese letzten Korrekturen hat niemand unabhängig geprüft.
 
 **Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt:** Die App liest nur, solange `--write` fehlt. Alternative: wie vorher schreiben und mit `--read-only` abschalten.
