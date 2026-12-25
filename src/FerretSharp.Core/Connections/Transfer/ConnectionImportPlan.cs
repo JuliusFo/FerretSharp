@@ -20,6 +20,7 @@ public sealed class ImportRow
 {
     private readonly ConnectionImportPlan _plan;
     private readonly string? _invalid;
+    private readonly string? _invalidPaths;
     private string _user;
     private ConnectionKind _kind;
     private bool _kindPicked;
@@ -39,21 +40,28 @@ public sealed class ImportRow
         }
 
         // Checked like a saved connection, apart from the user (typed in the preview): a port of 99999 or a missing name
-        // shows here instead of failing the whole import when saving.
-        if (candidate.Profile is { } profile
-            && ConnectionProfileValidator.Validate(profile with { User = "-" }) is { Count: > 0 } errors)
+        // shows here instead of failing the whole import when saving. The paths only count when they are taken (deep review
+        // 3.84.0 outside-input, OI10): one the import leaves out made its connection unsupported.
+        if (candidate.Profile is { } profile)
         {
-            _invalid = string.Join(" ", errors.Values);
+            _invalid = Problem(profile.WithoutLocalPaths());
+            _invalidPaths = _invalid ?? Problem(profile);
         }
     }
+
+    private static string? Problem(ConnectionProfile profile) =>
+        ConnectionProfileValidator.Validate(profile with { User = "-" }) is { Count: > 0 } errors ? string.Join(" ", errors.Values) : null;
 
     public ImportCandidate Candidate { get; }
 
     /// <summary>Whether FerretSharp can connect this way at all.</summary>
-    public bool CanImport => Candidate.Profile is not null && _invalid is null;
+    public bool CanImport => Candidate.Profile is not null && Unsupported is null;
+
+    /// <summary><see cref="CanImport"/> as long as the local paths are left out: the choice to take them must not vanish with it.</summary>
+    internal bool CanImportWithoutPaths => Candidate.Profile is not null && _invalid is null;
 
     /// <summary>Why not (<see cref="ImportCandidate.Unsupported"/>, or a value FerretSharp does not accept); null if it can.</summary>
-    public string? Unsupported => Candidate.Unsupported ?? _invalid;
+    public string? Unsupported => Candidate.Unsupported ?? (_plan.TakeLocalPaths ? _invalidPaths : _invalid);
 
     public bool Selected { get; set; }
 
@@ -300,7 +308,7 @@ public sealed class ConnectionImportPlan
     public bool TakeLocalPaths { get; set; }
 
     /// <summary>Whether any importable row brings local paths (the dialog offers <see cref="TakeLocalPaths"/> only then).</summary>
-    public bool HasLocalPaths => Rows.Any(r => r.CanImport && r.LocalPaths.Count > 0);
+    public bool HasLocalPaths => Rows.Any(r => r.CanImportWithoutPaths && r.LocalPaths.Count > 0);
 
     public IEnumerable<ImportRow> SelectedRows => Rows.Where(r => r.Selected && r.CanImport);
 

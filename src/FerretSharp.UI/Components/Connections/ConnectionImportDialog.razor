@@ -108,7 +108,7 @@
                                     </td>
                                     <td class="addr" title="@r.Candidate.Address">
                                         @r.Candidate.Address
-                                        @if (r.CanImport && r.LocalPaths.Count > 0)
+                                        @if ((r.CanImport || plan.TakeLocalPaths) && r.LocalPaths.Count > 0)
                                         {
                                             @* Review 3.31.0, A4: the paths of the source's computer, taken only when asked for. *@
                                             <div class="import-paths @(plan.TakeLocalPaths ? "" : "skipped")" title="@string.Join(Environment.NewLine, r.ShownPaths)">

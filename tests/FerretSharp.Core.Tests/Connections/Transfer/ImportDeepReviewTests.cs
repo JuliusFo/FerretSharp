@@ -111,4 +111,28 @@ public class ImportDeepReviewTests
     [InlineData("jdbc:oracle:scott/ti:ger@REPDB", "jdbc:oracle:@REPDB")]
     [InlineData("scott/tiger@REPDB", "@REPDB")]
     public void A_shown_URL_never_has_a_password(string url, string shown) => Assert.Equal(shown, JdbcUrl.ForDisplay(url));
+
+    /// <summary>
+    /// OI10, MG: <c>"clrProject": {}</c> refused the whole file with a null reference, and a path that is not taken over made
+    /// its connection unsupported.
+    /// </summary>
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{ "projectFile": "C:\\x\\Erp.sln" }""")]
+    public void A_path_that_is_not_taken_does_not_refuse_the_connection(string project)
+    {
+        var file = $$"""
+            { "format": "ferretsharp-connections", "version": 1, "connections": [ { "name": "X", "kind": "dev",
+              "address": { "type": "hostPort", "host": "h", "port": 1521, "serviceName": "S" }, "user": "u", "readOnly": false, "clrProject": {{project}} } ] }
+            """;
+        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(file), Ct), []);
+
+        Assert.True(Assert.Single(plan.Rows).CanImport);
+        Assert.Null(Assert.Single(plan.Build()).ClrProject);
+
+        plan.TakeLocalPaths = true;
+        Assert.False(Assert.Single(plan.Rows).CanImport);
+        plan.TakeLocalPaths = false;
+        Assert.True(Assert.Single(plan.Rows).CanImport);
+    }
 }

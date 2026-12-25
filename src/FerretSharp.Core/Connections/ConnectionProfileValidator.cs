@@ -78,7 +78,8 @@ public static class ConnectionProfileValidator
         }
 
         // One field in the dialog for both (WP-64): the error goes there.
-        if (profile.ClrProject is { } project && !project.ProjectFile.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+        // A file edited by hand may have a link without a project ("clrProject": {}): null, whatever the type says.
+        if (profile.ClrProject is { } project && ((string?)project.ProjectFile)?.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) != true
             || profile.ClrModelFile is { } file && !ClrModel.ModelFile.IsModelFile(file)
             || profile is { ClrProject: not null, ClrModelFile: not null })
         {
