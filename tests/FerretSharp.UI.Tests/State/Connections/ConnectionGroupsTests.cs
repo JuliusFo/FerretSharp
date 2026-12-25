@@ -145,6 +145,19 @@ public sealed class ConnectionGroupsTests : IAsyncDisposable
         Assert.False(Groups.IsCollapsed("zoll"));
     }
 
+    /// <summary>The rename wrote the connections as they were when it was planned.</summary>
+    [Fact]
+    public async Task A_rename_keeps_what_was_changed_since_it_was_planned()
+    {
+        await SaveAllAsync();
+        var rename = Groups.PlanRename("ERP", "Warenwirtschaft")!;
+        await _app.Connections.SaveAsync(ErpDev with { ReadOnly = !ErpDev.ReadOnly }, null, Ct);
+
+        await Groups.RenameAsync(rename);
+
+        Assert.Equal(("Warenwirtschaft", !ErpDev.ReadOnly), _app.Connections.Profiles.Single(p => p.Id == ErpDev.Id) is var dev ? (dev.Group, dev.ReadOnly) : default);
+    }
+
     /// <summary>Review of WP-66: the profile of an open menu may be older than the saved one, or deleted meanwhile.</summary>
     [Fact]
     public async Task Moving_saves_the_current_profile_and_never_brings_back_a_deleted_one()

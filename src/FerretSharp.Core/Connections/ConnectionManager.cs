@@ -265,7 +265,8 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 
     /// <summary>Adds or replaces a connection template (WP-116); it has no user and no password.</summary>
     /// <exception cref="ArgumentException">The template is not valid; the message says why.</exception>
-    public async Task SaveTemplateAsync(ConnectionProfile template, CancellationToken cancellationToken)
+    /// <param name="edit">As for a connection.</param>
+    public async Task SaveTemplateAsync(ConnectionProfile template, CancellationToken cancellationToken, ConnectionEdit? edit = null)
     {
         ArgumentNullException.ThrowIfNull(template);
         var errors = ConnectionProfileValidator.Validate(template, template: true);
@@ -278,8 +279,9 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         {
             RefuseWithoutFile();
             RefuseIdsOfTheOtherList(new HashSet<Guid>(), new HashSet<Guid> { template.Id });
-            var saved = (template with { User = "", TemplateId = null }).WithVisibleNames().In(_environments);
             var before = _templates.FirstOrDefault(t => t.Id == template.Id);
+            var edited = edit is not null && before is not null ? Merged(edit, template, before, template: true) : template;
+            var saved = (edited with { User = "", TemplateId = null }).WithVisibleNames().In(_environments);
             var updated = _templates.Where(t => t.Id != template.Id).Append(saved).ToList();
             // Protection the template gains reaches the connections made from it in the same write (review WP-116). Open
             // sessions keep the old one until they connect again: the caller offers that (ConnectionTemplates.ToReconnect).
@@ -364,7 +366,8 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// stored <see cref="ConnectionProfile.CodeSolution"/>: only <see cref="SetCodeSolutionAsync"/> changes it, and a copy read
     /// before that (the connection dialog) would set it back.
     /// </summary>
-    public async Task SaveAsync(ConnectionProfile profile, string? newPassword, CancellationToken cancellationToken)
+    /// <param name="edit">For an edit that took a while: what was changed elsewhere since stays. Null: every field is written.</param>
+    public async Task SaveAsync(ConnectionProfile profile, string? newPassword, CancellationToken cancellationToken, ConnectionEdit? edit = null)
     {
         var errors = ConnectionProfileValidator.Validate(profile);
         if (errors.Count > 0)
@@ -372,14 +375,26 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             throw new ArgumentException(string.Join(" ", errors.Values), nameof(profile));
         }
 
-        // The stored solution as it is when this write's turn comes, not as the caller read it.
+        // Onto the connection as it is when this write's turn comes, not as the caller read it.
         await WriteAsync(
             () => SaveCoreAsync(
-                _profiles.FirstOrDefault(p => p.Id == profile.Id) is { } stored ? profile with { CodeSolution = stored.CodeSolution } : profile,
+                _profiles.FirstOrDefault(p => p.Id == profile.Id) is { } stored
+                    ? (edit is null ? profile : Merged(edit, profile, stored, template: false, newPassword is not null)) with { CodeSolution = stored.CodeSolution }
+                    : profile,
                 newPassword,
                 cancellationToken),
             cancellationToken);
         Changed?.Invoke();
+    }
+
+    /// <exception cref="ConnectionChangedException">Another window changed what protects the connection, and so does this edit.</exception>
+    /// <exception cref="ArgumentException">Both changes together make no valid connection.</exception>
+    private static ConnectionProfile Merged(ConnectionEdit edit, ConnectionProfile edited, ConnectionProfile stored, bool template, bool newPassword = false)
+    {
+        var merged = edit.Onto(edited, stored, newPassword) ?? throw new ConnectionChangedException(ConnectionText.ChangedElsewhere, stored);
+        return ConnectionProfileValidator.Validate(merged, template) is { Count: > 0 } errors
+            ? throw new ArgumentException(string.Join(" ", errors.Values), nameof(edited))
+            : merged;
     }
 
     private async Task SaveCoreAsync(ConnectionProfile profile, string? newPassword, CancellationToken cancellationToken)
@@ -434,6 +449,14 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// <summary>Remembers where a DDL script of this connection was saved (WP-23); a profile that is gone is left alone.</summary>
     public Task SetScriptFolderAsync(Guid profileId, string folder, CancellationToken cancellationToken) =>
         UpdateOneAsync(profileId, p => p.ScriptFolder == folder ? null : p with { ScriptFolder = folder }, cancellationToken);
+
+    /// <summary>Puts the connection into a group (null: none); one that is gone is left alone.</summary>
+    public Task SetGroupAsync(Guid profileId, string? group, CancellationToken cancellationToken) =>
+        UpdateOneAsync(profileId, p => p.Group == group ? null : p with { Group = group }, cancellationToken);
+
+    /// <summary>Remembers the environment the user's app starts with for this database (WP-33); a profile that is gone is left alone.</summary>
+    public Task SetAppEnvironmentAsync(Guid profileId, string environment, CancellationToken cancellationToken) =>
+        UpdateOneAsync(profileId, p => p.AppEnvironment == environment ? null : p with { AppEnvironment = environment }, cancellationToken);
 
     /// <summary>Remembers the solution of the code usage index (WP-40); a profile that is gone is left alone.</summary>
     public Task SetCodeSolutionAsync(Guid profileId, string? solution, CancellationToken cancellationToken) =>
@@ -493,11 +516,22 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// (<see cref="ConnectionEnvironments.LoseProtection"/>); open sessions keep theirs until connected again.
     /// </summary>
     /// <exception cref="ArgumentException">The list cannot be saved; the message says why.</exception>
-    public async Task SaveEnvironmentsAsync(IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken)
+    /// <exception cref="ConnectionChangedException">The list is no longer <paramref name="opened"/>; nothing was saved.</exception>
+    /// <param name="opened">
+    /// The list the dialog began with: another window may have marked an environment as production since, and the whole list is
+    /// written. Null: not asked.
+    /// </param>
+    public async Task SaveEnvironmentsAsync(
+        IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? opened = null)
     {
         ArgumentNullException.ThrowIfNull(environments);
         await WriteAsync(async () =>
         {
+            if (opened is not null && !_environments.All.SequenceEqual(opened))
+            {
+                throw new ConnectionChangedException(ConnectionText.EnvironmentsChangedElsewhere);
+            }
+
             var problems = ConnectionEnvironments.Problems(environments, _profiles.Concat(_templates).Select(p => p.Kind));
             if (problems.Count > 0)
             {

@@ -46,6 +46,7 @@ public sealed class LinqConsoleHost : ILinqConsole
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly StringBuilder _errors;
     private readonly TimeSpan _runTimeout;
+    private readonly TimeSpan _completeTimeout;
     private int _nextId;
     private bool _dead;
 
@@ -54,10 +55,12 @@ public sealed class LinqConsoleHost : ILinqConsole
     private int _disposed;
 
     private LinqConsoleHost(
-        Process process, NamedPipeServerStream pipe, DirectoryInfo work, string workRoot, IDisposable? lease, BuildOutput output, StringBuilder errors, TimeSpan runTimeout)
+        Process process, NamedPipeServerStream pipe, DirectoryInfo work, string workRoot, IDisposable? lease, BuildOutput output, StringBuilder errors, TimeSpan runTimeout,
+        TimeSpan completeTimeout)
     {
         _workRoot = workRoot;
         _runTimeout = runTimeout;
+        _completeTimeout = completeTimeout;
         _process = process;
         _pipe = pipe;
         _work = work;
@@ -75,9 +78,11 @@ public sealed class LinqConsoleHost : ILinqConsole
     /// <param name="lease">The copy of the build output the host runs from; released once the host has exited.</param>
     /// <param name="startTimeout">Loading the project and building its model must finish within this.</param>
     /// <param name="runTimeout">A run that does not answer within this is given up (<see cref="RunTimeout"/>; shorter in tests).</param>
+    /// <param name="completeTimeout">The same for suggestions (<see cref="CompleteTimeout"/>; longer in tests, which run on a busy machine).</param>
     internal static async Task<LinqConsoleHost> StartAsync(
         IReadOnlyList<string> arguments, string workingDirectory, string pipeName, DirectoryInfo work, IDisposable? lease, BuildOutput output,
-        TimeSpan startTimeout, TimeSpan runTimeout, IProgress<string>? progress, CancellationToken cancellationToken, string? workRoot = null)
+        TimeSpan startTimeout, TimeSpan runTimeout, IProgress<string>? progress, CancellationToken cancellationToken, string? workRoot = null,
+        TimeSpan? completeTimeout = null)
     {
         // The folder the work folder is removed below (tests give a TestFolder: review 3.40.0, C9).
         var root = workRoot ?? ModelHostRunner.WorkRoot;
@@ -108,7 +113,7 @@ public sealed class LinqConsoleHost : ILinqConsole
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(startTimeout);
-            var host = new LinqConsoleHost(process, pipe, work, root, lease, output, errors, runTimeout);
+            var host = new LinqConsoleHost(process, pipe, work, root, lease, output, errors, runTimeout, completeTimeout ?? CompleteTimeout);
             try
             {
                 await ConnectedAsync(pipe, process, timeout.Token);
@@ -164,8 +169,8 @@ public sealed class LinqConsoleHost : ILinqConsole
 
     public async Task<IReadOnlyList<LinqCompletionItem>> CompleteAsync(string code, string variables, string section, int offset, CancellationToken cancellationToken)
     {
-        var response = await RequestAsync(new LinqRequest(LinqProtocol.Complete, 0, code, variables, section, offset), CompleteTimeout,
-            TextFormat.Format(ClrModelText.CompleteTimeout, CompleteTimeout.TotalSeconds), cancellationToken);
+        var response = await RequestAsync(new LinqRequest(LinqProtocol.Complete, 0, code, variables, section, offset), _completeTimeout,
+            TextFormat.Format(ClrModelText.CompleteTimeout, _completeTimeout.TotalSeconds), cancellationToken);
         return response.Completion ?? throw Failure(response);
     }
 

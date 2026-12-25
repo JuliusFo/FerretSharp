@@ -78,6 +78,7 @@ public sealed class ConnectionTemplatesTests : IDisposable
     [InlineData("app_a/secret", true)]
     [InlineData(" app_a@db01 ", true)]
     [InlineData("\"a/b\"", false)]
+    [InlineData("\"app_a\"/\"secret\"", true)]
     public void A_user_with_a_password_or_an_address_in_it_is_told_apart(string user, bool login) =>
         Assert.Equal(login, ConnectionTemplates.LooksLikeLogin(user));
 
@@ -280,6 +281,22 @@ public sealed class ConnectionTemplatesTests : IDisposable
 
         await Assert.ThrowsAsync<ArgumentException>(() => manager.SaveAsync(template with { User = "app_a" }, null, Ct));
         Assert.Empty(manager.Profiles);
+    }
+
+    /// <summary>Protection a template gains goes to the connections made from it: not from an edit that was refused.</summary>
+    [Fact]
+    public async Task A_template_two_windows_protect_differently_changes_nothing()
+    {
+        var (manager, _) = await ManagerAsync();
+        var template = Template() with { ReadOnly = false };
+        await manager.SaveTemplateAsync(template, Ct);
+        var derived = (await manager.DeriveAsync(template.Id, "app_a", Ct))!;
+        await manager.SaveTemplateAsync(template with { DefaultSchema = null, Address = new TnsAliasAddress("OTHER", null) }, Ct);
+
+        await Assert.ThrowsAsync<ConnectionChangedException>(() => manager.SaveTemplateAsync(template with { ReadOnly = true }, Ct, new ConnectionEdit(template, template)));
+
+        Assert.Equal((false, new TnsAliasAddress("OTHER", null)), (manager.Templates.Single().ReadOnly, manager.Templates.Single().Address));
+        Assert.Equal(derived.ReadOnly, manager.Profiles.Single().ReadOnly);
     }
 
     [Fact]

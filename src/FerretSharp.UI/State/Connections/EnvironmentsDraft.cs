@@ -46,14 +46,19 @@ public sealed class EnvironmentsDraft
 {
     private readonly List<EnvironmentRow> _rows;
     private readonly ConnectionEnvironments _saved;
-    private readonly IReadOnlyList<ConnectionProfile> _profiles;
+    private readonly Func<IReadOnlyList<ConnectionProfile>> _profiles;
 
-    public EnvironmentsDraft(ConnectionEnvironments saved, IReadOnlyList<ConnectionProfile> profiles)
+    /// <param name="current">
+    /// Asked each time: another window may move a connection into an environment while the dialog is open, and it would lose its
+    /// protection without being named.
+    /// </param>
+    public EnvironmentsDraft(ConnectionEnvironments saved, Func<IReadOnlyList<ConnectionProfile>> current)
     {
         ArgumentNullException.ThrowIfNull(saved);
-        ArgumentNullException.ThrowIfNull(profiles);
+        ArgumentNullException.ThrowIfNull(current);
         _saved = saved;
-        _profiles = profiles;
+        _profiles = current;
+        var profiles = current();
         _rows = [.. saved.All.Select(e => new EnvironmentRow(e))];
         // An environment connections use that the list does not hold (a file edited by hand, an import from an older version):
         // a line of its own, built-in as by default, an own one production, without a name and in a free color (it shows once
@@ -67,7 +72,7 @@ public sealed class EnvironmentsDraft
     public IReadOnlyList<EnvironmentRow> Rows => _rows;
 
     /// <summary>How many saved connections use the environment.</summary>
-    public int CountOf(EnvironmentRow row) => _profiles.Count(p => p.Kind == row.Kind);
+    public int CountOf(EnvironmentRow row) => _profiles().Count(p => p.Kind == row.Kind);
 
     /// <summary>Not while connections use it, and never Other (the import's neutral target).</summary>
     public bool CanDelete(EnvironmentRow row) => row.Kind != ConnectionKind.Other && CountOf(row) == 0;
@@ -115,12 +120,12 @@ public sealed class EnvironmentsDraft
     public IReadOnlyList<ConnectionEnvironment> ToList() => [.. _rows.Select(r => r.ToEnvironment())];
 
     /// <summary>What keeps the list from being saved; empty if it can be.</summary>
-    public IReadOnlyList<string> Problems => ConnectionEnvironments.Problems(ToList(), _profiles.Select(p => p.Kind));
+    public IReadOnlyList<string> Problems => ConnectionEnvironments.Problems(ToList(), _profiles().Select(p => p.Kind));
 
     /// <summary>
     /// The saved connections that are production now and would not be after saving – the dialog names them before it saves.
     /// </summary>
-    public IReadOnlyList<ConnectionProfile> LoseProtection => _saved.LoseProtection(ConnectionEnvironments.From(ToList()), _profiles);
+    public IReadOnlyList<ConnectionProfile> LoseProtection => _saved.LoseProtection(ConnectionEnvironments.From(ToList()), _profiles());
 
     /// <summary>Anything changed against the saved list.</summary>
     public bool Changed => !ConnectionEnvironments.From(ToList()).All.SequenceEqual(_saved.All);

@@ -311,7 +311,7 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
             return;
         }
 
-        await connections.SaveAsync(profile with { AppEnvironment = environment }, null, cancellationToken);
+        await connections.SetAppEnvironmentAsync(profile.Id, environment, cancellationToken);
         if (AppConnectionMatch.Find(connections.Profiles, environment, null).Profile?.Id == profile.Id)
         {
             _chosen = null; // found by the environment from now on

@@ -51,6 +51,9 @@ public sealed class ModelHostRunner(string modelHostPath, TimeSpan? timeout = nu
 
     private readonly TimeSpan _timeout = timeout ?? DefaultTimeout;
 
+    /// <summary>For the integration tests: many hosts start there at once, and the first suggestions took longer than the 10 s now and then.</summary>
+    internal TimeSpan CompleteTimeout { get; init; } = LinqConsoleHost.CompleteTimeout;
+
     public async Task<ModelHostResult> ReadModelAsync(ClrProjectLink link, BuildOutput output, CancellationToken cancellationToken, IProgress<string>? progress = null)
     {
         HostLaunch? launch = null;
@@ -105,7 +108,7 @@ public sealed class ModelHostRunner(string modelHostPath, TimeSpan? timeout = nu
         var pipe = "ferretsharp-linq-" + Guid.NewGuid().ToString("N");
         return await LinqConsoleHost.StartAsync(
             HostArguments(link, launch, ["--console", pipe]), launch.AppDirectory, pipe, launch.Work, launch.Lease, output,
-            _timeout, LinqConsoleHost.RunTimeout, progress, cancellationToken);
+            _timeout, LinqConsoleHost.RunTimeout, progress, cancellationToken, completeTimeout: CompleteTimeout);
     }
 
     /// <summary>Each start of the host gets a work folder of its own below this one; nothing else is ever deleted.</summary>

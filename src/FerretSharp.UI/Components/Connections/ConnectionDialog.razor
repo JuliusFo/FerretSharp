@@ -363,16 +363,44 @@
         AuditTemplates.Changed += OnTemplateAnswered;
         Form = Request switch
         {
-            { Mode: ConnectionDialogMode.Edit, Profile: { } p } => ConnectionForm.FromProfile(p, Connections.Environments),
-            { Mode: ConnectionDialogMode.Duplicate, Profile: { } p } => ConnectionForm.Duplicate(p, Connections.Environments),
-            { Mode: ConnectionDialogMode.NewTemplate, Profile: { } p } => ConnectionForm.TemplateFrom(p, Connections.Environments),
+            { Mode: ConnectionDialogMode.Edit, Profile: { } p } => ConnectionForm.FromProfile(Stored(p), Connections.Environments),
+            { Mode: ConnectionDialogMode.Duplicate, Profile: { } p } => ConnectionForm.Duplicate(Stored(p), Connections.Environments),
+            { Mode: ConnectionDialogMode.NewTemplate, Profile: { } p } => ConnectionForm.TemplateFrom(Stored(p), Connections.Environments),
             { Mode: ConnectionDialogMode.NewTemplate } => ConnectionForm.NewTemplate(Request.Group, Connections.Environments),
-            { Mode: ConnectionDialogMode.EditTemplate, Profile: { } p } => ConnectionForm.FromTemplate(p, Connections.Environments),
+            { Mode: ConnectionDialogMode.EditTemplate, Profile: { } p } => ConnectionForm.FromTemplate(Stored(p), Connections.Environments),
             _ => ConnectionForm.New(Request.Group, Connections.Environments),
         };
+        _edit = Request is { Mode: ConnectionDialogMode.Edit or ConnectionDialogMode.EditTemplate, Profile: { } edited } ? new(Stored(edited), Form.ToProfile().Profile) : null;
         HasStoredPassword = Form.PasswordSourceId is { } source && Connections.GetStoredPassword(source) is not null;
         _shortcut = _savedShortcut = Shortcuts.Map.ConnectionChord(Form.Id); // a copy has a new id: no key
     }
+
+    /// <summary>
+    /// The connection as it is saved: the one handed over may be that of an open session, which keeps its old settings until it is
+    /// connected again – shown like that, what the dialog says would not be what saving leaves.
+    /// </summary>
+    private ConnectionProfile Stored(ConnectionProfile profile) => Connections.Profiles.Concat(Connections.Templates).FirstOrDefault(p => p.Id == profile.Id) ?? profile;
+
+    /// <summary>
+    /// Another window changed what protects the connection, and so did the user: its current state is shown, with the user's other
+    /// changes (name, group, paths) kept in the fields.
+    /// </summary>
+    /// <returns>Whether a typed password was dropped: it was for another login.</returns>
+    private bool ShowCurrent(ConnectionProfile edited, ConnectionProfile current)
+    {
+        var password = Form.Password;
+        ConnectionForm FormOf(ConnectionProfile p) =>
+            Form.IsTemplate ? ConnectionForm.FromTemplate(p, Connections.Environments) : ConnectionForm.FromProfile(p, Connections.Environments);
+        var renewed = _edit!.Renewed(edited, current);
+        _edit = new ConnectionEdit(current, FormOf(current).ToProfile().Profile);
+        Form = FormOf(renewed);
+        Form.Password = edited.SameDatabase(current) ? password : "";
+        _submitted = false;
+        return password.Length > 0 && Form.Password.Length == 0;
+    }
+
+    /// <summary>What the edit began with, for saving it beside changes made elsewhere meanwhile; null for a new connection.</summary>
+    private ConnectionEdit? _edit;
 
     /// <summary>The connection's key as chosen in the dialog (WP-66) and as saved; written with the connection.</summary>
     private KeyChord? _shortcut;
@@ -537,7 +565,7 @@
                 // the connections made from it; open ones get the offer to reconnect (review WP-116).
                 var openBefore = ConnectionTemplates.DerivedOf(Connections.Profiles, profile.Id)
                     .Select(p => Hub.Find(p.Id)?.Profile).OfType<ConnectionProfile>().ToList();
-                await Connections.SaveTemplateAsync(profile, CancellationToken.None);
+                await Connections.SaveTemplateAsync(profile, CancellationToken.None, _edit);
                 await CloseAsync();
                 Shell.OfferReconnects(openBefore, Connections.Profiles);
                 return;
@@ -547,7 +575,8 @@
             // a password kept only for this run, WP-35); none: asked for when connecting.
             var newPassword = Form.IsNew ? EffectivePassword() : Form.Password.Length > 0 ? Form.Password : null;
             var open = Form.IsNew ? null : Hub.Find(profile.Id)?.Profile;
-            await Connections.SaveAsync(profile, newPassword, CancellationToken.None);
+            await Connections.SaveAsync(profile, newPassword, CancellationToken.None, _edit);
+            profile = Connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile; // with what was changed elsewhere meanwhile
             if (_shortcut != _savedShortcut)
             {
                 // The connection is saved: a key that could not be saved applies until quitting, with a notice.
@@ -560,6 +589,10 @@
             {
                 Shell.OfferReconnect(profile); // the open sessions still work with the old settings (review 3.31.0, A8)
             }
+        }
+        catch (ConnectionChangedException ex) when (ex.Current is { } current && _edit is not null)
+        {
+            _saveError = ShowCurrent(Form.ToProfile().Profile, current) ? $"{ex.Message} {ConnectionViewText.ConnectionDialog_PasswordDropped}" : ex.Message;
         }
         // ExternalException: the Credential Manager refused the password (a policy, its size limit) – a message, not the
         // error bar (review 3.31.0, A48).

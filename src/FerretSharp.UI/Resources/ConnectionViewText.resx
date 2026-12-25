@@ -938,4 +938,8 @@
     <value>Nothing was imported: your connections changed in the meantime. Check the preview, then import again.</value>
     <comment>Import dialog: another window changed or deleted a connection the import overwrites</comment>
   </data>
+  <data name="ConnectionDialog_PasswordDropped" xml:space="preserve">
+    <value>The password you typed was for another login and was not kept.</value>
+    <comment>Connection dialog: behind "Another window changed this connection meanwhile. …"</comment>
+  </data>
 </root>
