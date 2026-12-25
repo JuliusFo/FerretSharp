@@ -186,11 +186,21 @@ public sealed class CodeUsageIndex
 
     /// <summary>Queries of the table (<see cref="ForEntity(EntityExport)"/>), of every entity on it: derived ones and those sharing it.</summary>
     public IReadOnlyList<CodeUsage> QueriesOf(ClrModelMapping mapping, TableRef table) =>
-        EachOnce(mapping.EntitiesOf(table).Where(e => !e.Entity.IsOwned).SelectMany(e => ForEntity(e.Entity)));
+        EachOnce(WholeRowsOf(mapping, table).SelectMany(ForEntity));
 
     /// <summary>Navigations loading the table's rows (<see cref="NavigationsTo(EntityExport)"/>), to every entity on it.</summary>
     public IReadOnlyList<CodeUsage> NavigationsTo(ClrModelMapping mapping, TableRef table) =>
-        EachOnce(mapping.EntitiesOf(table).Where(e => !e.Entity.IsOwned).SelectMany(e => NavigationsTo(e.Entity)));
+        EachOnce(WholeRowsOf(mapping, table).SelectMany(NavigationsTo));
+
+    /// <summary>
+    /// The entities that stand for the table's rows: an owned type beside its owner is some columns of them, one with a table of
+    /// its own (<c>OwnsMany</c>) is what the table holds (code review of R21, 3).
+    /// </summary>
+    private static List<EntityExport> WholeRowsOf(ClrModelMapping mapping, TableRef table)
+    {
+        var entities = mapping.EntitiesOf(table).Select(e => e.Entity).ToList();
+        return entities.Exists(e => !e.IsOwned) ? entities.FindAll(e => !e.IsOwned) : entities;
+    }
 
     /// <summary>
     /// The uses of several entities, each place once: a property of the base class is found through every derived type; the

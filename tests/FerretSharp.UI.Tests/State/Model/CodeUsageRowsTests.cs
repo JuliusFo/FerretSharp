@@ -161,6 +161,31 @@ public sealed class CodeUsageRowsTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Code review of R21, 3: a table that holds only an owned type (<c>OwnsMany</c>) showed no queries, though the navigation of
+    /// its owner loads it everywhere. Beside its owner an owned type still adds none.
+    /// </summary>
+    [Theory]
+    [InlineData("POSITIONEN", 1)]
+    [InlineData("KUNDEN", 0)]
+    public async Task A_table_of_an_owned_type_shows_the_navigations_that_load_it(string table, int expected)
+    {
+        var positionen = Table("POSITIONEN", "KUNDE_ID", "MENGE");
+        var model = Model with
+        {
+            Entities =
+            [
+                .. Model.Entities,
+                new EntityExport("Position", "Shop.Position", true, null, table, null, null, null, [Property("KundeId", "KUNDE_ID")], ["KundeId"],
+                    [new ForeignKeyExport(["KundeId"], "Kunde", ["KundeId"], null, "Positionen", false)]),
+            ],
+        };
+        var mapping = await MappingAsync(model, Kunden, positionen);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false, Use("Positionen", "Rechnung", 5))]);
+
+        Assert.Equal(expected, index.NavigationsTo(mapping, new TableRef(Owner, table)).Count);
+    }
+
     /// <summary>MD2 for the report: a second entity on the table reads the column, so it is not offered as an unused one.</summary>
     [Fact]
     public async Task The_report_lists_no_column_another_entity_on_the_table_uses()
