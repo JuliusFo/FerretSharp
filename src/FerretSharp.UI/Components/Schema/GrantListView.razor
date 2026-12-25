@@ -14,7 +14,7 @@
 <div class="tabview grant-list-tab">
     <div class="tab-toolbar">
         <input class="field mono grant-filter" spellcheck="false" list="@_listId" placeholder="@SchemaViewText.GrantList_AllGrantees"
-               title="@SchemaViewText.Head_Grantee" value="@(_typed ?? (Tab.Grantee is { } applied ? GrantDraft.Typed(applied) : null))" @oninput="e => OnGranteeInput((string?)e.Value)"
+               title="@SchemaViewText.Head_Grantee" @bind:event="oninput" @bind:get="ShownGrantee" @bind:set="OnGranteeInput"
                @onchange="e => SetGrantee((string?)e.Value)" @onkeydown="OnGranteeKey" />
         <datalist id="@_listId">
             @foreach (var name in Grantees)
@@ -145,8 +145,11 @@
 
     private readonly string _listId = $"grant-filter-{Guid.NewGuid():N}";
 
-    /// <summary>The grantee filter as typed, until it is applied; null shows the applied one.</summary>
+    /// <summary>The grantee filter as typed, until Enter or leaving the field takes it; null shows the applied one.</summary>
     private string? _typed;
+
+    private string? ShownGrantee => _typed ?? (Tab.Grantee is { } applied ? GrantDraft.Typed(applied) : null);
+
     private IReadOnlyList<SchemaObjectGrants>? _objects;
     private IReadOnlyList<string> _users = [];
     private DatabaseException? _error;
@@ -228,7 +231,8 @@
 
     /// <summary>
     /// Typing filters once the name is a known grantee (also one picked from the suggestions) or the field is empty; Enter
-    /// and leaving the field take any name – a role no grant here names yet.
+    /// and leaving the field take any name – a role no grant here names yet. The field keeps what was typed until then: "app"
+    /// turning into "APP" would take away the next letters of "app_ro" typed meanwhile.
     /// </summary>
     private void OnGranteeInput(string? typed)
     {
@@ -236,7 +240,7 @@
         var name = OracleIdentifier.Normalize(_typed);
         if (name.Length == 0 || Grantees.Contains(name, StringComparer.Ordinal))
         {
-            SetGrantee(_typed);
+            Apply(name);
         }
     }
 
@@ -262,6 +266,12 @@
         }
 
         _typed = null;
+        Apply(name);
+    }
+
+    /// <summary>Filters by the normalized <paramref name="name"/>; empty for every grantee.</summary>
+    private void Apply(string name)
+    {
         Tab.Grantee = name.Length > 0 ? name : null;
         if (Tab.Grantee is null)
         {
