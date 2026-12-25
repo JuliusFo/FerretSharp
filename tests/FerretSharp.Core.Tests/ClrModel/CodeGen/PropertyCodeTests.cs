@@ -232,4 +232,26 @@ public class PropertyCodeTests
         Assert.Equal("builder.Property(x => x.Status).HasConversion<StatusConverter>();", PropertyCode.Suggest(byConverter, Col("STATUS", "VARCHAR2", 20)).Configuration);
         Assert.Equal("builder.Property(x => x.Status);", PropertyCode.Suggest(number, Col("STATUS", "NUMBER", precision: 3, scale: 0)).Configuration);
     }
+
+    /// <summary>
+    /// Code review of R22, finding 3: only enums and bools kept <c>HasConversion&lt;string&gt;()</c> – a Guid stored as text was
+    /// mapped to RAW(16), as the same column elsewhere and as the key a foreign key references. EF stores a char as text anyway.
+    /// </summary>
+    [Theory]
+    [InlineData("Guid", 36, ".HasConversion<string>()")]
+    [InlineData("int", 10, ".HasConversion<string>()")]
+    [InlineData("char", 1, "")]
+    public void A_type_stored_as_text_by_ef_keeps_its_conversion(string type, int length, string conversion)
+    {
+        var key = Prop("DateiId", type, "DATEI_ID", provider: "string");
+        var model = Model(key);
+
+        var elsewhere = PropertyCode.Suggest(model, Col("DATEI_ID", "VARCHAR2", length, nullable: false));
+        var foreignKey = PropertyCode.Suggest(model, Col("ANHANG_ID", "VARCHAR2", length, nullable: false), (model.Entities[0], key));
+
+        Assert.Equal($"public {type} DateiId {{ get; set; }}", elsewhere.Declaration);
+        Assert.Equal($"builder.Property(x => x.DateiId){conversion};", elsewhere.Configuration);
+        Assert.Equal($"public {type} AnhangId {{ get; set; }}", foreignKey.Declaration);
+        Assert.Equal($"builder.Property(x => x.AnhangId){conversion};", foreignKey.Configuration);
+    }
 }

@@ -204,10 +204,12 @@ public static partial class PropertyCode
     private static bool IsOneCharacterText(ColumnInfo column) => OracleTypes.HasLengthSemantics(column.DataType) && column.Length == 1;
 
     /// <summary>
-    /// An enum with EF's own conversion to text (<c>HasConversion&lt;string&gt;()</c>): the export names no converter, only what is
-    /// stored. Without it EF reads a number (deep review 3.84.0 code-write, GD8).
+    /// EF's own conversion to text (<c>HasConversion&lt;string&gt;()</c>) of an enum, a Guid, a number: the export names no converter,
+    /// only what is stored. Without it EF reads a number, or a Guid from RAW(16) (deep review 3.84.0 code-write, GD8; code review of
+    /// R22, finding 3). <c>char</c> and <c>Uri</c> are text without it too (measured with the Oracle provider 8.23).
     /// </summary>
-    private static bool StoredAsTextByEf(PropertyExport property) => property is { Converter: null, ProviderClrType: "string", Values: not null };
+    private static bool StoredAsTextByEf(PropertyExport property) =>
+        property is { Converter: null, ProviderClrType: "string", ClrType: not ("string" or "char" or "Uri") };
 
     /// <summary>
     /// The CLR default of a type where it is a value of its own (<c>false</c>, <c>0</c>) and what the database stores for it; null
