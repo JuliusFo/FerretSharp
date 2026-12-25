@@ -19,5 +19,6 @@ Die ersten Vorschläge der LINQ-Konsole brauchten in den Integrationstests unter
 - Kein Hinweis, wenn der andere etwas geändert hat; beide Änderungen gelten. Alternative: nicht speichern und die Verbindung neu zeigen, wie der Import es tut.
 - Wurde die Verbindung inzwischen gelöscht, legt Speichern sie wieder an, wie bisher.
 
-## Nicht geprüft
-In der App mit zwei Fenstern (nur Komponententests).
+## E2E (2026-12-25)
+Testinstanz mit zwei Fenstern: Dialog in Fenster 1 offen, in Fenster 2 dieselbe Verbindung schreibgeschützt gemacht, dann in Fenster 1 umbenannt und gespeichert. Name und Schreibschutz stehen beide in `connections.json`. `ferret/geheim` als Benutzer wurde abgelehnt.
+- Nicht geprüft: Vorlagen und das Umbenennen einer Gruppe (Unit-Tests).
