@@ -12,4 +12,15 @@ Branch `fix/write-path-leftovers`, 2026-12-25. Auftrag des Nutzers: den Grid-Bac
 - Der LOB-Editor sagt beim Öffnen nicht, dass sich der Wert in der Datenbank geändert hat; die Frage kommt beim Schreiben.
 
 ## Nicht geprüft
-- Kein E2E in der App, nur Tests; ohne die Fixes scheitern sie. Kein unabhängiges Code-Review.
+- Kein E2E in der App, nur Tests; ohne die Fixes scheitern sie.
+
+## Nachtrag: Code-Review (2026-12-25)
+Auftrag des Nutzers: `/branch-code-review auto`. Eigener Reviewer-Agent, nur gelesen.
+
+**Erster Durchgang** (`5ef5dec2..b0339d81`): kein S, 1× M, 5× K, alle bestätigt und behoben.
+- **1 (M):** Mit verknüpftem C#-Modell ging der Zellwert trotzdem verloren: Direkt nach dem Neulesen gleicht `RemapAsync` das Modell ab, eine entfallene Spalte verliert ihre Property, und das Neubeschriften der Spalten beendet die Eingabe. Denselben Weg nimmt `OnShellChanged` bei jedem neu gelesenen Schema. `FerretGrid.UpdateColumnsAsync` wartet jetzt mit dem Tab und holt es nach, wenn er bei der alten Struktur bleibt.
+- **2 (K):** Ein Commit kurz nach dem Tippen las einmal mit der alten Struktur, weil der Tab noch auf die nächste Nachfrage wartete; `Finish` beendet das Warten.
+- **3, 6 (K):** Architektur-Doku, ADR 0019 und das Protokoll von R24 nachgezogen.
+- **4, 5 (K):** Backlog: Zuordnung als Vorschlag gekennzeichnet; „binden geht seit R16“ gilt nur für lange NUMBER.
+- **Älterer Verdacht, bestätigt und behoben:** Hatte der Tab schon ausstehende Änderungen, wartete er nicht auf eine Eingabe; verwarf man die Änderungen, war sie weg.
+- **Vorher schon da, im Backlog:** LOB-Änderungen an Tabellen ohne Primärschlüssel werden nie auf Konflikt geprüft; Neubeschriften der Spalten beendet eine Eingabe auch ohne neue Struktur.

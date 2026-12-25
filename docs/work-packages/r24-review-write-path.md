@@ -47,7 +47,7 @@ Auto-Lauf, ein unabhängiger Prüfer über den ganzen Branch, danach über die K
 
 **Vorher schon da, mit behoben (M):** der Editor über einer Zelle, die mit einem anderen Wert zurückkommt (`dropChangedEditor`). Seit A14 wird öfter neu gelesen, der Fall wurde also wahrscheinlicher.
 
-**Vorher schon da, im Backlog:** Der LOB-Editor ersetzt beim erneuten Öffnen die Konflikt-Referenz; ein zweites „Rollback“ nach einem gescheiterten liest Tabs ohne eigene Änderungen nicht neu.
+**Vorher schon da, im Backlog:** Der LOB-Editor ersetzt beim erneuten Öffnen die Konflikt-Referenz (behoben: `fix-write-path-leftovers.md`); ein zweites „Rollback“ nach einem gescheiterten liest Tabs ohne eigene Änderungen nicht neu.
 
 **Zweiter Durchgang** (`a9ef2e17..b06c3f53`): kein S, kein M aus den Korrekturen, fünf K, alle behoben:
 - **N1:** `MovedFrom` lief je Zeile durch alle Umzüge, gemessen 2,6 s nach 10.000 Löschungen. `ChangeTracker.KeysSince` baut die Umzüge einmal je Block auf.
