@@ -2,8 +2,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FerretSharp.Core;
 using FerretSharp.Core.Agent;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Query;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol;
@@ -153,7 +155,12 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
             error = ex.Message;
             return Failed(ex.Message);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            error = "Cancelled: the agent gave up, or the server was switched off."; // in the dock it looked answered (deep review 3.84.0 outside input, OA5)
+            throw;
+        }
+        catch (Exception ex)
         {
             // A database error (connection lost, missing privilege) or a bug: the agent gets the message, the log the type.
             error = MessageFor(ex);
@@ -192,7 +199,11 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
 
     private const int MaxErrorLength = 1000;
 
-    /// <summary>What the agent sent, as one line of at most <paramref name="max"/> characters: it is foreign input.</summary>
+    /// <summary>
+    /// What the agent sent, as one line of at most <paramref name="max"/> characters: it is foreign input, and the dock is the only
+    /// place where the user sees what was read. Blanks of any number count as one – 200 of them pushed the rest of a query out of
+    /// the line unseen – and hidden characters show as <c>\uXXXX</c> (deep review 3.84.0 outside input, OA6).
+    /// </summary>
     internal static string? OneLine(string? text, int max = MaxLogText)
     {
         if (text is null)
@@ -200,7 +211,7 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
             return null;
         }
 
-        var line = string.Join(' ', text.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries));
+        var line = VisibleText.Escaped(SqlScript.OneLine(text));
         return line.Length <= max ? line : string.Concat(line.AsSpan(0, max), "…");
     }
 
@@ -241,19 +252,6 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     /// The error with invisible characters as <c>\uXXXX</c>, as in an answer (<see cref="AnswerText"/>): a text of the database
     /// comes here too – <c>RAISE_APPLICATION_ERROR</c>, since Oracle 23 the value of an ORA-01722 (review 3.83.0, A22).
     /// </summary>
-    private static CallToolResult Failed(string message)
-    {
-        var text = new System.Text.StringBuilder(message.Length);
-        foreach (var rune in message.EnumerateRunes())
-        {
-            var hidden = System.Text.Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format or UnicodeCategory.Control
-                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator && rune.Value is not ('\n' or '\r' or '\t');
-            foreach (var c in rune.ToString())
-            {
-                text.Append(hidden ? $"\\u{(int)c:X4}" : c.ToString());
-            }
-        }
-
-        return new() { IsError = true, Content = [new TextContentBlock { Text = text.ToString() }] };
-    }
+    private static CallToolResult Failed(string message) =>
+        new() { IsError = true, Content = [new TextContentBlock { Text = VisibleText.Escaped(message, keep: "\n\r\t") }] };
 }

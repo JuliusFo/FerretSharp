@@ -235,6 +235,32 @@ public sealed class FerretMcpServerTests
         }
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA5: in the dock a call given up looked like one that was answered.</summary>
+    [Fact]
+    public async Task A_call_the_agent_gives_up_is_logged_as_cancelled()
+    {
+        var arrived = 0;
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            Interlocked.Increment(ref arrived);
+            await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            return [];
+        });
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var server = new FerretMcpServer(await ToolboxAsync(), _log);
+        var call = server.CallAsync(new CallToolRequestParams
+        {
+            Name = "search_plsql",
+            Arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("{\"connection\":\"erp-dev\",\"text\":\"KUNDEN\"}"),
+        }, cancel.Token);
+        await Wait.UntilAsync(() => Volatile.Read(ref arrived) == 1, "the call reached the database");
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+        Assert.StartsWith("Cancelled", Assert.Single(_log.Calls).Error, StringComparison.Ordinal);
+    }
+
     /// <summary>Review 3.83.0, A22: hidden and reversed text of the database is marked in an error as it is in an answer.</summary>
     [Fact]
     public async Task Invisible_characters_in_an_error_are_shown()
@@ -292,12 +318,12 @@ public sealed class FerretMcpServerTests
             {
                 var name = "erp\nprod" + new string('x', 500);
 
-                await client.CallToolAsync("describe_table", new Dictionary<string, object?> { ["connection"] = name, ["table"] = "K\r\nUNDEN" }, cancellationToken: Ct);
+                await client.CallToolAsync("describe_table", new Dictionary<string, object?> { ["connection"] = name, ["table"] = $"K\r\nUND{new string(' ', 300)}EN\u202E\u3164\U000E0041" }, cancellationToken: Ct);
 
                 var call = Assert.Single(_log.Calls);
                 Assert.StartsWith("erp prod", call.Connection, StringComparison.Ordinal);
                 Assert.Equal(201, call.Connection!.Length); // 200 and the ellipsis
-                Assert.Equal("K UNDEN", call.Subject);
+                Assert.Equal("K UND EN\\u202E\\u3164\\uDB40\\uDC41", call.Subject);
                 Assert.DoesNotContain('\n', call.Error!);
             }
         }

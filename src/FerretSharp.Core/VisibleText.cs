@@ -47,10 +47,36 @@ public static class VisibleText
             {
                 '\n' => "↵",
                 ' ' => at < first || at >= last ? "␣" : " ",
-                _ when IsVisible(rune) && Rune.GetUnicodeCategory(rune) != UnicodeCategory.SpaceSeparator => rune.ToString(),
+                _ when !IsHidden(rune) && Rune.GetUnicodeCategory(rune) != UnicodeCategory.SpaceSeparator => rune.ToString(),
                 _ => string.Create(CultureInfo.InvariantCulture, $"[U+{rune.Value:X4}]"),
             });
             at += rune.Utf16SequenceLength;
+        }
+
+        return shown.ToString();
+    }
+
+    /// <summary>
+    /// A character nobody sees where a person judges a text by reading it: control and format characters, line and paragraph
+    /// separators, and those of other categories that show as nothing or as a blank – Hangul fillers, the empty Braille pattern,
+    /// variation selectors, the grapheme joiner (deep review 3.84.0 outside input, OA6 and OA7).
+    /// </summary>
+    public static bool IsHidden(Rune rune) => !IsVisible(rune) || rune.Value is
+        0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or 0x2800 or 0x3164 or (>= 0xFE00 and <= 0xFE0F) or 0xFFA0
+        or (>= 0xE0100 and <= 0xE01EF);
+
+    /// <summary>The text with its hidden characters (<see cref="IsHidden"/>) as <c>\uXXXX</c>, except those of <paramref name="keep"/>.</summary>
+    public static string Escaped(string text, string keep = "")
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var shown = new StringBuilder(text.Length);
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var hidden = IsHidden(rune) && !keep.Contains(rune.ToString(), StringComparison.Ordinal);
+            foreach (var c in rune.ToString())
+            {
+                shown.Append(hidden ? $"\\u{(int)c:X4}" : c.ToString());
+            }
         }
 
         return shown.ToString();
