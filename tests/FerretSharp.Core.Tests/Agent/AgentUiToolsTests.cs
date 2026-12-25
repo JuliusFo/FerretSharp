@@ -161,6 +161,10 @@ public sealed class AgentUiToolsTests
     [InlineData("control in a key", "Change 1: ID holds the invisible character U+0007")]
     [InlineData("zero width in the reason", "The reason holds the invisible character U+200B")]
     [InlineData("tag in the reason", "The reason holds the invisible character U+E0041")]
+    [InlineData("filler in a value", "Change 1: NAME holds the invisible character U+3164")] // deep review 3.84.0 outside input, OA7
+    [InlineData("line separator in a key", "Change 1: ID holds the invisible character U+2028")]
+    [InlineData("grouped number", "Change 1: ID: \"1.500\" is no whole number")] // OA8
+    [InlineData("grouped key", "Change 1: ID: \"1.500\" is no whole number")]
     [InlineData("lone surrogate", "Change 1: NAME holds a broken character")]
     [InlineData("too large", "more than 200000 characters")]
     public async Task A_proposal_that_does_not_fit_the_table_is_refused(string what, string message)
@@ -180,6 +184,10 @@ public sealed class AgentUiToolsTests
             "values of a delete" => ("KUNDEN", [Change("delete", [("ID", "1")], ("NAME", "x"))]),
             "bidi in a value" => ("KUNDEN", [Change("update", [("ID", "1")], ("NAME", "Rechnung\u202Efdp.exe"))]),
             "control in a key" => ("KUNDEN", [Change("delete", [("ID", "1\u0007")])]),
+            "filler in a value" => ("KUNDEN", [Change("update", [("ID", "1")], ("NAME", "Meier\u3164"))]),
+            "line separator in a key" => ("KUNDEN", [Change("delete", [("ID", "1\u2028")])]),
+            "grouped number" => ("KUNDEN", [Change("insert", null, ("ID", "1.500"))]),
+            "grouped key" => ("KUNDEN", [Change("delete", [("ID", "1.500")])]),
             "zero width in the reason" or "tag in the reason" => ("KUNDEN", [Change("delete", [("ID", "1")])]),
             "lone surrogate" => ("KUNDEN", [Change("update", [("ID", "1")], ("NAME", "Kunde\uD800"))]),
             "too large" => ("KUNDEN", [.. Enumerable.Range(1, AgentToolbox.MaxProposedRows).Select(i => Change("update", [("ID", $"{i}")], ("NAME", new string('x', 2000))))]),

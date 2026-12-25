@@ -400,7 +400,24 @@ public sealed partial class AgentToolbox
         var values = presentation.ValuesOf(full.IndexOf(column)) is { } table
             ? filter.Values.Select(v => table.OptionNamed(v)?.Value ?? v).ToList()
             : filter.Values;
+        foreach (var value in values)
+        {
+            Ungrouped(full.Columns[full.IndexOf(column)], value, "");
+        }
+
         return new FilterCondition(column, op, values);
+    }
+
+    /// <summary>
+    /// Refuses "1.500" for a column of whole numbers: the tools take numbers with a decimal point, the grid's input reads
+    /// thousands – the filter found the rows of 1500 without a word (deep review 3.84.0 outside input, OA8).
+    /// </summary>
+    private static void Ungrouped(ColumnInfo column, string value, string where)
+    {
+        if (ValueInput.IsGroupedFor(column, value))
+        {
+            throw new AgentException($"{where}{column.Name}: \"{value}\" is no whole number: numbers take a decimal point and no thousands separators.");
+        }
     }
 
     /// <summary>The text of a plain query, or why it is none (the session's read gate would refuse it as well).</summary>

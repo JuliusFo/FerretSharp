@@ -239,6 +239,7 @@ public sealed partial class AgentToolbox
             var typed = presentation.ValuesOf(at) is { } table
                 ? table.OptionNamed(text)?.Value ?? text
                 : text;
+            Ungrouped(full.Columns[at], typed, $"Change {index}: ");
             var parsed = OracleTypeMapper.Parse(full.Columns[at], typed);
             return parsed.IsValid ? typed : throw new AgentException($"Change {index}: {column}: {parsed.Error}");
         }

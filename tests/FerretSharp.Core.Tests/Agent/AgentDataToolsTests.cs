@@ -273,6 +273,18 @@ public sealed class AgentDataToolsTests
     }
 
     [Fact]
+    public async Task A_number_that_looks_grouped_is_refused_as_a_filter()
+    {
+        await OpenAsync();
+
+        var error = await Assert.ThrowsAsync<AgentException>(() => Box.CountAsync("erp-dev", "KUNDEN", Filter("ID", "in", "7", "1.500"), Ct)); // OA8
+
+        Assert.Contains("ID: \"1.500\" is no whole number", error.Message, StringComparison.Ordinal);
+        await Box.CountAsync("erp-dev", "KUNDEN", Filter("ID", "in", "7", "1500", "1.0"), Ct);
+        await Box.CountAsync("erp-dev", "KUNDEN", Filter("NAME", "eq", "1.500"), Ct);
+    }
+
+    [Fact]
     public async Task Run_select_reads_the_first_rows_and_binds_by_name_each_once()
     {
         await OpenAsync(hidden: null);
