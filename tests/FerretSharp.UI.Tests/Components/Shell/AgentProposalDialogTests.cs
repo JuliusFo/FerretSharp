@@ -52,4 +52,18 @@ public sealed class AgentProposalDialogTests : ComponentTest
         Assert.Equal(["1, MANDANT  = 2", "3"], dialog.FindAll(".proposal-delete .agent-key").Select(v => v.TextContent));
         Assert.Equal($"{ShellText.AgentProposal_Delete}: 1 · {ShellText.AgentProposal_Update}: 2", dialog.Find(".agent-counts").TextContent);
     }
+
+    /// <summary>Code review R23, 11: 'A ' and 'A' looked the same, a no-break space like a blank.</summary>
+    [Fact]
+    public void Blanks_at_the_edge_and_other_spaces_are_drawn()
+    {
+        var proposal = new AgentProposal(Guid.NewGuid(), TestApp.Kunden.Ref, ["ID"],
+            [new AgentProposedRow(AgentChangeKind.Update, ["A "], [new AgentProposedValue("NAME", " B\u00A0C\nD")])], null);
+
+        var dialog = Render<AgentProposalDialog>(p => p
+            .Add(d => d.View, new AgentProposalView(proposal, "erp-test", Guid.NewGuid(), "Workspace 1"))
+            .Add(d => d.Time, App.Time));
+
+        Assert.Equal(("A␣", "␣B[U+00A0]C↵D"), (dialog.Find(".agent-key").TextContent, dialog.Find(".agent-value").TextContent));
+    }
 }
