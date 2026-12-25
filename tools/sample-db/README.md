@@ -23,7 +23,8 @@ recreates it (all data is lost), `-Port`, `-Name` and `-Password` override the d
 | `08-clr-flags.sql` | KUNDEN.MERKMALE, a flags enum of the C# sample model stored as the sum of its flags |
 | `09-shop.sql` | Items with manufacturer and category, positions for the first 5,000 orders: rows for the sample app (WP-123) |
 
-`04-object-details.sql` to `09-shop.sql` can also be added to an existing sample database (same commands with the other file name):
+`04-object-details.sql` to `09-shop.sql` can also be added to an existing sample database (same commands with the other file name).
+They add only what is missing: run again, they go on where a run stopped and leave values and comments changed since alone (`07-plsql.sql` replaces its PL/SQL objects):
 
 ```powershell
 docker cp tools/sample-db/04-object-details.sql ferret-sample:/tmp/
