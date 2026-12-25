@@ -83,7 +83,7 @@ Orte ab `src/`: `Core` = `FerretSharp.Core`, `UI` = `FerretSharp.UI`, `WE` = `UI
 | A28 | Eine Spalte wie `NUMBER(5,40)` führte beim Tippen zu einem Überlauf statt zu einer Meldung. → Abgelehnt mit Grund. | nachgestellt | behoben |
 | A29 | Zeilen, die aufeinander verweisen, wurden nur beim Zurücksetzen in der richtigen Reihenfolge geschrieben. → Auf jedem Weg. | nachgestellt | behoben |
 
-**Im Code-Review des Branches gefunden und behoben** (Einzelheiten im Protokoll): zwei mittlere Fehler in den Fixes selbst, darunter ein Rückschritt durch A7, und ein mittlerer von früher. Blieb eine Zelle beim Neulesen offen und brachte der Block dort einen anderen Wert, überschrieb die Eingabe ihn ungefragt; der Editor schließt jetzt mit Hinweis.
+**Im Code-Review des Branches gefunden und behoben** (Einzelheiten im Protokoll): zwei mittlere Fehler in den Fixes selbst, darunter ein Rückschritt durch A7, und zwei mittlere von früher mit derselben Ursache: Was in einer Zelle oder im Formular über einem Wert getippt war, überschrieb ungefragt, was das Neulesen dort inzwischen gebracht hatte. Jetzt wird es abgelehnt, mit Hinweis.
 
 **Bekannte Grenze:** Zeilen mit ROWID-Schlüssel und zum Löschen markierte zeigen nach F5 weiter den gesehenen Stand (A7 gilt für sie nicht). Bei ihnen ist die ganze gesehene Zeile der Vergleich, Entscheidung aus R11 (A2).
 
@@ -148,7 +148,7 @@ Fünf weitere Brüche bleiben ungefangen, weil eine zweite Prüfung dasselbe lei
 | Ctrl+S wird abgelehnt, solange eine Frage wartet (A21) | die Frage nach vorn holen |
 | Entf löscht nichts, wenn ein Teil der Auswahl nicht geladen ist (A25) | die geladenen löschen und den Rest nennen |
 | Ein Agent, der NULL vorschlägt, schreibt NULL statt des Defaults (A19) | der Dialog zeigt „Default“ |
-| Kommt die offene Zelle mit einem anderen Wert zurück, schließt ihr Editor, die Eingabe ist weg | offen lassen und den neuen Wert daneben zeigen |
+| Kommt eine Zelle oder ein Formularfeld, in dem getippt wird, mit einem anderen Wert zurück, ist die Eingabe weg | behalten und den neuen Wert daneben zeigen |
 | Ein verknüpfter Tab übernimmt den offenen Zellwert als ausstehend und bleibt stehen (A16) | erst folgen, wenn der Nutzer fertig ist |
 | Wer sperrt, wird höchstens 3 s gesucht (A20) | länger warten |
 | Keine Eingaben, während gesperrt wird (A17) | – |

@@ -667,7 +667,7 @@
     <value>Uncommitted actions, newest first:</value>
   </data>
   <data name="Dialogs_RollbackPendingTab" xml:space="preserve">
-    <value>{0}: {1} pending – never written</value>
+    <value>{0}: {1} pending – not written</value>
     <comment>{0}: table name, {1}: number of pending rows</comment>
   </data>
   <data name="Dialogs_CommitPendingTab" xml:space="preserve">

@@ -51,15 +51,15 @@ public sealed class RowBlocks
     /// other rows from there on. Rows added behind the held ones move nothing. A block that had to go (<see cref="MaxBlocks"/>) is compared
     /// with what stood in it then. Null if nothing moved or the block was never read. Ask before <see cref="Keep"/>.
     /// </summary>
-    /// <param name="keySince">
-    /// The key a held row has now if its primary key was changed and written since the block came, null if it is gone
-    /// (<see cref="ChangeTracker.KeySince"/> – the last known move may be another row's, code review R24, 3); in a block that went, such a
+    /// <param name="keysSince">
+    /// For the moment the block came: the key a held row has now if its primary key was changed and written since, null if it is gone
+    /// (<see cref="ChangeTracker.KeysSince"/> – the last known move may be another row's, code review R24, 3); in a block that went, such a
     /// row counts as moved.
     /// </param>
-    public int? MovedFrom(int startRow, IReadOnlyList<RowData> rows, Func<RowKey, long, RowKey?> keySince)
+    public int? MovedFrom(int startRow, IReadOnlyList<RowData> rows, Func<long, Func<RowKey, RowKey?>> keysSince)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        ArgumentNullException.ThrowIfNull(keySince);
+        ArgumentNullException.ThrowIfNull(keysSince);
         if (!_blocks.TryGetValue(startRow, out var held))
         {
             if (!_gone.TryGetValue(startRow, out var gone))
@@ -71,10 +71,10 @@ public sealed class RowBlocks
             return same < gone.Length ? startRow + same : null;
         }
 
-        var came = _came[startRow];
+        var keyNow = keysSince(_came[startRow]);
         for (var i = 0; i < held.Count; i++)
         {
-            if (i >= rows.Count || keySince(held[i].Key, came) is not { } key || !rows[i].IsSameRow(held[i] with { Key = key }))
+            if (i >= rows.Count || keyNow(held[i].Key) is not { } key || !rows[i].IsSameRow(held[i] with { Key = key }))
             {
                 return startRow + i;
             }

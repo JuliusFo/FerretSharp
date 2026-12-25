@@ -739,10 +739,26 @@
             : Edits.Validate(rowIndex, newId, ColumnIndex(colId), FromBox(rowIndex, newId, ColumnIndex(colId), text), RowNotLoaded), CommonText.UnexpectedError);
 
     /// <summary>The user finished editing a cell: check the text in .NET and keep it as a pending change.</summary>
+    /// <param name="over">
+    /// The text the editor started with; null if it was typed onto the cell. With another value there by now nobody saw what the edit would
+    /// replace – also behind the part of a long text the grid shows (second code review R24, N3).
+    /// </param>
     [JSInvokable]
-    public GridEdit OnCellEdit(int rowIndex, string? newId, int moves, string colId, string text) =>
+    public GridEdit OnCellEdit(int rowIndex, string? newId, int moves, string colId, string text, string? over) =>
         Guard(() => RowsMoved(newId, moves) ? new GridEdit(null, GridText.Grid_EditRowMoved) { Dropped = true }
+            : ValueChanged(rowIndex, newId, ColumnIndex(colId), over) ? new GridEdit(null, GridText.Grid_EditValueChanged) { Dropped = true }
             : Edit(rowIndex, newId, ColumnIndex(colId), FromBox(rowIndex, newId, ColumnIndex(colId), text)), new GridEdit(null, CommonText.UnexpectedError));
+
+    private bool ValueChanged(int rowIndex, string? newId, int column, string? over)
+    {
+        if (over is null || Edits.EditText(rowIndex, newId, column) is not { } now || now == over)
+        {
+            return false;
+        }
+
+        OnEditValueChanged();
+        return true;
+    }
 
     /// <summary>What was typed into a text box of the page over the cell's value, with the line breaks that has (<see cref="LineBreaks"/>).</summary>
     private string FromBox(int rowIndex, string? newId, int column, string text) => LineBreaks.Keep(Edits.EditText(rowIndex, newId, column), text);
@@ -1198,7 +1214,7 @@
         Tab.Watch?.Rows.Saw(page.Rows); // not new when a watch round reads them (WP-109)
         var rows = page.Rows.Select(GridRow).ToList();
         var lastRow = loaded.Page(startRow, asked, page, block.Counted, first: fresh);
-        var movedFrom = Blocks.MovedFrom(startRow, page.Rows, (key, came) => Tab.Changes is { } changes ? changes.KeySince(key, came) : key);
+        var movedFrom = Blocks.MovedFrom(startRow, page.Rows, came => Tab.Changes is { } changes ? changes.KeysSince(came) : key => key);
         if (movedFrom is { } moved)
         {
             Blocks.ForgetMoved(moved);

@@ -48,7 +48,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - A new row that was written, marked for deletion and then taken back with ↶ was inserted by the next commit although the grid showed it as deleted.
 - A value typed in a cell while the grid was reading its rows again could land in another row, if the rows had moved. The editor closes now and says so, and *Del*, paste and fill wait for the rows as well.
-- A cell editor open while the grid reads its rows again closes with a notice when somebody else's value arrived in that cell; what you typed replaced it without asking.
+- What you typed in a cell or in the form no longer replaces a value that somebody else wrote meanwhile and *Refresh* brought in: the app says so, and the field shows the new value. It was overwritten without asking.
 - Opening a cell with line breaks and leaving it again removed them, or turned Windows line breaks into Unix ones. An unchanged text stays as it is, an edited one keeps its kind of line breaks, and values with line breaks open in the box of several lines.
 - The LOB editor could put its text into another row when the primary key had been changed or rolled back before; and the text for a new row that was committed while the editor was open was lost without a word.
 - A cell set to NULL and not yet written showed its old value when opened again, and leaving it dropped the change.

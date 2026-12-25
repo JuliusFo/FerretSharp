@@ -904,4 +904,26 @@ public class EditingTests
         var operation = Assert.Single(tracker.PendingOperations());
         Assert.Equal(("Müller", "Meier"), (operation.Values[I("NAME")], operation.Expected[I("NAME")]));
     }
+
+    /// <summary>Second code review R24, N4: a LOB read whole and edited keeps that text as its reference through F5, Ctrl+Z and Ctrl+Y.</summary>
+    [Fact]
+    public void An_edited_lob_keeps_the_whole_text_it_was_made_on()
+    {
+        var details = Kunden with { Columns = [.. Kunden.Columns, new ColumnInfo("LANG", "CLOB", null, false, null, null, true, false, null, 9)] };
+        var column = details.Columns.Count - 1;
+        RowData Loaded(string preview, long length)
+        {
+            var row = Row(1, "Meier");
+            return row with { Values = [.. row.Values, new LobValue(preview, length)] };
+        }
+
+        var tracker = new ChangeTracker(details);
+        tracker.SetContent(Loaded("Anfang", 9), column, "Anfang ab", "neu");
+        tracker.Adopt([Loaded("Anfang", 9)]);
+        tracker.UndoEdit();
+        tracker.Adopt([Loaded("Anfang", 9)]);
+        tracker.RedoEdit();
+
+        Assert.Equal("Anfang ab", Assert.Single(tracker.PendingOperations()).Expected[column]);
+    }
 }

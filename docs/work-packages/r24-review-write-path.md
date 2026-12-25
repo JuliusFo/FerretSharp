@@ -48,7 +48,15 @@ Auto-Lauf, ein unabhängiger Prüfer über den ganzen Branch, danach über die K
 
 **Vorher schon da, im Backlog:** Der LOB-Editor ersetzt beim erneuten Öffnen die Konflikt-Referenz; ein zweites „Rollback“ nach einem gescheiterten liest Tabs ohne eigene Änderungen nicht neu.
 
-<!--PASS2-->
+**Zweiter Durchgang** (`a9ef2e17..b06c3f53`): kein S, kein M aus den Korrekturen, fünf K, alle behoben:
+- **N1:** `MovedFrom` lief je Zeile durch alle Umzüge, gemessen 2,6 s nach 10.000 Löschungen. `ChangeTracker.KeysSince` baut die Umzüge einmal je Block auf.
+- **N2:** Der LOB-Dialog las noch unter dem alten Schlüssel, nur das Speichern folgte dem neuen.
+- **N3:** Ob die Zelle einen anderen Wert hat, verglich `grid.js` nur am gekürzten Anzeigetext. Der Editor schickt jetzt den Text mit, mit dem er begann, .NET vergleicht.
+- **N4, N5:** fehlende Tests für fünf Korrekturen; Text im Rollback-Dialog.
+
+**Vorher schon da, mit behoben (M):** Das Formular hatte denselben Fehler wie die Zelle: Was über „Meier“ getippt war, überschrieb nach F5 ungefragt das „Lang“ eines Kollegen. `RowFormPanel` merkt sich je Feld, über welchem Wert getippt wurde.
+
+<!--PASS3-->
 
 ## Fallen
 - **`Setup<bool>` in bUnit gilt nicht für einen Aufruf mit `bool?`:** Er läuft im lockeren Modus durch und liefert `null`. Der Test sah dann ein Neulesen, das es so nicht gab.

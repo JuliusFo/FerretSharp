@@ -71,4 +71,39 @@ public sealed class LobEditorDialogTests : ComponentTest
         dialog.Instance.Dispose();
         Assert.True(App.Lifecycle.CanExit);
     }
+
+    /// <summary>Second code review R24, N2: opened before the rows came back after a write, the LOB is read under the key the row has now.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_lob_is_read_under_the_key_the_row_has_now(bool deleted)
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var details = new TableDetails(TestApp.Kunden,
+            [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1), new ColumnInfo("NOTIZ", "CLOB", null, false, null, null, true, false, null, 2)], ["ID"], [], false);
+        var tab = new TableTab(App.WorkspaceOf(scope).WorkspaceId, TestApp.Kunden);
+        App.WorkspaceOf(scope).Add(tab);
+        var tracker = tab.TrackerFor(details, App.Editing.GateOf(tab.WorkspaceId))!;
+        var row = new RowData(new RowKey.PrimaryKey([1m]), [1m, new LobValue("alt", 3)]);
+        var shown = ChangeTracker.Now;
+        if (deleted)
+        {
+            tracker.Delete(row);
+        }
+        else
+        {
+            tracker.SetValue(row, 0, "5");
+        }
+
+        var change = Assert.Single(tracker.Changes);
+        tracker.MarkFlushed(tracker.PendingOperations(), deleted ? [] : new Dictionary<Guid, RowKey> { [change.Id] = new RowKey.PrimaryKey([5m]) });
+        var data = await scope.Workspaces.GetDataAsync(tab.WorkspaceId, Ct);
+
+        var dialog = Render<LobEditorDialog>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell)
+            .Add(d => d.Request, new FerretGrid.LobRequest(row, null, 1) { Shown = shown }).Add(d => d.Details, details).Add(d => d.Tab, tab).Add(d => d.CanEdit, true));
+
+        await dialog.WaitForAssertionAsync(() => Assert.Equal(deleted ? [] : [new RowKey.PrimaryKey([5m])],
+            data.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IDataAccess.ReadLobAsync)).Select(call => (RowKey)call.GetArguments()[1]!)));
+    }
 }

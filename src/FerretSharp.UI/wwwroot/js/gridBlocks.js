@@ -34,3 +34,15 @@ export function visibleIn(rows, top, bottom) {
   const shown = rows.filter(r => r.bottom - top > 1 && bottom - r.top > 1).map(r => r.index);
   return shown.length === 0 ? null : { first: Math.min(...shown), last: Math.max(...shown) };
 }
+
+/**
+ * Whether one of the cells being edited comes with another value in a block read again (code review R24): what is typed would replace a
+ * value nobody saw. cells: [{ rowIndex, colId }]; shown: the row data the grid shows at an index, undefined while it has none.
+ */
+export function cellChanged(cells, startRow, rows, shown) {
+  return cells.some(c => {
+    const row = rows[c.rowIndex - startRow];
+    const before = row && shown(c.rowIndex);
+    return !!before && before[c.colId] !== row[c.colId];
+  });
+}

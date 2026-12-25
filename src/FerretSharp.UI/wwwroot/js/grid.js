@@ -9,7 +9,7 @@ import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
 import { blankEdges } from './cellText.js';
-import { failedShownAgain, rowCountAfter, visibleIn } from './gridBlocks.js';
+import { cellChanged, failedShownAgain, rowCountAfter, visibleIn } from './gridBlocks.js';
 import { sortBadgeOf, sortsDescendingAlone } from './gridSort.js';
 
 const grids = new Map();
@@ -273,6 +273,7 @@ class FerretCellEditor {
     const colId = params.column.getColId();
     const retry = state.retry && state.retry.key === cellKey(params.node, colId) && (params.node.rowPinned || state.retry.moves === state.moves) ? state.retry : null;
     state.retry = null;
+    if (!retry) state.over = null;
     this.start = startKeyOf(params.eventKey);
     this.multiline = !!meta.multiline || !!params.data?.__ml?.includes(colId) || !!retry?.text.includes('\n');
 
@@ -302,6 +303,7 @@ class FerretCellEditor {
           }
 
           this.input.disabled = false;
+          state.over = { key: cellKey(params.node, colId), text }; // .NET refuses the edit if another value stands there by then
           this.input.value = text;
           this.loadedText = this.input.value; // as the box holds it
           this.input.focus();
@@ -361,6 +363,7 @@ class FerretSelectEditor {
     this.select.disabled = true;
     this.typed = new TypedText();
     const { typed: started, clear } = startKeyOf(params.eventKey);
+    params.state.over = null;
     params.state.dotnet.invokeMethodAsync('GetEditText', ...rowArgs(params.node, params.data, params.state), params.column.getColId())
       .then(text => {
         if (text === null) {
@@ -368,6 +371,7 @@ class FerretSelectEditor {
           return;
         }
 
+        params.state.over = { key: cellKey(params.node, params.column.getColId()), text };
         const value = clear ? '' : text;
         // A value without a member stays selectable, so leaving the editor does not change it.
         if (![...this.select.options].some(o => o.value === value)) this.addOption(value, params.state.texts.noMember.replace('{0}', value));
@@ -452,6 +456,7 @@ class FerretFlagsEditor {
     this.list.addEventListener('change', e => this.onChange(e.target));
     const { typed, clear } = startKeyOf(params.eventKey);
     const started = typed !== ' ' ? typed : null; // a space ticks, it types nothing
+    params.state.over = null;
     params.state.dotnet.invokeMethodAsync('GetFlagsEdit', ...rowArgs(params.node, params.data, params.state), params.column.getColId())
       .then(edit => {
         if (!edit) {
@@ -956,12 +961,8 @@ export function create(elementId, dotnet, columns, options) {
   // The rows stay, but the cell being edited came with another value: typed over what the user saw, it would replace someone else's
   // value unasked.
   function dropChangedEditor(startRow, rows) {
-    const changed = api.getEditingCells().some(c => {
-      const row = c.rowPinned ? null : rows[c.rowIndex - startRow];
-      const shown = row && api.getDisplayedRowAtIndex(c.rowIndex)?.data;
-      return shown && shown[c.colId] !== row[c.colId];
-    });
-    if (!changed) return;
+    const cells = api.getEditingCells().filter(c => !c.rowPinned).map(c => ({ rowIndex: c.rowIndex, colId: c.colId }));
+    if (!cellChanged(cells, startRow, rows, index => api.getDisplayedRowAtIndex(index)?.data)) return;
     api.stopEditing(true);
     dotnet.invokeMethodAsync('OnEditValueChanged').catch(callFailed);
   }
@@ -1518,10 +1519,11 @@ export function create(elementId, dotnet, columns, options) {
       const colId = e.column.getColId();
       const text = e.newValue ?? '';
       const moves = editState.moves;
+      const over = editState.over?.key === cellKey(e.node, colId) ? editState.over.text : null;
       // True if .NET took the value; a shortcut that writes waits for it (finishEditing).
       const edit = (async () => {
         try {
-          const result = await dotnet.invokeMethodAsync('OnCellEdit', ...rowArgs(e.node, e.data, editState), colId, text);
+          const result = await dotnet.invokeMethodAsync('OnCellEdit', ...rowArgs(e.node, e.data, editState), colId, text, over);
           if (result.dropped) return false; // the row no longer stands there, .NET has said so: an editor opened again would be on another one
           if (result.error) {
             // Left with Tab or a click elsewhere: reopen the editor with the rejected text and the reason.

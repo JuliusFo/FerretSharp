@@ -468,7 +468,10 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// since. Unlike <see cref="KeyNow"/> it follows only what was written after that: the key may have been another row's before, or be
     /// another's now (deep review 3.84.0 write path, A4: the LOB editor put its text into another row).
     /// </summary>
-    public RowKey? KeySince(RowKey key, long moment) => _rows.KeySince(key, moment);
+    public RowKey? KeySince(RowKey key, long moment) => KeysSince(moment)(key);
+
+    /// <summary><see cref="KeySince"/> for many rows shown at the same moment.</summary>
+    public Func<RowKey, RowKey?> KeysSince(long moment) => _rows.KeysSince(moment);
 
     /// <summary>Edit a cell of a loaded row.</summary>
     public EditResult SetValue(RowData row, int column, string text)

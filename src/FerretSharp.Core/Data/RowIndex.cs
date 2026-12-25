@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace FerretSharp.Core.Data;
 
 /// <summary>
@@ -29,14 +31,14 @@ internal sealed class RowIndex
     /// </summary>
     private readonly List<(long Moment, Guid Change, RowKey? From, RowKey? To)> _moves = [];
 
-    /// <summary>Moves kept: past them, what was shown before is no longer followed (<see cref="KeySince"/> says "not there").</summary>
+    /// <summary>Moves kept: past them, what was shown before is no longer followed (<see cref="KeysSince"/> says "not there").</summary>
     internal const int MaxMoves = 10_000;
 
     private long _forgottenUpTo = -1;
 
     private static long _now;
 
-    /// <summary>A moment for <see cref="KeySince"/>; for all tables, so that one tab's never means another's.</summary>
+    /// <summary>A moment for <see cref="KeysSince"/>; for all tables, so that one tab's never means another's.</summary>
     public static long Now => Interlocked.Read(ref _now);
 
     /// <summary>Every change: loaded rows by key, those kept aside, new rows not inserted yet.</summary>
@@ -66,27 +68,44 @@ internal sealed class RowIndex
         !_byKey.ContainsKey(key) && _movedFrom.TryGetValue(key, out var change) ? change.Key : key;
 
     /// <summary>
-    /// The key a row has now that had <paramref name="key"/> at <paramref name="moment"/>; null if it was deleted since, or the moment lies
-    /// before what is remembered (<see cref="MaxMoves"/>).
+    /// For the keys rows had at <paramref name="moment"/>: the key such a row has now; null if it was deleted since, or the moment lies
+    /// before what is remembered (<see cref="MaxMoves"/>). Made once for many rows – looking through the moves for each took seconds after
+    /// thousands of them (second code review R24, N1).
     /// </summary>
-    public RowKey? KeySince(RowKey key, long moment)
+    public Func<RowKey, RowKey?> KeysSince(long moment)
     {
         if (moment < _forgottenUpTo)
         {
-            return null;
+            return _ => null;
         }
 
-        RowKey? now = key;
-        Guid? gone = null;
-        foreach (var (at, change, from, to) in _moves)
+        var from = new Dictionary<RowKey, List<int>>();
+        var back = new Dictionary<Guid, List<int>>(); // a row that was not there came again
+        for (var i = _moves.Count - 1; i >= 0 && _moves[i].Moment > moment; i--)
         {
-            if (at > moment && (now is null ? from is null && change == gone : now.Equals(from)))
-            {
-                (now, gone, moment) = (to, to is null ? change : null, at); // once per write: its moves happen together
-            }
+            var move = _moves[i];
+            var places = move.From is { } key
+                ? CollectionsMarshal.GetValueRefOrAddDefault(from, key, out _) ??= []
+                : CollectionsMarshal.GetValueRefOrAddDefault(back, move.Change, out _) ??= [];
+            places.Insert(0, i);
         }
 
-        return now;
+        return from.Count == 0 ? key => key : Now;
+
+        RowKey? Now(RowKey key)
+        {
+            RowKey? now = key;
+            Guid gone = default;
+            var (last, at) = (-1, moment);
+            while ((now is null ? back.GetValueOrDefault(gone) : from.GetValueOrDefault(now))
+                is { } places && places.FirstOrDefault(i => i > last && _moves[i].Moment > at, -1) is >= 0 and var next)
+            {
+                (last, at) = (next, _moves[next].Moment); // once per write: its moves happen together
+                (now, gone) = (_moves[next].To, _moves[next].Change);
+            }
+
+            return now;
+        }
     }
 
     /// <summary>A write, its undo or a rollback begins: what <see cref="NoteMove"/> takes until the next one happened together.</summary>

@@ -1,3 +1,4 @@
+using FerretSharp.Testing;
 using System.Text.RegularExpressions;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
@@ -444,11 +445,11 @@ public class KeyChangeTests
         var to = decimal.Parse(first, System.Globalization.CultureInfo.InvariantCulture);
         tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [tracker.Find(Key(1))!.Id] = Key(to), [tracker.Find(Key(2))!.Id] = Key(1) });
 
-        Assert.Equal(0, blocks.MovedFrom(0, [Row(1, "Y"), Row(to, "X")], tracker.KeySince));
+        Assert.Equal(0, blocks.MovedFrom(0, [Row(1, "Y"), Row(to, "X")], tracker.KeysSince));
         Assert.Equal(Key(to), tracker.KeySince(Key(1), blocks.CameAt(0))); // an editor opened before the rows are read again
 
         blocks.Keep(0, [Row(1, "Y"), Row(to, "X")]);
-        Assert.Null(blocks.MovedFrom(0, [Row(1, "Y"), Row(to, "X")], tracker.KeySince));
+        Assert.Null(blocks.MovedFrom(0, [Row(1, "Y"), Row(to, "X")], tracker.KeysSince));
     }
 
     /// <summary>Code review R24, 6: past what is remembered a row counts as gone – never as the one that has its key now.</summary>
@@ -470,5 +471,24 @@ public class KeyChangeTests
         Write(tracker, 1, "5");
         Assert.Null(tracker.KeySince(Key(1), before));
         Assert.Equal(Key(5), tracker.KeySince(Key(5), ChangeTracker.Now));
+    }
+
+    /// <summary>Second code review R24, N1: each held row looked through every move – seconds on the UI thread after thousands of deletes.</summary>
+    [Fact]
+    public void Blocks_are_compared_in_a_moment_after_thousands_of_deletes()
+    {
+        Growth.AssertLinear(
+            1000,
+            n =>
+            {
+                var tracker = new ChangeTracker(Kunden);
+                var blocks = new RowBlocks();
+                var kept = Enumerable.Range(1_000_000, n).Select(i => Row(i, "x")).ToList();
+                blocks.Keep(0, kept);
+                tracker.Delete([.. Enumerable.Range(1, n).Select(i => Row(i, "x"))]);
+                tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+                return (tracker, blocks, kept);
+            },
+            input => Assert.Null(input.blocks.MovedFrom(0, input.kept, input.tracker.KeysSince)));
     }
 }

@@ -547,7 +547,7 @@
     <value>Nicht committete Aktionen, neueste zuerst:</value>
   </data>
   <data name="Dialogs_RollbackPendingTab" xml:space="preserve">
-    <value>{0}: {1} ausstehend – noch nicht geschrieben</value>
+    <value>{0}: {1} ausstehend – nicht geschrieben</value>
   </data>
   <data name="Dialogs_CommitPendingTab" xml:space="preserve">
     <value>{0}: {1} ausstehend – wird vor dem Commit geschrieben</value>

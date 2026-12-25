@@ -83,6 +83,9 @@
 
     private readonly Dictionary<int, string> _drafts = [];
     private readonly Dictionary<int, string> _errors = [];
+
+    /// <summary>What a field held when typing in it began.</summary>
+    private readonly Dictionary<int, string> _typedOver = [];
     private FormPanelFrame? _frame;
     private IncomingCounts _incoming = null!;
     private FerretGrid? _subscribed;
@@ -195,6 +198,7 @@
         _cursor?.Show(cell);
         _highlight = cell.Column ?? _highlight;
         _drafts.Clear();
+        _typedOver.Clear();
         _errors.Clear();
         _rowVersion++;
         StartCounts();
@@ -248,6 +252,7 @@
                 Shell.Notify(TextFormat.Format(GridText.Form_DraftLost, string.Join(", ", _drafts.Keys.Order().Select(c => Details.Columns[c].Name))),
                     level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
                 _drafts.Clear();
+                _typedOver.Clear();
                 _errors.Clear();
                 break;
         }
@@ -294,7 +299,24 @@
         await OnClose.InvokeAsync();
     }
 
-    private void Typed(int column, string text) => _drafts[column] = text;
+    private void Typed(int column, string text)
+    {
+        _drafts[column] = text;
+        if (!_typedOver.ContainsKey(column) && CurrentRow is { } row)
+        {
+            _typedOver[column] = EditTextOf(row, column);
+        }
+    }
+
+    private string EditTextOf(FormRow row, int column) => RowForm.EditTextOf(Presentations.For(Details), column, row.ValueOf(column));
+
+    /// <summary>The typed text of a column is taken, refused for good or dropped.</summary>
+    private void Forget(int column)
+    {
+        _drafts.Remove(column);
+        _typedOver.Remove(column);
+        _errors.Remove(column);
+    }
 
     private string? CommitFromField(int column, string text)
     {
@@ -305,8 +327,7 @@
 
     private void Discard(int column)
     {
-        _drafts.Remove(column);
-        _errors.Remove(column);
+        Forget(column);
         StateHasChanged();
     }
 
@@ -326,18 +347,26 @@
             return _errors[column] = GridText.Form_RowNotLoaded;
         }
 
-        if (text == RowForm.EditTextOf(Presentations.For(Details), column, row.ValueOf(column)))
+        var now = EditTextOf(row, column);
+        if (text == now)
         {
-            _drafts.Remove(column);
-            _errors.Remove(column);
+            Forget(column);
             return null;
+        }
+
+        if (_typedOver.TryGetValue(column, out var over) && over != now)
+        {
+            // Read again while the text stood in the field (F5): it would replace a value the user never saw, without a conflict (second code
+            // review R24). As in the grid, the text goes and the field shows the value.
+            Forget(column);
+            Shell.Notify(TextFormat.Format(GridText.Form_ValueChanged, Details.Columns[column].Name), level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
+            return _errors[column] = GridText.Grid_EditValueChanged;
         }
 
         var error = Grid.EditFromForm(cell, column, text);
         if (error is null)
         {
-            _drafts.Remove(column);
-            _errors.Remove(column);
+            Forget(column);
         }
         else
         {
