@@ -135,4 +135,7 @@
   <data name="Note_StoreTypeByHand" xml:space="preserve">
     <value>{0}: Der Speichertyp in {1}, Zeile {2} (HasColumnType oder [Column(TypeName)]) nennt noch den alten Typ – bitte von Hand auf {3} setzen.</value>
   </data>
+  <data name="Problem_DeviceName" xml:space="preserve">
+    <value>{0} ist unter Windows der Name eines Geräts – keine Datei kann so heißen. Bitte einen anderen Entity-Namen wählen.</value>
+  </data>
 </root>

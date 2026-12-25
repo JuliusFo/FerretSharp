@@ -168,4 +168,8 @@
     <value>{0}: the store type in {1}, line {2} (HasColumnType or [Column(TypeName)]) still names the old type – set it to {3} by hand.</value>
     <comment>{0}: property; {1}: file; {2}: line; {3}: the new Oracle type</comment>
   </data>
+  <data name="Problem_DeviceName" xml:space="preserve">
+    <value>{0} is the name of a device on Windows – no file can be named after it. Choose another entity name.</value>
+    <comment>{0}: the entity name as typed, e.g. Aux</comment>
+  </data>
 </root>

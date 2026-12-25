@@ -254,4 +254,25 @@ public sealed class NewEntityCodeTests
             "Den Typ Shop.Auftrag gibt es im Arbeits-Klon schon.",
         ], plan.Problems);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GG3: C# ignores an invisible character in a name – <c>Kun[U+200B]de</c> passed beside <c>Kunde</c> and
+    /// was a second class of that name (CS0101). A device name is no file every Windows and git can hold.
+    /// </summary>
+    [Theory]
+    [InlineData("Kun\u200Bde")]
+    [InlineData("Kun\u200Dde")]
+    [InlineData("Aux")]
+    [InlineData("CON")]
+    [InlineData("Lpt1")]
+    public async Task An_invisible_character_or_a_device_name_is_refused(string name)
+    {
+        using var clone = new TestFolder();
+        Write(clone, "App/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
+
+        var plan = Plan(await MappingAsync(), clone, name);
+
+        Assert.Single(plan.Problems);
+        Assert.Empty(plan.Files);
+    }
 }

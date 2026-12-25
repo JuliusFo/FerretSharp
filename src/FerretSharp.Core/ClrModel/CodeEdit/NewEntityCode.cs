@@ -1,4 +1,5 @@
 using System.Text;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using Microsoft.CodeAnalysis;
@@ -37,10 +38,16 @@ public static class NewEntityCode
         ArgumentNullException.ThrowIfNull(scan);
         var model = mapping.Model;
         name = name.Trim();
-        if (!SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None)
+        if (!QueryCodeBuilder.IsName(name))
         {
-            // It becomes the class, the file and the DbSet: no syntax error later, but a reason now (review WP-41).
+            // It becomes the class, the file and the DbSet: no syntax error later, but a reason now (review WP-41). Stricter than C#,
+            // which ignores an invisible character: beside Kunde it was a second Kunde (deep review 3.84.0 code-write, GG3).
             return new CodeChangePlan(scan.Root, [], [], [TextFormat.Format(CodeEditText.Problem_InvalidName, name)]);
+        }
+
+        if (SuggestedFileName.Of(name) != name)
+        {
+            return new CodeChangePlan(scan.Root, [], [], [TextFormat.Format(CodeEditText.Problem_DeviceName, name)]);
         }
 
         var suggestion = EntityCode.Write(mapping, table, outgoing, name);
