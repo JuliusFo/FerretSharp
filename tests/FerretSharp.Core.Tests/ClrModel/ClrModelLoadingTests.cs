@@ -962,4 +962,54 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
 
         Assert.Null(_models.LastBuild);
     }
+
+    /// <summary>MS17: after the change of the target framework the build writes beside the folder that was watched.</summary>
+    [Fact]
+    public async Task A_build_for_another_target_framework_is_noticed()
+    {
+        WatchBuildsQuickly();
+        CustomersOf(() => ["KUNDE_ID"]);
+        await LoadedAsync();
+
+        await BuildAsync(() =>
+        {
+            WriteBuild(_folder.Combine("Shop.Data", "bin", "Debug", "net10.0"), "Shop.Data", "10.0");
+            return Task.CompletedTask;
+        });
+
+        await Wait.UntilAsync(() => _models.State is { Phase: ClrModelPhase.Loaded, Output.TargetFramework.Major: 10 }, "the new build is read");
+    }
+
+    /// <summary>MS17: with <c>UseArtifactsOutput</c> the first build writes beside Directory.Build.props, not below the project.</summary>
+    [Fact]
+    public async Task The_first_build_into_an_artifacts_folder_is_noticed()
+    {
+        WatchBuildsQuickly();
+        CustomersOf(() => ["KUNDE_ID"]);
+        var root = Directory.CreateDirectory(_folder.Combine("Artifacts")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(root, "Directory.Build.props"),
+            "<Project><PropertyGroup><UseArtifactsOutput>true</UseArtifactsOutput></PropertyGroup></Project>", Ct);
+        var project = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "src", "Shop.Api")).FullName, "Shop.Api.csproj");
+        await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\" />", Ct);
+        await _active.ConnectAsync(_profile with { ClrProject = new ClrProjectLink(project) }, Ct);
+        await Wait.UntilAsync(() => _models.State.Error?.Kind == ClrModelErrorKind.NotBuilt, "there is no build yet");
+
+        WriteBuild(Path.Combine(root, "artifacts", "bin", "Shop.Api", "debug"), "Shop.Api", "8.0");
+
+        // Not BuildAsync: the load puts another watcher in place, whose counts start anew.
+        for (var waited = 0; _models.State.Phase != ClrModelPhase.Loaded; waited += 20)
+        {
+            Assert.True(waited < 10_000, "The first build was not read.");
+            await Task.Run(() => _time.Advance(BuildQuiet), Ct);
+            await Task.Delay(20, Ct);
+        }
+    }
+
+    private static void WriteBuild(string directory, string assembly, string framework)
+    {
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, assembly + ".dll"), "");
+        File.WriteAllText(Path.Combine(directory, assembly + ".deps.json"),
+            $$"""{ "runtimeTarget": { "name": ".NETCoreApp,Version=v{{framework}}" }, "libraries": { "Microsoft.EntityFrameworkCore/8.0.0": {} } }""");
+    }
 }

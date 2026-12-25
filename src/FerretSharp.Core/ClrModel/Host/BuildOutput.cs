@@ -319,6 +319,48 @@ public static partial class BuildOutputLocator
         }
     }
 
+    /// <summary>
+    /// The folder to watch for the next build. With an <paramref name="output"/>: all of <c>bin/&lt;Configuration&gt;</c> – only the
+    /// folder read, and a build for another target framework beside it went unnoticed (deep review 3.84.0 clr-model, MS17) –, or
+    /// the output folder in another layout. Without one: the project's folder, or the one <c>artifacts</c> will be in.
+    /// </summary>
+    internal static string WatchedFolder(ClrProjectLink link, BuildOutput? output)
+    {
+        var project = Path.GetDirectoryName(Path.GetFullPath(link.ProjectFile))!;
+        if (output is null)
+        {
+            return ArtifactsRoot(project) ?? project;
+        }
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(output.DepsFile))!;
+        var bin = Path.Combine(project, "bin", link.Configuration);
+        var relative = Path.GetRelativePath(bin, directory);
+        return Path.IsPathRooted(relative) || relative.StartsWith("..", StringComparison.Ordinal) ? directory : bin;
+    }
+
+    /// <summary>The folder of the <c>Directory.Build.props</c> above the project that says <c>UseArtifactsOutput</c>; null without one.</summary>
+    private static string? ArtifactsRoot(string projectDirectory)
+    {
+        for (var directory = new DirectoryInfo(projectDirectory); directory is not null; directory = directory.Parent)
+        {
+            var file = Path.Combine(directory.FullName, "Directory.Build.props");
+            try
+            {
+                if (File.Exists(file) && XDocument.Load(file).Descendants()
+                        .Any(e => e.Name.LocalName == "UseArtifactsOutput" && e.Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return directory.FullName;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+            {
+                // not known: the project's folder, as without it
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The deps.json lists <c>Microsoft.EntityFrameworkCore</c>; without it the host cannot load any EF type.</summary>
     private static bool ReferencesEfCore(JsonElement deps) =>
         deps.TryGetProperty("libraries", out var libraries)

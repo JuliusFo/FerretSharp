@@ -105,16 +105,21 @@ public sealed class ClrModelManager : IDisposable
         }
     }
 
-    /// <summary>The files of the build output the current model was read from (to ignore watcher events without a change).</summary>
-    private IReadOnlyDictionary<string, FileStamp>? _loadedFiles;
+    /// <summary>The build output the current model was read from, with its files (to ignore watcher events without a change).</summary>
+    private LoadedOutput? _loaded;
 
-    private IReadOnlyDictionary<string, FileStamp>? LoadedFiles
+    private sealed record LoadedOutput(string DepsFile, IReadOnlyDictionary<string, FileStamp> Files)
+    {
+        public string Directory => Path.GetDirectoryName(DepsFile)!;
+    }
+
+    private LoadedOutput? Loaded
     {
         get
         {
             lock (_lock)
             {
-                return _loadedFiles;
+                return _loaded;
             }
         }
     }
@@ -340,7 +345,7 @@ public sealed class ClrModelManager : IDisposable
                 Watch(link, output, cts);
             }
 
-            if (build is not null && LoadedFiles is { } files && !BuildFiles.Same(build.Files, files))
+            if (build is not null && Loaded is { } loaded && !BuildFiles.Same(build.Files, loaded.Files))
             {
                 Interlocked.CompareExchange(ref _lastBuild, null, build);
             }
@@ -560,21 +565,21 @@ public sealed class ClrModelManager : IDisposable
     }
 
     /// <summary>
-    /// Watches the output folder of the build being read (or the project folder until there is one); remembers its files
-    /// to tell a real change from events without one. Null link: stops watching.
+    /// Watches the folder the project's builds write to (<see cref="BuildOutputLocator.WatchedFolder"/>); remembers the files of
+    /// the output being read to tell a real change from events without one. Null link: stops watching.
     /// </summary>
     /// <param name="owner">The load asking; a load superseded meanwhile changes nothing. Null: always (dispose).</param>
     private void Watch(ClrProjectLink? link, BuildOutput? output, CancellationTokenSource? owner)
     {
-        var (directory, depsOnly) = link is null ? (null, false)
-            : output is not null ? (Path.GetDirectoryName(Path.GetFullPath(output.DepsFile)), false)
-            : (Path.GetDirectoryName(Path.GetFullPath(link.ProjectFile)), true);
-        IReadOnlyDictionary<string, FileStamp>? files = null;
-        if (directory is not null && !depsOnly)
+        var directory = link is null ? null : BuildOutputLocator.WatchedFolder(link, output);
+        var depsOnly = link is not null && output is null;
+        LoadedOutput? loaded = null;
+        if (output is not null)
         {
             try
             {
-                files = BuildFiles.List(directory);
+                var deps = Path.GetFullPath(output.DepsFile);
+                loaded = new LoadedOutput(deps, BuildFiles.List(Path.GetDirectoryName(deps)!));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -582,7 +587,7 @@ public sealed class ClrModelManager : IDisposable
             }
         }
 
-        Watch(directory, files, w => w.File is null && w.Directory == directory && w.DepsOnly == depsOnly,
+        Watch(directory, loaded, w => w.File is null && w.Directory == directory && w.DepsOnly == depsOnly,
             () => new BuildOutputWatcher(directory!, depsOnly, _buildQuiet, () => OnBuildOutputChanged(link!), _time), owner);
     }
 
@@ -593,8 +598,8 @@ public sealed class ClrModelManager : IDisposable
     /// (deep review 3.84.0 clr-model, MS2).
     /// </summary>
     /// <param name="directory">Null: nothing is watched any more.</param>
-    /// <param name="files">The files of the build output read now (<see cref="_loadedFiles"/>).</param>
-    private void Watch(string? directory, IReadOnlyDictionary<string, FileStamp>? files, Func<BuildOutputWatcher, bool> same, Func<BuildOutputWatcher> create,
+    /// <param name="loaded">The build output read now (<see cref="_loaded"/>).</param>
+    private void Watch(string? directory, LoadedOutput? loaded, Func<BuildOutputWatcher, bool> same, Func<BuildOutputWatcher> create,
         CancellationTokenSource? owner)
     {
         lock (_lock)
@@ -606,7 +611,7 @@ public sealed class ClrModelManager : IDisposable
 
             if (_watcher is { NeedsReplacing: false } current && same(current))
             {
-                _loadedFiles = files;
+                _loaded = loaded;
                 return;
             }
         }
@@ -633,7 +638,7 @@ public sealed class ClrModelManager : IDisposable
         {
             if (Owns(owner))
             {
-                (old, _watcher, _loadedFiles) = (_watcher, watcher, files);
+                (old, _watcher, _loaded) = (_watcher, watcher, loaded);
             }
             else
             {
@@ -680,17 +685,19 @@ public sealed class ClrModelManager : IDisposable
         }
 
         BuildOutputWatcher? watcher;
-        IReadOnlyDictionary<string, FileStamp>? loaded;
+        LoadedOutput? loaded;
         lock (_lock)
         {
-            (watcher, loaded) = (_watcher, _loadedFiles);
+            (watcher, loaded) = (_watcher, _loaded);
         }
 
         if (watcher is { DepsOnly: false } && loaded is not null)
         {
             try
             {
-                if (BuildFiles.Same(loaded, BuildFiles.List(watcher.Directory)))
+                // The same files, and no newer output beside them (another target framework).
+                if (BuildFiles.Same(loaded.Files, BuildFiles.List(loaded.Directory))
+                    && Path.GetFullPath(BuildOutputLocator.Find(link, checkSources: false).DepsFile) == loaded.DepsFile)
                 {
                     if (watcher.NeedsReplacing)
                     {
@@ -700,9 +707,9 @@ public sealed class ClrModelManager : IDisposable
                     return; // touched, not changed (e.g. an up-to-date build)
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is ClrModelException or IOException or UnauthorizedAccessException)
             {
-                // changing right now: reload
+                // changing right now, or no build any more: reload
             }
         }
 
