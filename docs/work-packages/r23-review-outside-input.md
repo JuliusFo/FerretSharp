@@ -144,3 +144,7 @@ Eigener Reviewer-Agent, geprüft bis `00824cb9`: 2× S, 3× M, 6× K, alle behob
 
 **Bekannte Grenze zu 3:** Gespeicherte Verbindungen laden unverändert. Enthält ein User ein solches Zeichen, verlangt der Dialog beim nächsten Speichern einen anderen; mit einem solchen Host, Service oder TNS-Alias lehnt schon das Verbinden ab.
 
+Letzter Durchgang, nur die Korrekturen: 1× M, 2× K.
+- **M, behoben:** Ein Muster für ausgeblendete Spalten mit unsichtbarem Zeichen traf keine Spalte. Beim Speichern wird es jetzt abgelehnt; ein schon gespeichertes verbirgt die gemeinte Spalte, statt verworfen zu werden (sonst wären freie Abfragen von selbst wieder offen).
+- K: „Umgebung der App merken“ scheitert an einer solchen alten Verbindung; behoben in `fix-connection-edits-two-windows.md`. Die Meldung beim Umbenennen einer Gruppe nennt die Verbindung schon.
+- K, Backlog: Editor-Markierungen für tausende unbekannte Direktiven und eine sehr lange Beschreibung im Tooltip eines Skripts; ZWJ in Emoji-Namen.
