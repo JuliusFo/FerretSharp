@@ -1,6 +1,8 @@
 using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace FerretSharp.Core.Tests.ClrModel;
 
@@ -326,6 +328,27 @@ public sealed class ClrModelMappingTests
         Assert.Contains("STAMM.LAND gibt es", mapping.Issues[0].Message);
         Assert.Equal(["Shop.Kunde", "Shop.Zweitname"], mapping.EntitiesOf(new TableRef("STAMM", "KUNDE")).Select(e => e.Entity.Name)); // another synonym of a listed table
         await _reader.Received(1).GetExistingAsync(Arg.Is<IReadOnlyCollection<TableRef>>(n => n.Count == 4), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Code review of R21, 4: the question only words an issue more exactly, but its failure (a time limit, an error of the
+    /// dictionary) left the connection without a model. A lost connection still ends the load.
+    /// </summary>
+    [Fact]
+    public async Task A_model_is_matched_without_the_answer_whether_a_missing_table_exists_elsewhere()
+    {
+        _columns["KUNDEN"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+        var model = Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")), Entity("Shop.Weg", "WEG"));
+        var question = _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>());
+
+        question.ThrowsAsync(new DatabaseException("no answer"));
+        var mapping = await ClrModelMapping.BuildAsync(model, schema, Ct);
+        Assert.NotNull(mapping.EntityOf(new TableRef(Owner, "KUNDEN")));
+        Assert.Equal((MappingIssueKind.EntityWithoutTable, "Shop.Weg"), Assert.Single(mapping.Issues.Select(i => (i.Kind, i.Entity))));
+
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("gone", "ORA-03113"));
+        await Assert.ThrowsAsync<DatabaseException>(() => ClrModelMapping.BuildAsync(model, schema, Ct));
     }
 
     /// <summary>Deep review 3.84.0 clr-model, MD14: the message named the same name twice where only the schema differs.</summary>

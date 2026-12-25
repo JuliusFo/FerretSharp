@@ -53,17 +53,17 @@ public sealed partial class OracleSchemaReader
          WHERE owner = :owner AND object_name = :name AND namespace = 1 AND ROWNUM = 1
         """;
 
-    // {0} takes the binds of the names. A synonym counts only with a target that is there (or over a database link, where
+    // {0} takes the binds of the names, {1} those of the owners. A synonym counts only with a target that is there (or over a database link, where
     // nobody can say): one whose table was dropped finds nothing.
     private const string ExistingSql = """
         SELECT DISTINCT o.owner, o.object_name, NULL AS target_owner, NULL AS target_name
           FROM all_objects o
-         WHERE o.owner = :owner AND o.object_name IN ({0})
+         WHERE o.owner IN ({1}) AND o.object_name IN ({0})
            AND o.object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW')
         UNION ALL
         SELECT s.owner, s.synonym_name, NVL2(s.db_link, NULL, s.table_owner), NVL2(s.db_link, NULL, s.table_name)
           FROM all_synonyms s
-         WHERE s.owner IN (:owner, 'PUBLIC') AND s.synonym_name IN ({0})
+         WHERE s.owner IN ({1}, 'PUBLIC') AND s.synonym_name IN ({0})
            AND (s.db_link IS NOT NULL
                 OR EXISTS (SELECT 1 FROM all_objects t
                             WHERE t.owner = s.table_owner AND t.object_name = s.table_name
@@ -76,17 +76,36 @@ public sealed partial class OracleSchemaReader
     public async Task<IReadOnlyList<ExistingName>> GetExistingAsync(IReadOnlyCollection<TableRef> names, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(names);
-        var existing = new List<ExistingName>();
-        foreach (var part in names.Distinct().GroupBy(n => n.Owner, StringComparer.Ordinal).SelectMany(g => g.Chunk(ExistingNames)))
+        var asked = names.ToHashSet();
+        var existing = new HashSet<ExistingName>();
+        foreach (var (sql, binds) in ExistingStatements(asked))
         {
-            var binds = part.Select((n, i) => new QueryParameter("n" + i.ToString(CultureInfo.InvariantCulture), n.Name)).ToArray();
-            var sql = string.Format(CultureInfo.InvariantCulture, ExistingSql, string.Join(", ", binds.Select(b => ":" + b.Name)));
-            existing.AddRange(await session.ReadListAsync(sql, [new("owner", part[0].Owner), .. binds],
+            existing.UnionWith(await session.ReadListAsync(sql, binds,
                 reader => new ExistingName(new TableRef(reader.GetString(0), reader.GetString(1)),
                     Text(reader, 2) is { } owner && Text(reader, 3) is { } name ? new TableRef(owner, name) : null), cancellationToken));
         }
 
-        return existing;
+        // A statement asks for all its names in all its schemas.
+        return [.. existing.Where(e => e.Name.Owner == SynonymInfo.PublicOwner || asked.Contains(e.Name))];
+    }
+
+    /// <summary>
+    /// The statements that look the names up: as many as the names need, however many schemas they are in – a model file with a
+    /// schema per entity made one round trip each (code review of R21, 4).
+    /// </summary>
+    internal static IEnumerable<(string Sql, IReadOnlyList<QueryParameter> Binds)> ExistingStatements(IEnumerable<TableRef> names)
+    {
+        foreach (var part in names.OrderBy(n => n.Owner, StringComparer.Ordinal).Chunk(ExistingNames))
+        {
+            var objects = Binds("n", part.Select(n => n.Name));
+            var owners = Binds("o", part.Select(n => n.Owner));
+            yield return (string.Format(CultureInfo.InvariantCulture, ExistingSql, List(objects), List(owners)), [.. objects, .. owners]);
+        }
+
+        static QueryParameter[] Binds(string prefix, IEnumerable<string> values) =>
+            [.. values.Distinct(StringComparer.Ordinal).Select((v, i) => new QueryParameter(prefix + i.ToString(CultureInfo.InvariantCulture), v))];
+
+        static string List(QueryParameter[] binds) => string.Join(", ", binds.Select(b => ":" + b.Name));
     }
 
     public async Task<IReadOnlyList<SynonymInfo>> GetSynonymsAsync(TableRef target, CancellationToken cancellationToken) =>

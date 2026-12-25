@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
@@ -186,9 +187,19 @@ public sealed class ClrModelMapping
         // The list holds the browsed schema and the targets of its synonyms, one entry per object: what is missing there may exist
         // all the same (deep review 3.84.0 clr-model, MD9). One question for all of them.
         var unlisted = candidatesOf.Where(c => c.Candidates.Count > 0).Select(c => c.Candidates[0].Name).Where(n => Locate(schema, n) is null).ToHashSet();
-        var elsewhere = unlisted.Count == 0
-            ? []
-            : (await schema.GetExistingAsync(unlisted, cancellationToken)).DistinctBy(e => e.Name).ToDictionary(e => e.Name, e => e.Target);
+        Dictionary<TableRef, TableRef?> elsewhere = [];
+        if (unlisted.Count > 0)
+        {
+            try
+            {
+                elsewhere = (await schema.GetExistingAsync(unlisted, cancellationToken)).DistinctBy(e => e.Name).ToDictionary(e => e.Name, e => e.Target);
+            }
+            catch (DatabaseException ex) when (!ex.IsConnectionLost)
+            {
+                // It only words an issue more exactly: without an answer the names count as missing, and the model is there all the
+                // same (code review of R21, 4). A lost connection ends the load, the columns could not be read either.
+            }
+        }
 
         var located = new List<(EntityExport Entity, TableSummary Table, bool IsView)>();
         foreach (var (entity, candidates) in candidatesOf)
