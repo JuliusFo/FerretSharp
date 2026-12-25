@@ -32,7 +32,8 @@ internal static class Growth
     {
         var (small, large) = (prepare(size), prepare(size * Factor));
         Cost(small); // compiled, caches filled
-        var (low, high) = (long.MaxValue, long.MaxValue);
+        // Three first: a collection in the only small run would double it and let quadratic work pass.
+        var (low, high) = (Math.Min(Cost(small), Math.Min(Cost(small), Cost(small))), long.MaxValue);
         for (var i = 0; i < 5; i++)
         {
             low = Math.Min(low, Cost(small));

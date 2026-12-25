@@ -50,8 +50,7 @@ public sealed class OracleContainerFixture : IAsyncLifetime
         }
         catch (Exception ex) when (!InCi)
         {
-            UnavailableReason = $"The Oracle container did not start: {ex.GetType().Name}: {ex.Message}"
-                + (ListenerProblem is null ? "" : $" (before: {ListenerProblem})");
+            UnavailableReason = $"The Oracle container did not start: {ex.GetType().Name}: {ex.Message}";
         }
     }
 
@@ -68,7 +67,7 @@ public sealed class OracleContainerFixture : IAsyncLifetime
     private async Task<string?> TryKeepListenerUpToDateAsync()
     {
         const string script = """
-            nohup sqlplus -s / as sysdba >/tmp/fs_register.log 2>&1 <<'EOF' &
+            cat >/tmp/fs_register.sql <<'EOF'
             WHENEVER SQLERROR EXIT FAILURE
             BEGIN
               DBMS_APPLICATION_INFO.SET_MODULE('fs_register', NULL);
@@ -79,9 +78,10 @@ public sealed class OracleContainerFixture : IAsyncLifetime
             END;
             /
             EOF
+            nohup bash -c 'while :; do sqlplus -s / as sysdba @/tmp/fs_register.sql; sleep 1; done' >/tmp/fs_register.log 2>&1 </dev/null &
             for i in $(seq 20); do
               sleep 0.5
-              echo "SELECT 'runs' FROM v\$session WHERE module = 'fs_register';" | sqlplus -s / as sysdba | grep -q runs && exit 0
+              echo "SELECT 'ru' || 'ns' FROM v\$session WHERE module = 'fs_register';" | sqlplus -s / as sysdba | grep -q runs && exit 0
             done
             cat /tmp/fs_register.log
             exit 1
@@ -105,7 +105,8 @@ public sealed class OracleContainerFixture : IAsyncLifetime
     {
         lock (_lock)
         {
-            return _catalogRole ??= GrantAsync();
+            // One that failed is tried again by the next class: kept, a passing error would have failed them all.
+            return _catalogRole = _catalogRole is null or { IsCompleted: true, IsCompletedSuccessfully: false } ? GrantAsync() : _catalogRole;
         }
 
         async Task GrantAsync()
