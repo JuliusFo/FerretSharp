@@ -123,8 +123,9 @@ public static class CodeUsageRows
     private static string? NoteWithoutUse(ClrModelMapping mapping, TableRef table, string column, bool renamed, ColumnUsageRow? row)
     {
         var name = row?.Property?.Name ?? mapping.OtherPathOf(table, column); // Adresse.Strasse of a complex type
-        return name is null || row is { Unused: true } ? null
-            : renamed ? TextFormat.Format(ModelViewText.Usage_RenameMapped, column, name)
+        return name is null ? null
+            : renamed ? TextFormat.Format(ModelViewText.Usage_RenameMapped, column, name) // also one no code uses: EF Core names it in every query
+            : row is { Unused: true } ? null
             : row is null ? TextFormat.Format(ModelViewText.Usage_DropOther, column, name)
             : row.NotChecked is { } why ? TextFormat.Format(ModelViewText.Usage_DropNotChecked, column, name, why)
             : TextFormat.Format(ModelViewText.Usage_DropNeededByEf, column, name);

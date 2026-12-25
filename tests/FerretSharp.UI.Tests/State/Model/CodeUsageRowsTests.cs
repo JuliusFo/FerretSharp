@@ -341,6 +341,7 @@ public sealed class CodeUsageRowsTests : IDisposable
             [
                 "Column VERSION (Version) is renamed: its mapping in the project must follow.",
                 "Column ORT (Adresse.Ort) is renamed: its mapping in the project must follow.",
+                "Column EMAIL (Email) is renamed: its mapping in the project must follow.", // no code uses it, but EF Core names it in every query
             ], CodeUsageRows.DropNotes(mapping, index, table.Table.Ref, [("VERSION", "V"), ("ORT", "O"), ("EMAIL", "MAIL"), ("FREI", "F")]));
         }
     }

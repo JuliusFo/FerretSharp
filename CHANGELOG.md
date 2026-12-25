@@ -16,7 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Credentials a trigger hands over (`utl_http.set_authentication('user', '…')`) no longer appear in the SQL history or the log.
 - The build configuration of a linked project must be a plain name such as *Debug*. In an imported connection it could lead to a DLL outside the project shown, which then ran on connecting; the import preview shows it next to the project now.
 - Agents get the source paths of a column's uses relative to the solution, no longer with the folders of the computer and the Windows user name.
-- A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source and package folders the linked project names on a network share it is not on itself; a package folder there needs `NUGET_PACKAGES`.
+- A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)

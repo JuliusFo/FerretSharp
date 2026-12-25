@@ -113,10 +113,11 @@ public sealed class BuildOutputLocatorTests : IDisposable
 
     /// <summary>
     /// Code review of R21, 9: folders on another machine were looked up at every load, which signs in there. A local folder
-    /// written like a share (<c>\\?\C:\…</c>) stands for one: it is there, so only leaving it alone keeps it out.
+    /// written like a share (<c>\\?\C:\…</c>) stands for one: it is there, so only leaving it alone keeps it out. Not the package folders:
+    /// the restore of this computer wrote them, and without the one on the share no model loaded.
     /// </summary>
     [Fact]
-    public void Source_and_package_folders_on_a_share_are_left_alone()
+    public void Source_folders_on_a_share_are_left_alone_package_folders_are_not()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "UNC paths are Windows paths.");
         var entities = @"\\?\" + Project("Shop.Entities");
@@ -133,8 +134,7 @@ public sealed class BuildOutputLocatorTests : IDisposable
         var output = BuildOutputLocator.Find(new ClrProjectLink(project));
 
         Assert.Null(output.NewerSource);
-        Assert.Equal([local], output.PackageFolders);
-        Assert.Equal([packages + '\\', local], BuildOutputLocator.PackageFolders(_folder.Combine("Shop.Data"), configured: packages)); // the user's own NUGET_PACKAGES
+        Assert.Equal([packages + '\\', local], output.PackageFolders);
     }
 
     [Fact]

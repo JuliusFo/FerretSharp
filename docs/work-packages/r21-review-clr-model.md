@@ -115,14 +115,18 @@ Review über `7a9dafc6..f580fe98`: 4 M, 8 K, alle zwölf Befunde trafen zu. Jede
 | 6 | K | Suche behoben, Filter im Backlog | `6271487a` | Agenten finden eine Tabelle über jede Entity darauf, die führende zuerst. `OfType<…>` und die Suche der Oberfläche stehen im Backlog. |
 | 7 | K | behoben, anders als vorgeschlagen | `b095a7dd` | 64 KB als Grenze reichen nicht: Bei 1 MB Stapel lief der Decoder schon unter 2.000 Ebenen über, und die Länge sagt nichts (viele Parameter sind lang, aber flach). `SignatureNesting` zählt die Ebenen ohne Rekursion, höchstens 300, auch über ineinander führende Signaturen. Geprüft an 4,4 Mio. echten Signaturen: alle genau gelesen, die tiefste hatte 7. |
 | 8 | K | behoben | `26827fdc` | `ArtifactsRoot` liest über `SharedFile`, die Kopie `OpenShared` ist weg. |
-| 9 | K | behoben | `7682995e`, `7a5c1bfb` | `GitFolder.Followed` auch für Quell- und Paketordner. Einen Paketordner aus `NUGET_PACKAGES` nimmt FerretSharp weiter auch auf einer Freigabe. Test mit einem lokalen Ordner in der Schreibweise `\\?\C:\…`. |
+| 9 | K | behoben | `7682995e` | `GitFolder.Followed` auch für Quellordner. Paketordner bleiben wie sie waren, siehe zweiter Durchgang. |
 | 10 | K | behoben | `fdb47e59` | Fehlende, nicht aufgeführte und anders geschriebene weitere Tabellen stehen im Bericht wie die erste. |
 | 11 | K | behoben | `acf0244e` | Die Statusleiste zählt `EntityNotListed` nicht mehr. |
 | 12 | K | behoben | `0bd836ea` | `DropNotes` nennt beim Löschen auch Spalten, die nur EF Core braucht, die nicht geprüft sind oder zu einem Complex Type gehören, beim Umbenennen das Mapping. |
 
+Zweiter Durchgang, nur die Korrekturen: 1× M, 2× K, alle behoben.
+- **M:** Paketordner auf einer fremden Freigabe zu übergehen, brach ein gewöhnliches Firmen-Setup: Neben `globalPackagesFolder` auf einer Freigabe trägt Visual Studio einen lokalen Ordner ein, der ModelHost bekam nur den und fand EF Core nicht. Zurückgenommen; den Eintrag hat das Restore dieses Rechners geschrieben.
+- K: `ModelHostReferencesTests` vergleicht auch überschriebene Methoden (Interceptors der LINQ-Konsole) mit EF Core 9 und 10.
+- K: Der Designer nennt beim Umbenennen jede gemappte Spalte, auch eine ungenutzte.
+
 **Vorschlag, nicht bestätigt:**
 - **Befund 4:** Ohne Antwort steht im Bericht „gibt es nicht“, auch wenn die Tabelle nur nicht aufgeführt ist. Alternative: ein eigener Text „nicht geprüft“.
-- **Befund 9:** Liegt der Paketordner auf einer Freigabe und kommt er nur aus der `nuget.config`, wird er übergangen; das Modell lädt dann womöglich nicht, bis `NUGET_PACKAGES` auf ihn zeigt. Alternative: Paketordner weiter überall suchen.
 - **Befund 12:** Auch ein Schlüssel ohne Verwendung im Code wird genannt, ebenso jede Spalte, solange der Index zu einem älteren Build gehört. Alternative: nur Token, Diskriminator und Abfragefilter.
 
 **Nicht geprüft:** ein echtes Projekt mit EF Core 10 und Oracle-Provider über den ganzen Hilfsprozess, samt LINQ-Konsole.

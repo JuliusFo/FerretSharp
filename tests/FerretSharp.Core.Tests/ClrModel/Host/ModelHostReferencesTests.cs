@@ -105,8 +105,20 @@ public sealed class ModelHostReferencesTests
             _reader.TypeReferences.Select(t => new EfReference(Name(t), null))
                 .Concat(_reader.MemberReferences.Select(_reader.GetMemberReference).Select(m => new EfReference(Open(Name(m.Parent)),
                     _reader.GetString(m.Name) + (m.GetKind() == MemberReferenceKind.Method ? Text(m.DecodeMethodSignature(this, null)) : " " + m.DecodeFieldSignature(this, null)))))
+                .Concat(Overrides())
                 .Where(r => r.Type.StartsWith(EfNamespace, StringComparison.Ordinal))
                 .Distinct();
+
+        /// <summary>
+        /// The methods a class of the host overrides, as those of its base class: no reference names them. With another signature there
+        /// EF Core would no longer call the interceptors that keep the commands of the LINQ console from the database.
+        /// </summary>
+        private IEnumerable<EfReference> Overrides() =>
+            from type in _reader.TypeDefinitions.Select(_reader.GetTypeDefinition)
+            where type.BaseType.Kind is HandleKind.TypeReference or HandleKind.TypeSpecification
+            from method in type.GetMethods().Select(_reader.GetMethodDefinition)
+            where (method.Attributes & (MethodAttributes.Virtual | MethodAttributes.NewSlot)) == MethodAttributes.Virtual
+            select new EfReference(Open(Name(type.BaseType)), _reader.GetString(method.Name) + Text(method.DecodeSignature(this, null)));
 
         public IEnumerable<(string Name, Metadata Assembly, TypeDefinition Type)> Types() =>
             _reader.TypeDefinitions.Select(h => (Name(h), this, _reader.GetTypeDefinition(h)));
