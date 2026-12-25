@@ -168,4 +168,7 @@
   <data name="Completion_Bind" xml:space="preserve">
     <value>Bind des SQL</value>
   </data>
+  <data name="TooManyLines" xml:space="preserve">
+    <value>Mehr als {0} {1}-Zeilen: Ab hier gelten sie nicht mehr.</value>
+  </data>
 </root>

@@ -220,4 +220,8 @@
     <value>Bind of the SQL</value>
     <comment>Detail of a completion item</comment>
   </data>
+  <data name="TooManyLines" xml:space="preserve">
+    <value>More than {0} {1} lines: from here on they are not used.</value>
+    <comment>{0}: the limit; {1}: the directive, e.g. @param</comment>
+  </data>
 </root>

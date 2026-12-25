@@ -313,4 +313,34 @@ public sealed class ScriptHeadersTests
         Assert.Equal(expected, ScriptHeaders.ForSave(saved, [], null, false).TextFor(current, saved));
         Assert.Null(ScriptHeaders.ForSave("SELECT 1 FROM dual", [], null, false).TextFor("SELECT 1 FROM dual", "SELECT 1 FROM dual")); // nothing rebuilt
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OI7: 45,000 header lines fit into a script of 1 MB; each was compared with all before it –
+    /// when reading, and again on the UI thread when the script was opened. The lines beyond the limit are reported and kept.
+    /// </summary>
+    [Theory]
+    [InlineData("param")]
+    [InlineData("target")]
+    public void Lines_beyond_the_limit_are_reported_and_kept(string directive)
+    {
+        var many = string.Concat(Enumerable.Range(0, 5_000).Select(i => directive == "param" ? $"-- @param a{i} text\n" : $"-- @target a T.C{i}\n"));
+        var text = (directive == "param" ? "" : "-- @param a text\n") + many + "\nSELECT 1 FROM dual";
+
+        var parsed = ScriptHeaders.Parse(text);
+
+        Assert.InRange(parsed.Header.Parameters.Count + parsed.Header.Targets.Count, 100, 1_000);
+        Assert.Single(parsed.Errors);
+        Assert.Equal(text, ScriptHeaders.Compose(parsed.Header, parsed.Body));
+    }
+
+    /// <summary>OI7: also lines without a limit of their own – the description was put together anew with every line.</summary>
+    [Theory]
+    [InlineData("-- @description a line of the description")]
+    [InlineData("-- @unknown")]
+    public void A_header_of_many_lines_is_read_and_saved_in_one_pass(string line) =>
+        Growth.AssertLinear(4_000, n => string.Concat(Enumerable.Range(0, n).Select(i => $"{line} {i}\n")) + "\nSELECT 1 FROM dual", text =>
+        {
+            var header = ScriptHeaders.Parse(text).Header;
+            ScriptHeaders.ForSave("SELECT 1 FROM dual", [], header, fileHeaderInText: false);
+        });
 }

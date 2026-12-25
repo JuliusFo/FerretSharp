@@ -111,6 +111,12 @@ public sealed record ScriptSave(ScriptHeader Header, string Body, string Text, I
 /// <summary>Reads and writes the header of a SQL script (WP-77). Syntax: <c>docs/sql-scripts.md</c>.</summary>
 public static partial class ScriptHeaders
 {
+    /// <summary>
+    /// The parameters and the targets a header has at most (deep review 3.84.0 outside-input, OI7): a shared script of 1 MB
+    /// brought 45,000 – compared with one another, each drawn as a variable. The lines beyond are kept as they are.
+    /// </summary>
+    internal const int MaxLinesEach = 500;
+
     /// <summary>The type names of <c>@param</c>, as written.</summary>
     private static readonly IReadOnlyDictionary<string, SqlVariableType> TypeNames = new Dictionary<string, SqlVariableType>(StringComparer.OrdinalIgnoreCase)
     {
@@ -213,7 +219,7 @@ public static partial class ScriptHeaders
                 }
             }
 
-            foreach (var line in file.Other.Where(l => !other.Contains(l, StringComparer.Ordinal)))
+            foreach (var line in file.Other.Where(new HashSet<string>(other, StringComparer.Ordinal).Add))
             {
                 if (!ShownInText(line))
                 {
@@ -294,13 +300,15 @@ public static partial class ScriptHeaders
             return new HeaderLines(null, [], [], [], [], [], [], 0, 0, 0);
         }
 
-        string? description = null;
+        List<string>? description = null;
         var parameters = new List<ScriptParameter>();
+        var parameterNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // as SameName compares
         var parameterLines = new List<int>();
         var targets = new List<(ScriptTarget Target, int Line)>();
         var other = new List<(string Text, int Line)>();
         var errors = new List<LineError>();
         var taken = new List<int>();
+        var (tooManyParameters, tooManyTargets) = (false, false);
         var n = first;
         for (; n < lines.Length && DirectiveLines.Directive().Match(lines[n]) is { Success: true } directive; n++)
         {
@@ -309,11 +317,17 @@ public static partial class ScriptHeaders
             switch (name.ToLowerInvariant())
             {
                 case "description":
-                    description = description is null ? value : description + "\n" + value;
+                    (description ??= []).Add(value);
                     taken.Add(n);
                     break;
+                case "param" when parameters.Count == MaxLinesEach:
+                    TooMany("@param", ref tooManyParameters);
+                    break;
+                case "target" when targets.Count == MaxLinesEach:
+                    TooMany("@target", ref tooManyTargets);
+                    break;
                 case "param" when Parameter(value, n + 1, errors) is { } parameter:
-                    if (parameters.Any(p => SameName(p.Name, parameter.Name)))
+                    if (!parameterNames.Add(parameter.Name))
                     {
                         errors.Add(new(n + 1, TextFormat.Format(ScriptText.ParamRepeated, parameter.Name)));
                         other.Add((lines[n], n + 1));
@@ -349,8 +363,20 @@ public static partial class ScriptHeaders
             n++;
         }
 
+        var described = description is null ? null : string.Join('\n', description);
         return new HeaderLines(
-            string.IsNullOrWhiteSpace(description) ? null : description, parameters, parameterLines, targets, other, errors, taken, first, directivesEnd, n);
+            string.IsNullOrWhiteSpace(described) ? null : described, parameters, parameterLines, targets, other, errors, taken, first, directivesEnd, n);
+
+        // Kept like an unknown line; reported once, at the first of them.
+        void TooMany(string directive, ref bool reported)
+        {
+            other.Add((lines[n], n + 1));
+            if (!reported)
+            {
+                errors.Add(new(n + 1, TextFormat.Format(ScriptText.TooManyLines, MaxLinesEach, directive)));
+                reported = true;
+            }
+        }
     }
 
     /// <summary>
