@@ -39,7 +39,19 @@ $data = Join-Path $Root 'data'
 $webView = Join-Path $Root 'webview2'
 New-Item -ItemType Directory -Force $app, $data, $webView | Out-Null
 
-if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) {
+# The WebView2 browser processes told to open the debug port. Asked by command line, not by the port's owner: Windows does not
+# always list the port of a WebView2 as listening (netstat showed it as closed while /json answered), and the script then
+# stopped its own instance as a stranger.
+function Get-DebugBrowser {
+    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+        Where-Object { $_.CommandLine -match "--remote-debugging-port=$Port(?!\d)" -and $_.CommandLine -notmatch '--type=' }
+}
+
+function Test-DebugPort {
+    try { $null = Invoke-RestMethod "http://127.0.0.1:$Port/json/version" -TimeoutSec 2; $true } catch { $false }
+}
+
+if ((Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) -or (Get-DebugBrowser) -or (Test-DebugPort)) {
     throw "Port $Port is taken (another test instance?). Use -Port with a free port."
 }
 
@@ -72,11 +84,12 @@ for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
 }
 if (-not $ready) { throw "No FerretSharp page on port $Port after 30 s." }
 
-$owner = (Get-NetTCPConnection -State Listen -LocalPort $Port).OwningProcess | Select-Object -First 1
-$parent = (Get-CimInstance Win32_Process -Filter "ProcessId=$owner").ParentProcessId
-if ($parent -ne $process.Id) {
+# The port was free before, so what answers now is the new instance - unless another one was started for it meanwhile.
+$browsers = @(Get-DebugBrowser)
+$own = @($browsers | Where-Object { $_.ParentProcessId -eq $process.Id -and $_.CommandLine.IndexOf($webView, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+if ($own.Count -eq 0 -or $browsers.Count -gt $own.Count) {
     Stop-Process -Id $process.Id
-    throw "Port $Port belongs to process $owner, not to the new instance - stopped it."
+    throw "Port $Port belongs to another instance (browser processes: $($browsers.ProcessId -join ', ')), not only to the new one - stopped it."
 }
 
 Add-Type -Namespace E2E -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);'
