@@ -27,7 +27,7 @@ Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** 
 | 1 | Was die App vom Modell zeigt, sagt der Build des Projekts für genau diese Tabelle und Spalte; Abweichungen werden genannt, nichts still geraten | Lücke: MD1, MD7–MD12, MD14, MD15 |
 | 2 | Modell, Beziehungen, Verwendung, Konsole und Seite gehören zur selben Verknüpfung, zum selben Build und zur selben Verbindung; nichts Altes bleibt ohne Hinweis | Lücke: MS1, MS3–MS7, MS11–MS15, MS17, MS18. Der Schutz gegen ein überholtes Laden hält |
 | 3 | „Ungenutzt“ und „kein Index“ nur, wenn es sicher ist; jede Stelle führt zur richtigen Zeile im richtigen Klon | „Kein Index“ hält. „Ungenutzt“ nicht: MD2–MD5, MS5, MS6. Stellen fehlen oder sind falsch: MD6, MD13, MD16–MD19 |
-| 4 | Das Projekt wird nur gelesen: kein Build blockiert, nichts geändert, nichts ungefragt gebaut, kein Code davon erreicht eine echte Datenbank | Ändern, Löschen und Bauen halten. Lücke **MG-2** seitdem geschlossen; Rand MG-5 |
+| 4 | Das Projekt wird nur gelesen: kein Build blockiert, nichts geändert, nichts ungefragt gebaut, kein Code davon erreicht eine echte Datenbank | Ändern, Löschen und Bauen halten. Lücke **MG-2** seitdem für alles über EF Core geschlossen, reines ADO.NET des Projekts bleibt offen; Rand MG-5 |
 | 5 | Jeder Hilfsprozess endet mit Konsole, Verbindung oder App; weder UI-Thread noch andere Verbindungen warten auf ihn | Das Ende der Prozesse hält (Job Object). Lücke beim Warten: MS2, MS8–MS10, MS16, MS18; Rand MS19, MS20 |
 | 6 | Dateien von außen führen keinen Code aus, der über das Verknüpfen hinausgeht, erreichen keine Pfade anderswo und bringen die App nicht zu Fall | Lücke: MG-1, MG-3; Rand MG-4, MG-6, MG-7 |
 

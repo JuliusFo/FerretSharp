@@ -385,7 +385,64 @@ public sealed class TouchingThroughAnother : TouchingContext, IDesignTimeDbConte
     }
 }
 
-/// <summary>Does without the database if it is not there.</summary>
+/// <summary>On a thread of its own, where nobody catches it.</summary>
+public sealed class TouchingOnAThread : TouchingContext, IDesignTimeDbContextFactory<TouchingOnAThread>
+{
+    public TouchingOnAThread() : base(Options<TouchingOnAThread>())
+    {
+    }
+
+    public TouchingOnAThread CreateDbContext(string[] args)
+    {
+        var thread = new Thread(() => ThingCleanup.DeleteAll()); // not in OnModelCreating: EF builds one model at a time
+        thread.Start();
+        thread.Join();
+        return new();
+    }
+}
+
+/// <summary>Asks whether the database is there and goes on without; the model then fails at something else.</summary>
+public sealed class TouchingThenFailing : TouchingContext, IDesignTimeDbContextFactory<TouchingThenFailing>
+{
+    public TouchingThenFailing() : base(Options<TouchingThenFailing>())
+    {
+    }
+
+    public TouchingThenFailing CreateDbContext(string[] args) => new();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        using var other = new FactoryContextFactory().CreateDbContext([]);
+        if (!other.Database.CanConnect())
+        {
+            modelBuilder.Entity<Dimensions>(); // no key
+        }
+    }
+}
+
+/// <summary>In a converter, which the export runs for the values of a <c>bool</c>.</summary>
+public sealed class TouchingInConverter : TouchingContext, IDesignTimeDbContextFactory<TouchingInConverter>
+{
+    public TouchingInConverter() : base(Options<TouchingInConverter>())
+    {
+    }
+
+    public TouchingInConverter CreateDbContext(string[] args) => new();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<Flag>().Property(f => f.On).HasConversion(on => Write(on), text => text == "J");
+
+    private static string Write(bool on) => ThingCleanup.DeleteAll() == 0 && on ? "J" : "N";
+
+    public sealed class Flag
+    {
+        public int Id { get; set; }
+
+        public bool On { get; set; }
+    }
+}
+
+/// <summary>Does without the database if it is not there, as such code usually does.</summary>
 public sealed class TouchingWithCare : TouchingContext, IDesignTimeDbContextFactory<TouchingWithCare>
 {
     public TouchingWithCare() : base(Options<TouchingWithCare>())
@@ -401,7 +458,7 @@ public sealed class TouchingWithCare : TouchingContext, IDesignTimeDbContextFact
         {
             ThingCleanup.DeleteAll();
         }
-        catch (Exception)
+        catch (DbException)
         {
             modelBuilder.Entity<Thing>().ToTable("WITHOUT_DATABASE");
         }

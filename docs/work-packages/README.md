@@ -264,7 +264,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [R23](r23-review-outside-input.md) | Fehler, Tests, Doku nach dem Tiefen-Review der Eingaben von außen (Agenten, Links, Import) | Core `AgentToolbox`, `ConnectionImportPlan`, `VisibleText`; Mcp `MessageLimitStream`; UI `TableTab.WaitsForModel` | – | (0026, 0058) |
 | [Fixes](fix-connection-edits-two-windows.md) | Verbindung in zwei Fenstern bearbeiten: fremde Änderungen bleiben; Passwort im Feld „Benutzer“ | `ConnectionEdit`, `ConnectionManager`, `ConnectionDialog`, `ConnectionGroups` | – | – |
 | [Fixes](fix-night-review-followup.md) | Nachprüfung des Nachtlaufs: letzte Korrekturen und App-Prüfungen; getippter Wert im anderen Fenster | Core `AgentSql`, `PropertyCode`, `ReadSession`; AppTrace `AppCommands`; UI `FerretGrid`, `LeaveDialog` | – | (0023, 0058) |
-| [Fix](fix-model-export-no-database.md) | Das Lesen des C#-Modells erreicht nie die Datenbank des Projekts (MG-2) | ModelHost `Program.ReadModel`, `ScriptGuard.Guard` | – | (0009, 0011) |
+| [Fix](fix-model-export-no-database.md) | Das Lesen des C#-Modells geht über EF Core nicht mehr an die Datenbank des Projekts (MG-2) | ModelHost `Program.ReadModel`, `ScriptGuard.Guard` | – | (0009, 0011) |
 
 ## Neues Protokoll
 
