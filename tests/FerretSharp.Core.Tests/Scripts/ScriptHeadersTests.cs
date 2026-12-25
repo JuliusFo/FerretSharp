@@ -333,6 +333,37 @@ public sealed class ScriptHeadersTests
         Assert.Equal(text, ScriptHeaders.Compose(parsed.Header, parsed.Body));
     }
 
+    /// <summary>Code review R23, 5: lines with errors do not count for the limit – each reported one, 40,000 for a tooltip and a notice.</summary>
+    [Theory]
+    [InlineData("-- @param x foo")]
+    [InlineData("-- @param x text")]
+    [InlineData("-- @target x")]
+    public void Lines_with_errors_are_kept_but_only_the_first_are_reported(string line)
+    {
+        var text = string.Concat(Enumerable.Repeat(line + "\n", 5_000)) + "\nSELECT :x FROM dual";
+
+        var parsed = ScriptHeaders.Parse(text);
+        var saved = ScriptHeaders.ForSave(text, [], null, fileHeaderInText: false);
+
+        Assert.All([parsed.Errors, saved.Errors], errors =>
+        {
+            Assert.Equal(ScriptHeaders.MaxErrors + 1, errors.Count);
+            Assert.Matches(@"^Weitere Fehler ab hier: 49\d\d$", errors[^1].Message);
+        });
+        Assert.Equal(ScriptHeaders.MaxErrors + 1, saved.Problems.Count);
+        Assert.InRange(parsed.Header.Other.Count, 4_999, 5_000);
+    }
+
+    /// <summary>Code review R23, 5: one line of the file may be as long as the file.</summary>
+    [Fact]
+    public void An_error_shows_a_long_line_shortened()
+    {
+        var text = $"-- @param x {new string('y', 100_000)}\n\nSELECT :x FROM dual";
+
+        Assert.InRange(Assert.Single(ScriptHeaders.Parse(text).Errors).Message.Length, 1, 400);
+        Assert.InRange(Assert.Single(ScriptHeaders.ForSave(text, [], null, fileHeaderInText: false).Problems).Length, 1, 800);
+    }
+
     /// <summary>OI7: also lines without a limit of their own – the description was put together anew with every line.</summary>
     [Theory]
     [InlineData("-- @description a line of the description")]

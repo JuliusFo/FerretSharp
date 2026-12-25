@@ -171,4 +171,7 @@
   <data name="TooManyLines" xml:space="preserve">
     <value>Mehr als {0} {1}-Zeilen: Ab hier gelten sie nicht mehr.</value>
   </data>
+  <data name="MoreErrors" xml:space="preserve">
+    <value>Weitere Fehler ab hier: {0}</value>
+  </data>
 </root>

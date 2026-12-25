@@ -224,4 +224,8 @@
     <value>More than {0} {1} lines: from here on they are not used.</value>
     <comment>{0}: the limit; {1}: the directive, e.g. @param</comment>
   </data>
+  <data name="MoreErrors" xml:space="preserve">
+    <value>Further errors from here on: {0}</value>
+    <comment>{0}: how many; stands behind "Line n:" of the first of them</comment>
+  </data>
 </root>
