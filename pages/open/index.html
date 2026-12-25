@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/3+qG1lFWEFTi3g0TVvUQQQYEpfqQzHRWFigr0QbGls='; style-src 'sha256-Z01Gc4BhhvkpPRXzFQq49IT5c6qEkOBVQ1RcGTxwdK8='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DA1onYnTGbqvXZYFUT+HKs1REiTkhgyoo6lbjDyfi18='; style-src 'sha256-Z01Gc4BhhvkpPRXzFQq49IT5c6qEkOBVQ1RcGTxwdK8='; base-uri 'none'; form-action 'none'">
 <title>FerretSharp link</title>
 <style>
 :root { color-scheme: light dark; --bg: #f7f7f8; --surface: #ffffff; --text: #1d1d21; --muted: #62626b; --border: #dedee3; --accent: #2f6fdf; --accent-text: #ffffff; --danger: #c43a3a; }
@@ -26,6 +26,7 @@ a.open { display: inline-block; margin: 4px 0 12px; padding: 8px 16px; border-ra
     <p data-text="asked">Your browser asks whether to open FerretSharp. FerretSharp then shows what the link opens and asks again before it opens anything.</p>
     <a id="open" class="open" href="#" data-text="button">Open in FerretSharp</a>
     <p data-text="nothing">Nothing happens? Links open with FerretSharp once it is registered for them: Settings › Connection › “Links (ferretsharp://)”.</p>
+    <p id="long" hidden data-text="long">This link is long, and some browsers may not hand such a link over. If FerretSharp does not come forward, ask for a link to fewer rows or with fewer filter values.</p>
   </div>
   <p id="bad" class="error" hidden data-text="invalid">This is not a FerretSharp link.</p>
   <noscript><p class="error">This page needs JavaScript to hand the link to FerretSharp.</p></noscript>
@@ -41,6 +42,7 @@ a.open { display: inline-block; margin: 4px 0 12px; padding: 8px 16px; border-ra
       asked: "Dein Browser fragt, ob FerretSharp geöffnet werden soll. FerretSharp zeigt dann, was der Link öffnet, und fragt noch einmal, bevor es etwas öffnet.",
       button: "In FerretSharp öffnen",
       nothing: "Passiert nichts? Links öffnen mit FerretSharp, sobald es dafür registriert ist: Einstellungen › Verbindung › „Links (ferretsharp://)“.",
+      long: "Dieser Link ist lang, und manche Browser geben so lange Links vielleicht nicht weiter. Kommt FerretSharp nicht nach vorn, bitte um einen Link auf weniger Zeilen oder mit weniger Filterwerten.",
       invalid: "Das ist kein FerretSharp-Link."
     }
   };
@@ -64,6 +66,7 @@ a.open { display: inline-block; margin: 4px 0 12px; padding: 8px 16px; border-ra
 
   const link = "ferretsharp://open?" + parameters;
   document.getElementById("open").href = link;
+  document.getElementById("long").hidden = link.length <= 2048;
   document.getElementById("ok").hidden = false;
   location.replace(link);
 })();

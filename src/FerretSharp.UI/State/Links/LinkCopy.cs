@@ -21,10 +21,13 @@ public static class LinkCopy
             : (ShellText.Link_Copied, []);
     }
 
-    public static async Task CopyAsync(ShellState shell, DomModule dom, ConnectionProfile profile, TableLink link, bool rowsOnly = false)
+    /// <param name="missingRows">Selected rows the grid no longer holds: the link leaves them out, and the note says so.</param>
+    public static async Task CopyAsync(
+        ShellState shell, DomModule dom, ConnectionProfile profile, TableLink link, bool rowsOnly = false, int missingRows = 0)
     {
         // Read back like the receiver does: over a limit (filters, values, length) only opening the link said so.
-        if (TableLink.Parse(link.ToUri()).Error is { } error)
+        var uri = link.ToUri();
+        if (TableLink.Parse(uri).Error is { } error)
         {
             shell.Notify(TextFormat.Format(ShellText.Link_NotCopied, error), level: NoticeLevel.Warning, on: new(profile.Id));
             return;
@@ -34,8 +37,19 @@ public static class LinkCopy
         if (await dom.CopyTextAsync(shell, link.ToWebUri()))
         {
             var (text, values) = Notice(profile, link, rowsOnly);
-            shell.Notify(text, values, level: NoticeLevel.Info, on: new(profile.Id),
-                masked: values.Count > 0 ? text.TrimEnd(':') + "." : null); // the history keeps no filter values
+            List<string> warnings = [];
+            if (missingRows > 0)
+            {
+                warnings.Add(TextFormat.Format(ShellText.Link_MissingRows, ExportActions.RowsText(missingRows)));
+            }
+
+            if (uri.Length > TableLink.LongLength)
+            {
+                warnings.Add(TextFormat.Format(ShellText.Link_Long, uri.Length));
+            }
+
+            shell.Notify(text, [.. values, .. warnings], level: warnings.Count > 0 ? NoticeLevel.Warning : NoticeLevel.Info, on: new(profile.Id),
+                masked: values.Count > 0 ? string.Join(" ", [text.TrimEnd(':') + ".", .. warnings]) : null); // the history keeps no filter values
         }
     }
 }

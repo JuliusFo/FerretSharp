@@ -433,7 +433,7 @@
 
     private async Task CopyLinkAsync(FerretSharp.Core.Connections.ConnectionProfile profile, Core.Links.TableLink link, bool rowsOnly)
     {
-        await LinkCopy.CopyAsync(Shell, Dom, profile, link, rowsOnly);
+        await LinkCopy.CopyAsync(Shell, Dom, profile, link, rowsOnly, rowsOnly ? Request.MissingRows : 0);
         await CloseAsync();
     }
 

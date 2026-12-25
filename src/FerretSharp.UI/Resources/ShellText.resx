@@ -938,6 +938,14 @@
     <value>Link not copied: {0}</value>
     <comment>{0}: why nobody could open it, a whole sentence (e.g. it has more than 50 filters)</comment>
   </data>
+  <data name="Link_MissingRows" xml:space="preserve">
+    <value>{0} of the selection no longer loaded – not in the link.</value>
+    <comment>{0}: "2 rows"; after copying a link to the selected rows</comment>
+  </data>
+  <data name="Link_Long" xml:space="preserve">
+    <value>The link is long ({0} characters): some browsers may not hand it over to FerretSharp. A link to fewer rows or with fewer filter values is safer.</value>
+    <comment>After copying a link; the limit of the browsers is not known for sure</comment>
+  </data>
   <data name="Link_CopiedWithProdValues" xml:space="preserve">
     <value>Link copied. It contains values from {0} (production):</value>
     <comment>{0}: connection name; the values follow as a list</comment>

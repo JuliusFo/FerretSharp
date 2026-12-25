@@ -61,6 +61,12 @@ public sealed record TableLink(
     /// </summary>
     public const int MaxLength = 32 * 1024;
 
+    /// <summary>
+    /// Browsers may not hand a longer link over to its program: about 2,048 characters from memory of their source, not measured (deep
+    /// review 3.84.0 outside-input, OL3). Such a link is copied and opened all the same; the note on copying and the redirect page say so.
+    /// </summary>
+    public const int LongLength = 2048;
+
     public const int MaxFilters = 50;
 
     public const int MaxValues = FkNavigation.MaxValues;
