@@ -65,4 +65,32 @@ public sealed class ColumnPickerTests : ComponentTest
         measuring.SetResult(400);
         await typing;
     }
+
+    /// <summary>The field shows the typed text while the list is open, the column's name otherwise.</summary>
+    [Fact]
+    public async Task The_field_shows_what_was_typed_and_after_escape_the_column_again()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        Dom.Setup<int?>("roomBeside", _ => true).SetResult(500);
+        var picker = Render<ColumnPicker>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Presentations)
+            .Add(c => c.Details, App.KundenDetails)
+            .Add(c => c.Value, "ID"));
+        string? Shown() => picker.Find("input").GetAttribute("value");
+        await picker.Find("input").FocusAsync(new FocusEventArgs());
+        Assert.Equal("ID", Shown());
+
+        await picker.Find("input").InputAsync("na");
+        Assert.Equal("na", Shown());
+        await picker.Find("input").InputAsync("nam ");
+        Assert.Equal("nam ", Shown());
+
+        await picker.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+        Assert.Equal("ID", Shown());
+
+        await picker.Find("input").InputAsync("x"); // typed again: the list opens with it
+        Assert.Equal("x", Shown());
+        Assert.NotEmpty(picker.FindAll(".colpick-pop"));
+    }
 }
