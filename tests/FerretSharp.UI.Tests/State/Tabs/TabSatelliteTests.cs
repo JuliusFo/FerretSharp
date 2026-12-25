@@ -588,6 +588,35 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Equal(0, _app.Editing.SummaryOf(workspace).Pending);
     }
 
+    /// <summary>
+    /// The question covers only its own window: typing began in the tab's while it was open. Neither answer runs, and the question goes,
+    /// so that the notice can be followed. Locking asks before the question already.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Typing_begun_while_the_leave_question_is_open_stops_the_answer(bool commit)
+    {
+        var (scope, _, _, _) = await ThreeTabsAsync();
+        var workspace = _app.WorkspaceOf(scope);
+        var typing = false;
+        _app.Shell.ShowInOwnWindow(_app.AddPendingWork(scope))!.Typing = () => Task.FromResult(typing);
+        await _app.Lifecycle.LockAsync(workspace.WorkspaceId);
+        Assert.NotNull(_app.Lifecycle.PendingLeave);
+
+        typing = true;
+        await _app.Lifecycle.LeaveAsync(commit);
+        Assert.Equal((1, null), (_app.Editing.SummaryOf(workspace).Pending, _app.Lifecycle.PendingLeave));
+
+        await _app.Lifecycle.LockAsync(workspace.WorkspaceId);
+        Assert.Null(_app.Lifecycle.PendingLeave);
+
+        typing = false;
+        await _app.Lifecycle.LockAsync(workspace.WorkspaceId);
+        await _app.Lifecycle.LeaveAsync(commit);
+        Assert.Equal(0, _app.Editing.SummaryOf(workspace).Pending);
+    }
+
     [Fact]
     public async Task A_value_typed_in_another_workspaces_tab_window_holds_no_write_up()
     {

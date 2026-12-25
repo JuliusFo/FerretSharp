@@ -25,7 +25,7 @@ Nicht gebaut: B2 für Kontexte, die per Reflexion registrieren. A4 („Neu verbi
 
 ## In der App gefunden
 Ein **halb getippter Wert in einem Tab mit eigenem Fenster ging verloren**, sobald das Hauptfenster schrieb, committete oder zurückrollte, ohne Hinweis: Danach liest jedes Grid des Workspace neu, und das beendet den Zelleditor.
-- Schreiben, Commit, Rollback, ↶ und ↷ lehnen jetzt ab, solange in einem anderen Fenster des Workspace getippt wird, wie schon Trennen und Schließen: Der Hinweis nennt den Tab und holt sein Fenster nach vorn (`WorkspaceLifecycle.TypedElsewhereAsync`).
+- Schreiben, Commit, Rollback, Sperren, die Antworten im Verlassen-Dialog, ↶ und ↷ lehnen jetzt ab, solange in einem anderen Fenster des Workspace getippt wird, wie schon Trennen und Schließen: Der Hinweis nennt den Tab und holt sein Fenster nach vorn (`WorkspaceLifecycle.TypedElsewhereAsync`).
 - **Verworfen:** den Editor offen zu halten und den Wert auf die neu gelesene Zeile zu legen. Fünf Durchgänge fanden darin je einen ernsten Fehler, zuletzt ein stilles Überschreiben der Änderung eines Kollegen. Der Änderungs-Tracker ist wieder unverändert.
 - Dazu: Ein langer Pfad in der Meldung einer gesperrten Datei lief aus der Karte von „Ins Projekt“.
 
@@ -50,4 +50,4 @@ Dieselben Agenten lasen nur die Korrekturen, bis nichts Ernstes mehr kam.
 - **C#-Erzeugung (B), drei Durchgänge:** Eine Extension-Methode, die nur der andere Kontext aufruft, zählt nicht mehr (`MayServe`, M). `BINARY_DOUBLE` und `BINARY_FLOAT` behalten die Konvertierung zu ihrem eigenen Typ, der Treiber liest sie nur so (K). Zwei seltene Reste stehen im Backlog.
 - **Mitschnitt und Verbindungen (C), zwei Durchgänge:** Der neue Integrationstest flackerte (1 von 42) und hängt sich jetzt mit derselben Quelle wieder an; ein eigener Test hält `AppCommands` fest (M). Ein Hinweis zur Umgebung, der erst nach dem Klick auf „Speichern“ kommt, bricht das Speichern ab; neue Verbindungen und Duplikate werden ebenso geprüft (K).
 - **Getippter Wert und Abfragen (A), fünf Durchgänge:** siehe oben; der erste Ansatz ist verworfen. Geblieben ist: Ein Export, dessen Session ein anderes Lesen als verloren fand, nennt den Grund (K).
-LAST_PASS
+- Letzter Durchgang nur über die Ablehnung: Sperren und der Verlassen-Dialog fragten noch nicht (M, behoben); weitere seltene Wege stehen im Backlog (K). Diese letzten Korrekturen hat niemand unabhängig geprüft.

@@ -315,10 +315,16 @@ public sealed partial class WorkspaceLifecycle(
 
     /// <summary>
     /// Locks the workspace again – after asking what happens to its uncommitted changes. Not about those of a lost connection:
-    /// locking drops nothing there (code review R13, 4).
+    /// locking drops nothing there (code review R13, 4). Nor while a value is being typed in another window: its editor goes with the lock.
     /// </summary>
-    public Task LockAsync(Guid workspaceId) =>
-        GuardAsync(new Leaving(ShellText.Lifecycle_LockWhat, () => [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
+    public async Task LockAsync(Guid workspaceId)
+    {
+        if (await TypedElsewhereAsync(workspaceId))
+        {
+            return;
+        }
+
+        await GuardAsync(new Leaving(ShellText.Lifecycle_LockWhat, () => [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
         {
             using var run = BeginLock(workspaceId);
             if (run is not null && shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.LockAsync(workspaceId, CancellationToken.None))))
@@ -326,6 +332,7 @@ public sealed partial class WorkspaceLifecycle(
                 shell.Notify(TextFormat.Format(ShellText.Lifecycle_Locked, WorkspaceName(workspaceId)), on: shell.SourceOf(workspaceId));
             }
         }) { OnlyUncommitted = true });
+    }
 
     /// <summary>Commits right away, on Prod only after a confirmation.</summary>
     public async Task RequestCommitAsync(WorkspaceTabs workspace)
@@ -704,6 +711,21 @@ public sealed partial class WorkspaceLifecycle(
             }
 
             var id = workspace.WorkspaceId;
+            if (await TypedElsewhereAsync(id)) // begun while the question was open; it covers only its own window
+            {
+                if (ReferenceEquals(PendingLeave, leave))
+                {
+                    CancelLeave();
+                }
+
+                return;
+            }
+
+            if (!ReferenceEquals(PendingLeave, leave))
+            {
+                return; // cancelled while the other window was asked
+            }
+
             var seen = (shown ?? leave.Shown).GetValueOrDefault(id);
             if (commit || !leave.KeepsForms)
             {
