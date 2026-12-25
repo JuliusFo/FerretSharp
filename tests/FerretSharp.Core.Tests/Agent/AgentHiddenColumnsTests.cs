@@ -33,6 +33,7 @@ public sealed class AgentHiddenColumnsTests
         Assert.Equal(["A.B.C.D", ".X"], AgentHiddenColumns.Invalid(text));
         Assert.Equal(["KUNDEN.IBAN\u200B", "EMAIL\u3164"], AgentHiddenColumns.Invalid("KUNDEN.IBAN\u200B\nEMAIL\u3164\nNAME")); // looks as if it hid the column
         Assert.True(AgentHiddenColumns.Parse("KUNDEN.IBAN\u200B").Hides(Kunden, "IBAN")); // saved before that: hides what was meant
+        Assert.True(AgentHiddenColumns.Parse("KUNDEN.IBAN\u200B").Hides(Kunden, "IBAN\u200B")); // the column is really named so
         Assert.Same(AgentHiddenColumns.None, AgentHiddenColumns.Parse("  \n "));
     }
 
