@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Usage* and *Origin in code* named the wrong method for code in async lambdas and in lambdas of top-level statements. (WP-45)
 - In a narrow window, many workspaces ran over the buttons at the right of the top bar. The bar now scrolls with the mouse wheel, and the chip in view stays in sight. (WP-121)
 
+### Internal
+- `samples/` is a whole solution now: services, an app to attach to, tests and a project left unbuilt around the sample model. `tools/e2e/New-LinkedSample.ps1` sets up a test instance with it – database, linked clone, work clone, connections –, and `tools/large-model` generates a model with 425 entities for run times. (WP-123)
+
 ## [3.84.0] - 2026-12-24
 
 ### Security

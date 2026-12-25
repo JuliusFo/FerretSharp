@@ -11,7 +11,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v1 – Read-only Browser** (bis 1.7) | Connections, Schema, Grid, Filter, Workspaces, FK-Navigation, Export | WP-01 … WP-07 |
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
-| **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-121 |
+| **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-123 |
 | **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R20 beides in einem Release) | R1 … R20 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
@@ -255,6 +255,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [WP-121](wp-121-connections-in-bar.md) | Offene Verbindungen nebeneinander in der Workspace-Leiste (optional) | UI `WorkspacePlaces`, `WorkspaceBar`, `WorkspaceBarHead`, `WorkspaceChip`, `dom.js workspaceBar` | – | – |
 | [WP-80](wp-80-relation-filter.md) | Beziehungsfilter „hat … / hat keine …“ in der Filterleiste | Core `RelationFilter`, `QueryBuilder.Relations`, `LinqFilter.Relations`; UI `FilterRowSet`, `RelationFilterBox`, `RelatedTableLoader` | – | 0076 |
 | [WP-45](wp-45-recording-source-line.md) | Mitschnitt mit Quellzeile: welche Stellen im Code ein Statement schicken | Core `AppCode`, `CallSite`, `JitMethods`, `AssemblyMethods`; `StackResolver`; AppTrace `MethodRundown`; UI `StatementCallers` | – | 0023 |
+| [WP-123](wp-123-sample-solution.md) | Beispiel-Solution, großes Modell und Setup-Skript für die C#-Integration | `samples/`, `tools/large-model`, `tools/e2e/New-LinkedSample.ps1`; Tests `SampleSolutionTests` | – | – |
 
 ## Neues Protokoll
 

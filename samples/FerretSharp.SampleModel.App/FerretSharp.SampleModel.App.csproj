@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The app to attach to ("App statements"): lazy-loading proxies, otherwise plain EF Core, no diagnostics code. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Proxies" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FerretSharp.SampleModel.Services\FerretSharp.SampleModel.Services.csproj" />
+  </ItemGroup>
+
+</Project>

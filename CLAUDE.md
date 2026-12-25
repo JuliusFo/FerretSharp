@@ -83,9 +83,10 @@ src/FerretSharp.Mcp/        MCP-Server für Agenten (WP-99, ADR 0058): Werkzeuge
 src/FerretSharp.App/        net10.0-windows – schlanker WPF-Host (Generic Host, Serilog, Host-Dienste)
 tests/                      Core.Tests, UI.Tests (ohne DB), Integration.Tests (Testcontainers), js/ (node:test), Stand-ins
                             FakeModelHost, FakeEfApp, FakeEfModel; Shared/
-samples/                    Beispielmodell (DbContext + Entities) zur Beispiel-DB
+samples/                    Beispiel-Solution zur Beispiel-DB: Modell, Services, App zum Anhängen, Tests (WP-123)
 pages/                      GitHub Pages: Landingpage Englisch/Deutsch und Weiterleitungsseite für Links (ADR 0026)
-tools/                      icon/ (Icon generiert, nicht von Hand), sample-db/, coverage/, e2e/ (Testinstanz, echte Klicks), linux/
+tools/                      icon/ (Icon generiert, nicht von Hand), sample-db/, coverage/, e2e/ (Testinstanz, verknüpftes Projekt, echte Klicks), linux/,
+                            large-model/ (erzeugt ein Modell mit 425 Entities)
 ```
 
 Regeln:

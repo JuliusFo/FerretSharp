@@ -8,8 +8,11 @@
     <Project Path="src/FerretSharp.UI/FerretSharp.UI.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/FerretSharp.SampleModel.App/FerretSharp.SampleModel.App.csproj" />
     <Project Path="samples/FerretSharp.SampleModel.Data/FerretSharp.SampleModel.Data.csproj" />
     <Project Path="samples/FerretSharp.SampleModel.Entities/FerretSharp.SampleModel.Entities.csproj" />
+    <Project Path="samples/FerretSharp.SampleModel.Reports/FerretSharp.SampleModel.Reports.csproj" />
+    <Project Path="samples/FerretSharp.SampleModel.Services/FerretSharp.SampleModel.Services.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FerretSharp.Core.Tests/FerretSharp.Core.Tests.csproj" />
@@ -18,5 +21,8 @@
     <Project Path="tests/FerretSharp.FakeModelHost/FerretSharp.FakeModelHost.csproj" />
     <Project Path="tests/FerretSharp.Integration.Tests/FerretSharp.Integration.Tests.csproj" />
     <Project Path="tests/FerretSharp.UI.Tests/FerretSharp.UI.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/large-model/LargeModel.csproj" />
   </Folder>
 </Solution>

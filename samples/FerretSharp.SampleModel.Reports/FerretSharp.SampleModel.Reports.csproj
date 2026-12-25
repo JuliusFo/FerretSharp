@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Part of the solution, but tools/e2e/New-LinkedSample.ps1 leaves it unbuilt: FerretSharp then names it as not built and
+       offers "Build projects". It is the only code that uses GeaendertAm. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FerretSharp.SampleModel.Data\FerretSharp.SampleModel.Data.csproj" />
+  </ItemGroup>
+
+</Project>
