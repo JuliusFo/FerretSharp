@@ -36,6 +36,15 @@ internal static class ModelReader
             model.GetDefaultSchema(), entities, CultureInfo.CurrentUICulture.Name);
     }
 
+    /// <summary>
+    /// <c>FindDiscriminatorProperty()</c>, looked up by name: EF Core 10 moved it from <see cref="IEntityType"/> to its base
+    /// <see cref="ITypeBase"/>. The host is compiled against 8.0, and the runtime does not look for an interface's method in
+    /// the interface's bases – called directly, no model of a project on EF Core 10 loaded. Which members of EF the host may
+    /// name: <c>ModelHostReferencesTests</c>.
+    /// </summary>
+    private static readonly MethodInfo? FindDiscriminator = typeof(IEntityType).GetInterfaces().Prepend(typeof(IEntityType))
+        .Select(i => i.GetMethod("FindDiscriminatorProperty", Type.EmptyTypes)).FirstOrDefault(m => m is not null);
+
     private static EntityExport ReadEntity(IEntityType entity, IReadOnlyCollection<(Type Type, string Member)> filtered)
     {
         var table = entity.GetTableName();
@@ -53,9 +62,9 @@ internal static class ModelReader
         // tells derived types apart, and what the query filters name – a foreign key through its navigations, too.
         var inFilters = filtered.Where(f => f.Type.IsAssignableFrom(entity.ClrType) || entity.ClrType.IsAssignableFrom(f.Type))
             .Select(f => f.Member).ToHashSet(StringComparer.Ordinal);
-        var discriminator = TryGet(entity.FindDiscriminatorProperty);
+        var discriminator = TryGet(() => FindDiscriminator?.Invoke(entity, null));
         bool NeededByEf(IProperty property) =>
-            property.IsConcurrencyToken || property == discriminator || inFilters.Contains(property.Name)
+            property.IsConcurrencyToken || ReferenceEquals(property, discriminator) || inFilters.Contains(property.Name)
             || property.GetContainingForeignKeys().Any(k =>
                 (k.DependentToPrincipal is { } navigation && filtered.Any(f => f.Member == navigation.Name && f.Type.IsAssignableFrom(k.DeclaringEntityType.ClrType)))
                 || (k.PrincipalToDependent is { } inverse && filtered.Any(f => f.Member == inverse.Name && f.Type.IsAssignableFrom(k.PrincipalEntityType.ClrType))));
