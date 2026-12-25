@@ -277,4 +277,36 @@ public sealed class LinqFilterTests
     [Fact]
     public async Task A_text_with_a_bar_stays_as_it_is() =>
         Assert.Equal(".Where(x => x.Name == \"A | B\")", await WhereAsync(FilterCondition.Of("NAME", FilterOperator.Equals, "A | B")));
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD4: over an optional parent every column may be NULL, whatever its property says – the SQL of
+    /// the diagram keeps the row without a parent for "≠" and leaves it out for "=" and "≤ 31.12.9999". Measured with EF Core
+    /// 8.0.34: <c>!a.Kunde!.Gesperrt</c> takes a converted bool's missing row in, a plain one's not; with == and != both are right.
+    /// </summary>
+    [Theory]
+    [InlineData("ERSTELLT_AM", FilterOperator.NotEquals, "01.10.2026",
+        "(a.Kunde!.ErstelltAm < new DateTime(2026, 10, 1) || a.Kunde!.ErstelltAm >= new DateTime(2026, 10, 2) || a.Kunde == null)")]
+    [InlineData("ERSTELLT_AM", FilterOperator.NotEquals, "31.12.9999", "(a.Kunde!.ErstelltAm < new DateTime(9999, 12, 31) || a.Kunde == null)")]
+    [InlineData("ERSTELLT_AM", FilterOperator.Lte, "31.12.9999", "a.Kunde != null")]
+    [InlineData("GESPERRT", FilterOperator.NotEquals, "J", "a.Kunde!.Gesperrt != true")]
+    [InlineData("GESPERRT", FilterOperator.NotEquals, "N", "a.Kunde!.Gesperrt != false")]
+    [InlineData("GESPERRT", FilterOperator.Equals, "N", "a.Kunde!.Gesperrt == false")]
+    [InlineData("GEPRUEFT", FilterOperator.NotEquals, "J", "a.Kunde!.Geprueft != true")]
+    public async Task Over_an_optional_parent_a_condition_minds_the_row_without_one(string column, FilterOperator op, string value, string expected)
+    {
+        var terms = LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(), [FilterCondition.Of(column, op, value)],
+            property => LinqFilter.Member("a.Kunde!", property), "a.Kunde", null);
+
+        Assert.Equal(expected, Assert.Single(terms.Conditions));
+    }
+
+    /// <summary>GD4: the same as a parameter.</summary>
+    [Fact]
+    public async Task Over_an_optional_parent_a_day_as_parameter_keeps_the_row_without_one()
+    {
+        var terms = LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(), [FilterCondition.Of("ERSTELLT_AM", FilterOperator.NotEquals, "01.10.2026")],
+            property => LinqFilter.Member("a.Kunde!", property), "a.Kunde", ["tag"]);
+
+        Assert.Equal("(a.Kunde!.ErstelltAm < tag.Date || a.Kunde!.ErstelltAm >= tag.Date.AddDays(1) || a.Kunde == null)", Assert.Single(terms.Conditions));
+    }
 }

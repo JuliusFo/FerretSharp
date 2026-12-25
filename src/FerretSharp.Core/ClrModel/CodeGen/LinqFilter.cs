@@ -243,13 +243,14 @@ public static partial class LinqFilter
 
         var column = presentation.Details.Columns[index];
         var values = presentation.ValuesOf(index);
-        var builder = new ConditionBuilder(property, values, column, memberOf(property), parameter, declared, unique);
-        return builder.Build(filter, inNotGroup, optionalGuard);
+        var builder = new ConditionBuilder(property, values, column, memberOf(property), optionalGuard, parameter, declared, unique);
+        return builder.Build(filter, inNotGroup);
     }
 
+    /// <param name="optionalGuard">The optional navigation the member hangs on; it guards a property that is not nullable itself.</param>
     /// <param name="parameter">Writes the value as this parameter instead of a literal (WP-69).</param>
     private sealed class ConditionBuilder(
-        PropertyExport property, ValueTable? values, ColumnInfo column, string m, string? parameter = null, List<LinqParameter>? declared = null,
+        PropertyExport property, ValueTable? values, ColumnInfo column, string m, string? optionalGuard, string? parameter = null, List<LinqParameter>? declared = null,
         Func<string, string>? unique = null)
     {
         private readonly ColumnCategory _category = ColumnCategories.Of(column);
@@ -258,13 +259,18 @@ public static partial class LinqFilter
 
         private bool IsBool => property.ClrType == "bool";
 
+        /// <summary>
+        /// What is null where the column has no value: the member, or the optional parent a property that is not nullable hangs on – after
+        /// the LEFT JOIN its column is NULL too (deep review 3.84.0 code-write, GD4). Null if there always is one.
+        /// </summary>
+        private string? Absent => property.Nullable ? m : optionalGuard;
+
         /// <summary>A date column compared as DateTime/DateTimeOffset: a date without time means the whole day.</summary>
         private bool ByDay => _category is ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone
                               && property.ClrType is "DateTime" or "DateTimeOffset";
 
         /// <param name="guardNull">In a NOT group; "≠" needs no guard: EF and the grid both count NULL as "not equal".</param>
-        /// <param name="optionalGuard">The optional navigation the member hangs on; it guards a property that is not nullable itself.</param>
-        public CSharpValue Build(FilterCondition filter, bool guardNull, string? optionalGuard = null)
+        public CSharpValue Build(FilterCondition filter, bool guardNull)
         {
             var result = Build(filter);
             var nullable = property.Nullable || property.ClrType is "string" or "byte[]";
@@ -331,7 +337,10 @@ public static partial class LinqFilter
                 $"new {TablePresentation.ClrTypeText(property)}[] {{ {string.Join(", ", texts.Select(Literal))} }}.Contains({m})");
         }
 
-        /// <summary><c>x.Gesperrt</c>, <c>!x.Gesperrt</c>; nullable bools compare with == / != (NULL counts as "not equal").</summary>
+        /// <summary>
+        /// <c>x.Gesperrt</c>, <c>!x.Gesperrt</c>; where the value may be missing with == / != (NULL counts as "not equal"): EF
+        /// translates a bare <c>!</c> with NULL for a converted bool, without it for a plain one (GD4, measured).
+        /// </summary>
         private CSharpValue BoolCondition(FilterCondition filter)
         {
             if (filter.Op is not (FilterOperator.Equals or FilterOperator.NotEquals))
@@ -340,7 +349,7 @@ public static partial class LinqFilter
             }
 
             var value = Literal(filter.Values[0]);
-            if (property.Nullable)
+            if (Absent is not null)
             {
                 return new CSharpValue($"{m} {Symbol(filter.Op)} {value}");
             }
@@ -375,9 +384,9 @@ public static partial class LinqFilter
                 DateComparison.LessOrEqual => CompareCode("<=", bound(range.From)),
                 DateComparison.Between => $"{m} >= {bound(range.From)} && {m} <= {To()}",
                 DateComparison.Within => $"{m} >= {bound(range.From)} && {m} < {To()}",
-                DateComparison.Outside => $"({m} < {bound(range.From)} || {m} >= {To()}{(property.Nullable ? $" || {m} == null" : "")})",
-                DateComparison.Before => property.Nullable ? $"({m} < {bound(range.From)} || {m} == null)" : $"{m} < {bound(range.From)}",
-                DateComparison.Any => property.Nullable ? $"{m} != null" : "true",
+                DateComparison.Outside => $"({m} < {bound(range.From)} || {m} >= {To()}{(Absent is { } absent ? $" || {absent} == null" : "")})",
+                DateComparison.Before => Absent is { } absent ? $"({m} < {bound(range.From)} || {absent} == null)" : $"{m} < {bound(range.From)}",
+                DateComparison.Any => Absent is { } absent ? $"{absent} != null" : "true",
                 DateComparison.None => "false",
                 _ => throw new InvalidOperationException($"Unhandled comparison {range.Comparison}."),
             };
