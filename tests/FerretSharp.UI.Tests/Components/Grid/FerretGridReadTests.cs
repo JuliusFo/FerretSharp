@@ -485,13 +485,65 @@ public sealed class FerretGridReadTests : ComponentTest
         form.Find("#" + form.FindComponents<FormFieldView>().Single(f => f.Instance.Field.Info.Name == "NAME").Instance.Id + " input");
 
     /// <summary>
-    /// Second code review R24: read again with a colleague's value while the user typed over the old one, in the form or in a cell – taken, the
-    /// text replaced that value without a conflict.
+    /// Second code review R24: a cell read again with a colleague's value while the user typed over the old one – taken, the text replaced that
+    /// value without a conflict.
+    /// </summary>
+    [Fact]
+    public async Task What_was_typed_in_a_cell_over_a_value_that_changed_meanwhile_is_not_taken()
+    {
+        var (grid, view, tracker, _, page) = await ReadAgainWhileTypingAsync(form: false);
+
+        Assert.True((await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "getippt", "Meier"))).Dropped);
+        Assert.Equal(GridText.Grid_EditValueChanged, App.Shell.Notice?.Text);
+        Assert.Equal(0, tracker.PendingCount);
+
+        Assert.Null((await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "noch einmal", "Lang"))).Error);
+        Assert.Equal("Lang", Assert.Single(tracker.PendingOperations()).Expected[1]);
+    }
+
+    /// <summary>
+    /// The form likewise, but the text stays (decision of the user, 2026-12-25): the field shows the new value below it, nothing is written
+    /// until one of the two is chosen – not by leaving the field or trying again.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task What_was_typed_over_a_value_that_changed_meanwhile_is_not_taken(bool form)
+    public async Task A_text_in_the_form_over_a_value_that_changed_meanwhile_stays_until_the_user_chooses(bool keep)
+    {
+        var (_, _, tracker, form, _) = await ReadAgainWhileTypingAsync(form: true);
+        await form.WaitForAssertionAsync(() => Assert.Contains("Lang", form.Find(".ff-changed").TextContent));
+
+        for (var i = 0; i < 2; i++)
+        {
+            await NameField(form).BlurAsync(new());
+            Assert.Contains(GridText.Form_ChangedMeanwhile, await form.InvokeAsync(() => App.Shell.PrepareWrite(App.Shell.ActiveWorkspace!.WorkspaceId)));
+        }
+
+        Assert.Equal(("getippt", 0), (NameField(form).GetAttribute("value"), tracker.PendingCount));
+
+        await form.FindAll(".ff-changed-choice button")[keep ? 0 : 1].ClickAsync(new());
+
+        Assert.Empty(form.FindAll(".ff-changed"));
+        Assert.Null(await form.InvokeAsync(() => App.Shell.PrepareWrite(App.Shell.ActiveWorkspace!.WorkspaceId)));
+        Assert.Equal(keep ? "getippt" : "Lang", NameField(form).GetAttribute("value"));
+        Assert.Equal(keep ? [("getippt", "Lang")] : [], tracker.PendingOperations().Select(o => ((string)o.Values[1]!, (string)o.Expected[1]!)));
+    }
+
+    /// <summary>Another row chosen before the user chose: the text goes with the row, and is said.</summary>
+    [Fact]
+    public async Task A_text_not_taken_is_named_when_the_form_shows_another_row()
+    {
+        var (_, _, tracker, form, _) = await ReadAgainWhileTypingAsync(form: true);
+
+        await form.InvokeAsync(form.Instance.TakeTypedValues);
+
+        Assert.Equal(TextFormat.Format(GridText.Form_TypedValueDropped, "NAME", GridText.Form_ChangedMeanwhile), App.Shell.Notice?.Text);
+        Assert.Equal(0, tracker.PendingCount);
+    }
+
+    /// <summary>NAME holds "Meier", the user types "getippt" (in the form), and a reload brings "Lang".</summary>
+    private async Task<(FerretGrid Grid, IRenderedComponent<FerretGrid> View, ChangeTracker Tracker, IRenderedComponent<RowFormPanel> Form, GridPage Page)>
+        ReadAgainWhileTypingAsync(bool form)
     {
         var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
         App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
@@ -499,40 +551,15 @@ public sealed class FerretGridReadTests : ComponentTest
         RowPage Rows(string n) => new([new RowData(new RowKey.PrimaryKey([1m]), [1m, n])], true, TimeSpan.Zero);
         data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows("Meier"), Rows("Lang"));
         var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
-        var page = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var panel = Form(grid, tab);
-        var over = await view.InvokeAsync(() => grid.GetEditText(0, null, page.Moves, "c1"));
         if (form)
         {
             await NameField(panel).InputAsync("getippt");
         }
 
         await view.InvokeAsync(grid.ReloadAsync);
-        page = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
-        if (form)
-        {
-            Assert.NotNull(await panel.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId))); // said, nothing written
-            Assert.Null(await panel.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId)));
-        }
-        else
-        {
-            Assert.True((await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "getippt", over))).Dropped);
-            Assert.Equal(GridText.Grid_EditValueChanged, App.Shell.Notice?.Text);
-        }
-
-        Assert.Equal(0, tracker.PendingCount);
-
-        if (form)
-        {
-            await NameField(panel).InputAsync("noch einmal"); // over the value the field shows now
-            Assert.Null(await panel.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId)));
-        }
-        else
-        {
-            Assert.Null((await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "noch einmal", "Lang"))).Error);
-        }
-
-        Assert.Equal("Lang", Assert.Single(tracker.PendingOperations()).Expected[1]);
+        return (grid, view, tracker, panel, await view.InvokeAsync(() => grid.GetRows(0, 500, [])));
     }
 
     /// <summary>Third code review R24, P1: one's own value, just written or committed, is not somebody else's – typing on before the rows are read again.</summary>

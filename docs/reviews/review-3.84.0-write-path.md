@@ -2,7 +2,7 @@
 
 Auftrag des Nutzers: „Review Schreibweg – Auto-Lauf von deep-review: prüfen, beheben, offener PR, kein Merge“. Zweites Review dieses Ablaufs; das erste (`review-3.75.0-write-path.md`, R11) ist 17 Tage und acht Tiefen-Reviews alt. Seitdem kamen Tabs in eigenen Fenstern, verknüpfte Tabs, Vorschläge von Agenten und das Zurücksetzen aus dem Datenvergleich dazu.
 
-**Die Grenzen sind ein Vorschlag, nicht bestätigt** (`.claude/skills/deep-review/flows.md`, `write-path`), die Invarianten stammen aus dem ersten Review. Wegen der Größe enger gefasst: Der Text der Statements, der ModelHost, der Planer der Kopie und die Werkzeuge der Agenten blieben draußen, sie hatten im Dezember eigene Tiefen-Reviews.
+**Die Grenzen** hat der Nutzer nach dem Lauf bestätigt (`.claude/skills/deep-review/flows.md`, `write-path`), die Invarianten stammen aus dem ersten Review. Wegen der Größe enger gefasst: Der Text der Statements, der ModelHost, der Planer der Kopie und die Werkzeuge der Agenten blieben draußen, sie hatten im Dezember eigene Tiefen-Reviews.
 
 Zuerst entstand eine **Landkarte** (Anhang): 23 Eintrittspunkte, rund 9.500 Zeilen vollständig gelesen. Dann vier Agenten nach Blickwinkel, nur lesend, auf einer festen Kopie von `1df5e122` (3.84.0 plus Unreleased):
 - **WD** – Daten
@@ -83,7 +83,7 @@ Orte ab `src/`: `Core` = `FerretSharp.Core`, `UI` = `FerretSharp.UI`, `WE` = `UI
 | A28 | Eine Spalte wie `NUMBER(5,40)` führte beim Tippen zu einem Überlauf statt zu einer Meldung. → Abgelehnt mit Grund. | nachgestellt | behoben |
 | A29 | Zeilen, die aufeinander verweisen, wurden nur beim Zurücksetzen in der richtigen Reihenfolge geschrieben. → Auf jedem Weg. | nachgestellt | behoben |
 
-**Im Code-Review des Branches gefunden und behoben** (Einzelheiten im Protokoll): zwei mittlere Fehler in den Fixes selbst, darunter ein Rückschritt durch A7, und zwei mittlere von früher mit derselben Ursache: Was in einer Zelle oder im Formular über einem Wert getippt war, überschrieb ungefragt, was das Neulesen dort inzwischen gebracht hatte. Jetzt wird es abgelehnt, mit Hinweis.
+**Im Code-Review des Branches gefunden und behoben** (Einzelheiten im Protokoll): zwei mittlere Fehler in den Fixes selbst, darunter ein Rückschritt durch A7, und zwei mittlere von früher mit derselben Ursache: Was in einer Zelle oder im Formular über einem Wert getippt war, überschrieb ungefragt, was das Neulesen dort inzwischen gebracht hatte. Eine Zelle lehnt es jetzt mit Hinweis ab, im Formular wählt der Nutzer.
 
 **Bekannte Grenze:** Zeilen mit ROWID-Schlüssel und zum Löschen markierte zeigen nach F5 weiter den gesehenen Stand (A7 gilt für sie nicht). Bei ihnen ist die ganze gesehene Zeile der Vergleich, Entscheidung aus R11 (A2).
 
@@ -137,25 +137,23 @@ Fünf weitere Brüche bleiben ungefangen, weil eine zweite Prüfung dasselbe lei
 - ADR 0007 („Überschreiben“ gemerkt bis Commit) und ADR 0018 (Konflikt im Redo) beschrieben einen überholten Stand, berichtigt.
 - `ui-windows.md` sagte, jede Frage bleibe offen, wenn eine getippte Zelle ihre Antwort aufhält; das gilt nur für vier. Berichtigt.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Entscheidungen des Nutzers (2026-12-25)
 
-| Verhalten | Alternative |
+Im Auto-Lauf festgelegt, danach vorgelegt und bestätigt („Bestätigen, Formular ändern“):
+
+| Verhalten | Verworfene Alternative |
 |---|---|
 | Ein geänderter Text behält die Art seiner Zeilenumbrüche (CRLF bleibt CRLF) (A3) | speichern, wie das Feld ihn liefert (immer LF) |
-| Rücken die Zeilen, schließt der Zelleditor mit Hinweis, der Wert ist weg (A2) | den Editor der Zeile nachführen (aufwendig, AG Grid kennt es nicht) |
+| Rücken die Zeilen oder kommt die Zelle mit einem anderen Wert zurück, schließt der Zelleditor mit Hinweis, die Eingabe ist weg (A2, Code-Review) | offen lassen und den neuen Wert daneben zeigen |
+| **Im Formular bleibt der getippte Text stehen,** der neue Wert erscheint darunter, der Nutzer wählt; bis dahin wird nichts geschrieben (geändert auf Vorschlag nach dem Auto-Lauf) | die Eingabe verwerfen wie im Grid |
 | Eine bearbeitete Zeile zeigt nach F5 fremde Änderungen in den übrigen Spalten (A7) | alter Stand bis zum Commit |
 | Rollback listet, was er verwirft, und fragt erneut, wenn etwas dazukam (A12) | ohne Liste, nur erneut fragen |
 | Ctrl+S wird abgelehnt, solange eine Frage wartet (A21) | die Frage nach vorn holen |
 | Entf löscht nichts, wenn ein Teil der Auswahl nicht geladen ist (A25) | die geladenen löschen und den Rest nennen |
 | Ein Agent, der NULL vorschlägt, schreibt NULL statt des Defaults (A19) | der Dialog zeigt „Default“ |
-| Kommt eine Zelle oder ein Formularfeld, in dem getippt wird, mit einem anderen Wert zurück, ist die Eingabe weg | behalten und den neuen Wert daneben zeigen |
 | Ein verknüpfter Tab übernimmt den offenen Zellwert als ausstehend und bleibt stehen (A16) | erst folgen, wenn der Nutzer fertig ist |
 | Wer sperrt, wird höchstens 3 s gesucht (A20) | länger warten |
-| Keine Eingaben, während gesperrt wird (A17) | – |
-
-## Zu entscheiden
-
-- **Grenzen des Ablaufs `write-path`** in `flows.md`: weiter ein Vorschlag. Dieses Review hat sie enger gefasst (siehe oben); so steht es jetzt dort.
+| Die Grenzen des Ablaufs `write-path` in `flows.md` sind enger gefasst (siehe oben) | wie bisher |
 
 ## Ohne Befund geprüft (Auszug)
 

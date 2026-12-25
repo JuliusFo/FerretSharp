@@ -335,7 +335,16 @@
     <comment>{0}: the columns</comment>
   </data>
   <data name="Form_ValueChanged" xml:space="preserve">
-    <value>{0} wurde inzwischen neu gelesen und hat jetzt einen anderen Wert – deine Eingabe im Formular wurde nicht übernommen, bitte prüfen und noch einmal eingeben.</value>
+    <value>Inzwischen geändert: {0}</value>
+  </data>
+  <data name="Form_KeepMine" xml:space="preserve">
+    <value>Meinen Text behalten</value>
+  </data>
+  <data name="Form_TakeNew" xml:space="preserve">
+    <value>Neuen Wert nehmen</value>
+  </data>
+  <data name="Form_ChangedMeanwhile" xml:space="preserve">
+    <value>Der Wert wurde inzwischen geändert.</value>
   </data>
   <data name="Form_RowNotLoaded" xml:space="preserve">
     <value>Die Zeile ist nicht mehr geladen – im Grid eine Zeile wählen.</value>

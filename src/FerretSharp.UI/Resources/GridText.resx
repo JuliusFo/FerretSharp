@@ -429,8 +429,18 @@
     <comment>{0}: the columns</comment>
   </data>
   <data name="Form_ValueChanged" xml:space="preserve">
-    <value>{0} was read again meanwhile and holds another value now – what you typed in the form was not taken, please check it and type again.</value>
-    <comment>{0}: the column</comment>
+    <value>Changed meanwhile: {0}</value>
+    <comment>Below a form field whose value was read again while the user typed; {0}: the value now</comment>
+  </data>
+  <data name="Form_KeepMine" xml:space="preserve">
+    <value>Keep my text</value>
+  </data>
+  <data name="Form_TakeNew" xml:space="preserve">
+    <value>Take the new value</value>
+  </data>
+  <data name="Form_ChangedMeanwhile" xml:space="preserve">
+    <value>The value was changed meanwhile.</value>
+    <comment>Why a text typed in the form was not taken; follows the column name</comment>
   </data>
   <data name="Form_RowNotLoaded" xml:space="preserve">
     <value>The row is no longer loaded – select a row in the grid.</value>

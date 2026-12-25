@@ -1,5 +1,5 @@
 # R24 Fehler, Tests und Doku nach dem zweiten Tiefen-Review des Schreibwegs
-Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-write-path.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-25): „Review Schreibweg – Auto-Lauf von deep-review: prüfen, beheben, offener PR, kein Merge“. Branch `wp/r24-review-write-path`, Basis `1df5e122`. Alle Festlegungen unten sind Vorschläge, nicht bestätigt; die mit einer Alternative stehen im Review unter „Ohne den Nutzer entschieden“.
+Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-write-path.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-25): „Review Schreibweg – Auto-Lauf von deep-review: prüfen, beheben, offener PR, kein Merge“. Branch `wp/r24-review-write-path`, Basis `1df5e122`. Was der Nutzer danach bestätigt hat, steht im Review unter „Entscheidungen des Nutzers“; die übrigen technischen Festlegungen unten sind Vorschläge.
 
 ## Welche Zeile gemeint ist (A1, A2, A4, A6, A7, A8, A29)
 - **Position:** `RowBlocks.Moves` zählt, wie oft die Zeilen verrutscht sind; `GridPage.Moves` trägt den Stand zu `grid.js`, jeder ändernde Aufruf schickt ihn zurück, `FerretGrid.RowsMoved` lehnt einen anderen ab. `dropEditor` in `grid.js` schließt einen offenen Editor, dessen Zeile verrutscht ist, und meldet es über `OnEditMoved`.
@@ -59,6 +59,12 @@ Auto-Lauf, ein unabhängiger Prüfer über den ganzen Branch, danach über die K
 **Dritter Durchgang** (`b06c3f53..18340cb6`): kein S, kein M, zwei K; damit endete die Schleife. Diese beiden letzten Korrekturen hat niemand mehr unabhängig geprüft:
 - **P1:** Wer nach dem eigenen Schreiben sofort weitertippte, bekam „anderer Wert“ zu lesen: „1,50“ kam als „1,5“ zurück, und nach einem Commit hielt das Grid bis zum Neulesen noch den alten Wert. Verglichen werden jetzt Werte (`TableCellEdits.SameValue`), und das Grid übernimmt beim Commit die geschriebenen (`TableTab.Committing`).
 - **P2:** Nach Tab aus einer Zelle mit ungültigem Wert war der gemerkte Ausgangswert weg.
+
+## Nachtrag: Formular behält den Text (2026-12-25)
+Entscheidung des Nutzers: „Bestätigen, Formular ändern“. Kommt ein Formularfeld beim Neulesen mit einem anderen Wert zurück, bleibt der getippte Text stehen. Darunter stehen der neue Wert und die Wahl „Meinen Text behalten“ oder „Neuen Wert nehmen“ (Esc nimmt ebenfalls den neuen).
+- **Schreiben hält an,** bis gewählt ist. Das Feld verlassen oder noch einmal Ctrl+S gilt nicht als Wahl: Beides geschieht auch, ohne dass jemand den neuen Wert gelesen hat. Knöpfe statt Enter, weil Enter im mehrzeiligen Feld einen Umbruch macht.
+- **„Behalten“ gilt für den gezeigten Wert** (`FormFieldView.OnKeep`): Kam seitdem noch ein anderer, fragt das Feld erneut.
+- **Zeilenwechsel:** Ein Text, der nicht übernommen werden kann, geht mit der Zeile und wird genannt (`TakeTypedValues`); vorher verschwand er still, auch ein ungültiger.
 
 ## Fallen
 - **`Setup<bool>` in bUnit gilt nicht für einen Aufruf mit `bool?`:** Er läuft im lockeren Modus durch und liefert `null`. Der Test sah dann ein Neulesen, das es so nicht gab.
