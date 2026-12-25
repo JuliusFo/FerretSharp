@@ -6,6 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
+| [3.84.0-outside-input](review-3.84.0-outside-input.md) | 2026-12-25 | Tiefen-Review Eingaben von außen (Agenten, Links, Import), drei Agenten nach Blickwinkel | [R23](../work-packages/r23-review-outside-input.md) | – |
 | [3.83.0-copy-export-restore](review-3.83.0-copy-export-restore.md) | 2026-12-24 | Tiefen-Review Kopieren, Export, Datenvergleich und Wiederherstellen, fünf Agenten nach Blickwinkel | [R20](../work-packages/r20-review-copy-export-restore.md) | 3.84.0 |
 | [3.83.0-schema-compare-audit](review-3.83.0-schema-compare-audit.md) | 2026-12-24 | Tiefen-Review Schema-Vergleich und Audit, fünf Agenten nach Blickwinkel | [R19](../work-packages/r19-review-schema-compare-audit.md) | 3.84.0 |
 | [3.83.0-table-design](review-3.83.0-table-design.md) | 2026-12-24 | Tiefen-Review Tabellen-Designer und Rollout, vier Agenten nach Blickwinkel | [R18](../work-packages/r18-review-table-design.md) | 3.84.0 |
@@ -37,3 +38,4 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 | `table-design` – Tabellen-Designer und Rollout | 2026-12-24 | [3.83.0-table-design](review-3.83.0-table-design.md) |
 | `schema-compare-audit` – Schema-Vergleich und Audit | 2026-12-24 | [3.83.0-schema-compare-audit](review-3.83.0-schema-compare-audit.md) |
 | `copy-export-restore` – Kopieren, Export, Datenvergleich und Wiederherstellen | 2026-12-24 | [3.83.0-copy-export-restore](review-3.83.0-copy-export-restore.md) |
+| `outside-input` – Eingaben von außen: Agenten, Links, Import | 2026-12-25 | [3.84.0-outside-input](review-3.84.0-outside-input.md) |

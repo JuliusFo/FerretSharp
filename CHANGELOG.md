@@ -11,7 +11,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - *App statements* names the places in your code that sent each statement, with how often, file and line – also for `async` queries, lazy loading and `SaveChanges`. Unfold a place for the methods that called it, click it to open the line in your editor. No change in the app and no linked project needed. The server load shows these places for the statements of the attached app before its estimated candidates. Attaching reads the app's compiled methods once: about a second for a very large app. (WP-45)
 
+### Changed
+- Copying a link says when selected rows are no longer loaded and so not in it, and when it is so long that some browsers may not hand it over; the page behind https links says the latter, too.
+- The question about a link names the foreign key columns of a relation filter, so two relationships to the same table can be told apart.
+- The import preview shows the default schema, app environment and columns hidden from agents it brings, and says that a connection exists as production also when you add a copy.
+- The notice of SQL an agent put into the editor says how many statements it holds and how many of them are more than a query.
+- An agent's message may have at most 8 MB, at most 16 of its calls wait at once, and it gets at most 1,000 characters of a script's description.
+
 ### Security
+- Withdrawing an agent's access, hiding a column or marking a connection as production also applies to a call that is still running: its rows are no longer handed out.
+- Queries and scripts run by agents take no inline external table (`FROM EXTERNAL (…)`): with rights on a directory it writes log files on the server.
+- Numbers in the statements of the attached app are masked for agents if any of several connections that fit the app hides columns.
+- An agent's proposal shows each part of a key on a line of its own and counts the deletions; invisible filler characters in it are refused.
+- An import no longer undoes what another window changed while its preview was open: a connection made read-only or taken back from agents in the meantime stays so, and the preview is shown again.
+- An imported environment called "Production" that is not marked as production no longer looks like the real one.
+- The import refuses users and TNS aliases with invisible characters or marks that turn the writing direction, and a user that also holds a password. The password prompt shows user and address apart.
+- The import preview no longer shows passwords contained in unusual JDBC URLs.
+- A link with invisible characters in a column name or its address is refused, and such characters in its filter values are written out in the question before it opens.
 - A free query of an agent could write outside production: a PL/SQL function hidden behind an unusual quote character (`q'…'` with, say, an emoji as its delimiter) got past the check for plain queries. Such delimiters and queries that declare a function are refused now, in the SQL editor with a message. For agents, `WITH` together with `FUNCTION` or `PROCEDURE` anywhere in the text and characters other than ASCII and accented letters are refused as well; other text goes into a bind.
 - Credentials a trigger hands over (`utl_http.set_authentication('user', '…')`) no longer appear in the SQL history or the log.
 
@@ -28,11 +44,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The form no longer shows another row without a word when the shown row was deleted, another one took its key and both were committed at once.
 - The confirmation of a commit on production asks again when changes came in while it was open – from a tab in its own window or a value typed in the form –; they were committed without having been shown.
 - *Copy link* says when a view has more filters or values than a link can hold, instead of copying a link nobody can open.
+- A link that filters over a relationship of the C# model waits until the model is loaded, with a button to open the table at once; before, the filter was switched off for good, and the grid showed every row.
+- A link that fits several connections by name only warns that its address is another one, as it did with a single match, and so does a link whose address cannot be read.
+- The question about a link lies above a question that is already open, not below it with the keyboard focus.
+- A link copied on a connection with an IPv6 address finds that connection again.
+- A link to selected rows names their key as it is in the database, not one changed and not yet written.
+- Removing the registration of `ferretsharp://` in the settings lasts; before, the next update registered it again.
 - A script started from the cell menu while its tab holds another text opens with its header; saved as a script from there, it had lost its target columns.
 - *Close tabs* after an error of the tab bar no longer asks about drafts in tabs that have a window of their own and stay open.
 - *Back* and the trail of jumps no longer bring back a tab whose table has been dropped meanwhile.
 - A settings, connections or workspace file without the expected structure is no longer reported as empty.
+- A settings or connections file whose version was written as text by hand loads again.
+- Overwriting a connection with an import keeps its own default schema.
+- One damaged DBeaver project or a single unreadable value no longer stops the whole import; the project left out is named. Files saved as ANSI are read, and a project path matters only if you take the paths over.
+- The import tells users apart as Oracle does: `"App_a"` and `"APP_A"` are two, `app_a` and `"APP_A"` are one.
+- The import refuses values of absurd length, a shared SQL script with thousands of header lines no longer freezes FerretSharp (at most 500 `@param` and 500 `@target` lines count), and a file of display columns names at most 100 per table.
 - The setting *App statements for agents* says that comments are left out too, and numbers if the connection hides columns.
+- The *Agents* dock shows cancelled calls as cancelled, and long gaps or invisible characters no longer push the rest of an agent's query out of sight.
+- A number such as "1.500" from an agent for a column of whole numbers is refused instead of read as 1500.
+- An agent can put scripts of more than 20,000 characters (up to 1 MB) into the editor.
 - *Disconnect* in the status bar waits until a value being typed in a cell is finished or discarded; it could be lost without a word.
 - A middle click on a tab of an overflowing tab bar only closes it and no longer starts scrolling.
 - After a written delete, the row below no longer stands there selected (a second Del marked it for deletion too): selected rows and marked cells are cleared when their rows moved, and stay after any other Ctrl+S.
@@ -41,6 +71,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Double-clicking a flags cell no longer leaves a word of the cell marked behind the editor.
 - A NUL character (`CHR(0)`) in a value no longer cuts off the copied text: it is left out and the notice says so; CSV and Excel files keep it.
 - SQL editor: a text variable follows the right column in more statements – behind `FORALL … UPDATE`, in the later parts of a `UNION`, `INTERSECT` or `MINUS`, in `INSERT … SELECT` and in `column = (:p)`; before, characters like Ł could become `?` there.
+- SQL editor: `SELECT 1dFROM …`, `U'…'`, `UQ'[…]'` and full-width signs are read as Oracle reads them.
 - Saving another file for the display columns no longer freezes the app while its network share does not answer.
 - A damaged schema cache file no longer keeps a connection from opening; the schema is read from the database instead.
 - Schema comparison: an index the target lacks is created in the first run when the index that has its columns there is rebuilt on others in the same script; it was only a hint to rename until the second comparison.
