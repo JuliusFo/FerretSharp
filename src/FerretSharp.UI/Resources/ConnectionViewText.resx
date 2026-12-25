@@ -934,4 +934,8 @@
     <value>{0} projects could not be read: {1}</value>
     <comment>{0} = number of projects; {1} = their names, comma-separated</comment>
   </data>
+  <data name="Import_ChangedMeanwhile" xml:space="preserve">
+    <value>Nothing was imported: your connections changed in the meantime. Check the preview, then import again.</value>
+    <comment>Import dialog: another window changed or deleted a connection the import overwrites</comment>
+  </data>
 </root>

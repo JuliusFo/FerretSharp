@@ -252,7 +252,7 @@
 
     private async Task ReadAsync(Func<Task<ImportFile>> read)
     {
-        (_busy, _error, _plan, _submitted) = (true, null, null, false);
+        (_busy, _error, _saveError, _plan, _submitted) = (true, null, null, null, false);
         try
         {
             _plan = Transfer.Plan(await read());
@@ -311,10 +311,16 @@
         try
         {
             var openBefore = Hub.Open.Select(s => s.Profile).OfType<ConnectionProfile>().ToList();
-            var count = await Transfer.ImportAsync(plan, _cts.Token);
+            var result = await Transfer.ImportAsync(plan, _cts.Token);
+            if (result.Renewed is { } renewed)
+            {
+                (_plan, _submitted, _saveError) = (renewed, false, ConnectionViewText.Import_ChangedMeanwhile);
+                return;
+            }
+
             Shell.CloseImport();
             Shell.OfferReconnects(openBefore, Connections.Profiles);
-            Shell.Notify(TextFormat.Plural(count, ConnectionViewText.Import_DoneOne, ConnectionViewText.Import_DoneOther), on: NoticeSource.App);
+            Shell.Notify(TextFormat.Plural(result.Saved, ConnectionViewText.Import_DoneOne, ConnectionViewText.Import_DoneOther), on: NoticeSource.App);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {

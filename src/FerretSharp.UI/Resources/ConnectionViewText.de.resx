@@ -795,4 +795,7 @@
   <data name="Import_SkippedOther" xml:space="preserve">
     <value>{0} Projekte ließen sich nicht lesen: {1}</value>
   </data>
+  <data name="Import_ChangedMeanwhile" xml:space="preserve">
+    <value>Nichts importiert: Deine Verbindungen haben sich inzwischen geändert. Sieh dir die Vorschau noch einmal an und importiere dann erneut.</value>
+  </data>
 </root>

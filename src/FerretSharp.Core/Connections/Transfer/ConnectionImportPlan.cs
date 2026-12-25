@@ -162,6 +162,37 @@ public sealed class ImportRow
         || _plan.ProductionInSource(Kind)
         || Overwrites is { } existing && (existing.ReadOnly || existing.IsProduction);
 
+    /// <summary>The user and the action of the same row in an earlier preview.</summary>
+    internal void TakeInput(ImportRow before)
+    {
+        _user = before._user;
+        Action = before.Action;
+    }
+
+    /// <summary>Its environment and selection, after <see cref="TakeInput"/> of every row.</summary>
+    internal void TakeChoice(ImportRow before)
+    {
+        if (before._kindPicked && _plan.Matched(before._kind) is var kind && _plan.Environments.Contains(kind))
+        {
+            SetKind(kind);
+        }
+
+        // Another connection now has this address and user: not overwritten unless picked on purpose.
+        Selected = before.Selected && CanImport && (Duplicate is null || Duplicate.Id == before.Duplicate?.Id);
+    }
+
+    /// <summary>
+    /// Whether importing means the same as in <paramref name="before"/>: the environment, the protection and the connection it
+    /// meets. What FerretSharp saves by itself in the background – the solution, the script folder – is no question to the user.
+    /// </summary>
+    internal bool MeansTheSameAs(ImportRow before)
+    {
+        return Selected == before.Selected && ReadOnly == before.ReadOnly && _plan.Environments.Of(Kind) == before._plan.Environments.Of(before.Kind)
+               && Seen(Duplicate) == Seen(before.Duplicate);
+
+        static ConnectionProfile? Seen(ConnectionProfile? profile) => profile is null ? null : profile with { CodeSolution = null, ScriptFolder = null };
+    }
+
     /// <summary>What is saved for this row.</summary>
     internal ConnectionProfile Build(string? defaultGroup)
     {
@@ -263,6 +294,31 @@ public sealed partial class ConnectionImportPlan
             _ => "",
         };
     }
+
+    /// <summary>
+    /// The same file with the decisions made so far, against the connections and environments as they are now: another window may
+    /// have changed or deleted one while the preview was open (deep review 3.84.0 outside-input, OI1).
+    /// </summary>
+    public ConnectionImportPlan Renewed(IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments environments)
+    {
+        var plan = new ConnectionImportPlan(File, existing, environments, _label) { DefaultGroup = DefaultGroup, TakeLocalPaths = TakeLocalPaths };
+        foreach (var (row, before) in plan.Rows.Zip(Rows))
+        {
+            row.TakeInput(before);
+        }
+
+        plan.ForgetTwins();
+        foreach (var (row, before) in plan.Rows.Zip(Rows))
+        {
+            row.TakeChoice(before);
+        }
+
+        return plan;
+    }
+
+    /// <summary>Whether what is selected here means the same as in <paramref name="before"/>, the preview the user saw.</summary>
+    public bool MeansTheSameAs(ConnectionImportPlan before) =>
+        Rows.Zip(before.Rows).All(r => !r.Second.Selected || !r.Second.CanImport || r.First.MeansTheSameAs(r.Second));
 
     /// <summary>What the preview shows of a candidate: nothing invisible, nothing longer than anyone needs (OI8).</summary>
     private static ImportCandidate Visible(ImportCandidate candidate)

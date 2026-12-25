@@ -31,15 +31,36 @@ public sealed class ConnectionTransfer(ConnectionManager connections, string app
 
     public ConnectionImportPlan Plan(ImportFile file) => new(file, connections.Profiles, connections.Environments, ConnectionKindInfo.Label);
 
-    /// <returns>How many connections were saved.</returns>
+    /// <summary>
+    /// Saves the import against the connections as they are now. If one it overwrites was changed or deleted since the preview was
+    /// made, nothing is saved and the renewed preview comes back (deep review 3.84.0 outside-input, OI1).
+    /// </summary>
     /// <exception cref="InvalidOperationException">The plan has a <see cref="ConnectionImportPlan.Problem"/>.</exception>
-    public async Task<int> ImportAsync(ConnectionImportPlan plan, CancellationToken cancellationToken)
+    public async Task<ConnectionImportResult> ImportAsync(ConnectionImportPlan plan, CancellationToken cancellationToken)
     {
-        var profiles = plan.Build();
-        await connections.SaveManyAsync(profiles, cancellationToken, plan.NewEnvironments);
-        return profiles.Count;
+        var count = 0;
+        ConnectionImportPlan? outdated = null;
+        await connections.SaveManyAsync((profiles, environments) =>
+        {
+            var now = plan.Renewed(profiles, environments);
+            if (!now.MeansTheSameAs(plan))
+            {
+                outdated = now;
+                return null;
+            }
+
+            var built = now.Build();
+            count = built.Count;
+            return new ConnectionChanges(built, now.NewEnvironments);
+        }, cancellationToken);
+        return new ConnectionImportResult(count, outdated);
     }
 }
+
+/// <summary>What an import did.</summary>
+/// <param name="Saved">How many connections were saved.</param>
+/// <param name="Renewed">Nothing was saved, the connections changed meanwhile: the preview against what they are now; null otherwise.</param>
+public sealed record ConnectionImportResult(int Saved, ConnectionImportPlan? Renewed);
 
 /// <summary>
 /// The selection of the export dialog (WP-35): connections in their groups like on the connections page, a check box per

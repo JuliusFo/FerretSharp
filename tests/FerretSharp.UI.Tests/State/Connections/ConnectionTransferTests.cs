@@ -1,3 +1,5 @@
+using FerretSharp.Core.Agent;
+using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Connections.Transfer;
 using FerretSharp.UI.State;
@@ -59,6 +61,84 @@ public sealed class ConnectionTransferTests : IAsyncDisposable
 
     private static ImportFile FileOf(ConnectionProfile colleague, params ConnectionEnvironment[] environments) => ConnectionImportReader.Read(
         System.Text.Encoding.UTF8.GetBytes(FerretSharpConnections.Export([colleague with { Id = Guid.NewGuid() }], includeLocalPaths: false, ConnectionEnvironments.Default.With(environments))), Ct);
+
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OI1: the import wrote the overwritten connection back as it was when the preview opened –
+    /// a release for agents taken back in another window meanwhile, or read-only set there, was undone without a word.
+    /// </summary>
+    [Fact]
+    public async Task An_import_never_brings_back_what_another_window_changed_meanwhile()
+    {
+        var own = TestApp.Profile("ERP") with { AgentAccess = AgentAccess.Data, AgentUi = true };
+        await _app.Connections.SaveAsync(own, null, Ct);
+        var transfer = new ConnectionTransfer(_app.Connections, "");
+        var plan = transfer.Plan(FileOf(own));
+        Assert.Single(plan.Rows).Selected = true;
+
+        await _app.Connections.SaveAsync(own with { AgentAccess = AgentAccess.Off, AgentUi = false, ReadOnly = true }, null, Ct);
+        var first = await transfer.ImportAsync(plan, Ct);
+
+        var saved = Assert.Single(_app.Connections.Profiles);
+        Assert.Equal((AgentAccess.Off, false, true), (saved.AgentAccess, saved.AgentUi, saved.ReadOnly));
+        Assert.Equal(0, first.Saved);
+        Assert.True(Assert.Single(first.Renewed!.Rows) is { Selected: true, ReadOnly: true }); // the new preview says it …
+        Assert.Equal(1, (await transfer.ImportAsync(first.Renewed, Ct)).Saved);
+        saved = Assert.Single(_app.Connections.Profiles);
+        Assert.Equal((AgentAccess.Off, false, true), (saved.AgentAccess, saved.AgentUi, saved.ReadOnly)); // … and nothing is loosened
+    }
+
+    /// <summary>
+    /// OI1: deleted meanwhile, it came back with its old id and release; one made meanwhile (the same file imported in two windows)
+    /// is not overwritten unseen, nor added twice.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_import_asks_again_when_a_connection_was_deleted_or_made_meanwhile(bool deleted)
+    {
+        var own = TestApp.Profile("ERP") with { AgentAccess = AgentAccess.Data };
+        var transfer = new ConnectionTransfer(_app.Connections, "");
+        if (deleted)
+        {
+            await _app.Connections.SaveAsync(own, null, Ct);
+        }
+
+        var plan = transfer.Plan(FileOf(own));
+        var row = Assert.Single(plan.Rows);
+        row.SetKind(ConnectionKind.Dev);
+        row.Selected = true;
+        await (deleted ? _app.Connections.DeleteAsync(own.Id, Ct) : _app.Connections.SaveAsync(own, null, Ct));
+
+        var renewed = (await transfer.ImportAsync(plan, Ct)).Renewed!;
+
+        Assert.Equal(deleted ? 0 : 1, _app.Connections.Profiles.Count);
+        var now = Assert.Single(renewed.Rows);
+        Assert.Equal((deleted, ConnectionKind.Dev), (now.Selected, now.Kind));
+        if (deleted)
+        {
+            await transfer.ImportAsync(renewed, Ct);
+            var saved = Assert.Single(_app.Connections.Profiles);
+            Assert.NotEqual(own.Id, saved.Id);
+            Assert.Equal(AgentAccess.Off, saved.AgentAccess);
+        }
+    }
+
+    /// <summary>OI1: what the code index saved in the background was dropped the same way – taken over, nothing to ask about.</summary>
+    [Fact]
+    public async Task An_import_keeps_the_solution_found_in_the_background()
+    {
+        var own = TestApp.Profile("ERP") with { ClrProject = new ClrProjectLink(@"C:\Dev\Erp.csproj") };
+        await _app.Connections.SaveAsync(own, null, Ct);
+        var transfer = new ConnectionTransfer(_app.Connections, "");
+        var plan = transfer.Plan(FileOf(own with { Name = "ERP neu" }));
+        Assert.Single(plan.Rows).Selected = true;
+
+        await _app.Connections.SetCodeSolutionAsync(own.Id, @"C:\Dev\Erp.sln", Ct);
+        await transfer.ImportAsync(plan, Ct);
+
+        var saved = Assert.Single(_app.Connections.Profiles);
+        Assert.Equal(("ERP neu", @"C:\Dev\Erp.sln"), (saved.Name, saved.CodeSolution));
+    }
 
     /// <summary>
     /// Deep review 3.84.0 outside-input, OI3: a file's environment called like the built-in production one, but without its flag, stood

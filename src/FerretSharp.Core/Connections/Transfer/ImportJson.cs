@@ -119,7 +119,7 @@ internal static class ImportLimits
         }
 
         var visible = VisibleText.Clean(text);
-        return visible.Length <= MaxShown ? visible : visible[..(char.IsHighSurrogate(visible[MaxShown - 1]) ? MaxShown - 1 : MaxShown)] + "…";
+        return visible.Length <= MaxShown ? visible : visible[..(char.IsHighSurrogate(visible[MaxShown - 2]) ? MaxShown - 2 : MaxShown - 1)] + "…";
     }
 
     /// <summary>All entries of a zip together (a zip bomb could otherwise unpack 10,000 × 16 MB).</summary>
