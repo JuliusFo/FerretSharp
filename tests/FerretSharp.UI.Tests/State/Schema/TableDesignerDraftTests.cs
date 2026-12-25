@@ -231,6 +231,68 @@ public sealed class TableDesignerDraftTests
         Assert.Equal("UK_EIGEN", designer.ToDraft().Draft.AddedConstraints[0].Name); // typed without quotes: upper case
     }
 
+    /// <summary>
+    /// Backlog (review of small-designer-name-case): a new constraint kept the old name of a column renamed after it, and the plan
+    /// refused the draft. It follows the field letter by letter, also through another column's name and an empty field.
+    /// </summary>
+    [Fact]
+    public void A_new_constraint_follows_a_column_renamed_after_it()
+    {
+        var designer = new TableDesignerDraft(Kunde, []);
+        var unique = designer.AddConstraint(ConstraintType.Unique);
+        designer.AddColumn(unique, "KUERZEL");
+        var other = designer.AddConstraint(ConstraintType.Unique);
+        designer.AddColumn(other, "NAME");
+        Type(designer, "KUERZEL", "KURZ");
+        Assert.Equal(
+            [
+                "ALTER TABLE \"SHOP\".\"KUNDE\" RENAME COLUMN \"KUERZEL\" TO \"KURZ\"",
+                """ALTER TABLE "SHOP"."KUNDE" ADD CONSTRAINT "UK_KUNDE_KURZ" UNIQUE ("KURZ")""",
+                """ALTER TABLE "SHOP"."KUNDE" ADD CONSTRAINT "UK_KUNDE_NAME" UNIQUE ("NAME")""",
+            ],
+            TableDesign.Plan(DesignContext.Of(Kunde), designer.ToDraft().Draft, DataFacts.None).Statements);
+
+        var self = designer.AddConstraint(ConstraintType.ForeignKey);
+        designer.AddColumn(self, "BETRAG");
+        designer.Reference(self, Kunde.Table.Ref);
+
+        Type(designer, "KUERZEL", "KUERZE", "", "NAME", "NAME_KURZ");
+        Type(designer, "ID", "", "NR");
+        Assert.Equal("UK_KUNDE_NAME_KURZ (NAME_KURZ)", Of(unique));
+        Assert.Equal("UK_KUNDE_NAME (NAME)", Of(other));
+        Assert.Equal(["NR"], self.ReferencedColumns);
+
+        // Two columns swap their names: each constraint stays with its column.
+        Type(designer, "NAME", "NAME_KURZ");
+        Type(designer, "KUERZEL", "NAME");
+        Assert.Equal(["NAME"], unique.Columns);
+        Assert.Equal(["NAME_KURZ"], other.Columns);
+
+        // Laid over the table anew (the tab built again), the new rows are followed.
+        var again = designer.Rebase(Kunde, []);
+        Type(again, "KUERZEL", "KURZ");
+        Type(again, "ID", "NUMMER");
+        Assert.Equal("UK_KUNDE_KURZ (KURZ)", Of(again.AddedConstraints[0]));
+        Assert.Equal(["NUMMER"], again.AddedConstraints[2].ReferencedColumns);
+        var later = again.AddConstraint(ConstraintType.ForeignKey); // the key by its drafted name, too
+        again.AddColumn(later, "BETRAG");
+        again.Reference(later, Kunde.Table.Ref);
+        Assert.Equal(["NUMMER"], later.ReferencedColumns);
+
+        static string Of(DesignConstraint constraint) => $"{constraint.Name} ({string.Join(", ", constraint.Columns)})";
+
+        // As the name field does it, one input after the other.
+        static void Type(TableDesignerDraft draft, string column, params string[] inputs)
+        {
+            var row = draft.Columns.Single(c => c.Before!.Name == column);
+            foreach (var input in inputs)
+            {
+                row.Name = input;
+                draft.Renamed(row);
+            }
+        }
+    }
+
     /// <summary>R4b: a cleared name follows type and columns again – the same rule as for a new index.</summary>
     [Fact]
     public void A_cleared_name_follows_type_and_columns_again()
@@ -274,7 +336,7 @@ public sealed class TableDesignerDraftTests
         designer.AddColumn(fk, "BETRAG"); // beyond the key: its first column
         Assert.Equal(["CODE", "ISO", "CODE"], fk.ReferencedColumns);
 
-        fk.SetReferenced(2, "NAME");
+        designer.SetReferenced(fk, 2, "NAME");
         designer.RemoveColumn(fk, 0);
         Assert.Equal(["NAME", "BETRAG"], fk.Columns);
         Assert.Equal(["ISO", "NAME"], fk.ReferencedColumns);
@@ -843,7 +905,7 @@ public sealed class TableDesignerDraftTests
                     var foreignKey = draft.AddConstraint(ConstraintType.ForeignKey);
                     draft.AddColumn(foreignKey, column);
                     draft.Reference(foreignKey, new TableRef("SHOP", column));
-                    foreignKey.SetReferenced(0, "ID");
+                    draft.SetReferenced(foreignKey, 0, "ID");
                 }
 
                 break;

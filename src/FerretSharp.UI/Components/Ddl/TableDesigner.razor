@@ -1105,7 +1105,7 @@ else
                     var locked = c.Dropped || c.OnlyNameAndComment;
                     <tr class="@(c.Dropped ? "dropped" : c.IsNew ? "new" : c.IsChanged ? "changed" : "")" @key="c">
                         <td class="num">@(c.Before is { } was ? was.IsInvisible ? "–" : was.Position.ToString(CultureInfo.CurrentCulture) : "+")</td>
-                        <td class="name-cell"><input class="field mono" spellcheck="false" disabled="@c.Dropped" @bind="c.Name" @bind:event="oninput" aria-label="@SchemaViewText.Head_Name" /></td>
+                        <td class="name-cell"><input class="field mono" spellcheck="false" disabled="@c.Dropped" @bind="c.Name" @bind:event="oninput" @bind:after="() => designer.Renamed(c)" aria-label="@SchemaViewText.Head_Name" /></td>
                         <td>
                             <select class="field" disabled="@locked" @bind="c.Type" aria-label="@SchemaViewText.Head_Type">
                                 @foreach (var type in TypesFor(c))
@@ -1253,7 +1253,7 @@ else
                             {
                                 var at = i;
                                 <select class="field" @key="@($"{references}-{at}-{a.ReferencedColumns.ElementAtOrDefault(at)}")" value="@a.ReferencedColumns.ElementAtOrDefault(at)"
-                                        @onchange="e => a.SetReferenced(at, (string?)e.Value)" aria-label="@SchemaViewText.Designer_References">
+                                        @onchange="e => designer.SetReferenced(a, at, (string?)e.Value)" aria-label="@SchemaViewText.Designer_References">
                                     @foreach (var target in targetColumns)
                                     {
                                         <option value="@target">@target</option>
