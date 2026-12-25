@@ -122,7 +122,7 @@ public static class DmlBuilder
         return new BatchSpec(sql, parameters, rows.Count);
     }
 
-    /// <summary>The statements a flush would run, in order (for "Show changes as SQL").</summary>
+    /// <summary>The statements a flush would run, in order (for "Show changes as SQL"): the lock with the columns it compares.</summary>
     public static IReadOnlyList<QuerySpec> Describe(TableDetails table, IReadOnlyList<PendingOperation> operations, int waitSeconds)
     {
         var statements = new List<QuerySpec>();
@@ -134,11 +134,11 @@ public static class DmlBuilder
                     statements.Add(Insert(table, operation.Values));
                     break;
                 case OperationKind.Update:
-                    statements.Add(Lock(table, operation.Key, operation.Values.Keys.Order().ToList(), waitSeconds));
+                    statements.Add(Lock(table, operation.Key, operation.Expected.Keys.Order().ToList(), waitSeconds));
                     statements.Add(Update(table, operation.Key, operation.Values));
                     break;
                 case OperationKind.Delete:
-                    statements.Add(Lock(table, operation.Key, [], waitSeconds));
+                    statements.Add(Lock(table, operation.Key, operation.Expected.Keys.Order().ToList(), waitSeconds));
                     statements.Add(Delete(table, operation.Key));
                     break;
             }

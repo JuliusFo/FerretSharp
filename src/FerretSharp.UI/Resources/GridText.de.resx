@@ -39,6 +39,9 @@
   <data name="Fill_ReadLabel" xml:space="preserve">
     <value>Zeilen zum Ändern lesen</value>
   </data>
+  <data name="Grid_DeleteNotLoaded" xml:space="preserve">
+    <value>Keine Zeile zum Löschen markiert: {0} der ausgewählten Zeilen sind nicht mehr geladen. Grenze die Zeilen mit einem Filter ein oder wähle weniger aus.</value>
+  </data>
   <data name="Grid_EditRowMoved" xml:space="preserve">
     <value>Die Zeilen wurden inzwischen neu gelesen und stehen jetzt an anderer Stelle – nichts wurde geändert, bitte die Zeile prüfen und noch einmal versuchen.</value>
   </data>
@@ -749,6 +752,9 @@
   </data>
   <data name="Editing_Committed" xml:space="preserve">
     <value>Änderungen committet.</value>
+  </data>
+  <data name="Editing_AnswerFirst" xml:space="preserve">
+    <value>Nichts geschrieben: In diesem Workspace wartet ein Schreibvorgang auf eine Antwort. Bitte zuerst die Frage im Fenster der Verbindung beantworten.</value>
   </data>
   <data name="Editing_TransactionGone" xml:space="preserve">
     <value>Nicht committet: Die Transaktion endete ohne Commit (Verbindung verloren?). Die geschriebenen Grid-Änderungen sind wieder ausstehend; Statements daraus sind nicht in der Datenbank.</value>

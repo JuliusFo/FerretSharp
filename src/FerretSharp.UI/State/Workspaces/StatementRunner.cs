@@ -148,6 +148,11 @@ public sealed class StatementRunner(
             return await FailedAsync(scope, at, written, log, ddl: null);
         }
 
+        if (run.Stale)
+        {
+            return new StatementOutcome(at, DateTimeOffset.Now - at) { Cancelled = true }; // it went with the session given up meanwhile
+        }
+
         editing.NoteStatement(tab, action);
         var logged = await LogAsync(scope, log, at, DateTimeOffset.Now - at, rows: action.Rows, changed: true);
         return new StatementOutcome(at, DateTimeOffset.Now - at)
@@ -177,6 +182,13 @@ public sealed class StatementRunner(
         using var running = block;
         var ran = await shell.RunDbAsync(logger, scope.Active, async () =>
             await scope.Workspaces.ExecutePlSqlAsync(tab.WorkspaceId, statement, cancellationToken), cancellationToken);
+        if (block.Stale)
+        {
+            // Its session was given up as it came back: what it did there is gone, and what is tracked now belongs to the new session
+            // (deep review 3.84.0 write path, A22).
+            return new StatementOutcome(at, DateTimeOffset.Now - at) { Cancelled = true };
+        }
+
         // Ended through dynamic SQL: grid writes are no longer tracked (review WP-94, 1).
         var ended = ran.Value is { TransactionEnded: true } || ran.Error is PlSqlException { TransactionEnded: true };
         if (ended)
@@ -256,13 +268,13 @@ public sealed class StatementRunner(
         return run is not null ? (run, null) : (null, new StatementOutcome(at, TimeSpan.Zero) { Error = new DatabaseException(refused!), Refused = true });
     }
 
-    /// <summary>Remembers what is written in the workspace; the answer says whether more was since – a confirmed rollback must not take it unseen.</summary>
-    public Func<bool> WatchWrites(Guid workspaceId)
-    {
-        HashSet<Guid> Written() => [.. lifecycle.OpenTransactionOf(workspaceId)?.Summary.Actions.Select(a => a.Id) ?? []];
-        var shown = Written();
-        return () => !Written().IsSubsetOf(shown);
-    }
+    /// <summary>
+    /// The workspace's transaction holds more than <paramref name="shown"/>, which a confirmation before DDL listed (null: it had none) – a
+    /// confirmed rollback must not take it unseen. Compared with what was shown as it was asked, never with a later moment: a
+    /// statement in another window ended while the dialog was read (deep review 3.84.0 write path, A15).
+    /// </summary>
+    public bool WrittenSince(Guid workspaceId, EditSummary? shown) =>
+        lifecycle.OpenTransactionOf(workspaceId)?.Summary.Actions.Any(a => shown?.Actions.Any(s => s.Id == a.Id) != true) == true;
 
     /// <summary>
     /// DDL would commit the workspace's open write transaction: it is rolled back first, as the confirmation said (WP-22).
@@ -320,8 +332,8 @@ public sealed class StatementRunner(
     /// the result shown as a notice, as after DDL in the SQL editor.
     /// </summary>
     /// <param name="discard">
-    /// The workspace whose open transaction the confirmation said is rolled back first (<see cref="DiscardTransactionAsync"/>).
-    /// If the rollback does not happen, nothing runs. An empty list does not even start one.
+    /// The open transaction the confirmation said is rolled back first (<see cref="DiscardTransactionAsync"/>), as it showed it; null if it
+    /// showed none. If the rollback does not happen, or more was written since, nothing runs. An empty list does not even start one.
     /// </param>
     /// <param name="starting">Called before each statement, for the progress display.</param>
     /// <param name="ended">
@@ -330,7 +342,7 @@ public sealed class StatementRunner(
     /// R4a: after a run that succeeded it drops them, or the rebuilt view reopened with the old failure).
     /// </param>
     /// <param name="from">The tab's own window that asks (<see cref="WorkspaceLifecycle.TypedElsewhereAsync(Guid, TabSatellite?)"/>).</param>
-    public async Task<DdlRunResult> RunDdlAsync(Guid workspaceId, IReadOnlyList<DdlStep> steps, WorkspaceTabs? discard,
+    public async Task<DdlRunResult> RunDdlAsync(Guid workspaceId, IReadOnlyList<DdlStep> steps, (WorkspaceTabs Workspace, EditSummary Summary)? discard,
         Action<string>? starting, Action<DdlRunResult>? ended, CancellationToken cancellationToken, TabSatellite? from = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
@@ -366,13 +378,12 @@ public sealed class StatementRunner(
 
         // The rollback and the schema read afterwards build every grid of the workspace anew.
         // Asking the other windows takes a moment: cancelled or written in meanwhile, nothing is rolled back.
-        var writtenSince = WatchWrites(workspaceId);
         var typed = await lifecycle.TypedElsewhereAsync(workspaceId, from);
         var notStarted = typed ? new DdlRunResult([], null, new DatabaseException(SchemaViewText.Ddl_ValueTyped), null)
             : cancellationToken.IsCancellationRequested ? new DdlRunResult([], statements[0], null, null, Cancelled: true)
-            : discard is not null && writtenSince() ? new DdlRunResult([], null, new DatabaseException(SchemaViewText.Ddl_WrittenMeanwhile), null)
+            : WrittenSince(workspaceId, discard?.Summary) ? new DdlRunResult([], null, new DatabaseException(SchemaViewText.Ddl_WrittenMeanwhile), null)
             : null;
-        if (notStarted is not null || (discard is not null && !await DiscardTransactionAsync(discard)))
+        if (notStarted is not null || (discard is { Workspace: var rolledBack } && !await DiscardTransactionAsync(rolledBack)))
         {
             // Given up during the rollback, the session took the transaction with it (A35).
             var stayed = Ended(notStarted ?? new DdlRunResult([], null, null, null, NotDiscarded: true) { SessionGone = lifecycle.OpenTransactionOf(workspaceId) is null });

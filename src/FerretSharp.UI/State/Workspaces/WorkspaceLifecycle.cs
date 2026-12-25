@@ -46,6 +46,12 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>Asking before a rollback of this workspace (it cannot be undone).</summary>
     public WorkspaceTabs? ConfirmRollback { get; private set; }
 
+    /// <summary>What <see cref="ConfirmRollback"/> shows: as it was asked, as <see cref="CommitShown"/>.</summary>
+    public EditSummary? RollbackShown { get; private set; }
+
+    /// <summary>How often it was asked for this rollback, as <see cref="CommitAsked"/>.</summary>
+    public int RollbackAsked { get; private set; }
+
     /// <summary>Asking before a commit of this workspace on Prod.</summary>
     public WorkspaceTabs? ConfirmCommit { get; private set; }
 
@@ -383,19 +389,33 @@ public sealed partial class WorkspaceLifecycle(
         await editing.CommitAsync(workspace, now.Actions, shownRows: now.PendingRows);
     }
 
-    public void RequestRollback(WorkspaceTabs workspace)
+    public void RequestRollback(WorkspaceTabs workspace) => AskToRollBack(workspace, asked: 1);
+
+    private void AskToRollBack(WorkspaceTabs workspace, int asked)
     {
-        ConfirmRollback = workspace;
+        (ConfirmRollback, RollbackAsked, RollbackShown) = (workspace, asked, editing.SnapshotOf(workspace));
         shell.NotifyChanged();
     }
 
-    public async Task RollbackAsync(WorkspaceTabs workspace)
+    /// <param name="shown">
+    /// What the question showed: with more than that – a tab in a window of its own goes on, a statement ended – it is asked again, as
+    /// before a commit (deep review 3.84.0 write path, A12).
+    /// </param>
+    public async Task RollbackAsync(WorkspaceTabs workspace, EditSummary shown)
     {
         ConfirmRollback = null;
-        if (!await TypedElsewhereAsync(workspace.WorkspaceId))
+        if (await TypedElsewhereAsync(workspace.WorkspaceId))
         {
-            await editing.RollbackAsync(workspace);
+            return;
         }
+
+        if (!editing.SnapshotOf(workspace).IsCoveredBy(shown))
+        {
+            AskToRollBack(workspace, RollbackAsked + 1);
+            return;
+        }
+
+        await editing.RollbackAsync(workspace);
     }
 
     /// <summary>"Cancel" in any of the confirmations.</summary>

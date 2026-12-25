@@ -577,7 +577,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
             "write" => _app.Lifecycle.FlushAsync(workspace),
             "commit" => _app.Lifecycle.RequestCommitAsync(workspace),
             "confirmed commit" => _app.Lifecycle.CommitAsync(workspace, _app.Editing.SnapshotOf(workspace)),
-            "rollback" => _app.Lifecycle.RollbackAsync(workspace),
+            "rollback" => _app.Lifecycle.RollbackAsync(workspace, _app.Editing.SnapshotOf(workspace)),
             _ => _app.Lifecycle.FlushAsync(workspace, satellite),
         };
 
@@ -635,7 +635,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
             _ => _app.Lifecycle.ResolveProblemAsync(ProblemChoice.Overwrite),
         };
         async Task DdlAsync() => ran.Add(await _app.Lifecycle.Statements.RunDdlAsync(
-            id, [new DdlStep("KUNDEN", DdlStepKind.AddColumn, "ALTER TABLE KUNDEN ADD (FAX NUMBER)")], workspace, null, null, Ct));
+            id, [new DdlStep("KUNDEN", DdlStepKind.AddColumn, "ALTER TABLE KUNDEN ADD (FAX NUMBER)")], _app.Lifecycle.OpenTransactionOf(id), null, null, Ct));
         (int Actions, int Ddl, bool Asked) State() => (editor.Actions.Count, _app.RanDdl.Count, _app.Editing.Problem is not null || _app.Lifecycle.RedoRowsDiffer is not null);
         var before = State();
 

@@ -69,4 +69,22 @@ public sealed class WriteProblemDialogTests : ComponentTest
         Assert.Equal(["ORT", "Bonn", "Köln", GridText.Problem_NotChanging], dialog.FindAll(".conflict-values tbody td").Select(td => td.TextContent));
         Assert.Equal(GridText.Problem_Overwrite, dialog.Find("button.danger-solid").TextContent.Trim());
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, A11: two rows in conflict, "overwrite" clicked twice – the second click met the dialog of the second
+    /// row, which nobody had read, and overwrote it, too.
+    /// </summary>
+    [Fact]
+    public async Task The_second_click_of_a_double_click_does_not_answer_the_next_question()
+    {
+        var answers = new List<ProblemChoice>();
+        var dialog = Conflict(tracker => tracker.SetValue(Row, 0, "Meier"));
+        dialog.Render(p => p.Add(d => d.OnChoice, answers.Add));
+
+        await dialog.Find("button.danger-solid").ClickAsync(new() { Detail = 2 });
+        Assert.Empty(answers);
+
+        await dialog.Find("button.danger-solid").ClickAsync(new() { Detail = 1 });
+        Assert.Equal([ProblemChoice.Overwrite], answers);
+    }
 }

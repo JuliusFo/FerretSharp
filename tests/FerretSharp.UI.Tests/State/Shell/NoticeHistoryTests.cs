@@ -318,4 +318,22 @@ public sealed class NoticeHistoryTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    /// <summary>Deep review 3.84.0 write path, A18: rows of Prod copied into Dev – the notice of Dev kept Oracle's text with their values.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_failed_copy_of_masked_rows_leaves_no_value_in_the_notices_of_its_target(bool mask)
+    {
+        var scope = await _app.OpenAsync(Dev);
+        var failure = new RefusedException("ORA-00001: unique constraint violated on (EMAIL: 'a@b.de')", new DatabaseException("unique constraint violated on (EMAIL: 'a@b.de')", "ORA-00001"));
+
+        var result = await _app.Shell.CallDbAsync<bool>(_app.Log, scope.Active, () => throw failure, mask);
+        Assert.False(_app.Shell.ShowFailure(result));
+
+        var kept = Notices.Entries.First();
+        Assert.Contains("ORA-00001", kept.Text);
+        Assert.Equal(!mask, kept.Text.Contains("a@b.de", StringComparison.Ordinal));
+        Assert.Contains("a@b.de", _app.Shell.Notice!.Text); // the notice itself says everything
+    }
 }

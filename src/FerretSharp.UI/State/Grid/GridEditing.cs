@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
@@ -223,6 +224,13 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
 
         var rows = Loaded(rowIndexes);
+        if (rows.Count < rowIndexes.Count)
+        {
+            // Selected and scrolled far away from: marking the others only left the user believing all were (deep review 3.84.0 write path, A25).
+            grid.Notify(TextFormat.Format(GridText.Grid_DeleteNotLoaded, (rowIndexes.Count - rows.Count).ToString("N0", CultureInfo.CurrentCulture)));
+            return [];
+        }
+
         changes.Delete([.. rows.Select(r => r.Row)]);
         grid.ChangesMade();
         return [.. rows.Select(r => new GridRowUpdate(r.Index, Draw(changes, r.Row)))];

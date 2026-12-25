@@ -165,7 +165,14 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         Assert.Same(workspace, Lifecycle.ConfirmRollback);
         Assert.Equal(1, tab.Changes!.FlushedCount);
 
-        await Lifecycle.RollbackAsync(workspace);
+        // Deep review 3.84.0 write path, A12: a statement ended while the question was read – asked again instead of taking it back unseen.
+        var shown = Lifecycle.RollbackShown!;
+        await _app.WriteAsync(scope);
+        await Lifecycle.RollbackAsync(workspace, shown);
+        Assert.Equal((workspace, 2, 2), (Lifecycle.ConfirmRollback, Lifecycle.RollbackAsked, Lifecycle.RollbackShown!.Actions.Count));
+        Assert.Equal(1, tab.Changes.FlushedCount);
+
+        await Lifecycle.RollbackAsync(workspace, Lifecycle.RollbackShown!);
 
         Assert.Null(Lifecycle.ConfirmRollback);
         Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));

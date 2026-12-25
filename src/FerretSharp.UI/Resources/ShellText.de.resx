@@ -540,6 +540,9 @@
   <data name="Dialogs_RedoUndo" xml:space="preserve">
     <value>Zurücknehmen</value>
   </data>
+  <data name="Dialogs_RollbackActions" xml:space="preserve">
+    <value>Verworfen wird, Geschriebenes neueste zuerst:</value>
+  </data>
   <data name="Dialogs_CommitActions" xml:space="preserve">
     <value>Nicht committete Aktionen, neueste zuerst:</value>
   </data>

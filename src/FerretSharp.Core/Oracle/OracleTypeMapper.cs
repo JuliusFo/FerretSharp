@@ -176,6 +176,12 @@ public static class OracleTypeMapper
             return ParsedValue.Fail(ValueInput.IsLongNumber(text) ? DataText.NumberTooPreciseToEdit : TextFormat.Format(OracleText.NotANumber, text));
         }
 
+        if (value != 0 && column.Scale is { } declared && Math.Max(-declared, declared - (column.Precision ?? 38)) > MaxPower)
+        {
+            // NUMBER(5,40), NUMBER(5,-40): legal, but nothing such a column holds fits a decimal (deep review 3.84.0 write path, A28).
+            return ParsedValue.Fail(DataText.NumberTooPreciseToEdit);
+        }
+
         var scale = OracleTypes.HoldsWholeNumbers(column) ? Math.Min(column.Scale ?? 0, 0) : column.Scale;
         if (scale is { } s and >= 0 && value.Scale > s && decimal.Round(value, s) != value)
         {
@@ -219,6 +225,9 @@ public static class OracleTypeMapper
 
         return ParsedValue.Ok(value);
     }
+
+    /// <summary>The largest power of ten a decimal holds.</summary>
+    private const int MaxPower = 28;
 
     private static decimal Power(int exponent)
     {

@@ -73,7 +73,10 @@ public static class DbCalls
         }
         catch (RefusedException ex)
         {
-            return new DbResult<T>(default, new DatabaseException(ex.Message, inner: ex), false) { Source = NoticeSource.Of(connection) };
+            return new DbResult<T>(default, new DatabaseException(ex.Message, inner: ex), false)
+            {
+                MaskValues = mask || connection?.Profile?.MasksValues == true, Source = NoticeSource.Of(connection),
+            };
         }
     }
 
@@ -96,7 +99,7 @@ public static class DbCalls
                     : inBackground ? NoticeLevel.Warning
                     : NoticeLevel.Info;
                 shell.Notify(error.Message, level: level, on: result.Source, error: error,
-                    masked: error.InnerException is QueryValidationException ? ShellText.Notices_ValueRefused : null);
+                    masked: error.InnerException is QueryValidationException ? ShellText.Notices_ValueRefused : null, maskValues: result.MaskValues);
             }
             else
             {

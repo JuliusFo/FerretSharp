@@ -306,9 +306,17 @@
     /// <summary>Checks a typed text and keeps it as a pending change, like a cell edit; the message if it cannot be taken.</summary>
     private string? Commit(int column, string text)
     {
-        if (Cell is not { } cell || Grid?.RowOf(cell) is not { } row)
+        if (Cell is not { } cell || Grid is null)
         {
             return null;
+        }
+
+        if (Grid.RowOf(cell) is not { } row)
+        {
+            // Its block went while the form stayed on it: the value is not taken, and a write must not go on without a word (deep
+            // review 3.84.0 write path, A24).
+            _drafts[column] = text;
+            return _errors[column] = GridText.Form_RowNotLoaded;
         }
 
         if (text == RowForm.EditTextOf(Presentations.For(Details), column, row.ValueOf(column)))

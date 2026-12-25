@@ -5,10 +5,9 @@
 @using FerretSharp.Core.Query
 @inject AppSettingsService Settings
 
-@{ var discard = Lifecycle.OpenTransactionOf(WorkspaceId); }
 <ConfirmDialog Title="@SqlEditorText.SqlView_ConfirmDdlTitle"
-               ConfirmLabel="@(discard is null ? CommonText.Run : SqlEditorText.SqlView_DiscardAndRun)" Danger="true"
-               OnConfirm="() => OnConfirm.InvokeAsync(discard?.Workspace)" OnCancel="OnCancel">
+               ConfirmLabel="@(Discard is null ? CommonText.Run : SqlEditorText.SqlView_DiscardAndRun)" Danger="true"
+               OnConfirm="OnConfirm" OnCancel="OnCancel">
     <DdlStatementList Statements="@([.. Steps.Select(s => s.Sql)])" />
     <DdlLosses Steps="Steps" />
     @foreach (var note in Notes)
@@ -19,15 +18,16 @@
     {
         <p><Fmt Text="@SqlEditorText.SqlView_ConfirmProd"><Arg0><strong>@ConnectionLabel.Of(profile, Settings.Current)</strong></Arg0></Fmt></p>
     }
-    <DdlWarnings WorkspaceId="WorkspaceId" Discard="discard" />
+    <DdlWarnings WorkspaceId="WorkspaceId" Discard="Discard" />
 </ConfirmDialog>
 
 @code {
     [CascadingParameter]
-    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
-
-    [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
+
+    /// <summary>The open transaction that is rolled back first, as it was when the question was asked; null if there was none.</summary>
+    [Parameter]
+    public (WorkspaceTabs Workspace, EditSummary Summary)? Discard { get; set; }
 
     [Parameter, EditorRequired]
     public Guid WorkspaceId { get; set; }
@@ -39,9 +39,8 @@
     [Parameter]
     public IReadOnlyList<string> Notes { get; set; } = [];
 
-    /// <summary>Run: with the workspace whose uncommitted changes are rolled back first, if it has any.</summary>
     [Parameter]
-    public EventCallback<WorkspaceTabs?> OnConfirm { get; set; }
+    public EventCallback OnConfirm { get; set; }
 
     [Parameter]
     public EventCallback OnCancel { get; set; }

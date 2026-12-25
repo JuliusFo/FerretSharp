@@ -46,6 +46,10 @@
     <value>Reading rows to change</value>
     <comment>Status bar: rows of a marked range that are not loaded are read in the background before cells are set</comment>
   </data>
+  <data name="Grid_DeleteNotLoaded" xml:space="preserve">
+    <value>No row was marked for deletion: {0} of the selected rows are no longer loaded. Narrow the rows down with a filter, or select fewer.</value>
+    <comment>{0}: how many</comment>
+  </data>
   <data name="Grid_EditRowMoved" xml:space="preserve">
     <value>The rows were read again meanwhile and stand elsewhere now – nothing was changed, please check the row and try again.</value>
   </data>
@@ -953,6 +957,9 @@
   </data>
   <data name="Editing_Committed" xml:space="preserve">
     <value>Changes committed.</value>
+  </data>
+  <data name="Editing_AnswerFirst" xml:space="preserve">
+    <value>Nothing written: a write in this workspace is waiting for an answer. Please answer the question in the window of the connection first.</value>
   </data>
   <data name="Editing_TransactionGone" xml:space="preserve">
     <value>Not committed: the transaction ended without a commit (connection lost?). The written grid changes are pending again; statements written in it are not in the database.</value>

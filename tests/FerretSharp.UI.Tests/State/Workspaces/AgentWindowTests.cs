@@ -166,7 +166,9 @@ public sealed class AgentWindowTests : IAsyncDisposable
         var operations = tab.Changes!.PendingOperations();
         Assert.Equal([OperationKind.Insert, OperationKind.Update, OperationKind.Delete], operations.Select(o => o.Kind).Order());
         Assert.Equal("Neu", operations.Single(o => o.Kind == OperationKind.Update).Values[1]);
-        Assert.Equal(8m, operations.Single(o => o.Kind == OperationKind.Insert).Values[0]);
+        var inserted = operations.Single(o => o.Kind == OperationKind.Insert).Values;
+        Assert.Equal(8m, inserted[0]);
+        Assert.True(inserted.TryGetValue(1, out var name) && name is null); // the dialog said "NAME = NULL": no default instead
         Assert.Null(Lifecycle.AgentProposal);
         Assert.Empty(_app.Editors.SelectMany(e => e.Actions)); // nothing written: that stays with the user
     }

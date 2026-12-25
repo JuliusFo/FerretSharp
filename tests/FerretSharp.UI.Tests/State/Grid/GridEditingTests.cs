@@ -1,5 +1,6 @@
 using System.Globalization;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
@@ -205,7 +206,11 @@ public sealed class GridEditingTests
         _grid.Rows[1] = Row(2, "Paul");
         var added = _grid.Changes!.AddRow();
 
-        var updates = await Editing.DeleteKeyAsync([0, 1, 7], null);
+        // Deep review 3.84.0 write path, A25: one of them scrolled out of what is held – the others were marked, without a word about it.
+        Assert.Empty(await Editing.DeleteKeyAsync([0, 1, 7], null));
+        Assert.Equal((0, TextFormat.Format(GridText.Grid_DeleteNotLoaded, 1)), (_grid.Changes.PendingCount - 1, Assert.Single(_grid.Notices)));
+
+        var updates = await Editing.DeleteKeyAsync([0, 1], null);
 
         Assert.Equal([0, 1], updates.Select(u => u.RowIndex));
         Assert.Equal(ChangeStage.Pending, _grid.Changes.Find(new RowKey.PrimaryKey([2m]))!.Deleted);

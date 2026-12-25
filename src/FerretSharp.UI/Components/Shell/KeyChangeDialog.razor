@@ -56,7 +56,7 @@
     <footer>
         <span class="spacer"></span>
         <button class="btn ghost" @ref="_cancel" @onclick="() => OnAnswer.InvokeAsync(false)">@CommonText.Cancel</button>
-        <button class="btn danger-solid" @onclick="() => OnAnswer.InvokeAsync(true)">@GridText.KeyChange_WriteAnyway</button>
+        <button class="btn danger-solid" @onclick="WriteAsync">@GridText.KeyChange_WriteAnyway</button>
     </footer>
 </ModalFrame>
 
@@ -69,6 +69,9 @@
     /// <summary>True: write anyway; false: cancel (the changes stay pending).</summary>
     [Parameter]
     public EventCallback<bool> OnAnswer { get; set; }
+
+    /// <summary>Not with the second click of a double click, as in the write problem dialog: it was meant for the question before.</summary>
+    private Task WriteAsync(MouseEventArgs click) => click.Detail > 1 ? Task.CompletedTask : OnAnswer.InvokeAsync(true);
 
     private string Title => Question.Found ? GridText.KeyChange_Title : GridText.KeyChange_TitleUnchecked;
 

@@ -1304,6 +1304,22 @@ else if (_dockShown == DockPanel.Inspector)
             return;
         }
 
+        // A cell is being edited in this tab, in its own window: reading its rows anew dropped the value without a word (deep review 3.84.0
+        // write path, A16). Taken first, it is a pending change, and the tab holds as with any other; refused, the editor says why.
+        if (Tab.RowsStale && IsActive && _grid is { } grid)
+        {
+            if (!await grid.FinishEditAsync())
+            {
+                return;
+            }
+
+            if (Tab.Changes is { PendingCount: > 0 })
+            {
+                Tab.FollowLink();
+                return;
+            }
+        }
+
         await ReadIfStaleAsync();
     });
 

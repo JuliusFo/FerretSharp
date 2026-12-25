@@ -552,7 +552,7 @@ public sealed partial class ShellState
     {
         if (!IsNotedAsLoss(error, on))
         {
-            Note(new Notice(ShellText.ErrorDialog_Title, [error.Display], DateTimeOffset.UtcNow), NoticeLevel.Error, on, error);
+            Note(new Notice(ShellText.ErrorDialog_Title, [error.Display], DateTimeOffset.UtcNow), NoticeLevel.Error, on, error, maskValues: maskValues);
         }
 
         ShowError(error, maskValues);
@@ -569,10 +569,11 @@ public sealed partial class ShellState
     /// </param>
     /// <param name="error">Whose message is in the text or the warnings: the history keeps only its Oracle codes on Prod.</param>
     /// <param name="masked">Kept by the history on Prod instead: text or warnings name a value (typed, a filter, a key).</param>
+    /// <param name="maskValues">Masked also where that connection does not mask: rows of Prod copied into another one.</param>
     public void Notify(
         string text, IReadOnlyList<string>? warnings = null, IReadOnlyList<NoticeLink>? links = null,
-        NoticeLevel? level = null, NoticeSource? on = null, Exception? error = null, string? masked = null) =>
-        Set(() => ShowNotice(text, warnings, links, level, on, error, masked));
+        NoticeLevel? level = null, NoticeSource? on = null, Exception? error = null, string? masked = null, bool maskValues = false) =>
+        Set(() => ShowNotice(text, warnings, links, level, on, error, masked, maskValues));
 
     /// <summary>
     /// <see cref="Notify"/> for warnings that name values (a filter not taken over, a cell without a C# literal): the history
@@ -584,19 +585,19 @@ public sealed partial class ShellState
     /// <summary><see cref="Notify"/> inside <see cref="Set"/>.</summary>
     private void ShowNotice(
         string text, IReadOnlyList<string>? warnings = null, IReadOnlyList<NoticeLink>? links = null,
-        NoticeLevel? level = null, NoticeSource? on = null, Exception? error = null, string? masked = null)
+        NoticeLevel? level = null, NoticeSource? on = null, Exception? error = null, string? masked = null, bool maskValues = false)
     {
         Notice = new Notice(text, warnings ?? [], DateTimeOffset.UtcNow) { Links = links ?? [] };
         // Warnings beside the error (tabs that kept their old structure after a reload) say more than the loss: kept.
         if (!IsNotedAsLoss(error, on) || Notice.Warnings.Any(w => !w.Contains(error!.Message, StringComparison.Ordinal)))
         {
-            Note(Notice, level ?? (error is not null ? NoticeLevel.Error : Notice.Warnings.Count > 0 ? NoticeLevel.Warning : NoticeLevel.Info), on, error, masked);
+            Note(Notice, level ?? (error is not null ? NoticeLevel.Error : Notice.Warnings.Count > 0 ? NoticeLevel.Warning : NoticeLevel.Info), on, error, masked, maskValues);
         }
     }
 
     /// <summary>Into the history only, without a toast.</summary>
-    private void Note(Notice notice, NoticeLevel level, NoticeSource? on, Exception? error = null, string? masked = null) =>
-        Work.Notices.Add(notice, level, SourceIdOf(on) is { } id ? ProfileOf(id) : null, error, masked);
+    private void Note(Notice notice, NoticeLevel level, NoticeSource? on, Exception? error = null, string? masked = null, bool maskValues = false) =>
+        Work.Notices.Add(notice, level, SourceIdOf(on) is { } id ? ProfileOf(id) : null, error, masked, maskValues);
 
     private Guid? SourceIdOf(NoticeSource? on) => (on ?? new(OpeningWorkspace?.ConnectionId ?? CurrentConnection)).ConnectionId;
 

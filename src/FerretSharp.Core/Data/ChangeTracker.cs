@@ -536,6 +536,21 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     }
 
     /// <summary>
+    /// NULL for a column of a new row, written as such: whoever confirmed "= NULL" gets no default instead (an agent's proposal, deep
+    /// review 3.84.0 write path, A19). A field emptied in the grid is left to the default (decision of the user, R11 A5).
+    /// </summary>
+    public EditResult SetNull(RowChange newRow, int column)
+    {
+        var result = SetValue(newRow, column, "");
+        if (result.IsValid)
+        {
+            newRow.WriteNull(column);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Sets the whole value of a LOB column of a loaded row (LOB editor, WP-10). <paramref name="loaded"/> is the whole
     /// value the editor read from the database: the concurrency check compares against it, not against the preview.
     /// </summary>

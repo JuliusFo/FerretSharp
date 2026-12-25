@@ -1253,12 +1253,14 @@ export function create(elementId, dotnet, columns, options) {
       if (editState.enabled) dotnet.invokeMethodAsync('OnClearMarks', marks, moves).then(updates => editState.applyUpdates(updates, moves)).catch(callFailed);
       return true;
     }
-    const loaded = selectedRows();
+    // Also those whose block the grid dropped (no rowIndex, the id is the index): .NET says that they are not loaded. Beyond the end
+    // are nodes of rows that are gone.
+    const selected = api.getSelectedNodes().map(n => n.rowIndex ?? Number(n.id)).filter(i => i < api.getDisplayedRowCount());
     const newId = newIdOf(api, api.getFocusedCell());
-    if (loaded.length > 0 || newId) {
+    if (selected.length > 0 || newId) {
       e.preventDefault();
       const moves = editState.moves;
-      dotnet.invokeMethodAsync('OnDeleteKey', loaded, newId, moves).then(updates => editState.applyUpdates(updates, moves)).catch(callFailed);
+      dotnet.invokeMethodAsync('OnDeleteKey', selected, newId, moves).then(updates => editState.applyUpdates(updates, moves)).catch(callFailed);
     }
     return true;
   }

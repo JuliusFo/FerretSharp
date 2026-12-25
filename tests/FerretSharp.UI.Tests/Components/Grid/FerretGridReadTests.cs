@@ -396,10 +396,9 @@ public sealed class FerretGridReadTests : ComponentTest
     [Fact]
     public async Task A_row_named_by_its_index_of_before_the_rows_moved_is_refused()
     {
-        var (grid, tab, data, view) = await OpenAsync();
         var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
         var details = App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
-        view.Render(p => p.Add(g => g.Details, details));
+        var (grid, tab, data, view) = await OpenAsync();
         RowPage Rows(params int[] ids) => new([.. ids.Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i, $"n{i}"]))], true, TimeSpan.Zero);
         data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows(1, 2, 3), Rows(1, 3));
         var tracker = tab.TrackerFor(details, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;

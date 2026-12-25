@@ -660,6 +660,9 @@
     <value>Undo</value>
     <comment>Button: undo the statement run again</comment>
   </data>
+  <data name="Dialogs_RollbackActions" xml:space="preserve">
+    <value>What is discarded, written actions newest first:</value>
+  </data>
   <data name="Dialogs_CommitActions" xml:space="preserve">
     <value>Uncommitted actions, newest first:</value>
   </data>

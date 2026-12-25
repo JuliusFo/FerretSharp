@@ -729,7 +729,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
                     continue;
                 }
 
-                var discard = lifecycle.OpenTransactionOf(confirmedRun.Workspace)?.Workspace;
+                var discard = lifecycle.OpenTransactionOf(confirmedRun.Workspace); // nothing the confirmation did not show (WhyNot)
                 var steps = confirmedRun.Check.Steps.Where(s => s.IsExecutable).ToList();
                 (target.Result, target.RunningIn, target.RollingBack) = (null, confirmedRun.Workspace, discard is not null);
                 (target.Running, target.Started) = (discard is null ? steps[0].Sql : "ROLLBACK", DateTimeOffset.Now);
