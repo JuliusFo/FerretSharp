@@ -17,10 +17,10 @@ public sealed class DisplayColumnSourceTests : IDisposable
 
     private string DefaultPath => _folder.Combine("data", "display-columns.json");
 
-    private (DisplayColumnSource Source, AppSettingsService Settings) Source(string? path = null)
+    private (DisplayColumnSource Source, AppSettingsService Settings) Source(string? path = null, bool watch = false)
     {
         var settings = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default with { DisplayColumnsPath = path });
-        var source = new DisplayColumnSource(settings, DefaultPath, _clock, watch: false);
+        var source = new DisplayColumnSource(settings, DefaultPath, _clock, watch);
         _sources.Add(source);
         return (source, settings);
     }
@@ -86,6 +86,47 @@ public sealed class DisplayColumnSourceTests : IDisposable
         Assert.False(stuck.IsCompleted);
         answers.Set();
         await stuck;
+    }
+
+    /// <summary>
+    /// Code review of R19: whether the folder of a new path exists was asked on the UI thread. Asked beside it, a change made before the
+    /// watcher stands is still seen, and the late answer for an older path does not take the watcher away.
+    /// </summary>
+    [Fact]
+    public async Task Another_path_does_not_wait_for_a_folder_that_does_not_answer()
+    {
+        Directory.CreateDirectory(_folder.Combine("repo"));
+        var (silent, path) = (_folder.Combine("silent", "display-columns.json"), _folder.Combine("repo", "display-columns.json"));
+        var (source, settings) = Source(watch: true);
+        using var asked = new SemaphoreSlim(0);
+        using var silentAnswers = new ManualResetEventSlim();
+        using var repoAnswers = new ManualResetEventSlim();
+        source.LookingAtFolder = folder =>
+        {
+            if (Path.GetFileName(folder) is "silent" or "repo")
+            {
+                asked.Release();
+                (Path.GetFileName(folder) == "silent" ? silentAnswers : repoAnswers).Wait(Ct);
+            }
+        };
+        using var ui = new UiThread();
+
+        await ui.RunAsync(() => settings.UpdateAsync(s => s with { DisplayColumnsPath = silent }, Ct)).WaitAsync(Wait.Limit, Ct);
+        await asked.WaitAsync(Ct);
+        await ui.RunAsync(() => settings.UpdateAsync(s => s with { DisplayColumnsPath = path }, Ct)).WaitAsync(Wait.Limit, Ct);
+        await asked.WaitAsync(Ct);
+        Assert.Equal(0, source.Current().Columns.Count);
+        await File.WriteAllTextAsync(path, """{ "version": 1, "displayColumns": { "KUNDE": "NAME" } }""", Ct); // read before, not watched yet
+        repoAnswers.Set();
+        await Wait.UntilAsync(() => source.Current().Columns.Count == 1, "the change made before the watcher stood"); // the clock stands: no poll helps
+
+        silentAnswers.Set();
+        source.Watch(silent);
+        Assert.Equal(Path.GetDirectoryName(path), source.WatchedFolder);
+
+        source.Dispose();
+        source.Watch(path);
+        Assert.Null(source.WatchedFolder);
     }
 
     /// <summary>
