@@ -146,4 +146,42 @@ public sealed class CSharpCodeTests
         Assert.Null(value.Code);
         Assert.Contains("DateOnly", value.Problem, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GG2 and GD21: characters that turn the writing direction, have no width or are half of a pair
+    /// stand as escapes – the preview showed another text than was written, U+2028 in a char did not compile. The value
+    /// stays the same; an emoji with a joiner is left readable.
+    /// </summary>
+    [Theory]
+    [InlineData("a\u202Eb", "\"a\\u202Eb\"")]
+    [InlineData("a\u2066b\u200B\uFEFF", "\"a\\u2066b\\u200B\\uFEFF\"")]
+    [InlineData("\uD83D\uDC69\u200D\uD83D\uDCBB", "\"\uD83D\uDC69\u200D\uD83D\uDCBB\"")]
+    public void Characters_that_hide_are_escapes_in_a_text(string value, string expected)
+    {
+        var literal = CSharpCode.String(value);
+
+        Assert.Equal(expected, literal);
+        Assert.Equal(value, ((Microsoft.CodeAnalysis.CSharp.Syntax.LiteralExpressionSyntax)Microsoft.CodeAnalysis.CSharp.SyntaxFactory.ParseExpression(literal)).Token.ValueText);
+    }
+
+    [Theory]
+    [InlineData("\u2028")]
+    [InlineData("\u2029")]
+    [InlineData("\u202E")]
+    public void Characters_that_hide_are_escapes_in_a_char(string value) =>
+        Assert.Equal($"'\\u{(int)value[0]:X4}'", Code("char", Text, value));
+
+    /// <summary>GG2: half of a surrogate pair became U+FFFD in the file – not as theory data, an attribute cannot hold it either.</summary>
+    [Fact]
+    public void Half_of_a_pair_is_an_escape()
+    {
+        Assert.Equal("\"\\uD83D!\"", CSharpCode.String("\uD83D!"));
+        Assert.Equal("\"!\\uDE00\"", CSharpCode.String("!\uDE00"));
+        Assert.Equal("'\\uD83D'", Code("char", Text, "\uD83D"));
+    }
+
+    /// <summary>GG2: a comment shows them as a dot – there is nothing to escape in it.</summary>
+    [Fact]
+    public void Characters_that_hide_are_visible_in_a_comment() =>
+        Assert.Equal("// a·b c·", CSharpCode.Comment("a\u202Eb\nc\uD83D"));
 }

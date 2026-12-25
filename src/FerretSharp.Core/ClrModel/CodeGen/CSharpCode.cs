@@ -72,15 +72,31 @@ public static class CSharpCode
     /// <summary>
     /// A line comment. A value from the database, a filter or a quoted name may hold a line break (in C# also U+0085, U+2028
     /// and U+2029), and what follows it was code – run by whoever opens the filter in the LINQ console (review 3.83.0, A1).
+    /// Characters that hide (<see cref="Hides"/>) are shown as a dot.
     /// </summary>
-    public static string Comment(string text) => "// " + text.ReplaceLineEndings(" ");
+    public static string Comment(string text)
+    {
+        var line = text.ReplaceLineEndings(" ");
+        return "// " + string.Concat(line.Select((c, i) => c != '\t' && Hides(line, i) ? '·' : c));
+    }
 
-    /// <summary>A regular string literal; control characters and line breaks as escapes.</summary>
+    /// <summary>
+    /// A character that makes code read as something else than it is, or does not survive the file (deep review 3.84.0 code-write,
+    /// GG2): a control character, a line separator, one that turns the writing direction or has no width, half of a pair. The
+    /// joiner of an emoji stays.
+    /// </summary>
+    private static bool Hides(string text, int at) => text[at] is var c
+        && (ModelFileCheck.IsUnsafe(c) || c is '\u200B' or '\u2060' or '\uFEFF'
+            || char.IsHighSurrogate(c) && !(at + 1 < text.Length && char.IsLowSurrogate(text[at + 1]))
+            || char.IsLowSurrogate(c) && !(at > 0 && char.IsHighSurrogate(text[at - 1])));
+
+    /// <summary>A regular string literal; control characters, line breaks and what else hides (<see cref="Hides"/>) as escapes.</summary>
     public static string String(string value)
     {
         var text = new StringBuilder(value.Length + 2).Append('"');
-        foreach (var c in value)
+        for (var i = 0; i < value.Length; i++)
         {
+            var c = value[i];
             text.Append(c switch
             {
                 '"' => "\\\"",
@@ -89,7 +105,7 @@ public static class CSharpCode
                 '\t' => "\\t",
                 '\r' => "\\r",
                 '\n' => "\\n",
-                _ when char.IsControl(c) || c is (char)0x2028 or (char)0x2029 => $"\\u{(int)c:X4}",
+                _ when Hides(value, i) => $"\\u{(int)c:X4}",
                 _ => c.ToString(),
             });
         }
@@ -243,7 +259,7 @@ public static class CSharpCode
     {
         '\'' => "'\\''",
         '\\' => "'\\\\'",
-        _ when char.IsControl(c) => $"'\\u{(int)c:X4}'",
+        _ when Hides(c.ToString(), 0) => $"'\\u{(int)c:X4}'",
         _ => $"'{c}'",
     };
 
