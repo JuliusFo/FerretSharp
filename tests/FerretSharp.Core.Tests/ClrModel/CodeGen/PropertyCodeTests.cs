@@ -151,4 +151,44 @@ public class PropertyCodeTests
     [Fact]
     public void A_keyword_from_the_project_gets_an_at() =>
         Assert.Equal("public string? @event { get; set; }", PropertyCode.Suggest(Model(Prop("event", "string", "EVENT")), Col("EVENT", "VARCHAR2", 5)).Declaration);
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD1 (measured with EF Core 8.0.34 and the Oracle provider 8.23): with
+    /// <c>HasDefaultValueSql</c> EF leaves a property at its CLR default out of the INSERT – <c>Aktiv = false</c> was stored as
+    /// 'J', a priority of 0 as 5. Where that default is a value of its own, the database's default is only named.
+    /// </summary>
+    [Theory]
+    [InlineData("AKTIV", "CHAR", 1, null, null, "'J'", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false")]
+    [InlineData("PRIO", "NUMBER", null, 3, 0, "5", "builder.Property(x => x.Prio);", "0")]
+    [InlineData("BETRAG", "NUMBER", null, 12, 2, "7.5 ", "builder.Property(x => x.Betrag).HasPrecision(12, 2);", "0")]
+    [InlineData("FAKTOR", "BINARY_DOUBLE", null, null, null, "1", "builder.Property(x => x.Faktor);", "0")]
+    [InlineData("DAUER", "INTERVAL DAY(2) TO SECOND(6)", null, null, null, "INTERVAL '1' DAY", "builder.Property(x => x.Dauer);", "TimeSpan.Zero")]
+    [InlineData("ART", "NUMBER", null, 3, 0, "2", "builder.Property(x => x.Art);", "0")]
+    public void A_default_the_database_would_store_for_false_or_zero_too_is_only_named(
+        string column, string type, int? length, int? precision, int? scale, string @default, string configuration, string clrDefault)
+    {
+        var suggestion = PropertyCode.Suggest(Defaults, Col(column, type, length, precision, scale, nullable: false) with { Default = @default });
+
+        Assert.Equal(configuration, suggestion.Configuration);
+        Assert.Contains(suggestion.Notes, n => n.Contains($"DB-Default {@default.Trim()} ", StringComparison.Ordinal) && n.Contains($"statt {clrDefault} ", StringComparison.Ordinal));
+    }
+
+    private static readonly ModelExport Defaults = Model(
+        Prop("KundeId", "int", "KUNDE_ID"),
+        Prop("Gesperrt", "bool", "GESPERRT", "JaNeinConverter", "string") with { Values = [new("false", "False", "N"), new("true", "True", "J")] },
+        Prop("Art", "Kundenart", "ART", provider: "int") with { Values = [new("Privat", "0", "0"), new("Gewerbe", "2", "2")] });
+
+    /// <summary>GD1: the same default on both sides loses nothing and needs no note; a nullable property and a date have no value of their own as default.</summary>
+    [Theory]
+    [InlineData("AKTIV", "CHAR", 1, "'N'", false, "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();")]
+    [InlineData("PRIO", "NUMBER", null, "0", false, "builder.Property(x => x.Prio);")]
+    [InlineData("PRIO", "NUMBER", null, "5", true, "builder.Property(x => x.Prio).HasDefaultValueSql(\"5\");")]
+    [InlineData("SEIT", "DATE", null, "SYSDATE", false, "builder.Property(x => x.Seit).HasDefaultValueSql(\"SYSDATE\");")]
+    public void A_default_that_loses_no_value_needs_no_note(string column, string type, int? length, string @default, bool nullable, string configuration)
+    {
+        var suggestion = PropertyCode.Suggest(Defaults, Col(column, type, length, type == "NUMBER" ? 3 : null, type == "NUMBER" ? 0 : null, nullable) with { Default = @default });
+
+        Assert.Equal(configuration, suggestion.Configuration);
+        Assert.DoesNotContain(suggestion.Notes, n => n.Contains("DB-Default", StringComparison.Ordinal));
+    }
 }

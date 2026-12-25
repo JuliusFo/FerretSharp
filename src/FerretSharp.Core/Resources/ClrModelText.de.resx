@@ -444,4 +444,7 @@
   <data name="ProjectElsewhere" xml:space="preserve">
     <value>auf einem anderen Rechner, nicht gelesen</value>
   </data>
+  <data name="PropertyDefaultLeftOut" xml:space="preserve">
+    <value>DB-Default {0} steht nicht in der Konfiguration: EF Core würde ihn auch statt {1} speichern. Sollen neue Objekte damit beginnen, den Wert der Property als Initialisierer geben.</value>
+  </data>
 </root>

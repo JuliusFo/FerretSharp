@@ -568,4 +568,8 @@
   <data name="ProjectElsewhere" xml:space="preserve">
     <value>on another computer, not read</value>
   </data>
+  <data name="PropertyDefaultLeftOut" xml:space="preserve">
+    <value>Database default {0} is not in the configuration: EF Core would store it instead of {1} too. If new objects should start with it, give the property that value as initializer.</value>
+    <comment>Note on generated C# for a NOT NULL column. {0}: the default as the database has it, e.g. 'J'; {1}: the C# default, e.g. false or 0</comment>
+  </data>
 </root>

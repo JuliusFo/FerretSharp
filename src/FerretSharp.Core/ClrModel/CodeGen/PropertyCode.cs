@@ -33,6 +33,7 @@ public static partial class PropertyCode
         string name;
         string type;
         string? converter;
+        IReadOnlyList<ValueMapping>? values;
         // The same column elsewhere counts only if its property can read this column: AKTIV as NUMBER(1) → bool says
         // nothing about a CHAR(1) AKTIV, which needs the project's yes/no converter (E2E of WP-23).
         var anyTable = new TableSummary("", "", TableKind.Table);
@@ -45,6 +46,7 @@ public static partial class PropertyCode
         if (elsewhere is not null)
         {
             (name, type, converter) = elsewhere.Key;
+            values = elsewhere.First().Values;
             notes.Add(TextFormat.Plural(elsewhere.Count(), ClrModelText.PropertyLikeElsewhereOne, ClrModelText.PropertyLikeElsewhereOther, column.Name));
         }
         else
@@ -53,11 +55,12 @@ public static partial class PropertyCode
             if (IsOneCharacterText(column) && YesNoConverter(properties) is { } yesNo)
             {
                 (type, converter) = ("bool", yesNo.Converter);
+                values = properties.First(p => p.Converter == yesNo.Converter && p.ClrType == "bool").Values;
                 notes.Add(TextFormat.Plural(yesNo.Count, ClrModelText.PropertyYesNoOne, ClrModelText.PropertyYesNoOther, yesNo.Converter));
             }
             else
             {
-                (type, converter) = (DefaultType(column), null);
+                (type, converter, values) = (DefaultType(column), null, null);
             }
         }
 
@@ -99,7 +102,17 @@ public static partial class PropertyCode
         }
         else if (!string.IsNullOrWhiteSpace(column.Default))
         {
-            configuration.Append($".HasDefaultValueSql({CSharpCode.String(column.Default.Trim())})");
+            // With it EF leaves a property at its CLR default out of the INSERT: false was stored as 'J', a 0 as 5 (deep review
+            // 3.84.0 code-write, GD1; measured with EF Core 8).
+            var @default = column.Default.Trim();
+            if (column.Nullable || OwnDefault(type, values) is not { } own)
+            {
+                configuration.Append($".HasDefaultValueSql({CSharpCode.String(@default)})");
+            }
+            else if (@default.Trim('\'').TrimEnd() != own.Stored)
+            {
+                notes.Add(TextFormat.Format(ClrModelText.PropertyDefaultLeftOut, @default, own.Code));
+            }
         }
 
         if (type == "string" && !column.Nullable)
@@ -164,6 +177,19 @@ public static partial class PropertyCode
 
     // VARCHAR2 or CHAR; whether NCHAR(1) should count too is open (R6b protocol).
     private static bool IsOneCharacterText(ColumnInfo column) => OracleTypes.HasLengthSemantics(column.DataType) && column.Length == 1;
+
+    /// <summary>
+    /// The CLR default of a type where it is a value of its own (<c>false</c>, <c>0</c>) and what the database stores for it; null
+    /// where it only means "not set" (<c>DateTime.MinValue</c>, an empty Guid, null).
+    /// </summary>
+    private static (string Code, string? Stored)? OwnDefault(string type, IReadOnlyList<ValueMapping>? values) => type switch
+    {
+        "bool" => ("false", values is null ? "0" : values.FirstOrDefault(v => v.ClrValue == "False")?.ProviderValue),
+        "TimeSpan" => ("TimeSpan.Zero", null),
+        "byte" or "sbyte" or "short" or "ushort" or "int" or "uint" or "long" or "ulong" or "decimal" or "double" or "float" => ("0", "0"),
+        _ when values is not null => ("0", values.FirstOrDefault(v => v.ClrValue == "0")?.ProviderValue), // an enum
+        _ => null,
+    };
 
     /// <summary>The converter the project uses most for bools stored as text (<c>J</c>/<c>N</c>), and how often.</summary>
     private static (string Converter, int Count)? YesNoConverter(IEnumerable<PropertyExport> properties) =>
