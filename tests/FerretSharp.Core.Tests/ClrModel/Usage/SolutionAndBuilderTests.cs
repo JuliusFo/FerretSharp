@@ -75,6 +75,31 @@ public sealed class SolutionAndBuilderTests : IDisposable
         Assert.False(BuildOutputLocator.FindAssembly(_folder.Combine("Missing", "Missing.csproj"), "Debug").IsBuilt);
     }
 
+    /// <summary>
+    /// After a change of the target framework the folder of the old one stays: its code said "unused" of what the new build uses. A
+    /// reference assembly (older SDKs wrote it below <c>bin</c>) has no code at all – nothing would be used.
+    /// </summary>
+    [Fact]
+    public void The_newest_assembly_with_code_is_read()
+    {
+        var project = Project("Shop/Shop.csproj");
+        var now = DateTime.UtcNow;
+        string Assembly(string folder, DateTime writtenAt)
+        {
+            var file = Path.Combine(Directory.CreateDirectory(_folder.Combine(["Shop", "bin", "Debug", .. folder.Split('/')])).FullName, "Shop.dll");
+            File.WriteAllText(file, "");
+            File.SetLastWriteTimeUtc(file, writtenAt);
+            return file;
+        }
+
+        Assembly("net8.0", now.AddHours(-2));
+        var newest = Assembly("net10.0", now.AddHours(-1));
+        Assembly("net10.0/ref", now);
+        Assembly("net9.0", now.AddHours(-3));
+
+        Assert.Equal(newest, BuildOutputLocator.FindAssembly(project, "Debug").Assembly);
+    }
+
     [Fact]
     public async Task The_builder_reads_each_assembly_once_and_takes_it_from_the_cache_by_mvid()
     {
@@ -102,6 +127,13 @@ public sealed class SolutionAndBuilderTests : IDisposable
         File.WriteAllText(file, File.ReadAllText(file).Replace("\"ReadEmail\"", "\"FromCache\"", StringComparison.Ordinal));
         var second = await builder.BuildAsync(link, _folder.Combine("Shop.slnx"), CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
         Assert.Contains(second.Index.ForProperty(customer, "Email"), u => u.Use.CallerMethod == "FromCache");
+
+        // Classified by an older FerretSharp (AssemblyUses.CurrentFormatVersion): read again.
+        var format = $"\"formatVersion\":{AssemblyUses.CurrentFormatVersion}";
+        Assert.Contains(format, File.ReadAllText(file), StringComparison.Ordinal);
+        File.WriteAllText(file, File.ReadAllText(file).Replace(format, $"\"formatVersion\":{AssemblyUses.CurrentFormatVersion - 1}", StringComparison.Ordinal));
+        var newer = await builder.BuildAsync(link, _folder.Combine("Shop.slnx"), CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(newer.Index.ForProperty(customer, "Email"), u => u.Use.CallerMethod == "FromCache");
 
         // Another set of solution assemblies, or a broken file: read again.
         File.WriteAllText(file, "{ broken");

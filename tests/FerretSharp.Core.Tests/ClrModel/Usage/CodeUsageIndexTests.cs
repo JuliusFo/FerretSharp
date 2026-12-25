@@ -151,6 +151,26 @@ public sealed class CodeUsageIndexTests
         Assert.All(index.ForEntity(Entity(index, "Customer")), u => Assert.Null(u.Navigation));
     }
 
+    /// <summary>The export gives a derived type the foreign keys of its base: one place in the code stays one, named as the code has it.</summary>
+    [Fact]
+    public void A_navigation_of_a_base_class_is_listed_once()
+    {
+        EntityExport Vehicle(string name, string? baseType) => new(name, "Shop." + name, false, baseType, "FAHRZEUG", null, null, null, [Property("HalterId", "HALTER_ID")], [],
+            [new ForeignKeyExport(["HalterId"], "Halter", ["Id"], "Halter", null, false)]);
+        var owner = new EntityExport("Halter", "Shop.Halter", false, null, "HALTER", null, null, null, [Property("Id", "ID")], ["Id"], []);
+        var index = CodeUsageIndex.Build(Model() with { Entities = [Vehicle("Auto", "Fahrzeug"), Vehicle("Fahrzeug", null), owner] },
+        [
+            Scanned.Value with
+            {
+                IsTest = false,
+                Types = [new TypeLink("Shop.Fahrzeug", null, [], ["HalterId", "Halter"], []), new TypeLink("Shop.Auto", "Shop.Fahrzeug", [], [], [])],
+                Uses = [new CodeUse("Shop.Fahrzeug", "Halter", CodeUseKind.Read, "Shop.Brief", "Print", "Brief.cs", 3)],
+            },
+        ]);
+
+        Assert.Equal(["Fahrzeug.Halter"], index.NavigationsTo(owner).Select(u => u.Navigation));
+    }
+
     /// <summary>Deep review 3.84.0 clr-model, MD16: a many-to-many navigation loads its target and the rows of the join table.</summary>
     [Fact]
     public void A_many_to_many_navigation_leads_to_the_target_and_the_join_table()
@@ -177,6 +197,11 @@ public sealed class CodeUsageIndexTests
         Assert.False(index.IsUnused(customer, customer.Properties.Single(p => p.Name == "Id")));
         Assert.True(index.IsUnused(customer, customer.Properties.Single(p => p.Name == "Email")));
         Assert.DoesNotContain(index.Unused(), u => u.Property.Name == "Id");
+
+        // An alternate key: the foreign key of another entity points to it, so EF joins and saves with it.
+        var model = Model();
+        var toName = model with { Entities = [model.Entities[0], model.Entities[1] with { ForeignKeys = [new ForeignKeyExport(["CustomerId"], "Customer", ["Name"], null, null, false)] }] };
+        Assert.False(Unused(CodeUsageIndex.Build(toName, [scanned with { IsTest = false, Uses = [] }]), toName.Entities[0], "Name"));
     }
 
     /// <summary>The entities of the second half of the samples, with the context the project links.</summary>
@@ -246,17 +271,20 @@ public sealed class CodeUsageIndexTests
     [InlineData("Email", CodeUseState.Unused)]
     [InlineData("ChangedAt", CodeUseState.TypeNotRead)] // declared in the base class of the package
     [InlineData("Name", CodeUseState.TypeNotRead)] // implements the interface of the package
+    [InlineData("FirmaId", CodeUseState.TypeNotRead)] // Firma.Kunden joins over it, and the code of Firma was not read
     [InlineData("_rating", CodeUseState.TypeNotRead)] // a field, or declared in the base class: not known which
     [InlineData("RowVersion", CodeUseState.Used)] // EF reads it with every save
     public void A_property_is_unused_only_if_all_code_reaching_it_was_read(string property, CodeUseState expected)
     {
         var kunde = new EntityExport("Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
-            [Property("Email", "EMAIL"), Property("ChangedAt", "CHANGED_AT"), Property("Name", "NAME"), Property("_rating", "RATING"), Property("RowVersion", "V") with { NeededByEf = true }], [], []);
-        var model = Model() with { Entities = [kunde] };
+            [Property("Email", "EMAIL"), Property("ChangedAt", "CHANGED_AT"), Property("Name", "NAME"), Property("_rating", "RATING"), Property("RowVersion", "V") with { NeededByEf = true }, Property("FirmaId", "FIRMA_ID")],
+            [], [new ForeignKeyExport(["FirmaId"], "Firma", ["Id"], null, "Kunden", false)]);
+        var firma = new EntityExport("Firma", "Common.Firma", false, null, "FIRMA", null, null, null, [Property("Id", "ID")], ["Id"], []);
+        var model = Model() with { Entities = [kunde, firma] };
         var assembly = Scanned.Value with
         {
             IsTest = false,
-            Types = [new TypeLink("Shop.Kunde", Audited, ["Common.IHasName"], ["Email", "Name", "RowVersion"], ["Name"])],
+            Types = [new TypeLink("Shop.Kunde", Audited, ["Common.IHasName"], ["Email", "Name", "RowVersion", "FirmaId"], ["Name"])],
             Uses = [],
         };
 

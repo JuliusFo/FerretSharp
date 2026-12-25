@@ -186,7 +186,7 @@ public sealed class CodeUsageRowsTests : IDisposable
         Assert.Equal(expected, index.NavigationsTo(mapping, new TableRef(Owner, table)).Count);
     }
 
-    /// <summary>MD2 for the report: a second entity on the table reads the column, so it is not offered as an unused one.</summary>
+    /// <summary>MD2 for the report: a second entity on the table reads the column, so it is not offered as an unused one. Tests keep a property in the code.</summary>
     [Fact]
     public async Task The_report_lists_no_column_another_entity_on_the_table_uses()
     {
@@ -195,10 +195,10 @@ public sealed class CodeUsageRowsTests : IDisposable
             Entities = [.. Model.Entities, new EntityExport("Adresse", "Shop.Adresse", false, null, "KUNDEN", null, null, null, [Property("Ort", "NAME")], [], [])],
         };
         var mapping = await MappingAsync(model, Kunden);
-        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false, Use("Ort", "Etikett", 3, type: "Shop.Adresse"))]);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false, Use("Ort", "Etikett", 3, type: "Shop.Adresse")), Assembly("Shop.Tests", true, Use("Email", "KundenTests", 30))]);
 
         Assert.Equal(["Email", "Name"], index.Unused().Select(u => u.Property.Name).Order());
-        Assert.Equal(["Email"], ModelReport.Unused(mapping, index).Select(u => u.Property.Name));
+        Assert.Equal([("Email", true)], ModelReport.Unused(mapping, index).Select(u => (u.Property.Name, u.UsedInTests)));
     }
 
     /// <summary>
