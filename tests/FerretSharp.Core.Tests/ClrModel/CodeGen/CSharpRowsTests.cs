@@ -189,4 +189,32 @@ public sealed class CSharpRowsTests
         Assert.Contains("        // Umsatz: NULL, die Property ist aber nicht nullbar\r\n", seed.Text, StringComparison.Ordinal);
         Assert.Equal(["Umsatz: NULL, die Property ist aber nicht nullbar – als Kommentar."], objects.Warnings);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD7: in an anonymous object a literal has its own type – EF refuses an <c>int</c> for a
+    /// <c>long</c>, <c>byte</c> or <c>double</c> when it builds the model (measured). An object of the entity converts it.
+    /// </summary>
+    [Theory]
+    [InlineData("long", "(long)4711")]
+    [InlineData("byte", null)]
+    [InlineData("short", "(short)4711")]
+    [InlineData("ulong", "(ulong)4711")]
+    [InlineData("double", "(double)4711")]
+    [InlineData("int", "4711")]
+    [InlineData("decimal", "4711m")]
+    [InlineData("float", "4711f")]
+    public async Task Numbers_of_an_anonymous_seed_have_the_type_of_the_property(string type, string? code)
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "KundeId" ? p : p with { ClrType = type })],
+        });
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside);
+
+        var anonymous = CSharpRows.HasData(presentation, [Row(type == "byte" ? 47 : 4711, "A", mandant: 3m)]).Text;
+        var typed = CSharpRows.HasData(presentation, [Row(47, "A")]).Text;
+
+        Assert.Contains($"        KundeId = {code ?? "(byte)47"},\r\n", anonymous, StringComparison.Ordinal);
+        Assert.DoesNotContain($"({type})", typed, StringComparison.Ordinal);
+    }
 }

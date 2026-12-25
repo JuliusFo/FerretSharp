@@ -171,7 +171,9 @@ public static class CSharpRows
                 continue;
             }
 
-            text.Append(inner).Append(CSharpCode.Identifier(property.Name)).Append(" = ").Append(value.Code).Append(",\r\n");
+            // An anonymous object keeps the literal's own type, and EF takes no int for a long (deep review 3.84.0 code-write, GD7; measured).
+            var cast = seed && property.ClrType is "long" or "short" or "byte" or "sbyte" or "ushort" or "uint" or "ulong" or "double" ? $"({property.ClrType})" : "";
+            text.Append(inner).Append(CSharpCode.Identifier(property.Name)).Append(" = ").Append(cast).Append(value.Code).Append(",\r\n");
         }
 
         text.Append(indent).Append('}');
