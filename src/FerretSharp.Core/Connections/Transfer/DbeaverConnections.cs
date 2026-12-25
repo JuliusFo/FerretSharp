@@ -208,7 +208,7 @@ public static class DbeaverConnections
         if (string.Equals(connectionType, "CUSTOM", StringComparison.OrdinalIgnoreCase)
             || string.Equals(ImportJson.Text(config, "configurationType"), "URL", StringComparison.OrdinalIgnoreCase))
         {
-            address = JdbcUrl.TryParse(url);
+            address = JdbcUrl.TryParse(ImportJson.Text(config, "url"));
             if (address is null)
             {
                 return new ImportCandidate(name, url ?? "", null, Unsupported: ConnectionText.ImportUrlUnsupported);

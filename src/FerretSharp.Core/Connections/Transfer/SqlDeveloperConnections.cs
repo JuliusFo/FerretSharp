@@ -71,7 +71,7 @@ public static class SqlDeveloperConnections
             return new ImportCandidate(name, $"TNS: {alias}", null, Unsupported: ConnectionText.ImportTnsUnsupported);
         }
 
-        var address = type.Equals("BASIC", StringComparison.OrdinalIgnoreCase) ? BasicAddress(info) : JdbcUrl.TryParse(url);
+        var address = type.Equals("BASIC", StringComparison.OrdinalIgnoreCase) ? BasicAddress(info) : JdbcUrl.TryParse(ImportJson.Text(info, "customUrl"));
         var shown = address?.Display ?? url ?? ImportJson.Text(info, "hostname") ?? "";
         if (address is null)
         {

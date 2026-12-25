@@ -38,23 +38,31 @@ public static partial class JdbcUrl
     }
 
     /// <summary>
-    /// A URL as the preview may show it: anything between <c>jdbc:oracle:    /// A URL as the preview may show it: anything between <c>jdbc:oracle:thin:</c> and <c>@</c> (<c>user/password</c>) islt;driver    /// A URL as the preview may show it: anything between <c>jdbc:oracle:thin:</c> and <c>@</c> (<c>user/password</c>) isgt;:</c> and the last <c>@</c> (<c>user/password</c>) is
-    /// left out – also for URLs FerretSharp cannot read.
+    /// A URL as the preview may show it, also one FerretSharp cannot read: without anything between the driver and the last
+    /// <c>@</c> (<c>user/password</c>; a password may hold an <c>@</c>, review 3.31.0, A42) and without the parameters behind the
+    /// address (<c>?password=…</c>). Where a <c>?</c> stands before the last <c>@</c>, what follows may be the rest of a password:
+    /// nothing of it is shown (deep review 3.84.0 outside-input, OI9).
     /// </summary>
     public static string? ForDisplay(string? url)
     {
-        if (url is null || !url.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+        url = url?.Trim();
+        if (string.IsNullOrEmpty(url))
         {
             return url;
         }
 
-        // The last @: a password may hold one (review 3.31.0, A42); any driver (thin, oci …).
         var at = url.LastIndexOf('@');
-        var driverEnd = url.IndexOf(':', Prefix.Length);
-        return at > 0 && driverEnd >= 0 && driverEnd < at ? url[..(driverEnd + 1)] + url[at..] : url;
+        if (at >= 0)
+        {
+            url = Driver().Match(url[..at]).Value + (url.AsSpan(0, at).Contains('?') ? "@…" : url[at..]);
+        }
+
+        return url.IndexOf('?') is >= 0 and var parameters ? url[..parameters] : url;
     }
 
-    private const string Prefix = "jdbc:oracle:";
+    /// <summary><c>jdbc:oracle:thin:</c>, <c>jdbc:oracle:</c> – or nothing.</summary>
+    [GeneratedRegex(@"^(?:jdbc:[a-z0-9]+:(?:[a-z0-9]+:)?)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Driver();
 
     // Port is optional only in the service form (a SID needs host:port:SID).
     [GeneratedRegex(@"^jdbc:oracle:thin:(?:.*)@(?://)?(?<host>[A-Za-z0-9._-]+)(?::(?<port>\d{1,5}))?(?<sep>[/:])(?<name>[A-Za-z0-9._$#-]+)$",

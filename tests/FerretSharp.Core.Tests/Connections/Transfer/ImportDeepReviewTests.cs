@@ -100,4 +100,15 @@ public class ImportDeepReviewTests
         Assert.Equal((4, 4), (installed.Candidates.Count, exported.Candidates.Count));
         Assert.All([installed, exported], file => Assert.Equal("Alt", Assert.Single(file.Skipped!).Name));
     }
+
+    /// <summary>OI9: the preview showed the credentials of a URL with a blank before it, and what stands behind the address.</summary>
+    [Theory]
+    [InlineData(" jdbc:oracle:thin:scott/tiger@REPDB", "jdbc:oracle:thin:@REPDB")]
+    [InlineData("jdbc:oracle:thin:@//db01/S?password=tiger", "jdbc:oracle:thin:@//db01/S")]
+    [InlineData("jdbc:oracle:thin:@//db01/S?password=a@tiger", "jdbc:oracle:thin:@…")]
+    [InlineData("jdbc:oracle:thin:scott/ti?ger@//db01/S", "jdbc:oracle:thin:@…")]
+    [InlineData("jdbc:oracle:scott/tiger@REPDB", "jdbc:oracle:@REPDB")]
+    [InlineData("jdbc:oracle:scott/ti:ger@REPDB", "jdbc:oracle:@REPDB")]
+    [InlineData("scott/tiger@REPDB", "@REPDB")]
+    public void A_shown_URL_never_has_a_password(string url, string shown) => Assert.Equal(shown, JdbcUrl.ForDisplay(url));
 }
