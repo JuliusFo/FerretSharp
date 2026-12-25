@@ -1,0 +1,26 @@
+# Fixes: Bekannte Fehler der Oberfläche
+
+Branch `fix/backlog-ui`, 2026-12-25. Zweiter Teil des Nachtlaufs (Auftrag: `fix-flaky-tests.md`): die „bekannten Fehler“ der Oberfläche aus dem Backlog nachstellen und beheben. Ein Agent prüfte jeden Eintrag zuerst nur lesend, drei Agenten behoben sie in eigenen Worktrees, jeweils mit einem Test, der vorher scheiterte.
+
+## Behoben
+- **Commit auf Prod:** Was nach dem Öffnen der Bestätigung dazukam (Tab in eigenem Fenster, Wert im Formular), wurde ungesehen committet. Jetzt fragt der Dialog neu, mit dem Fokus auf „Abbrechen“. Hielt der Commit an einem Schreibproblem oder an der Frage nach geänderten Schlüsseln, ging er danach mit allem Ausstehenden weiter; jetzt nur mit den gezeigten Zeilen, sonst ein Hinweis.
+- **Auswahl im Grid:** Nach einem geschriebenen Löschen stand die nächste Zeile markiert, ein zweites Entf merkte sie zum Löschen vor. `RowBlocks.Moved` vergleicht gelesene mit gehaltenen Zeilen.
+- **Markierte Zellen:** Kopieren, Ausfüllen und „In den markierten Werten“ mischten Zeilen zweier Filter oder Sortierungen (`MarkedCells.IsCurrent`).
+- **Tippen:** 15 Eingabefelder verloren bei schnellem Tippen Zeichen; `TypedFieldTests` findet jedes weitere.
+- **Formular:** Wurde die gezeigte Zeile gelöscht und übernahm eine andere ihren Schlüssel, zeigte es nach dem Commit still die andere (`RowChange.IsGone`).
+- **Tabs:** „Zurück“ auf eine gelöschte Tabelle, die Rückfrage bei „Tabs schließen“ nach einem Fehler, Mittelklick in der überlaufenden Leiste, Tabs neuerer Art, Zielzeilen eines Skripts.
+- **Kleineres:** „Trennen“ bei offener Zelleingabe, Link über den Grenzen, NUL auf der Zwischenablage, sichtbare Zeile ab gut einer Million Zeilen, markiertes Wort hinter dem Flags-Editor, zwei falsche Texte, Bedingungen einer Verknüpfung aus einer von Hand geänderten Datei.
+
+## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+- Haben sich Zeilen verschoben, wird die Auswahl **aufgehoben**. Alternative: dieselben Zeilen nach ihrem Schlüssel wieder markieren (Backlog).
+- „Trennen“ bei offener Zelleingabe **lehnt ab** wie das ✕ in der Workspace-Leiste. Alternative: wie bisher trennen.
+- Ein NUL-Zeichen wird beim Kopieren **weggelassen**, mit Hinweis. Alternative: nur den Hinweis.
+- Der Empfängerfilter der Rechte schreibt einen bekannten Namen erst bei Enter oder Verlassen groß.
+- Ein ungültiger Wert im Formular wird schon beim Anfordern des Commits genannt, der Dialog geht dann nicht auf.
+
+## Nicht angefasst
+- Abgebrochener Block im **SQL-Ergebnis** (ADR 0075 nennt das Nachlesen als Unterschied zur Tabelle), Tasten vor dem Laden des Zelltexts, eine Grenze für kopierte Zeilen (sperrte Dinge, die heute gehen): bleiben im Backlog.
+
+## E2E (2026-12-25)
+Testinstanz mit eigener DB, Bedienung per CDP, dazu das echte `grid.js` mit AG Grid in einem Browser. Geprüft: Löschen, Ctrl+S und zweites Entf; schnelles Tippen in Explorer-Suche, Filterzeile, Formular und Empfängerfilter; „Trennen“ bei offener Zelle (der Wert zählt mit, die normale Rückfrage nennt ihn). Mittelklick auf einen Tab der vollen Leiste mit echter Windows-Eingabe.
+- Nicht geprüft: Commit auf Prod mit zwei Fenstern (Unit-Tests), „Trennen“ mit echter Maus, Zeitreise-Dialog, Tabellen über einer Million Zeilen in der App.

@@ -45,3 +45,4 @@ Muster der Komponenten: `ui.md`; Fenster, Satelliten, Tabs: `ui-windows.md`; Sch
 - Einstellungen speichert eine Komponente (auch Breiten und Schalter) nur über `Shell.TrySaveSettingsAsync(…)`: Sie gelten sofort, scheitert die Datei, kommt „nicht gespeichert“ statt einer Ausnahme.
 - Was ein einzelner Klick in eine eigene Datei schreibt (Favoriten), läuft nacheinander und rechnet die neue Liste erst nach dem Warten aus dem aktuellen Stand – sonst verliert ein zweiter Klick den ersten.
 - `HistoryFileStore.AddAsync` liefert bei einer neueren oder gesperrten Datei nur den neuen Eintrag: mit der Liste im Speicher zusammenführen, weder ersetzen noch verwerfen.
+- Bedingungen einer Verknüpfung (`TabLinkState`, `DetailPaneState`) aus einer Datei nur über `FilterCondition.FromFileOfLink` (ohne Gruppe, immer aktiv; war etwas zu reparieren, endet die Verknüpfung), eigene Filterzeilen über `FromFile`.

@@ -19,6 +19,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Closing a connection, or FerretSharp, while the LINQ console was still sending a query left its helper process running, with its copy of your build output locked.
 - *Refresh* on the server load page right after it had stopped (missing rights, a refused login) could do nothing at all.
 - Connecting on a busy machine sometimes listed a step *Waiting for the previous attempt* although there was none.
+- Typing fast could lose characters in search fields, the form, the column field of the filter bar and the name fields of the designers.
+- The grantee filter of *Privileges in the schema* rewrote a known name in capitals while you were still typing; it now does so when you press Enter or leave the field.
+- The form no longer shows another row without a word when the shown row was deleted, another one took its key and both were committed at once.
+- The confirmation of a commit on production asks again when changes came in while it was open – from a tab in its own window or a value typed in the form –; they were committed without having been shown.
+- *Copy link* says when a view has more filters or values than a link can hold, instead of copying a link nobody can open.
+- A script started from the cell menu while its tab holds another text opens with its header; saved as a script from there, it had lost its target columns.
+- *Close tabs* after an error of the tab bar no longer asks about drafts in tabs that have a window of their own and stay open.
+- *Back* and the trail of jumps no longer bring back a tab whose table has been dropped meanwhile.
+- A settings, connections or workspace file without the expected structure is no longer reported as empty.
+- The setting *App statements for agents* says that comments are left out too, and numbers if the connection hides columns.
+- *Disconnect* in the status bar waits until a value being typed in a cell is finished or discarded; it could be lost without a word.
+- A middle click on a tab of an overflowing tab bar only closes it and no longer starts scrolling.
+- After a written delete, the row below no longer stands there selected (a second Del marked it for deletion too): selected rows and marked cells are cleared when their rows moved, and stay after any other Ctrl+S.
+- Copying, filling or filtering by marked cells no longer mixes rows of two filters when another filter or sort order is applied while the rest is still being read; it says so and does nothing.
+- In tables with more than about a million rows, the column search, a watched tab and coming back to a tab use the rows actually shown instead of rows far away.
+- Double-clicking a flags cell no longer leaves a word of the cell marked behind the editor.
+- A NUL character (`CHR(0)`) in a value no longer cuts off the copied text: it is left out and the notice says so; CSV and Excel files keep it.
 
 ### Internal
 - `samples/` is a whole solution now: services, an app to attach to, tests and a project left unbuilt around the sample model. `tools/e2e/New-LinkedSample.ps1` sets up a test instance with it – database, linked clone, work clone, connections –, and `tools/large-model` generates a model with 425 entities for run times. (WP-123)
