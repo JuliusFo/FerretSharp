@@ -18,6 +18,18 @@ public class ImportDeepReviewTests
     private static ConnectionImportPlan PlanOf(ConnectionProfile colleague, params ConnectionProfile[] existing) =>
         new(ConnectionImportReader.Read(Utf8(FerretSharpConnections.Export([colleague with { Id = Guid.NewGuid() }], includeLocalPaths: true)), Ct), existing);
 
+    /// <summary>OI4: a colleague's default schema replaced the own one; one the saved connection has not is filled in.</summary>
+    [Theory]
+    [InlineData("ERP", "ERP")]
+    [InlineData(null, "ERP_TEST")]
+    public void Overwriting_keeps_the_own_default_schema(string? own, string expected)
+    {
+        var plan = PlanOf(Saved with { DefaultSchema = "ERP_TEST" }, Saved with { DefaultSchema = own });
+        Assert.Single(plan.Rows).Selected = true;
+
+        Assert.Equal(expected, Assert.Single(plan.Build()).DefaultSchema);
+    }
+
     /// <summary>OI6: one value that is no text (a lone surrogate) cost the whole file.</summary>
     [Fact]
     public void A_value_that_is_no_text_costs_only_itself()

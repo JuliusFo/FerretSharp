@@ -163,7 +163,8 @@ public sealed class ImportRow
                 Address = (profile.Address, existing.Address) is (TnsAliasAddress tns, TnsAliasAddress own)
                     ? tns with { TnsAdminPath = own.TnsAdminPath }
                     : profile.Address,
-                DefaultSchema = imported.DefaultSchema ?? existing.DefaultSchema,
+                // The own one stays, also against a FerretSharp file, which has one (deep review 3.84.0 outside-input, OI4).
+                DefaultSchema = existing.DefaultSchema ?? imported.DefaultSchema,
                 Group = imported.Group ?? existing.Group ?? fallbackGroup,
                 // A model of its own (project or file) wins as a whole: never both.
                 ClrProject = OwnModel(existing) ? existing.ClrProject : imported.ClrProject,
