@@ -43,7 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Fixed
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)
-- An app halted at a breakpoint when you attached to it answered no later attach until you restarted it or FerretSharp, and a trace begun right after detaching from a halted app stayed silent. (WP-45)
+- An app halted at a breakpoint when you attached to it answered no later attach until you restarted it or FerretSharp, and a trace begun after detaching from a halted app could stay silent. (WP-45)
 - *Usage* and *Origin in code* named the wrong method for code in async lambdas and in lambdas of top-level statements. (WP-45)
 - In a narrow window, many workspaces ran over the buttons at the right of the top bar. The bar now scrolls with the mouse wheel, and the chip in view stays in sight. (WP-121)
 - Closing a connection, or FerretSharp, while the LINQ console was still sending a query left its helper process running, with its copy of your build output locked.

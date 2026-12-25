@@ -195,9 +195,12 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
 
         Assert.True(watch.Elapsed < source.StopAfter * 3 + TimeSpan.FromSeconds(1), $"Detaching took {watch.Elapsed}");
 
-        // The stop is answered only now: a new trace waits for it, else that stop silences it (code review of WP-45).
+        // The stop is answered only now: a new trace waits for it, else that stop silences it (code review of WP-45). Under Linux it
+        // stayed silent all the same now and then, as long as detaching closed the stream; with a limit the test says so, it hung.
         app.Resume();
-        await using var again = source.AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limited.CancelAfter(TimeSpan.FromMinutes(1));
+        await using var again = source.AttachAsync(app.Id, limited.Token).GetAsyncEnumerator(limited.Token);
         await FirstEfEventAsync(again);
     }
 
