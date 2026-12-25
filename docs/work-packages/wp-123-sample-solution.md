@@ -3,7 +3,7 @@
 Branch `wp/123-sample-solution`. Anlass (2026-12-25): Frage des Nutzers, ob sich ein Testprojekt für die C#-Integration lohnt. Das Modell in `samples/` gab es seit WP-11, aber keinen Anwendungscode, keine startbare App und keine eigene Solution. In mindestens zehn Protokollen steht „nicht geprüft“, weil die Testinstanz kein verknüpftes Projekt hatte, und fünfmal entstand eine Solution mit Anwendungscode von Hand im Scratchpad.
 
 ## Entscheidung des Nutzers (2026-12-25)
-„Alles, auch groß“: Shop-Solution mit App, Services, Tests und Setup-Skript, dazu ein generiertes Modell mit rund 425 Entities für Laufzeiten. Der Zuschnitt darunter ist Vorschlag (nicht bestätigt).
+„Alles, auch groß“: Shop-Solution mit App, Services, Tests und Setup-Skript, dazu ein generiertes Modell mit rund 425 Entities für Laufzeiten. Den Zuschnitt in `Services`, `App`, `Tests` und `Reports` hat er nach dem Review bestätigt; weitere Projekte erst, wenn ein konkreter Fall fehlt.
 
 ## Gebaut
 - **`samples/FerretSharp.SampleModel.slnx`** mit vier neuen Projekten: `Services` (Abfragen und Schreibzugriffe, je Fall der Verwendung im Code einer), `App` (Schleife über die Services mit Lazy Loading, zum Anhängen; schreibt nur mit `--write`), `Tests` (xUnit ohne DB), `Reports` (bleibt absichtlich ungebaut). Am Modell geändert sind nur zwei Navigationen von `Auftrag` (`virtual`). Die absichtlichen Fälle: `samples/README.md`.
@@ -40,4 +40,4 @@ Skript und SQL haben keinen automatischen Test (für die PowerShell- und SQL-Skr
 
 **Durchgang 2** (geprüft `28a58101..d236f4fd`): kein S, kein M, 2× K in der Doku (Ursache im Backlog-Eintrag, Satz über fehlende Tests in `tools/`). **Behoben**; diese letzten Korrekturen hat niemand unabhängig geprüft.
 
-**Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt:** Die App liest nur, solange `--write` fehlt. Alternative: wie vorher schreiben und mit `--read-only` abschalten.
+**Entscheidung des Nutzers (2026-12-25, „passt beides so“):** Die App liest nur, solange `--write` fehlt; der Zuschnitt der Beispielprojekte bleibt.
