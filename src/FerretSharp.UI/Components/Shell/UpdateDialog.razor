@@ -7,7 +7,7 @@
 
 @if (Updates.DetailsOpen && Updates.Update is { } update)
 {
-    <ModalFrame Label="@TextFormat.Format(ShellText.Update_DialogTitle, update.Version)" Class="update-dialog" OnCancel="Updates.HideDetails" FocusOnOpen="true">
+    <ModalFrame Label="@TextFormat.Format(ShellText.Update_DialogTitle, update.Version)" Class="update-dialog" OnCancel="Updates.HideDetails">
         <header>
             <span>@TextFormat.Format(ShellText.Update_DialogTitle, update.Version)</span>
             <button class="icon-btn ghost" title="@CommonText.Close" @onclick="Updates.HideDetails">@Icons.Close</button>

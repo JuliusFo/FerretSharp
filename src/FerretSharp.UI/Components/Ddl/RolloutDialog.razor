@@ -32,7 +32,7 @@
     var what = session.Upfront is null
         ? change.Created is null ? SchemaViewText.Rollout_Changed : SchemaViewText.Rollout_Created
         : change.Created is null ? SchemaViewText.Rollout_UpfrontChanged : SchemaViewText.Rollout_UpfrontCreated;
-    <ModalFrame Label="@title" Class="rollout-dialog" OnCancel="Escape" FocusOnOpen="true">
+    <ModalFrame Label="@title" Class="rollout-dialog" OnCancel="Escape">
         <header>
             <span>@title</span>
             <button class="icon-btn ghost" title="@CommonText.Close" disabled="@session.Running" @onclick="CloseAsync">@Icons.Close</button>

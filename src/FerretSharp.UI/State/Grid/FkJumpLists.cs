@@ -44,6 +44,15 @@ public sealed record FkJumpLists(IReadOnlyList<FkJump> Outgoing, IReadOnlyList<F
     }
 
     /// <summary>
+    /// The foreign key's own columns where the table alone does not say which jump this is: another one of the list goes to the
+    /// same table (R25: two lines "VERTRAG 500", told apart only by their tooltips). Null where it does.
+    /// </summary>
+    public static string? ColumnsOf(FkJump jump, IReadOnlyList<FkJump> all) =>
+        all.Any(j => !ReferenceEquals(j, jump) && j.Direction == jump.Direction && j.Table == jump.Table)
+            ? string.Join(", ", jump.ForeignKey.FromColumns)
+            : null;
+
+    /// <summary>
     /// The first <see cref="ShownIncoming"/> jumps of a group of incoming ones and the rest behind "… 22 more" (WP-61); a
     /// list with at most one more is shown whole – the line would be as long as the entry.
     /// </summary>

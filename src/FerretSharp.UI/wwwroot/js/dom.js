@@ -1,6 +1,7 @@
 // Small DOM helpers that Blazor cannot do on its own.
 
 import { TypedText, optionsOf, pickTyped, typedCharOf } from './cellTyping.js';
+import { returnFocus } from './keyboard.js';
 
 /** block: 'nearest' keeps the element just visible (keyboard navigation), 'start' jumps to it (letter index). */
 export function scrollIntoViewById(id, block = 'nearest') {
@@ -72,9 +73,15 @@ export function listPaste(root, dotnet) {
   });
 }
 
-export function focusById(id) {
-  document.getElementById(id)?.focus();
+/** A menu without a filter field opened: it takes the focus and gives it back when it closes. */
+export function focusMenu(id) {
+  const menu = document.getElementById(id);
+  returnFocus(menu);
+  menu?.focus();
 }
+
+/** A popover with a search field opened (find a column, the connection switcher): the focus goes back when it closes. */
+export { returnFocus };
 
 /** The size of the window, for placing a right-click menu Blazor opened (its mouse event does not carry it). */
 export function viewportSize() {
@@ -135,6 +142,7 @@ function fitsAbove(above, height, margin) {
 export function menuKeys(id, top, above = null) {
   const menu = document.getElementById(id);
   if (!menu) return;
+  returnFocus(menu);
   const field = () => menu.querySelector('.ctx-filter input');
   (field() ?? menu).focus();
   menu.addEventListener('keydown', e => {
@@ -473,6 +481,21 @@ export function focusIfLost(box) {
   }
 }
 
+/**
+ * A dialog opened (ModalFrame): it lies above the ones already open – all have the same z-index, and one that opens by itself
+ * went under the other and took the focus there –, Tab stays inside, the focus goes in unless a field of it has it already, and
+ * back when it closes. Below 70, where the notices lie.
+ */
+export function openDialog(box) {
+  const backdrop = box?.parentElement;
+  if (!backdrop) return;
+  const others = [...document.querySelectorAll('.modal-backdrop')].filter(other => other !== backdrop);
+  const top = Math.max(0, ...others.map(other => Number(getComputedStyle(other).zIndex) || 0));
+  if (top > 0) backdrop.style.zIndex = Math.min(69, top + 1);
+  trapFocus(box);
+  if (!box.contains(document.activeElement)) box.focus();
+}
+
 /** Focuses the first enabled input, select or text area inside the element (a new row in the form). */
 export function focusFirstInput(element) {
   element?.querySelector('input:not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]):not([readonly])')?.focus();
@@ -493,6 +516,7 @@ export function trapFocus(box) {
   }
 
   backdrop._focusTrap = true;
+  returnFocus(box);
   let pressedInBox = false;
   // Capture: a handler inside that stops the press (a menu, Monaco) must not leave the flag of the press before.
   backdrop.addEventListener('pointerdown', e => { pressedInBox = box.contains(e.target); }, true);

@@ -188,7 +188,7 @@
                         @foreach (var origin in snapshot.Origins)
                         {
                             var share = snapshot.Share(origin);
-                            <tr class="clickable @(Trace.OriginFilter == origin.Origin ? "selected" : "")" title="@AppStatementsText.AppStatements_FilterTitle"
+                            <tr class="clickable @(Trace.OriginFilter == origin.Origin ? "selected" : "")" title="@AppStatementsText.AppStatements_FilterTitle" tabindex="0" data-enter="1"
                                 @onclick="() => Trace.OriginFilter = Trace.OriginFilter == origin.Origin ? null : origin.Origin">
                                 <td>@OriginText(origin.Origin)</td>
                                 <td class="num">@PlanTable.Count(origin.Count)</td>
@@ -239,7 +239,7 @@
                     <tbody>
                         @foreach (var s in statements.Take(MaxRows))
                         {
-                            <tr class="clickable @(IsSelected(s) ? "selected" : "")" @onclick="() => Trace.Select(IsSelected(s) ? null : s)">
+                            <tr class="clickable @(IsSelected(s) ? "selected" : "")" tabindex="0" data-enter="1" @onclick="() => Trace.Select(IsSelected(s) ? null : s)">
                                 <td class="nowrap">@OriginText(s.Origin)</td>
                                 <td class="mono app-trace-sql">
                                     @if (s.Repeated)

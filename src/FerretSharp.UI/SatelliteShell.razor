@@ -142,6 +142,9 @@ else
 
     private JsModule? _shortcuts;
     private JsModule? _tooltips;
+
+    /// <summary>keyboard.js: the focus back after dialogs and menus, Enter on rows that are no buttons (R25).</summary>
+    private JsModule? _keyboard;
     private DomModule? _dom;
     private DotNetObjectReference<SatelliteShell>? _selfRef;
     private bool _disposed;
@@ -251,6 +254,8 @@ else
         _satellite?.Typing = TypingAsync;
         _tooltips = new JsModule(JS, "./_content/FerretSharp.UI/js/tooltip.js");
         await _tooltips.InvokeVoidAsync("install");
+        _keyboard = new JsModule(JS, "./_content/FerretSharp.UI/js/keyboard.js");
+        await _keyboard.InvokeVoidAsync("install");
     }
 
     /// <summary>The global shortcuts, as in the shell: the tab's own act here (<see cref="SatelliteActions"/>), the grid's local ones too.</summary>
@@ -368,6 +373,11 @@ else
         if (_tooltips is not null)
         {
             await _tooltips.DisposeAsync();
+        }
+
+        if (_keyboard is not null)
+        {
+            await _keyboard.DisposeAsync();
         }
 
         if (_dom is not null)

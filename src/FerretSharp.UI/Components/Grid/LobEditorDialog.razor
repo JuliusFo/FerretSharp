@@ -13,7 +13,7 @@
 @inject AppSettingsService Settings
 @implements IDisposable
 
-<ModalFrame Label="@Column.Name" Class="lob-dialog" OnCancel="CancelAsync" FocusOnOpen="true">
+<ModalFrame Label="@Column.Name" Class="lob-dialog" OnCancel="CancelAsync">
     <header>
         <span>@Column.Name <span class="lob-type">@Column.DisplayType · @Details.Table.DisplayName</span></span>
         <button class="icon-btn ghost" title="@CommonText.Close" @onclick="OnClose">@Icons.Close</button>

@@ -18,7 +18,7 @@
     var whole = view.FullText ?? (row?.Info is { MayBeCut: false, Text: { } shortText } && !view.CursorLoading ? shortText : null);
 }
 <ModalFrame @ref="_frame" Label="@TextFormat.Format(ServerLoadText.ServerLoad_DetailLabel, sqlId)" Class="load-statement-dialog" OnCancel="OnClose"
-            CloseOnBackdrop="true" FocusOnOpen="true">
+            CloseOnBackdrop="true">
     <header>
         <span class="load-dialog-title">
             @if (IsApp)

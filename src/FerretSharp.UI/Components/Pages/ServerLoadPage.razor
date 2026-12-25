@@ -413,7 +413,7 @@
                             @foreach (var row in rows)
                             {
                                 var f = row.Figures;
-                                <tr @key="row.SqlId" class="clickable @(view.Selected == row.SqlId ? "selected" : "")" @onclick="() => SelectAsync(row.SqlId)">
+                                <tr @key="row.SqlId" class="clickable @(view.Selected == row.SqlId ? "selected" : "")" tabindex="0" data-enter="1" @onclick="() => SelectAsync(row.SqlId)">
                                     <td class="load-sql">
                                         <div class="mono ellipsis">
                                             @if (appIds.Contains(row.SqlId))

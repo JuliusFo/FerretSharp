@@ -3,7 +3,7 @@
 @using FerretSharp.Core.Schema
 @using FerretSharp.UI.Components.Schema
 
-<ModalFrame Label="@Title" Class="write-problem key-change" Alert="true">
+<ModalFrame Label="@Title" Class="write-problem key-change" Alert="true" OnCancel="() => OnAnswer.InvokeAsync(false)">
     <header><span>@Title</span></header>
     <div class="dialog-body">
         <p class="problem-row">

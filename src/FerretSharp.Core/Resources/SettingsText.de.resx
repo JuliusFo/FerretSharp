@@ -49,7 +49,7 @@
     <value>Tab schließen</value>
   </data>
   <data name="HintCloseTab" xml:space="preserve">
-    <value>Fragt vorher, wenn ausstehende Änderungen, ein eingegebener, nicht bestätigter Wert oder der Text eines SQL- oder LINQ-Tabs verloren gingen.</value>
+    <value>Fragt vorher, wenn ausstehende Änderungen oder ein eingegebener, nicht bestätigter Wert verloren gingen. Den Text eines SQL- oder LINQ-Tabs holt „Geschlossenen Tab wieder öffnen“ zurück.</value>
   </data>
   <data name="ActionApplyFilters" xml:space="preserve">
     <value>Filter anwenden</value>

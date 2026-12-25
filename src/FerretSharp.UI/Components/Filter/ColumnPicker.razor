@@ -5,7 +5,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
-<div class="colpick">
+<div class="colpick" data-focus-opens>
     <input @ref="_input" class="field col" @bind:event="oninput" @bind:get="@(_open ? _query : Shown)" @bind:set="OnInputAsync"
            spellcheck="false" autocomplete="off"
            title="@Title" @onfocus="OpenAsync" @onclick="OpenIfClosedAsync" @onblur="Close" @onkeydown="OnKeyDownAsync" />

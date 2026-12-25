@@ -18,6 +18,22 @@ public class FkJumpListsTests
     private static GridContextMenuRequest Request(IReadOnlyList<RowData> selected, int missing = 0) =>
         new(Row(1m), 0, "1", selected, missing, 0, 0, 1000, 800);
 
+    /// <summary>R25: two foreign keys of one table were two lines alike; the columns tell them apart, and only there.</summary>
+    [Fact]
+    public void The_columns_are_named_where_two_jumps_go_to_the_same_table()
+    {
+        FkJump From(string table, string column) => new(
+            new ForeignKeyInfo("FK_" + column, new("APP", table), [column], Kunde, ["ID"], FkSource.Declared), JumpDirection.Incoming, new("APP", table), [], null);
+        var first = From("VERTRAG", "KUNDE_ID");
+        var second = From("VERTRAG", "ZAHLER_ID");
+        var other = From("AUFTRAG", "KUNDE_ID");
+        FkJump[] all = [first, second, other];
+
+        Assert.Equal("KUNDE_ID", FkJumpLists.ColumnsOf(first, all));
+        Assert.Equal("ZAHLER_ID", FkJumpLists.ColumnsOf(second, all));
+        Assert.Null(FkJumpLists.ColumnsOf(other, all));
+    }
+
     [Fact]
     public void Jumps_are_split_by_direction_with_those_over_the_clicked_column_first_in_their_order()
     {

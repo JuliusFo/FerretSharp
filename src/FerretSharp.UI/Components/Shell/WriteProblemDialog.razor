@@ -1,7 +1,7 @@
 @* A write stopped (v2): lock conflict, concurrent change, deleted row or Oracle refusal – the user decides how to go on. *@
 @using FerretSharp.Core.Data
 
-<ModalFrame Label="@Title" Class="write-problem" Alert="true">
+<ModalFrame Label="@Title" Class="write-problem" Alert="true" OnCancel="() => OnChoice.InvokeAsync(ProblemChoice.Cancel)">
     <header><span>@Title</span></header>
     <div class="dialog-body">
         <p class="problem-row">

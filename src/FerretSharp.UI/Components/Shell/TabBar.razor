@@ -8,7 +8,8 @@
 @inject AppSettingsService Settings
 @inject IJSRuntime JS
 
-<nav class="tabs @(_layout == TabBarLayout.MultiRow ? "multi" : "")" @ref="_bar">
+@* R25: one tab is a stop of Tab, ← → go from there, Enter shows the tab (keyboard.js) – tabs could only be clicked. *@
+<nav class="tabs @(_layout == TabBarLayout.MultiRow ? "multi" : "")" data-arrows="x" @ref="_bar">
     @if (Shell.BarTabs.Any(t => t.Pinned))
     {
         @* WP-34: the pinned tabs stay at the left while the bar scrolls. *@
@@ -148,9 +149,13 @@
             _ => WithTitle(tab, ShellText.TabBar_SqlTitle),
         };
 
+    /// <summary>The tab the Tab key stops at: the one shown, or the first while a page or a tab in its own window has the focus.</summary>
+    private WorkspaceTab? TabStop => Shell.ActiveTab is { } active && Shell.BarTabs.Contains(active) ? active : Shell.BarTabs.FirstOrDefault();
+
     /// <summary>One tab, in the pinned group or after it.</summary>
     private RenderFragment TabItem(WorkspaceTab tab) =>
         @<div class="tab @tab.KindClass @(tab == Shell.ActiveTab ? "active" : "") @(tab.Pinned ? "pinned" : "") @(tab is TableTab { IsPreview: true } ? "preview" : "")" title="@Tooltip(tab)" data-drop="@tab.Id"
+             tabindex="@(tab == TabStop ? 0 : -1)" data-enter="1" aria-current="@(tab == Shell.ActiveTab ? "true" : null)"
              @onclick="e => OnClick(e, tab)" @onmouseup="e => CloseOnMiddleClick(e, tab)" @onpointerdown="e => DragAsync(tab, e)"
              @oncontextmenu="e => OpenMenuAsync(e, tab)" @oncontextmenu:preventDefault="true">
             @tab.Icon

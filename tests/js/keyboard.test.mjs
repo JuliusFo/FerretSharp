@@ -1,0 +1,166 @@
+// The focus after dialogs and menus and Enter on rows that are no buttons (keyboard.js, review R25). Run by `dotnet test`
+// (UI.Tests, JsTests) through `node --test`; on its own: node --test tests/js
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { install, neighbor, returnFocus, uninstall } from '../../src/FerretSharp.UI/wwwroot/js/keyboard.js';
+
+/** An element as far as keyboard.js looks at it. `inside` names the selectors `closest` answers. */
+class FakeElement {
+  constructor(inside = {}) {
+    this.inside = inside;
+    this.isConnected = true;
+    this.disabled = false;
+    this.dataset = {};
+    this.children = [];
+    this.clicks = [];
+  }
+  contains(other) { return other === this || this.children.includes(other); }
+  closest(selector) { return this.inside[selector] ?? null; }
+  getClientRects() { return this.isConnected ? [{}] : []; }
+  querySelector() { return this.focused ?? null; }
+  focus() { page.activeElement = this; }
+  dispatchEvent(event) { this.clicks.push(event.detail); }
+}
+
+let page;
+let listeners;
+let observers;
+
+/** Blazor drew the page: what the observers of the removed boxes see. */
+const drawn = () => observers.forEach(callback => callback());
+const focus = element => { element.focus(); listeners.focusin({ target: element }); };
+/** A box closed: it left the page, and the focus fell to the page with it. */
+const close = box => { box.isConnected = false; page.activeElement = page.body; drawn(); };
+
+beforeEach(() => {
+  uninstallIfNeeded();
+  listeners = {};
+  observers = [];
+  page = { body: new FakeElement(), activeElement: null, addEventListener: (type, f) => { listeners[type] = f; }, removeEventListener() {} };
+  page.activeElement = page.body;
+  Object.assign(globalThis, {
+    document: page, Element: FakeElement, HTMLElement: FakeElement,
+    MouseEvent: class { constructor(type, options) { this.detail = options.detail; } },
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe() { observers.push(this.callback); }
+      disconnect() { observers = observers.filter(o => o !== this.callback); }
+    },
+  });
+  install();
+});
+
+function uninstallIfNeeded() {
+  if (globalThis.document) uninstall();
+}
+
+test('the focus goes back to where it was when the box closes', () => {
+  const cell = new FakeElement();
+  const box = new FakeElement();
+  focus(cell);
+  returnFocus(box);
+  focus(box);
+
+  close(box);
+
+  assert.equal(page.activeElement, cell);
+});
+
+test('a field of the dialog that had the focus first is not taken for the opener', () => {
+  const cell = new FakeElement();
+  const [box, field] = [new FakeElement(), new FakeElement()];
+  box.children.push(field);
+  focus(cell);
+  focus(field);
+  returnFocus(box);
+
+  close(box);
+
+  assert.equal(page.activeElement, cell);
+});
+
+test('whoever moved the focus meanwhile keeps it', () => {
+  const [cell, box, other] = [new FakeElement(), new FakeElement(), new FakeElement()];
+  focus(cell);
+  returnFocus(box);
+  box.isConnected = false;
+  focus(other);
+
+  drawn();
+
+  assert.equal(page.activeElement, other);
+});
+
+test('a cell the grid drew anew is found again by its focus mark', () => {
+  const grid = new FakeElement();
+  const cell = new FakeElement({ '.ag-root-wrapper': grid });
+  const box = new FakeElement();
+  focus(cell);
+  returnFocus(box);
+  cell.isConnected = false;
+  grid.focused = new FakeElement();
+
+  close(box);
+
+  assert.equal(page.activeElement, grid.focused);
+});
+
+test('a dialog opened from a menu gives the focus to what the menu was opened on', () => {
+  const [cell, dialog] = [new FakeElement(), new FakeElement()];
+  const entry = new FakeElement({ '.ctx-menu': new FakeElement() });
+  focus(cell);
+  focus(entry);
+  returnFocus(dialog);
+
+  close(dialog);
+
+  assert.equal(page.activeElement, cell);
+});
+
+test('a field that opens its list on focus is left alone', () => {
+  const picker = new FakeElement({ '[data-focus-opens]': new FakeElement() });
+  const box = new FakeElement();
+  focus(picker);
+  returnFocus(box);
+
+  close(box);
+
+  assert.equal(page.activeElement, page.body);
+});
+
+const press = (target, key, more = {}) => {
+  const event = { target, key, prevented: false, preventDefault() { this.prevented = true; }, ...more };
+  listeners.keydown(event);
+  return event;
+};
+
+test('Enter and Space click a row with the detail it asks for, once while the key is held', () => {
+  const row = new FakeElement();
+  row.dataset.enter = '2';
+
+  press(row, 'Enter');
+  press(row, 'Enter', { repeat: true });
+  press(row, ' ');
+
+  assert.deepEqual(row.clicks, [2, 2]);
+});
+
+test('a key of a button or a field inside the row, or with a modifier, is not the row\'s', () => {
+  const [row, button] = [new FakeElement(), new FakeElement()];
+  row.dataset.enter = '1';
+
+  assert.equal(press(button, 'Enter').prevented, false);
+  assert.equal(press(row, 'Enter', { ctrlKey: true }).prevented, false);
+  assert.deepEqual(row.clicks, []);
+});
+
+test('the arrow keys stop at the ends and follow the direction of the list', () => {
+  const items = ['a', 'b', 'c'];
+  assert.equal(neighbor(items, 0, 'ArrowRight', 'x'), 1);
+  assert.equal(neighbor(items, 2, 'ArrowRight', 'x'), 2);
+  assert.equal(neighbor(items, 0, 'ArrowLeft', 'x'), 0);
+  assert.equal(neighbor(items, 0, 'ArrowDown', 'x'), null);
+  assert.equal(neighbor(items, 1, 'ArrowDown', 'y'), 2);
+  assert.equal(neighbor(items, 1, 'Home', 'y'), 0);
+  assert.equal(neighbor(items, 1, 'End', 'y'), 2);
+});

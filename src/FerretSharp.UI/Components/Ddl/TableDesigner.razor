@@ -79,7 +79,7 @@ else
                        FileName="@($"{DateTime.Now:yyyy-MM-dd}_{(NewTab?.Table.Name ?? Details.Table.Name)}.sql")" OnRan="OnRanAsync" OnFailed="OnFailedAsync" Ended="OnEnded" Earlier="_failure" OnClose="CloseAsync"
                        OfferRunOn="@(Connections.Profiles.Count > 1 && Change() is not null)" OnRunOn="() => RunOn(steps, warnings, usageNotes)">
             <Head>
-                <strong class="designer-title">@SchemaViewText.Designer_Heading</strong>
+                <strong class="designer-title">@(NewTab is null ? SchemaViewText.Designer_Heading : SchemaViewText.Designer_HeadingNew)</strong>
                 <button class="designer-summary" title="@SummaryTitle(problems, warnings)" @onclick="() => designer.Section = DesignerSection.Script">
                     @if (counting)
                     {

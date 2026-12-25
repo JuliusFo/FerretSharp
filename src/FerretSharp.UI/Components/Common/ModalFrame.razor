@@ -1,6 +1,7 @@
 @* The frame of every dialog (R2): backdrop, the dialog box with its role and label, Escape and – for dialogs that only
    show something – a click outside to close. One place, so all dialogs behave alike; the shortcut lock (shortcuts.js
-   looks for a visible .modal-backdrop) sees each of them. Tab stays inside the dialog (dom.js trapFocus). *@
+   looks for a visible .modal-backdrop) sees each of them. The focus goes into the dialog, stays there with Tab and goes back
+   to where it was when the dialog closes; the last one opened lies on top (dom.js openDialog). *@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @using Microsoft.Extensions.DependencyInjection
@@ -44,10 +45,6 @@
     [Parameter]
     public bool CloseOnBackdrop { get; set; }
 
-    /// <summary>Puts the focus on the dialog box when it opens, so Escape works before anything inside was clicked.</summary>
-    [Parameter]
-    public bool FocusOnOpen { get; set; }
-
     private DomModule? _dom;
 
     private DomModule Dom => _dom ??= new(JS);
@@ -82,11 +79,9 @@
         }
 
         // Review 3.40.0, A15: Tab went on to the buttons behind the backdrop – Enter on one committed while a confirmation was open.
-        await Dom.InvokeVoidAsync("trapFocus", _box);
-        if (FocusOnOpen)
-        {
-            await _box.FocusAsync();
-        }
+        // R25: every dialog takes the focus (the import left it on the button behind, Escape did nothing and Enter pressed it
+        // again) and gives it back.
+        await Dom.InvokeVoidAsync("openDialog", _box);
     }
 
     /// <summary>

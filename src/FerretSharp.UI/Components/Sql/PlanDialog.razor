@@ -8,7 +8,7 @@
 @inject IJSRuntime JS
 @inject ILogger<PlanDialog> Logger
 
-<ModalFrame Label="@SqlEditorText.Plan_Label" Class="plan-dialog" OnCancel="CloseAsync" CloseOnBackdrop="true" FocusOnOpen="true">
+<ModalFrame Label="@SqlEditorText.Plan_Label" Class="plan-dialog" OnCancel="CloseAsync" CloseOnBackdrop="true">
     <header>
         <span>@TextFormat.Format(SqlEditorText.Plan_Header, Title)</span>
         <div class="segmented" role="radiogroup" aria-label="@SqlEditorText.Plan_Source">

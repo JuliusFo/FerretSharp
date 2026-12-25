@@ -19,7 +19,7 @@
 
 @if (_open is { } shown)
 {
-    <ModalFrame Label="@TextFormat.Format(ShellText.Visit_Title, Since(shown))" Class="visit-dialog" OnCancel="Close" CloseOnBackdrop="true" FocusOnOpen="true">
+    <ModalFrame Label="@TextFormat.Format(ShellText.Visit_Title, Since(shown))" Class="visit-dialog" OnCancel="Close" CloseOnBackdrop="true">
         <header>
             <span>@TextFormat.Format(ShellText.Visit_Title, Since(shown))</span>
             <span class="spacer"></span>

@@ -20,7 +20,7 @@
     <div class="group-head-btn static">@TextFormat.Format(GridText.GridMenu_PointsTo, RowsText)</div>
     @foreach (var jump in outShown)
     {
-        <FkJumpItem Jump="jump" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" />
+        <FkJumpItem Jump="jump" Columns="@FkJumpLists.ColumnsOf(jump, outgoing)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" />
     }
     @if (outFolded.Count > 0)
     {
@@ -34,7 +34,7 @@
         {
             @foreach (var jump in outFolded)
             {
-                <FkJumpItem Jump="jump" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" />
+                <FkJumpItem Jump="jump" Columns="@FkJumpLists.ColumnsOf(jump, outgoing)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" />
             }
         }
     }
@@ -56,7 +56,7 @@
     </div>
     @foreach (var jump in shown)
     {
-        <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
+        <FkJumpItem Jump="jump" Columns="@FkJumpLists.ColumnsOf(jump, all)" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
     }
     @if (folded.Count > 0)
     {
@@ -70,7 +70,7 @@
         {
             @foreach (var jump in folded)
             {
-                <FkJumpItem Jump="jump" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
+                <FkJumpItem Jump="jump" Columns="@FkJumpLists.ColumnsOf(jump, all)" Count="_counts.Of(jump)" Related="Related(jump)" OneLine="true" Linkable="LinkSource is not null" ToDetail="Shell.LinksToDetail(LinkSource)" OnJump="JumpAsync" OnEnter="Hover" OnLeave="_counts.Leave" />
             }
         }
     }

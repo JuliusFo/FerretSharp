@@ -79,7 +79,7 @@
         }
         else if (firstRender)
         {
-            await Dom.InvokeVoidAsync("focusById", _id); // Escape closes
+            await Dom.InvokeVoidAsync("focusMenu", _id); // Escape closes
             await Dom.InvokeVoidAsync("keepInViewport", _id, 8, Above);
         }
     }
