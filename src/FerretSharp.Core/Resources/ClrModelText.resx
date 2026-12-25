@@ -148,6 +148,10 @@
     <value>{0}: view {1} does not exist.</value>
     <comment>Mismatch C# model ↔ database. {0} = entity name, {1} = view name</comment>
   </data>
+  <data name="EntityNotListed" xml:space="preserve">
+    <value>{0}: {1} exists, but is not in this connection’s list of tables – its queries work, FerretSharp shows no C# names there and does not compare it.</value>
+    <comment>Mismatch C# model ↔ database. {0} = entity name, {1} = table or view name</comment>
+  </data>
   <data name="TableCaseMismatch" xml:space="preserve">
     <value>{0}: “{1}” in the model, “{2}” in the database – EF Core quotes names, so queries would not find the table.</value>
     <comment>{0} = entity name, {1} = table name in the model, {2} = table name in the database</comment>

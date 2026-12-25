@@ -16,7 +16,7 @@
     }
 
     <div class="report-tools">
-        <strong>@title</strong> <span class="report-count bad">@issues.Count</span>
+        <strong>@title</strong> <span class="report-count @(kind == MappingIssueKind.EntityNotListed ? "" : "bad")">@issues.Count</span>
         <span class="muted">@hint</span>
     </div>
     <table class="report-table">
@@ -63,6 +63,7 @@
     private static (MappingIssueKind Kind, string Title, string Hint)[] Groups =>
     [
         (MappingIssueKind.EntityWithoutTable, ModelViewText.Model_EntitiesWithoutTable, ModelViewText.Model_EntitiesWithoutTableHint),
+        (MappingIssueKind.EntityNotListed, ModelViewText.Model_EntitiesNotListed, ModelViewText.Model_EntitiesNotListedHint),
         (MappingIssueKind.PropertyWithoutColumn, ModelViewText.Model_PropertiesWithoutColumn, ModelViewText.Model_PropertiesWithoutColumnHint),
         (MappingIssueKind.CaseMismatch, ModelViewText.Model_CaseMismatch, ModelViewText.Model_CaseMismatchHint),
     ];

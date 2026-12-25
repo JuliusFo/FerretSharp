@@ -8,6 +8,12 @@ public enum MappingIssueKind
     /// <summary>The entity's table or view is not in the schema (not created yet, dropped, other schema).</summary>
     EntityWithoutTable,
 
+    /// <summary>
+    /// The entity's table or view is in the database, but not in the list of the browsed schema (a grant without synonym, a synonym
+    /// over a database link): its queries work, FerretSharp shows no names and compares nothing.
+    /// </summary>
+    EntityNotListed,
+
     /// <summary>A property's column is not in the table.</summary>
     PropertyWithoutColumn,
 
@@ -141,44 +147,65 @@ public sealed class ClrModelMapping
             anyCase.TryAdd(table.Ref.ToString(), table);
         }
 
-        var located = new List<(EntityExport Entity, TableSummary Table, Func<PropertyExport, string?> ColumnOf)>();
+        var candidatesOf = new List<(EntityExport Entity, List<Candidate> Candidates)>();
         foreach (var entity in model.Entities)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
             // Queries use the view if the entity has one; a table beside it serves SaveChanges only. Conventions often give
             // every entity a table name, also those on views – that table not existing is no difference worth reporting, a
             // missing view is: every query fails, whatever the table (deep review 3.84.0 clr-model, MD8).
-            var candidates = new List<(string Name, string Owner, bool IsView, Func<PropertyExport, string?> ColumnOf)>();
+            // Neither: keyless types on raw SQL, shared-type entities without a table – nothing to show.
+            var candidates = new List<Candidate>();
             if (entity.View is { } viewName)
             {
-                candidates.Add((viewName, entity.ViewSchema ?? defaultOwner, true, p => p.ViewColumn ?? p.Column));
+                candidates.Add(new(new TableRef(entity.ViewSchema ?? defaultOwner, viewName), true, p => p.ViewColumn ?? p.Column));
             }
 
             if (entity.Table is { } tableName)
             {
-                candidates.Add((tableName, entity.Schema ?? defaultOwner, false, p => p.Column));
+                candidates.Add(new(new TableRef(entity.Schema ?? defaultOwner, tableName), false, p => p.Column));
             }
 
-            if (candidates.Count == 0)
-            {
-                continue; // keyless types on raw SQL, shared-type entities without a table: nothing to show
-            }
+            candidatesOf.Add((entity, candidates));
+        }
 
+        // The list holds the browsed schema and the targets of its synonyms, one entry per object: what is missing there may exist
+        // all the same (deep review 3.84.0 clr-model, MD9). One question for all of them.
+        var unlisted = candidatesOf.Where(c => c.Candidates.Count > 0).Select(c => c.Candidates[0].Name).Where(n => Locate(schema, n) is null).ToHashSet();
+        var elsewhere = unlisted.Count == 0
+            ? []
+            : (await schema.GetExistingAsync(unlisted, cancellationToken)).DistinctBy(e => e.Name).ToDictionary(e => e.Name, e => e.Target);
+
+        var located = new List<(EntityExport Entity, TableSummary Table, Func<PropertyExport, string?> ColumnOf)>();
+        foreach (var (entity, candidates) in candidatesOf)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             for (var i = 0; i < candidates.Count; i++)
             {
-                var (name, owner, isView, columnOf) = candidates[i];
-                var table = Locate(schema, owner, name);
+                var (name, isView, columnOf) = candidates[i];
+                var table = Locate(schema, name);
                 if (table is null && i == 0)
                 {
-                    table = anyCase.GetValueOrDefault(new TableRef(owner, name).ToString());
-                    issues.Add(table is null
-                        ? new MappingIssue(MappingIssueKind.EntityWithoutTable, entity.Name, null, new TableRef(owner, name), null,
-                            TextFormat.Format(isView ? ClrModelText.EntityWithoutView : ClrModelText.EntityWithoutTable,
-                                ShortName(entity.ClrType), Qualified(owner, name, defaultOwner)))
-                        : new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, null, table.Ref, null,
+                    var exists = elsewhere.TryGetValue(name, out var target)
+                                 || name.Owner == schema.Owner && elsewhere.TryGetValue(new TableRef(SynonymInfo.PublicOwner, name.Name), out target);
+                    table = target is null ? null : schema.Find(target); // another synonym of an object that is listed
+                    if (table is null && exists)
+                    {
+                        issues.Add(new MappingIssue(MappingIssueKind.EntityNotListed, entity.Name, null, name, null,
+                            TextFormat.Format(ClrModelText.EntityNotListed, ShortName(entity.ClrType), Qualified(name, defaultOwner))));
+                    }
+                    else if (table is null && (table = anyCase.GetValueOrDefault(name.ToString())) is not null)
+                    {
+                        var sameOwner = table.Owner == name.Owner; // else the names may be the same (MD14)
+                        issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, null, table.Ref, null,
                             TextFormat.Format(isView ? ClrModelText.ViewCaseMismatch : ClrModelText.TableCaseMismatch, ShortName(entity.ClrType),
-                                table.Owner == owner ? name : $"{owner}.{name}", table.Owner == owner ? table.Name : table.Ref.ToString()))); // MD14
+                                sameOwner ? name.Name : name.ToString(), sameOwner ? table.Name : table.Ref.ToString())));
+                    }
+                    else if (table is null)
+                    {
+                        issues.Add(new MappingIssue(MappingIssueKind.EntityWithoutTable, entity.Name, null, name, null,
+                            TextFormat.Format(isView ? ClrModelText.EntityWithoutView : ClrModelText.EntityWithoutTable,
+                                ShortName(entity.ClrType), Qualified(name, defaultOwner))));
+                    }
                 }
 
                 if (table is not null)
@@ -339,10 +366,13 @@ public sealed class ClrModelMapping
     /// public, as Oracle resolves it; deep review 3.84.0 clr-model, MD12). A name in another schema must exist there: EF writes
     /// the owner (<c>HasDefaultSchema</c> too), and the synonyms listed are those of the browsed schema.
     /// </summary>
-    private static TableSummary? Locate(SchemaCache schema, string owner, string name) =>
-        schema.Find(new TableRef(owner, name)) ?? (owner == schema.Owner ? schema.FindSynonym(name) : null);
+    private static TableSummary? Locate(SchemaCache schema, TableRef name) =>
+        schema.Find(name) ?? (name.Owner == schema.Owner ? schema.FindSynonym(name.Name) : null);
 
-    private static string Qualified(string owner, string name, string defaultOwner) => owner == defaultOwner ? name : $"{owner}.{name}";
+    /// <summary>A view or table an entity is mapped to, and which of a property's columns counts there.</summary>
+    private sealed record Candidate(TableRef Name, bool IsView, Func<PropertyExport, string?> ColumnOf);
+
+    private static string Qualified(TableRef name, string defaultOwner) => name.Owner == defaultOwner ? name.Name : name.ToString();
 
     /// <summary><c>Shop.Entities.Kunde</c> → <c>Kunde</c>.</summary>
     public static string ShortName(string clrType)

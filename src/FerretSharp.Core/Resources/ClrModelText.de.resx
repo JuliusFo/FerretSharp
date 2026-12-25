@@ -117,6 +117,9 @@
   <data name="EntityWithoutView" xml:space="preserve">
     <value>{0}: View {1} gibt es nicht.</value>
   </data>
+  <data name="EntityNotListed" xml:space="preserve">
+    <value>{0}: {1} gibt es, steht aber nicht in der Tabellenliste dieser Verbindung – Abfragen gehen, FerretSharp zeigt dort keine C#-Namen und gleicht nicht ab.</value>
+  </data>
   <data name="TableCaseMismatch" xml:space="preserve">
     <value>{0}: im Modell „{1}“, in der Datenbank „{2}“ – EF Core quotet Namen, Abfragen fänden die Tabelle so nicht.</value>
   </data>

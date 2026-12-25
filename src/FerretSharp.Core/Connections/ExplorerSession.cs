@@ -353,6 +353,9 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
         public Task<string?> GetNameTakenAsync(string owner, string name, CancellationToken cancellationToken) =>
             Read((r, t) => r.GetNameTakenAsync(owner, name, t), cancellationToken);
 
+        public Task<IReadOnlyList<ExistingName>> GetExistingAsync(IReadOnlyCollection<TableRef> names, CancellationToken cancellationToken) =>
+            Read((r, t) => r.GetExistingAsync(names, t), cancellationToken);
+
         public Task<IReadOnlyList<ObjectGrant>> GetGrantsAsync(TableRef target, CancellationToken cancellationToken) =>
             Read((r, t) => r.GetGrantsAsync(target, t), cancellationToken);
 

@@ -268,6 +268,33 @@ public sealed class ClrModelMappingTests
         Assert.Equal(expected, mapping.Entities.SingleOrDefault()?.Table.Owner);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD9: a table the login may read without a synonym "did not exist". One question for all names the
+    /// list does not have, none if it has them all.
+    /// </summary>
+    [Fact]
+    public async Task What_exists_but_is_not_listed_is_not_reported_as_missing()
+    {
+        _columns["KUNDE"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary("STAMM", "KUNDE", TableKind.Table, new SynonymInfo(Owner, "KUNDE")));
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns(
+            [new(new("STAMM", "LAND"), null), new(new("PUBLIC", "FERN"), null), new(new("PUBLIC", "KUNDE2"), new("STAMM", "KUNDE"))]);
+        var kunde = Entity("Shop.Kunde", "KUNDE", Prop("Id", "ID"));
+
+        await ClrModelMapping.BuildAsync(Model(kunde), schema, Ct);
+        await _reader.DidNotReceive().GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>());
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(
+            kunde, Entity("Shop.Land", "LAND") with { Schema = "STAMM" }, Entity("Shop.Fern", "FERN"), Entity("Shop.Zweitname", "KUNDE2", Prop("Id", "ID")), Entity("Shop.Weg", "WEG")), schema, Ct);
+
+        Assert.Equal(
+            [(MappingIssueKind.EntityNotListed, "Shop.Land"), (MappingIssueKind.EntityNotListed, "Shop.Fern"), (MappingIssueKind.EntityWithoutTable, "Shop.Weg")],
+            mapping.Issues.Select(i => (i.Kind, i.Entity)));
+        Assert.Contains("STAMM.LAND gibt es", mapping.Issues[0].Message);
+        Assert.Equal(["Shop.Kunde", "Shop.Zweitname"], mapping.EntitiesOf(new TableRef("STAMM", "KUNDE")).Select(e => e.Entity.Name)); // another synonym of a listed table
+        await _reader.Received(1).GetExistingAsync(Arg.Is<IReadOnlyCollection<TableRef>>(n => n.Count == 4), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>Deep review 3.84.0 clr-model, MD14: the message named the same name twice where only the schema differs.</summary>
     [Fact]
     public async Task A_schema_in_another_letter_case_is_named()

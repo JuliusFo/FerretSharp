@@ -142,6 +142,13 @@
   <data name="Model_EntitiesWithoutTableHint" xml:space="preserve">
     <value>In the model but not in the database – not created yet, dropped or in another schema.</value>
   </data>
+  <data name="Model_EntitiesNotListed" xml:space="preserve">
+    <value>Entities on tables not listed here</value>
+    <comment>Heading of an issue group</comment>
+  </data>
+  <data name="Model_EntitiesNotListedHint" xml:space="preserve">
+    <value>The table exists, but the list holds only the connection’s schema and the targets of its synonyms. With a synonym (not over a database link) it is listed.</value>
+  </data>
   <data name="Model_PropertiesWithoutColumn" xml:space="preserve">
     <value>Properties without column</value>
     <comment>Heading of an issue group</comment>

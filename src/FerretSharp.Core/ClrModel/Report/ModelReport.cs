@@ -139,7 +139,7 @@ public sealed class ModelReport
 
         return new ModelReport(
             tables, inScope, mapped, ColumnsWithoutProperty(mapping),
-            [.. mapping.Issues.Where(i => i.Kind is MappingIssueKind.EntityWithoutTable or MappingIssueKind.PropertyWithoutColumn or MappingIssueKind.CaseMismatch)],
+            [.. mapping.Issues.Where(i => i.Kind is MappingIssueKind.EntityWithoutTable or MappingIssueKind.EntityNotListed or MappingIssueKind.PropertyWithoutColumn or MappingIssueKind.CaseMismatch)],
             mapping.ColumnMismatches, ModelOnlyRelations(mapping, schema, declared), DbOnlyRelations(mapping, declared, hidden), owners);
     }
 

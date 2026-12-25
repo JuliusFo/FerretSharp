@@ -117,6 +117,12 @@
   <data name="Model_EntitiesWithoutTableHint" xml:space="preserve">
     <value>Im Modell, aber nicht in der Datenbank – noch nicht angelegt, gelöscht oder in einem anderen Schema.</value>
   </data>
+  <data name="Model_EntitiesNotListed" xml:space="preserve">
+    <value>Entities auf Tabellen, die hier nicht aufgeführt sind</value>
+  </data>
+  <data name="Model_EntitiesNotListedHint" xml:space="preserve">
+    <value>Die Tabelle gibt es, aber die Liste enthält nur das Schema der Verbindung und die Ziele seiner Synonyme. Mit einem Synonym (nicht über einen DB-Link) steht sie darin.</value>
+  </data>
   <data name="Model_PropertiesWithoutColumn" xml:space="preserve">
     <value>Properties ohne Spalte</value>
   </data>
