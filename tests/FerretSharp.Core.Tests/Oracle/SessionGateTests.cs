@@ -1,4 +1,5 @@
 using FerretSharp.Core.Oracle;
+using Microsoft.Extensions.Time.Testing;
 
 namespace FerretSharp.Core.Tests.Oracle;
 
@@ -84,13 +85,54 @@ public sealed class SessionGateTests
         await gate.BeginCloseAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => caller.WaitAsync(TimeSpan.FromSeconds(2), Ct));
-        Assert.False(await gate.EnterAfterCloseAsync(Short));
+        using (var limit = new CancellationTokenSource(Short))
+        {
+            Assert.False(await gate.EnterAfterCloseAsync(limit.Token));
+        }
+
         Assert.True(gate.IsBusy);
 
         hangs.SetException(new IOException("the connection finally gave up")); // observed, not thrown anywhere
-        Assert.True(await gate.EnterAfterCloseAsync(TimeSpan.FromSeconds(2)));
+        using var again = new CancellationTokenSource(Wait.Limit);
+        Assert.True(await gate.EnterAfterCloseAsync(again.Token));
         Assert.Equal(1, releases);
         gate.Release();
+    }
+
+    /// <summary>
+    /// Backlog 2026-12-22: over a line gone silent, closing waited its limit for the running command and once more for rollback
+    /// and close. Both share one limit; what is not done by then goes on, in the same order and holding the gate.
+    /// </summary>
+    [Fact]
+    public async Task Closing_takes_one_limit_for_the_running_work_and_the_close_together()
+    {
+        var time = new FakeTimeProvider();
+        var gate = Gate();
+        var work = new TaskCompletionSource<int>();
+        var caller = gate.RunAsync(() => work.Task, CancellationToken.None);
+        var closeStarted = new TaskCompletionSource();
+        var close = new TaskCompletionSource();
+        var cancelled = false;
+
+        var closing = gate.CloseAsync(TimeSpan.FromSeconds(10), time, () => cancelled = true, () =>
+        {
+            closeStarted.SetResult();
+            return close.Task;
+        }, () => throw new InvalidOperationException("the work ended in time"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => caller.WaitAsync(Wait.Limit, Ct));
+        await Wait.UntilAsync(() => cancelled, "the cancel of the work");
+        time.Advance(TimeSpan.FromSeconds(9));
+        Assert.False(closeStarted.Task.IsCompleted); // never beside the work
+        work.SetResult(1);
+        await closeStarted.Task.WaitAsync(Wait.Limit, Ct);
+        Assert.False(closing.IsCompleted);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        await closing.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        Assert.True(gate.IsBusy); // the close goes on in the background
+        close.SetResult();
+        await Wait.UntilAsync(() => !gate.IsBusy, "the gate released after the close");
     }
 
     [Fact]

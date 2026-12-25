@@ -88,20 +88,78 @@ internal sealed class SessionGate(Func<Exception, Exception?> translate, Action?
 
     /// <summary>
     /// Starts closing: every caller – later ones, waiting ones and the one whose work runs – gets an
-    /// <see cref="OperationCanceledException"/> at once. Then cancel the running work and <see cref="EnterAfterCloseAsync"/>.
+    /// <see cref="OperationCanceledException"/> at once. <see cref="CloseAsync"/> goes on from here.
     /// </summary>
-    public Task BeginCloseAsync()
+    internal Task BeginCloseAsync()
     {
         _closed = true;
         return _closing.CancelAsync();
     }
 
     /// <summary>
-    /// After <see cref="BeginCloseAsync"/>: waits up to <paramref name="wait"/> for running work to end. True: the caller
+    /// Closes what the gate guards: lets every caller go, cancels the running work and waits for it to end, then closes. Returns
+    /// after <paramref name="wait"/> at the latest, both steps together; what is not done by then goes on in the background.
+    /// </summary>
+    /// <param name="cancel">Cancels the running work; must not block.</param>
+    /// <param name="close">
+    /// Ends the transaction and closes the connection, holding the gate. Runs on the thread pool: ODP.NET closes synchronously,
+    /// and on a line gone silent it blocks until TCP gives up.
+    /// </param>
+    /// <param name="closeUnderWork">Closes the connection under work that ignored its cancel, in the background and without the gate.</param>
+    public async Task CloseAsync(TimeSpan wait, TimeProvider time, Action cancel, Func<Task> close, Func<Task> closeUnderWork)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        using var limit = new CancellationTokenSource(wait, time);
+        await BeginCloseAsync();
+        cancel();
+        if (!await EnterAfterCloseAsync(limit.Token))
+        {
+            _ = Task.Run(closeUnderWork);
+            return;
+        }
+
+        var closing = Task.Run(async () =>
+        {
+            try
+            {
+                await close();
+            }
+            finally
+            {
+                Release();
+            }
+        });
+        try
+        {
+            await closing.WaitAsync(limit.Token); // what is left of the limit, not once more all of it
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            // left behind: it closes in the background
+        }
+    }
+
+    /// <summary>
+    /// After <see cref="BeginCloseAsync"/>: waits for running work to end, until <paramref name="limit"/>. True: the caller
     /// now holds the gate (nothing can use the connection any more) and calls <see cref="Release"/> when done. False: work
     /// that ignores its cancel still holds it.
     /// </summary>
-    public Task<bool> EnterAfterCloseAsync(TimeSpan wait) => _gate.WaitAsync(wait);
+    internal async Task<bool> EnterAfterCloseAsync(CancellationToken limit)
+    {
+        try
+        {
+            await _gate.WaitAsync(limit);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
 
     public void Release()
     {
