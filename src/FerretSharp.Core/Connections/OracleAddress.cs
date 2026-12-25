@@ -7,7 +7,7 @@ namespace FerretSharp.Core.Connections;
 public abstract partial record OracleAddress
 {
     /// <summary>
-    /// The address in an ODP.NET data source: EZConnect (<c>[//]host[:port][/service][:server]</c>), a connect descriptor
+    /// The address in an ODP.NET data source: EZConnect (<c>[//]host[:port][/service][:server]</c>, an IPv6 host in brackets), a connect descriptor
     /// (<c>(DESCRIPTION=…(HOST=…)(PORT=…)…(SERVICE_NAME=…|SID=…))</c>) or a TNS alias (anything else); null for empty text
     /// or a descriptor without host. A JDBC URL has its own syntax (<c>host:port:SID</c>): <c>Transfer.JdbcUrl</c>.
     /// </summary>
@@ -97,6 +97,6 @@ public abstract partial record OracleAddress
     private static string? Descriptor(string key, string text) =>
         Regex.Match(text, $@"\(\s*{key}\s*=\s*([^)\s]+)\s*\)", RegexOptions.IgnoreCase) is { Success: true } m ? m.Groups[1].Value : null;
 
-    [GeneratedRegex(@"^(//)?(?<host>[^:/\s()]+)(:(?<port>\d+))?(/(?<service>[^:/\s()]+))?(:\w+)?$")]
+    [GeneratedRegex(@"^(//)?(?<host>\[[0-9A-Fa-f:.%]+\]|[^:/\s()]+)(:(?<port>\d+))?(/(?<service>[^:/\s()]+))?(:\w+)?$")]
     private static partial Regex EzConnect();
 }

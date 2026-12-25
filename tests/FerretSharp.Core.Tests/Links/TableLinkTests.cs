@@ -90,9 +90,15 @@ public class TableLinkTests
     [Theory]
     [InlineData("tns")]
     [InlineData("sid")]
+    [InlineData("ipv6")] // read back as a TNS alias: the link never found the connection it was copied on (3.84.0, OL7)
     public void Addresses_of_every_kind_read_back(string kind)
     {
-        OracleAddress address = kind == "tns" ? new TnsAliasAddress("ERP_PROD", @"C:\oracle") : new HostPortAddress("db02", 1522, null, "ERP");
+        OracleAddress address = kind switch
+        {
+            "tns" => new TnsAliasAddress("ERP_PROD", @"C:\oracle"),
+            "sid" => new HostPortAddress("db02", 1522, null, "ERP"),
+            _ => new HostPortAddress("[fe80::1%4]", 1521, "ERP", null),
+        };
         var link = TableLink.For(Profile("X", address), new TableRef("ERP", "AUFTRAG"), [], [], TabMode.Data);
 
         var read = Read(link.ToUri());
