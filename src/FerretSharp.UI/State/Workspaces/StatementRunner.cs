@@ -321,8 +321,9 @@ public sealed class StatementRunner(
     /// rebuild the caller's views (WP-23: the designer keeps its draft and the failure in the tab while it still exists;
     /// R4a: after a run that succeeded it drops them, or the rebuilt view reopened with the old failure).
     /// </param>
+    /// <param name="from">The tab's own window that asks (<see cref="WorkspaceLifecycle.TypedElsewhereAsync(Guid, TabSatellite?)"/>).</param>
     public async Task<DdlRunResult> RunDdlAsync(Guid workspaceId, IReadOnlyList<DdlStep> steps, WorkspaceTabs? discard,
-        Action<string>? starting, Action<DdlRunResult>? ended, CancellationToken cancellationToken)
+        Action<string>? starting, Action<DdlRunResult>? ended, CancellationToken cancellationToken, TabSatellite? from = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
         using var run = shell.Work.BeginDdl(workspaceId);
@@ -355,10 +356,14 @@ public sealed class StatementRunner(
             return Ended(new DdlRunResult([], refused, new DatabaseException(why), null));
         }
 
-        if (discard is not null && !await DiscardTransactionAsync(discard))
+        // The rollback and the schema read afterwards build every grid of the workspace anew.
+        var typed = await lifecycle.TypedElsewhereAsync(workspaceId, from);
+        if (typed || (discard is not null && !await DiscardTransactionAsync(discard)))
         {
             // Given up during the rollback, the session took the transaction with it (A35).
-            var stayed = Ended(new DdlRunResult([], null, null, null, NotDiscarded: true) { SessionGone = lifecycle.OpenTransactionOf(workspaceId) is null });
+            var stayed = Ended(typed
+                ? new DdlRunResult([], null, new DatabaseException(SchemaViewText.Ddl_ValueTyped), null)
+                : new DdlRunResult([], null, null, null, NotDiscarded: true) { SessionGone = lifecycle.OpenTransactionOf(workspaceId) is null });
             if (run.Postponed)
             {
                 await FinishAsync(workspaceId, wrote: false, changedSchema: true);

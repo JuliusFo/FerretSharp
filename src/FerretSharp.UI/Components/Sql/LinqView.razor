@@ -553,7 +553,7 @@
     private async Task WriteAsync(CapturedCommand command)
     {
         _confirmWrite = null;
-        if (!Workspaces.IsWritable(Tab.WorkspaceId))
+        if (!Workspaces.IsWritable(Tab.WorkspaceId) || await Lifecycle.TypedElsewhereAsync(Tab))
         {
             return;
         }

@@ -106,6 +106,7 @@ public static class ShellActions
             [ShortcutAction.ScriptHelp] = InExplorerOnly(state => state.ShowScriptHelp()),
             [ShortcutAction.SchemaSynonyms] = InExplorerOnly(state => state.OpenSynonymList()),
             [ShortcutAction.SchemaGrants] = InExplorerOnly(state => state.OpenGrantList()),
+            [ShortcutAction.ReloadSchema] = InExplorerOnly(state => state.RequestSchemaReload()),
             [ShortcutAction.ToggleChanges] = InExplorerOnly(state => state.ToggleChanges()),
             [ShortcutAction.ToggleInspector] = InExplorerOnly(state => state.ToggleDock(DockPanel.Inspector)),
             [ShortcutAction.ToggleWorkspaces] = InExplorerOnly(state => state.ToggleDock(DockPanel.Workspaces)),

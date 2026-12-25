@@ -41,7 +41,10 @@ public static class LostWork
 {
     /// <summary>The workspaces that would lose something nobody can write any more, each with what.</summary>
     /// <param name="isLost">Whether a workspace's connection is lost.</param>
-    /// <param name="closes">The tabs whose drafts are lost; null for all, also those in windows of their own (quitting, disconnecting).</param>
+    /// <param name="closes">
+    /// The tabs that close; null for all, also those in windows of their own (quitting, disconnecting). With some only, the session
+    /// stays: what goes with them are their drafts and pending changes, also of a healthy connection.
+    /// </param>
     public static IReadOnlyList<LostWorkItem> Of(
         ShellState shell, WorkspaceEditing editing, IEnumerable<WorkspaceTabs> workspaces, Func<WorkspaceTabs, bool> isLost, Func<WorkspaceTab, bool>? closes = null)
     {
@@ -50,11 +53,16 @@ public static class LostWork
         ArgumentNullException.ThrowIfNull(workspaces);
         ArgumentNullException.ThrowIfNull(isLost);
         return [.. workspaces
-            .Select(w => isLost(w)
+            .Select(w => closes is not null
+                ? new LostWorkItem(w, PendingIn(w, closes), DraftsIn(shell, w, closes), Committing: false) { IsLost = isLost(w) }
+                : isLost(w)
                 ? new LostWorkItem(w, editing.SummaryOf(w), DraftsIn(shell, w, closes), editing.IsCommitting(w.WorkspaceId)) { IsLost = true }
                 : new LostWorkItem(w, Nothing, DraftsIn(shell, w, closes), Committing: false))
             .Where(i => i.Summary.Pending > 0 || i.Summary.Flushed > 0 || i.Drafts > 0 || i.Committing)];
     }
+
+    private static EditSummary PendingIn(WorkspaceTabs workspace, Func<WorkspaceTab, bool> closes) =>
+        Nothing with { Pending = workspace.TableTabs.Where(t => closes(t)).Sum(t => t.Changes?.PendingCount ?? 0) };
 
     private static readonly EditSummary Nothing = new(0, 0, null, Array.Empty<WriteAction>());
 

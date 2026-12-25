@@ -2,6 +2,7 @@
 @using FerretSharp.Core.Query
 @using FerretSharp.Core.Schema
 @using FerretSharp.Core.Settings
+@inherits FerretComponent
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject ILogger<Explorer> Logger
@@ -293,7 +294,15 @@
         {
             StateHasChanged();
         }
+
+        if (Shell.SchemaReload is { } reload && reload.Id != _handledReload && reload.ConnectionId == Active.Profile?.Id)
+        {
+            _handledReload = reload.Id;
+            Fire(RefreshAsync);
+        }
     });
+
+    private int _handledReload;
 
     /// <summary>Width of the object menu (WP-70): room for the quick bar with captions and a few chips per line.</summary>
     private const double MenuWidth = 340;
@@ -343,6 +352,7 @@
     {
         // A request from before this explorer existed (it is built anew on every connect) is not for it (review of WP-70).
         _handledReveal = Shell.Reveal?.Id ?? 0;
+        _handledReload = Shell.SchemaReload?.Id ?? 0;
         Active.Changed += OnChanged;
         Shell.Changed += OnShellChanged;
         _presentationWatch = new PresentationWatch(Presentation);
@@ -633,13 +643,14 @@
 
     private async Task RefreshAsync()
     {
-        if (Schema is null)
+        if (Schema is null || _refreshing)
         {
             return;
         }
 
         _refreshing = true;
         _refreshError = null;
+        StateHasChanged(); // asked for by key or palette, not by the button
 
         // WP-22: also the structure of open tabs and the C# model match follow, as after DDL.
         var error = await Lifecycle.ReloadSchemaAsync(Scope);

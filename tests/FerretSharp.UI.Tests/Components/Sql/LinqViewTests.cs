@@ -101,6 +101,22 @@ public sealed class LinqViewTests : ComponentTest
         Assert.False(_view.HasComponent<WriteOutcome>());
     }
 
+    /// <summary>Writing reads the grids of the workspace anew: not while a value is being typed in a tab's own window.</summary>
+    [Fact]
+    public async Task A_command_waits_for_a_value_typed_in_another_window()
+    {
+        await OpenAsync(null, Write("UPDATE t SET x = 1 WHERE a = 1"));
+        var typing = true;
+        App.Shell.ShowInOwnWindow(App.AddPendingWork(_scope))!.Typing = () => Task.FromResult(typing);
+
+        await PressWriteAsync();
+        Assert.Empty(Wrote);
+
+        typing = false;
+        await PressWriteAsync();
+        Assert.Single(Wrote);
+    }
+
     /// <summary>A20: the question named neither the statement nor that it hits every row, and wrote what the tab held when it was answered.</summary>
     [Fact]
     public async Task Prod_asks_with_the_statement_and_writes_that_one()

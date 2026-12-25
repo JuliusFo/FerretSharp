@@ -1,4 +1,6 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
+using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
@@ -586,6 +588,127 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         typing = false;
         await RunAsync();
         Assert.Equal(0, _app.Editing.SummaryOf(workspace).Pending);
+    }
+
+    /// <summary>
+    /// The rarer ways that read every grid of the workspace anew: DDL (with the rollback before it), a statement run again and taken back,
+    /// the answer to a write problem. The questions stay, their answer is not lost with the refusal.
+    /// </summary>
+    [Theory]
+    [InlineData("ddl")]
+    [InlineData("redo")]
+    [InlineData("redo undone")]
+    [InlineData("problem")]
+    public async Task Nothing_else_reads_the_grids_anew_while_a_value_is_typed_in_another_window(string way)
+    {
+        var (scope, _, _, _) = await ThreeTabsAsync();
+        var workspace = _app.WorkspaceOf(scope);
+        var id = workspace.WorkspaceId;
+        var editor = (FakeDataEditor)await scope.Workspaces.GetEditorAsync(id, Ct);
+        var statement = await _app.WriteAsync(scope);
+        if (way.StartsWith("redo", StringComparison.Ordinal))
+        {
+            await _app.Editing.UndoLastAsync(workspace);
+            await _app.Lifecycle.RequestRedo(workspace, _app.Editing.SummaryOf(workspace).Undone[0]);
+            editor.StatementRows = 3;
+            if (way == "redo undone")
+            {
+                await _app.Lifecycle.RedoConfirmedAsync();
+            }
+        }
+
+        var typing = true;
+        var table = _app.AddPendingWork(scope);
+        if (way == "problem")
+        {
+            editor.FailFlush = operations => editor.LastFlush!.Overwrite?.Count > 0 ? null : new ConcurrencyConflictException(operations[0], []);
+            await _app.Editing.FlushAsync(workspace);
+        }
+
+        _app.Shell.ShowInOwnWindow(table)!.Typing = () => Task.FromResult(typing);
+        var ran = new List<DdlRunResult>();
+        Task RunAsync() => way switch
+        {
+            "ddl" => DdlAsync(),
+            "redo" => _app.Lifecycle.RedoConfirmedAsync(),
+            "redo undone" => _app.Lifecycle.ResolveRedoRowsAsync(keep: false),
+            _ => _app.Lifecycle.ResolveProblemAsync(ProblemChoice.Overwrite),
+        };
+        async Task DdlAsync() => ran.Add(await _app.Lifecycle.Statements.RunDdlAsync(
+            id, [new DdlStep("KUNDEN", DdlStepKind.AddColumn, "ALTER TABLE KUNDEN ADD (FAX NUMBER)")], workspace, null, null, Ct));
+        (int Actions, int Ddl, bool Asked) State() => (editor.Actions.Count, _app.RanDdl.Count, _app.Editing.Problem is not null || _app.Lifecycle.RedoRowsDiffer is not null);
+        var before = State();
+
+        await RunAsync();
+        Assert.Equal(before, State());
+        Assert.Equal(TextFormat.Format(ShellText.Window_CloseRefusedTyping, table.Caption), _app.Shell.Notice?.Text);
+        if (way == "ddl")
+        {
+            Assert.Equal((false, SchemaViewText.Ddl_ValueTyped), (ran[0].Succeeded, ran[0].Error?.Message));
+        }
+
+        typing = false;
+        if (way == "redo")
+        {
+            await _app.Lifecycle.RequestRedo(workspace, _app.Editing.SummaryOf(workspace).Undone[0]);
+        }
+
+        await RunAsync();
+        Assert.NotEqual(before, State());
+        Assert.NotNull(statement);
+    }
+
+    /// <summary>A rollout or a copy runs into a connection another window shows: there a value may be typed in the bar's own tab.</summary>
+    [Fact]
+    public async Task What_runs_from_another_window_asks_the_window_of_the_connection_too()
+    {
+        var other = _app.OpenWindow();
+        var scope = await _app.OpenInAsync(other.Window, TestApp.Profile("Dev"));
+        var workspace = scope.Workspaces.Active!.Id;
+        other.Window.Typing = () => Task.FromResult(true);
+
+        Assert.True(await _app.Lifecycle.TypedElsewhereAsync(workspace));
+        Assert.False(await other.Lifecycle.TypedElsewhereAsync(workspace)); // its own editor ends with the click
+
+        await _app.OpenInAsync(other.Window, TestApp.Profile("Test")); // shown there now
+        Assert.False(await _app.Lifecycle.TypedElsewhereAsync(workspace));
+    }
+
+    /// <summary>
+    /// "Close tabs" after an error of the tab bar: "Discard" rolled back the whole workspace, with the pending changes of tabs in windows of
+    /// their own, which stay open. What the closing tabs lose is named and goes; the rest and what is written stay.
+    /// </summary>
+    [Fact]
+    public async Task Closing_the_bar_after_an_error_drops_only_what_its_own_tabs_hold()
+    {
+        var (scope, _, _, _) = await ThreeTabsAsync();
+        var workspace = _app.WorkspaceOf(scope);
+        await _app.WriteAsync(scope);
+        var own = _app.AddPendingWork(scope);
+        _app.Shell.ShowInOwnWindow(own);
+        var inBar = _app.AddPendingWork(scope);
+        var recovered = 0;
+
+        await _app.Lifecycle.CloseBarAfterErrorAsync(workspace, () => recovered++);
+        Assert.Null(_app.Lifecycle.PendingLeave);
+        Assert.Equal(1, Assert.Single(_app.Lifecycle.ConfirmDrop!.Items).Summary.Pending);
+        Assert.Contains(inBar, workspace.Tabs);
+
+        await _app.Lifecycle.DropAndContinueAsync();
+        Assert.Equal([own], workspace.Tabs.ToList());
+        Assert.Equal((1, 1, 1), (recovered, own.Changes!.PendingCount, _app.Editing.SummaryOf(workspace).Actions.Count));
+
+        _app.Shell.OpenSql();
+        await _app.Lifecycle.CloseBarAfterErrorAsync(workspace, () => recovered++); // nothing in the bar is lost: not asked
+        Assert.Equal((2, 1), (recovered, own.Changes.PendingCount));
+
+        var (run, _) = _app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Statement);
+        using (run)
+        {
+            await _app.Lifecycle.CloseBarAfterErrorAsync(workspace, () => recovered++);
+        }
+
+        Assert.Equal((2, DataText.WorkspaceWriting), (recovered, _app.Shell.Notice?.Text));
     }
 
     /// <summary>

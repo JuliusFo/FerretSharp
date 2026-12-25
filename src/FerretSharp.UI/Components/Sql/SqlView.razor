@@ -1041,8 +1041,15 @@
             return;
         }
 
-        await ExecuteAsync(run, runs);
+        if (!await TypedElsewhereAsync(runs))
+        {
+            await ExecuteAsync(run, runs);
+        }
     }
+
+    /// <summary>What changes something reads the grids of the workspace anew: not while a value is being typed in another window of it.</summary>
+    private async Task<bool> TypedElsewhereAsync(IReadOnlyList<SqlRun> runs) =>
+        runs.Any(r => !r.Info.IsQuery) && await Lifecycle.TypedElsewhereAsync(Tab);
 
     /// <summary>
     /// A variable whose column is still being read: without a value it would run as NULL as text, as a number or date it is asked
@@ -1198,7 +1205,7 @@
         _confirm = null;
         try
         {
-            if (discard is not null && !await DiscardAsync(question.Run, discard))
+            if (await TypedElsewhereAsync(question.Runs) || (discard is not null && !await DiscardAsync(question.Run, discard)))
             {
                 return;
             }

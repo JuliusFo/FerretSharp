@@ -1056,6 +1056,18 @@ public sealed partial class ShellState
         return Insert(workspace, copy, workspace.IndexOf(source) + 1);
     }
 
+    /// <summary>The last "Reload schema" asked for by key or palette: the explorer of the connection takes it once, by its id, and shows it like its own button.</summary>
+    public (int Id, Guid ConnectionId)? SchemaReload { get; private set; }
+
+    /// <summary>"Reload schema" of the shown connection.</summary>
+    public void RequestSchemaReload()
+    {
+        if (CurrentConnection is { } shown)
+        {
+            Set(() => SchemaReload = ((SchemaReload?.Id ?? 0) + 1, shown));
+        }
+    }
+
     /// <summary>The last "Show in explorer" (WP-70): the explorer of <see cref="ExplorerReveal.ConnectionId"/> takes it once, by its id.</summary>
     public ExplorerReveal? Reveal { get; private set; }
 

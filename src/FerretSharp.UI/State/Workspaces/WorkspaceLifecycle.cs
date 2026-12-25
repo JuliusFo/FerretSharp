@@ -502,6 +502,11 @@ public sealed partial class WorkspaceLifecycle(
 
         ConfirmRedo = null;
         shell.NotifyChanged();
+        if (await TypedElsewhereAsync(workspace.WorkspaceId))
+        {
+            return;
+        }
+
         var (token, shown) = shell.BackgroundReads.StartWrite(TextFormat.Format(ShellText.Status_Redoing, action.Display));
         WriteAction? redone;
         using (shown)
@@ -528,7 +533,9 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>The answer about the other row count: keep the statement's result or undo it again (it stays redoable).</summary>
     public async Task ResolveRedoRowsAsync(bool keep)
     {
-        if (RedoRowsDiffer is not ({ } workspace, _, { } again))
+        if (RedoRowsDiffer is not ({ } workspace, _, { } again)
+            || (!keep && await TypedElsewhereAsync(workspace.WorkspaceId)) // the question stays
+            || RedoRowsDiffer?.Again != again) // answered meanwhile
         {
             return;
         }
@@ -566,16 +573,34 @@ public sealed partial class WorkspaceLifecycle(
 
     /// <summary>
     /// The tab bar itself keeps failing: its tabs close, after asking what would be lost with them. Tabs in windows of their own stay
-    /// (<see cref="ShellState.CloseAllTabs"/>), so a draft there is not named. <paramref name="workspace"/> is the one asked about:
-    /// another may be active by the answer (review 3.83.0 windows, A25).
+    /// (<see cref="ShellState.CloseAllTabs"/>), so neither a draft nor a pending change there is named or dropped: only what goes with the
+    /// closing tabs is, as when closing them one by one. <paramref name="workspace"/> is the one asked about: another may be active by
+    /// the answer (review 3.83.0 windows, A25). While a write or statement runs on the workspace, nothing closes (<see cref="KeptForWrite"/>).
     /// </summary>
-    public Task CloseBarAfterErrorAsync(WorkspaceTabs workspace, Action then) =>
-        GuardAsync(new Leaving(ShellText.Shell_CloseTabs, () => [workspace], () =>
+    public Task CloseBarAfterErrorAsync(WorkspaceTabs workspace, Action then)
+    {
+        return Refused() ? Task.CompletedTask : GuardAsync(new Leaving(ShellText.Shell_CloseTabs, () => [workspace], () =>
         {
-            shell.CloseAllTabs(workspace, remember: false);
-            then();
+            if (!Refused())
+            {
+                shell.CloseAllTabs(workspace, remember: false);
+                then();
+            }
+
             return Task.CompletedTask;
         }) { Closes = tab => tab.InBar });
+
+        bool Refused()
+        {
+            if (!editing.WorksOn(workspace.WorkspaceId))
+            {
+                return false;
+            }
+
+            shell.Notify(DataText.WorkspaceWriting, on: shell.SourceOf(workspace.WorkspaceId));
+            return true;
+        }
+    }
 
     /// <summary>One way out of some workspaces, from the first question to <paramref name="Then"/>.</summary>
     /// <param name="Scope">
@@ -586,7 +611,7 @@ public sealed partial class WorkspaceLifecycle(
     {
         public string DropLabel { get; init; } = CommonText.Discard;
 
-        /// <summary>The tabs that close, if not all of the workspaces: only their drafts are lost.</summary>
+        /// <summary>The tabs that close, if not all of the workspaces: only their drafts and pending changes are lost, what is written stays.</summary>
         public Func<WorkspaceTab, bool>? Closes { get; init; }
 
         /// <summary>Only what a lost connection drops: connecting it again leaves everything else as it is.</summary>
@@ -664,7 +689,7 @@ public sealed partial class WorkspaceLifecycle(
             }
         }
 
-        var open = leaving.OnlyLost ? [] : scope.Where(w => !IsLost(w.WorkspaceId)
+        var open = leaving.OnlyLost || leaving.Closes is not null ? [] : scope.Where(w => !IsLost(w.WorkspaceId)
             && (leaving.OnlyUncommitted ? editing.SummaryOf(w).HasWork : LostWork.IsUnfinished(editing, w))).ToList();
         if (open.Count == 0)
         {

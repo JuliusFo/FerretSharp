@@ -34,6 +34,10 @@ public enum ShortcutAction
 
     /// <summary>The tab with the object privileges of the schema (WP-71); no default key.</summary>
     SchemaGrants,
+
+    /// <summary>Reads the schema of the shown connection again, as the ↻ of the explorer; no default key.</summary>
+    ReloadSchema,
+
     QuickOpen,
     CommandPalette,
     ApplyFilters,
@@ -177,6 +181,7 @@ public sealed class ShortcutMap
         new(ShortcutAction.RevealInExplorer, SettingsText.GroupNavigation, SettingsText.ActionRevealInExplorer, null, ShortcutScope.Global, SettingsText.HintRevealInExplorer),
         new(ShortcutAction.SchemaSynonyms, SettingsText.GroupNavigation, SettingsText.ActionSchemaSynonyms, null, ShortcutScope.Global, SettingsText.HintSchemaSynonyms),
         new(ShortcutAction.SchemaGrants, SettingsText.GroupNavigation, SettingsText.ActionSchemaGrants, null, ShortcutScope.Global, SettingsText.HintSchemaGrants),
+        new(ShortcutAction.ReloadSchema, SettingsText.GroupNavigation, SettingsText.ActionReloadSchema, null, ShortcutScope.Global, SettingsText.HintReloadSchema),
         new(ShortcutAction.QuickOpen, SettingsText.GroupNavigation, SettingsText.ActionQuickOpen, null, ShortcutScope.Global, SettingsText.HintQuickOpen),
         new(ShortcutAction.CommandPalette, SettingsText.GroupNavigation, SettingsText.ActionCommandPalette, null, ShortcutScope.Global, SettingsText.HintCommandPalette),
         new(ShortcutAction.ApplyFilters, SettingsText.GroupData, SettingsText.ActionApplyFilters, "ctrl+enter", ShortcutScope.Global, SettingsText.HintRunInEditors),

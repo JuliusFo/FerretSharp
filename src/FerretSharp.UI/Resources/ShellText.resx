@@ -2192,4 +2192,8 @@
     <value>Applying again: {0}</value>
     <comment>Status bar while a write is redone; {0}: the write</comment>
   </data>
+  <data name="Pending_ValueTyped" xml:space="preserve">
+    <value>A value is being typed in “{0}”: finish it (Enter) or discard it (Esc), then try again.</value>
+    <comment>{0} the tab whose grid the changes would be laid over (a proposal of an agent, rows set back)</comment>
+  </data>
 </root>

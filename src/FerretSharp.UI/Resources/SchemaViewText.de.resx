@@ -2060,6 +2060,9 @@
   <data name="CodeChange_AfterWrite" xml:space="preserve">
     <value>Nach deinem Build lädt das Modell neu – der Abgleich zeigt, ob es passt.</value>
   </data>
+  <data name="CodeChange_AfterRefusal" xml:space="preserve">
+    <value>Für einen neuen Versuch muss die Vorschau die Dateien neu lesen.</value>
+  </data>
   <data name="CodeChange_New" xml:space="preserve">
     <value>neu</value>
   </data>
@@ -2460,5 +2463,8 @@
   </data>
   <data name="CodeChange_TargetChanged" xml:space="preserve">
     <value>Der Arbeits-Klon steht auf einem anderen Branch als in der Vorschau, oder eine Verbindung verknüpft ihn jetzt: Nichts wurde geschrieben. Bitte die neue Vorschau prüfen.</value>
+  </data>
+  <data name="Ddl_ValueTyped" xml:space="preserve">
+    <value>Nichts ausgeführt: In einem anderen Fenster des Workspace wird gerade ein Wert eingegeben. Erst abschließen (Enter) oder verwerfen (Esc), dann erneut ausführen.</value>
   </data>
 </root>

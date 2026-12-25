@@ -133,17 +133,54 @@ public sealed partial class WorkspaceLifecycle
     /// <summary>
     /// Whether a value is being typed in another window of the workspace: what writes, commits or takes back ends with every grid of it
     /// read anew, and the value was gone without a word (found in the app, fix-night-review-followup). The window that asks ends its
-    /// own editor first. Kept open over the reload, the value would lie on a row nobody has seen.
+    /// own editor first. Kept open over the reload, the value would lie on a row nobody has seen. Says where, and brings that window forward.
     /// </summary>
-    /// <param name="from">The tab's own window that asks; null for the window of the connection.</param>
-    private Task<bool> TypedElsewhereAsync(Guid workspaceId, TabSatellite? from = null)
+    /// <param name="from">The tab's own window that asks; null for this lifecycle's window.</param>
+    public Task<bool> TypedElsewhereAsync(Guid workspaceId, TabSatellite? from = null)
     {
         var satellites = shell.Work.Satellites.Open.Where(s => s != from && s.Tab is TableTab && s.Tab.WorkspaceId == workspaceId).ToList();
         var scope = ScopeOf(workspaceId);
         var home = hub.WindowOf(scope);
-        ShellWindow[] windows = from is not null && home.Current == scope && scope.Workspaces.Active?.Id == workspaceId ? [home] : [];
+        // The window of the connection is another one than the asking one, too, for a rollout, a comparison or a copy into a connection shown elsewhere.
+        ShellWindow[] windows = (from is not null || home != window) && home.Current == scope && scope.Workspaces.Active?.Id == workspaceId ? [home] : [];
         return windows.Length + satellites.Count == 0 ? Task.FromResult(false) : RefusedByTypingAsync(windows, satellites);
     }
+
+    /// <summary>As above, for what a tab starts: a script of the SQL editor, a statement of the LINQ console.</summary>
+    public Task<bool> TypedElsewhereAsync(WorkspaceTab tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        return TypedElsewhereAsync(tab.WorkspaceId, tab.Satellite);
+    }
+
+    /// <summary>Whether a value is being typed in the tab's own window: what reads only this tab anew asks no other one.</summary>
+    public Task<bool> TypedInOwnWindowAsync(WorkspaceTab tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        return tab.Satellite is { } satellite ? RefusedByTypingAsync([], [satellite]) : Task.FromResult(false);
+    }
+
+    /// <summary>The answer to a write problem, unless a value is being typed in another window: the question stays. "Cancel" writes nothing.</summary>
+    public async Task ResolveProblemAsync(ProblemChoice choice)
+    {
+        if (await MayAnswerAsync(editing.Problem, writes: choice != ProblemChoice.Cancel))
+        {
+            await editing.ResolveAsync(choice);
+        }
+    }
+
+    /// <summary>The answer about a changed key, likewise.</summary>
+    public async Task AnswerKeyQuestionAsync(bool write)
+    {
+        if (await MayAnswerAsync(editing.KeyQuestion, write))
+        {
+            await editing.AnswerKeyQuestionAsync(write);
+        }
+    }
+
+    /// <summary>False also if <paramref name="asked"/> was answered while the other window was asked: a second click must not answer the next question.</summary>
+    private async Task<bool> MayAnswerAsync(WriteHalt? asked, bool writes) =>
+        asked is not null && !(writes && await TypedElsewhereAsync(asked.WorkspaceId)) && ReferenceEquals(editing.Halt, asked);
 
     /// <summary>Writes the pending changes, unless a value is being typed in another window of the workspace.</summary>
     /// <param name="from">As in <see cref="TypedElsewhereAsync"/>.</param>

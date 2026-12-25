@@ -1800,4 +1800,7 @@
   <data name="Status_Redoing" xml:space="preserve">
     <value>Wird wiederholt: {0}</value>
   </data>
+  <data name="Pending_ValueTyped" xml:space="preserve">
+    <value>In „{0}“ wird gerade ein Wert eingegeben: erst abschließen (Enter) oder verwerfen (Esc), dann noch einmal versuchen.</value>
+  </data>
 </root>

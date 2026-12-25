@@ -2500,6 +2500,10 @@
   <data name="CodeChange_AfterWrite" xml:space="preserve">
     <value>After your build the model loads again – the comparison shows whether it fits.</value>
   </data>
+  <data name="CodeChange_AfterRefusal" xml:space="preserve">
+    <value>To try again, let the preview read the files anew.</value>
+    <comment>Below the files that could not be written; followed by the button “Look at the work clone again”</comment>
+  </data>
   <data name="CodeChange_New" xml:space="preserve">
     <value>new</value>
     <comment>badge of a new file</comment>
@@ -2946,5 +2950,8 @@
   </data>
   <data name="CodeChange_TargetChanged" xml:space="preserve">
     <value>The work clone is on another branch than in the preview, or a connection links it now: nothing was written. Check the new preview.</value>
+  </data>
+  <data name="Ddl_ValueTyped" xml:space="preserve">
+    <value>Nothing ran: a value is being typed in another window of the workspace. Finish it (Enter) or discard it (Esc), then run again.</value>
   </data>
 </root>

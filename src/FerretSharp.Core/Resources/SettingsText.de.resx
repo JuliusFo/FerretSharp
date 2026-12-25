@@ -381,6 +381,12 @@
   <data name="HintSchemaSynonyms" xml:space="preserve">
     <value>Listet die privaten Synonyme des Schemas mit ihren Zielen – zum Finden und Löschen der ins Leere zeigenden.</value>
   </data>
+  <data name="ActionReloadSchema" xml:space="preserve">
+    <value>Schema neu laden</value>
+  </data>
+  <data name="HintReloadSchema" xml:space="preserve">
+    <value>Liest Tabellen, Views und PL/SQL neu, auch die Struktur offener Tabs – wenn ein Skript oder ein anderes Programm das Schema geändert hat.</value>
+  </data>
   <data name="ActionSchemaGrants" xml:space="preserve">
     <value>Berechtigungen im Schema</value>
   </data>

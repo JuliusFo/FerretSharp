@@ -190,7 +190,7 @@ public sealed class ShellTests : ComponentTest
 
         await shell.FindAll(".button-row button")[1].ClickAsync(new());
 
-        Assert.NotNull(App.Window.Controller!.Lifecycle.PendingLeave);
+        Assert.NotNull(App.Window.Controller!.Lifecycle.ConfirmDrop);
         Assert.Single(App.WorkspaceOf(scope).Tabs);
     }
 

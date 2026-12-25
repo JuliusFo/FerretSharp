@@ -466,6 +466,13 @@
   <data name="HintSchemaSynonyms" xml:space="preserve">
     <value>Lists the schema’s private synonyms with their targets, to find and drop those leading nowhere.</value>
   </data>
+  <data name="ActionReloadSchema" xml:space="preserve">
+    <value>Reload schema</value>
+    <comment>Shortcut action: the ↻ at the top of the explorer</comment>
+  </data>
+  <data name="HintReloadSchema" xml:space="preserve">
+    <value>Reads tables, views and PL/SQL again, also the structure of open tabs – after a script or another tool changed the schema.</value>
+  </data>
   <data name="ActionSchemaGrants" xml:space="preserve">
     <value>Privileges in the schema</value>
     <comment>Shortcut action (WP-71): opens the tab with the object privileges of the schema</comment>

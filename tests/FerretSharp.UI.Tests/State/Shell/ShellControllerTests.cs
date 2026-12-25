@@ -107,6 +107,19 @@ public sealed class ShellControllerTests : IAsyncDisposable
         Assert.Equal(1, tab.Changes!.PendingCount);
     }
 
+    [Fact]
+    public async Task Reload_schema_by_key_asks_the_explorer_of_the_shown_connection()
+    {
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.Shell.ShowExplorer();
+
+        _app.Controller.RunAction(ShortcutAction.ReloadSchema, cellEditing: false);
+        _app.Controller.RunAction(ShortcutAction.ReloadSchema, cellEditing: false);
+
+        Assert.Equal((2, scope.Id), _app.Shell.SchemaReload);
+    }
+
     /// <summary>Review 3.83.0 windows, C6.</summary>
     [Theory]
     [InlineData(ShortcutAction.CloseTab)]
