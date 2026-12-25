@@ -434,7 +434,7 @@ public sealed partial class AgentToolbox
             AgentSqlRefusal.TooLong => $"it is longer than {AgentSql.MaxLength} characters.",
             AgentSqlRefusal.Characters => "outside comments only ASCII and accented letters are allowed - hand over other text as a bind.",
             AgentSqlRefusal.OwnFunction => "the words WITH and FUNCTION or PROCEDURE must not both stand in it, not even in a literal or a name - hand over such text as a bind.",
-            AgentSqlRefusal.ExternalTable => "it must not name an external table (FROM EXTERNAL, EXTERNAL MODIFY).",
+            AgentSqlRefusal.ExternalTable => "it must not name an external table (FROM EXTERNAL, EXTERNAL MODIFY), so the word EXTERNAL must not stand in it together with DIRECTORY, LOCATION, ACCESS or MODIFY - hand over such text as a bind, or read the table with query_table.",
             AgentSqlRefusal.Package => "it names a package that can run SQL given as text (DBMS_..., UTL_... and the like; allowed are DBMS_LOB, DBMS_ROWID, DBMS_RANDOM, UTL_RAW, UTL_MATCH, UTL_ENCODE, UTL_I18N) - hand over such a name as a bind.",
             _ => "only a single plain query does - SELECT or WITH, one statement, no FOR UPDATE.",
         });
