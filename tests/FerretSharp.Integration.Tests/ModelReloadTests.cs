@@ -62,7 +62,7 @@ public sealed class ModelReloadTests : IAsyncLifetime
     }
 
     /// <summary>The project's own folders without bin and obj.</summary>
-    private static void CopyProject(string source, string target)
+    internal static void CopyProject(string source, string target)
     {
         Directory.CreateDirectory(target);
         foreach (var file in Directory.EnumerateFiles(source))
