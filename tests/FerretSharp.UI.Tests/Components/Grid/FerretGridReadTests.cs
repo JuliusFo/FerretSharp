@@ -608,23 +608,25 @@ public sealed class FerretGridReadTests : ComponentTest
         js.Mode = JSRuntimeMode.Loose;
         var tab = App.Shell.OpenTable(TestApp.Kunden)!;
         tab.Details = App.KundenDetails;
-        var view = Render<FerretGrid>(p => p
+        var other = new TableTab(tab.WorkspaceId, TestApp.Kunden); // does not wait: what it does says that the change arrived
+        IRenderedComponent<FerretGrid> Grid(TableTab of) => Render<FerretGrid>(p => p
             .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Presentations)
             .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
-            .Add(g => g.Tab, tab).Add(g => g.Details, App.KundenDetails));
-        await Wait.UntilAsync(() => js.Invocations["create"].Count == 1 && tab.Changes is not null, "the grid created");
+            .Add(g => g.Tab, of).Add(g => g.Details, App.KundenDetails));
+        var view = Grid(tab);
+        Grid(other);
+        await Wait.UntilAsync(() => js.Invocations["create"].Count == 2 && tab.Changes is not null, "the grids created");
+        var elements = js.Invocations["create"].Select(c => c.Arguments[0]).ToList();
+        List<JSRuntimeInvocation> Relabelled(int grid) => [.. js.Invocations["updateColumns"].Where(c => Equals(c.Arguments[0], elements[grid]))];
         var typing = true;
         App.Shell.TypedValuesOf += typed => typing && typed == tab;
 
         App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0]] };
         await view.InvokeAsync(() => App.Lifecycle.RefreshSchemaAsync(scope));
         Assert.True(tab.StructureHeld);
-        for (var i = 0; i < 20; i++)
-        {
-            await view.InvokeAsync(() => Task.Delay(5, Ct)); // what the new match started
-        }
-
-        Assert.Empty(js.Invocations["updateColumns"]);
+        await Wait.UntilAsync(() => Relabelled(1).Count > 0, "the other grid relabelled");
+        Assert.Empty(Relabelled(0));
+        var reloads = js.Invocations["reload"].Count(c => Equals(c.Arguments[0], elements[0]));
 
         tab.Changes!.AddRow(); // the value became a pending change: the tab stays, and its columns read as they do now
         typing = false;
@@ -632,9 +634,12 @@ public sealed class FerretGridReadTests : ComponentTest
             () =>
             {
                 App.Time.Advance(WorkspaceLifecycle.TypingRecheck);
-                return js.Invocations["updateColumns"].Count == 1;
+                return Relabelled(0).Count == 1;
             },
             "the columns relabelled");
+        await view.InvokeAsync(() => { });
+        Assert.Equal(true, Relabelled(0)[0].Arguments[3]); // an editor opened since stays
+        Assert.Equal(reloads, js.Invocations["reload"].Count(c => Equals(c.Arguments[0], elements[0]))); // the old columns are not read again
         Assert.Equal((0, true), (tab.StructureVersion, tab.StructureStale));
     }
 

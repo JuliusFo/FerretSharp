@@ -223,7 +223,7 @@ public sealed class SchemaRefreshTests
     [Fact]
     public async Task Discarding_the_changes_does_not_build_a_tab_anew_under_a_value_being_typed()
     {
-        var (app, pending) = await StaleWhileTypingAsync();
+        var (app, pending) = await StaleWhileTypingAsync(() => true);
         await using var _ = app;
 
         pending.Changes!.DiscardPending();
@@ -232,26 +232,33 @@ public sealed class SchemaRefreshTests
         Assert.Equal((0, true), (pending.StructureVersion, pending.StructureStale));
     }
 
-    /// <summary>Code review fix-write-path-leftovers, 2: a commit right after typing does not wait for the next look, which read with the old structure.</summary>
-    [Fact]
-    public async Task A_commit_or_rollback_ends_the_waiting_of_a_tab()
+    /// <summary>
+    /// Code review fix-write-path-leftovers: once the value is taken over, the end of the transaction does not wait for the next look, which
+    /// read with the old structure. One a rollback leaves in the form or the LOB editor still holds the tab.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_end_of_a_transaction_builds_a_tab_anew_unless_a_value_is_still_typed_in_it(bool stillTyping)
     {
-        var (app, pending) = await StaleWhileTypingAsync();
+        var typing = true;
+        var (app, pending) = await StaleWhileTypingAsync(() => typing);
         await using var _ = app;
+        typing = stillTyping;
 
         Assert.True(await app.Editing.RollbackAsync(app.Shell.FindWorkspace(pending.WorkspaceId)!));
 
-        Assert.Equal((1, false, false), (pending.StructureVersion, pending.StructureStale, pending.StructureHeld));
+        Assert.Equal((stillTyping ? 0 : 1, stillTyping, stillTyping), (pending.StructureVersion, pending.StructureStale, pending.StructureHeld));
     }
 
     /// <summary>A tab with a pending row and a value typed in its form, whose table got a column.</summary>
-    private static async Task<(TestApp App, TableTab Pending)> StaleWhileTypingAsync()
+    private static async Task<(TestApp App, TableTab Pending)> StaleWhileTypingAsync(Func<bool> typing)
     {
         var app = new TestApp();
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
         var pending = app.AddPendingWork(scope);
         pending.Details = pending.Changes!.Table;
-        app.Shell.TypedValuesOf += typed => typed == pending;
+        app.Shell.TypedValuesOf += typed => typed == pending && typing();
         app.KundenDetails = app.KundenDetails with
         {
             Columns = [.. app.KundenDetails.Columns, new ColumnInfo("FAX", "VARCHAR2", 30, false, null, null, true, false, null, 2)],

@@ -619,8 +619,13 @@
         else if (_columnsWait && Tab is { StructureHeld: false, StructureStale: true })
         {
             // The value became a pending change, the tab stays with its old structure; else it is built anew, and this grid goes.
+            // Only relabelled: read with the old columns, the rows failed on one that was dropped.
             _columnsWait = false;
-            Fire(UpdateColumnsAsync);
+            Fire(async () =>
+            {
+                await RelabelAsync();
+                await RedrawAllAsync();
+            });
         }
     }
 
