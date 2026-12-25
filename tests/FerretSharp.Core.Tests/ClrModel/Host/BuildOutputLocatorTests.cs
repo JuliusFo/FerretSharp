@@ -197,4 +197,28 @@ public sealed class BuildOutputLocatorTests : IDisposable
 
         Assert.StartsWith(TextFormat.Format(ClrModelText.ProjectNotReadable, ""), error.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MG-1: the configuration of an imported link became a path. An absolute one replaced the project's
+    /// folder, <c>..</c> led out of it: another DLL ran than the one of the project shown.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_configuration_that_is_a_path_leads_to_no_build_elsewhere(bool absolute)
+    {
+        var project = Project("Shop.Data");
+        var foreign = Directory.CreateDirectory(_folder.Combine("foreign")).FullName;
+        File.WriteAllText(Path.Combine(foreign, "Shop.Data.dll"), "");
+        File.WriteAllText(Path.Combine(foreign, "Shop.Data.deps.json"),
+            """{ "runtimeTarget": { "name": ".NETCoreApp,Version=v8.0" }, "libraries": { "Microsoft.EntityFrameworkCore/8.0.0": {} } }""");
+        Directory.CreateDirectory(_folder.Combine("Shop.Data", "bin"));
+        var configuration = absolute ? foreign : Path.Combine("..", "..", "foreign");
+        var link = new ClrProjectLink(project, configuration);
+
+        var error = Assert.Throws<ClrModelException>(() => BuildOutputLocator.Find(link));
+
+        Assert.Contains(configuration, error.Message, StringComparison.Ordinal);
+        Assert.False(BuildOutputLocator.FindAssembly(project, configuration).IsBuilt);
+    }
 }

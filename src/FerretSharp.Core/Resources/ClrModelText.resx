@@ -24,6 +24,10 @@
     <value>No build of {0} ({1}) found – build the project first.</value>
     <comment>{0} = assembly name, {1} = build configuration (Debug, Release)</comment>
   </data>
+  <data name="ConfigurationInvalid" xml:space="preserve">
+    <value>The build configuration “{0}” is not a plain name such as Debug or Release.</value>
+    <comment>{0} = the configuration as saved or imported</comment>
+  </data>
   <data name="FrameworkTooOld" xml:space="preserve">
     <value>{0} is built for .NET {1} – FerretSharp needs EF Core 8 (.NET 8) or later to read a model.</value>
     <comment>{0} = assembly name, {1} = .NET version (e.g. 6.0)</comment>

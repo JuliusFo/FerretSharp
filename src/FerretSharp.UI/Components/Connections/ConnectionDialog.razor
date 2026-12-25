@@ -205,6 +205,11 @@
             <select id="cn-clr-config" class="field narrow" @bind="Form.ClrConfiguration">
                 <option value="Debug">Debug</option>
                 <option value="Release">Release</option>
+                @if (Form.ClrConfiguration is not ("Debug" or "Release"))
+                {
+                    @* From an import: shown as it is, not as an empty choice. *@
+                    <option value="@Form.ClrConfiguration">@Form.ClrConfiguration</option>
+                }
             </select>
 
             <label for="cn-clr-context">DbContext</label>

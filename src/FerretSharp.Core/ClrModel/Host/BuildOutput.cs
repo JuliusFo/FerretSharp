@@ -100,6 +100,11 @@ public static partial class BuildOutputLocator
 
     private static BuildOutput Read(ClrProjectLink link, bool checkSources)
     {
+        if (!ClrProjectLink.IsPlainConfiguration(link.Configuration))
+        {
+            throw new ClrModelException(ClrModelErrorKind.HostFailed, ClrProjectLink.ConfigurationProblem(link.Configuration));
+        }
+
         if (!File.Exists(link.ProjectFile))
         {
             throw new ClrModelException(ClrModelErrorKind.ProjectNotFound, TextFormat.Format(ClrModelText.ProjectFileNotFound, link.ProjectFile));
@@ -286,9 +291,17 @@ public static partial class BuildOutputLocator
         return new ProjectBuild(projectFile, assemblyName, assembly, builtAt, newer, references, project.IsTestProject, referencesUnknown);
     }
 
-    /// <summary><c>bin/&lt;Configuration&gt;</c>, or an artifacts layout (<c>UseArtifactsOutput</c>) further up.</summary>
+    /// <summary>
+    /// <c>bin/&lt;Configuration&gt;</c>, or an artifacts layout (<c>UseArtifactsOutput</c>) further up; none for a configuration
+    /// that is no plain name.
+    /// </summary>
     private static IEnumerable<string> OutputDirectories(string projectDirectory, string projectName, string configuration)
     {
+        if (!ClrProjectLink.IsPlainConfiguration(configuration))
+        {
+            yield break; // MG-1: as a path it led out of bin
+        }
+
         yield return Path.Combine(projectDirectory, "bin", configuration);
         for (var directory = new DirectoryInfo(projectDirectory); directory is not null; directory = directory.Parent)
         {

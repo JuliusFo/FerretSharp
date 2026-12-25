@@ -254,13 +254,21 @@ public sealed class ModelHostRunner(string modelHostPath, TimeSpan? timeout = nu
     private static readonly SemaphoreSlim Building = new(1, 1);
 
     private static Task<DotNetRun> Build(string file, string configuration, TimeSpan timeout, CancellationToken cancellationToken,
-        string verbosity = "q", Action<string>? onOutputLine = null, Action? onStart = null) =>
-        OneBuildAtATimeAsync(() =>
+        string verbosity = "q", Action<string>? onOutputLine = null, Action? onStart = null)
+    {
+        // MSBuild takes what follows a ';' for further properties (deep review 3.84.0 clr-model, MG-1).
+        if (!ClrProjectLink.IsPlainConfiguration(configuration))
+        {
+            throw new ClrModelException(ClrModelErrorKind.HostFailed, ClrProjectLink.ConfigurationProblem(configuration));
+        }
+
+        return OneBuildAtATimeAsync(() =>
         {
             onStart?.Invoke();
             return DotNetCli.RunAsync(["build", file, "-c", configuration, "-nologo", "-v", verbosity, "-nodeReuse:false", "--disable-build-servers"],
                 Path.GetDirectoryName(file)!, timeout, cancellationToken, onOutputLine);
         }, cancellationToken);
+    }
 
     /// <summary>Runs <paramref name="build"/> once no other build runs; cancelled while waiting, it never starts.</summary>
     internal static async Task<T> OneBuildAtATimeAsync<T>(Func<Task<T>> build, CancellationToken cancellationToken)

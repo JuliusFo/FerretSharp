@@ -21,6 +21,9 @@
   <data name="NotBuilt" xml:space="preserve">
     <value>Kein Build von {0} ({1}) gefunden – bitte das Projekt bauen.</value>
   </data>
+  <data name="ConfigurationInvalid" xml:space="preserve">
+    <value>Die Build-Konfiguration „{0}“ ist kein einfacher Name wie Debug oder Release.</value>
+  </data>
   <data name="FrameworkTooOld" xml:space="preserve">
     <value>{0} ist für .NET {1} gebaut – FerretSharp liest Modelle ab EF Core 8 (.NET 8).</value>
   </data>
