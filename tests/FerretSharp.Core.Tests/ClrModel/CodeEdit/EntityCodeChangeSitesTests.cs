@@ -442,4 +442,51 @@ public sealed class EntityCodeChangeSitesTests
 
         Assert.Equal(["Ours", "Full"], scan.ConfigurationsOf("Shop.Entities.Kunde").Select(s => s.ClassName));
     }
+
+    /// <summary>
+    /// A new property goes beside the others, not into a part of the class with methods, and its line into the configuration class, not
+    /// beside the lines <c>OnModelCreating</c> has too – whatever the files are called.
+    /// </summary>
+    [Fact]
+    public async Task A_new_column_goes_into_the_part_with_the_properties_and_the_configuration_class()
+    {
+        var properties = Kunde.Replace("public class", "public partial class", StringComparison.Ordinal);
+        const string methods = "namespace Shop;\n\npublic partial class Kunde\n{\n    public string Anzeige() => Name;\n}\n";
+        var context = Context("modelBuilder.Entity<Kunde>(b =>\n        {\n            b.Property(k => k.Name).IsUnicode();\n            b.Property(k => k.KundeId).ValueGeneratedNever();\n        });");
+
+        var plan = await PlanAsync([("Kunde.Anzeige.cs", methods), ("Kunde.cs", properties), ("Ctx.cs", context), ("KundeConfiguration.cs", Configuration(Length))], added: Rabatt);
+
+        Assert.Equal(["Kunde.cs", "KundeConfiguration.cs"], plan.Files.Select(f => f.Relative));
+        Assert.Contains("    public decimal? Rabatt { get; set; }\n}", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
+        Assert.Equal(Configuration(Length + "\n        b.Property(k => k.Rabatt).HasPrecision(5, 2);"), TextOf(plan, "KundeConfiguration.cs"));
+    }
+
+    /// <summary><c>ToView</c> names the entity's view: its configuration is not taken for that of another table.</summary>
+    [Fact]
+    public async Task The_configuration_of_a_view_is_the_entitys()
+    {
+        var configuration = Configuration("b.ToView(\"V_KUNDEN\");\n        b.Property(k => k.KundeId).ValueGeneratedNever();").Replace("<Kunde>", "<KundeView>", StringComparison.Ordinal);
+        var scan = CodeScan.Of(Root, [("KundeView.cs", Kunde.Replace("class Kunde", "class KundeView", StringComparison.Ordinal)), ("C.cs", configuration)]);
+
+        var plan = EntityCodeChanges.Plan(await MappingAsync(), View.Table.Ref, [new ColumnChange(ColumnChangeKind.Added, "RABATT", null, Rabatt)], scan);
+
+        Assert.Equal(configuration.Replace("ValueGeneratedNever();", "ValueGeneratedNever();\n        b.Property(k => k.Rabatt).HasPrecision(5, 2);", StringComparison.Ordinal), TextOf(plan, "C.cs"));
+        Assert.Empty(plan.Notes);
+    }
+
+    /// <summary>What a dropped key column leaves to do by hand: the key, the navigation over it, a second entity on the table.</summary>
+    [Fact]
+    public async Task A_dropped_key_names_the_key_its_navigation_and_another_entity_on_the_table()
+    {
+        var plan = await PlanAsync([("Kunde.cs", Kunde)], c => c.Original == "KUNDE_ID" ? c with { Dropped = true } : c,
+            extra: [new EntityExport("Shop.KundeKurz", "Shop.KundeKurz", false, null, "KUNDEN", null, null, null, [], [], [])],
+            kunde: e => e with { ForeignKeys = [new(["KundeId"], "Shop.Partner", ["Id"], "Partner", null, true)] });
+
+        Assert.Equal(
+        [
+            "KundeId (KUNDE_ID) gehört zum Schlüssel – HasKey bitte von Hand anpassen.",
+            "Die Navigation Partner nutzt KundeId als Fremdschlüssel – bitte von Hand anpassen.",
+            "Diese Tabelle bilden auch ab: KundeKurz – geändert wird nur Kunde.",
+        ], plan.Notes);
+    }
 }

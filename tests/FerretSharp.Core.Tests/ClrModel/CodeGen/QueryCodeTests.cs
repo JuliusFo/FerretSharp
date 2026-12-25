@@ -550,6 +550,18 @@ public class QueryCodeTests
         }
     }
 
+    /// <summary>A step without navigation over two columns compares both: over the first alone it read another parent's row.</summary>
+    [Fact]
+    public async Task A_step_through_the_context_compares_every_column_of_the_relationship()
+    {
+        var relation = new ForeignKeyInfo("FK_AUFTRAG_POSITION", Auftrag.Table.Ref, ["KUNDE_ID", "NR"], Position.Table.Ref, ["AUFTRAG_ID", "POS_NR"], FkSource.Declared);
+        var state = QueryDesignState.Empty.Add([], Up(relation)).Update([Up(relation)], n => Columns(n, "MENGE"));
+
+        var code = QueryCodeBuilder.Build(QueryDesign.Resolve(Auftrag.Table.Ref, state, new RelationGraph([relation])), await MappingAsync(), t => Tables[t], QueryCodeOptions.For("Auftrag"));
+
+        Assert.Contains(".Where(p => p.AuftragId == a.KundeId && p.PosNr == a.Nr).FirstOrDefault()", code.Code, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("string", "int")]
     [InlineData("double", "decimal")] // no == between them (CS0019, review WP-98)
@@ -656,14 +668,14 @@ public class QueryCodeTests
     public async Task An_order_the_c_sharp_code_cannot_have_is_named()
     {
         var state = QueryDesignState.Empty.Add([], Down(PositionAuftrag))
-            .Update(PositionPath, n => Columns(n, "MENGE") with { Sorts = [new SortSpec("ARTIKEL_ID", true), new SortSpec("MENGE", false)] });
+            .Update(PositionPath, n => Columns(n, "MENGE") with { Sorts = [new SortSpec("ARTIKEL_ID", true), new SortSpec("MENGE", false), new SortSpec("POS_NR", true)] });
 
         using (UiCulture.Use("en"))
         {
             var code = await BuildAsync(state, change: e =>
                 [.. e.Select(x => x.Name != "Shop.AuftragPosition" ? x : x with { Properties = [.. x.Properties.Where(p => p.Name != "ArtikelId")], ForeignKeys = [x.ForeignKeys[0]] })]);
 
-            Assert.Contains(".OrderBy(p => p.Menge).ThenBy(p => p.AuftragId)", code.Code, StringComparison.Ordinal);
+            Assert.Contains(".OrderBy(p => p.Menge).ThenByDescending(p => p.PosNr).ThenBy(p => p.AuftragId)", code.Code, StringComparison.Ordinal);
             Assert.Equal(["AUFTRAG → POSITION: column ARTIKEL_ID of the order has no property – the C# code may choose another row than the SQL."], code.Notes);
         }
     }

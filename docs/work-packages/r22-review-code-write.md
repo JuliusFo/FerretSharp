@@ -86,17 +86,14 @@ Die Reste stehen in `docs/backlog/clr-model.md` („R22“) und `docs/backlog/bu
 
 ## E2E
 
-<!-- E2E -->
+Testinstanz mit eigener Datenbank und einem Arbeits-Klon der Beispiel-Solution (2026-12-25, zusammen mit R21 und R23 gebaut):
+- Zwei neue Spalten und eine umbenannte „Ins Projekt übernehmen“: Vorschau und geschriebene Dateien stimmen überein (`git diff` im Klon), Property und Konfigurationszeile stehen in Klasse und Lambda, kein überflüssiger Default.
+- Eine Klasse ohne Rumpf (`class Mitarbeiter : Stammdaten;`): Die Vorschau nennt den Grund und schreibt nichts.
+- „C# · Entity“ für eine Tabelle ohne Entity.
 
-Vorgesehen; was oben nicht als geprüft steht, ist offen:
-1. Tabelle mit `CHAR(1) DEFAULT 'J' NOT NULL` ohne Entity, Spaltenansicht „C# · Entity“: Der Hinweis ist lesbar, keine Default-Zeile.
-2. Diagramm mit Pflicht-Elternteil ohne Constraint: Hinweis im C#-Bereich, Länge und Umbruch ansehen.
-3. Filter „≠“ auf eine Spalte mit NULL, deren Property nicht nullbar ist, „In Konsole öffnen“: Kommentar über der Abfrage, Meldung, die Abfrage läuft.
-4. Verknüpftes Projekt nach dem Update: Das Modell wird einmal neu gelesen.
-5. Spalte im Designer anlegen und ausführen, Vorschau offen lassen, im Arbeits-Klon den Branch wechseln, „Ins Projekt schreiben“: Meldung, neuer Branch im Kopf, nichts geschrieben; der zweite Klick schreibt.
-6. Vorschau öffnen und sofort „Schema neu laden“: Diff und Häkchen passen am Ende zusammen, der Knopf ist wieder frei.
-7. Eine der Dateien während des Schreibens sperren: Die Liste zeigt „Nicht geschrieben“, `git status` ist sauber.
-8. Datei in Visual Studio mit ungespeicherter Änderung offen (GW-17): ansehen, was Visual Studio fragt.
+Nicht geprüft:
+- Branch-Wechsel im Arbeits-Klon nach der Vorschau, gesperrte Datei während des Schreibens, ungespeicherte Änderungen in Visual Studio.
+- Hinweise im Diagramm (fehlender Constraint) und beim Filter „≠“.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 **Erzeugtes C#**
