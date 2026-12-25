@@ -56,7 +56,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-clr-model.md`) in **
 - Der Filter „= Leerzeichen“ auf einer `CHAR`-Spalte (MD7) lief nicht gegen Oracle.
 
 ## Offen
-- **MG-2, braucht die Entscheidung des Nutzers:** Der Modell-Export lässt Code des Projekts gegen dessen echte Datenbank laufen, wenn Konstruktor, Factory oder `OnModelCreating` auf sie zugreift. Vorschlag: dieselbe Wache wie in der LINQ-Konsole. Folge: Ein Projekt, das für sein Modell eine Datenbank braucht, lädt nicht mehr und nennt den Grund.
+- **MG-2** (seitdem gebaut: `fix-model-export-no-database.md`): Der Modell-Export lässt Code des Projekts gegen dessen echte Datenbank laufen, wenn Konstruktor, Factory oder `OnModelCreating` auf sie zugreift. Vorschlag: dieselbe Wache wie in der LINQ-Konsole. Folge: Ein Projekt, das für sein Modell eine Datenbank braucht, lädt nicht mehr und nennt den Grund.
 - MS1: Ist die Freigabe 1,5 s nach dem Ausfall noch weg, steht „fehlgeschlagen“ da, und erst „Neu laden“ oder ein neues Verbinden beobachtet wieder. Das war vorher schon so.
 - MS2: Ob das Entsorgen eines Watchers auf einer stillen Freigabe den UI-Thread aufhält, ist nicht messbar ohne eine solche Freigabe.
 - MS17: Im `artifacts`-Layout wird ein *zusätzliches* Target Framework weiter nicht bemerkt.

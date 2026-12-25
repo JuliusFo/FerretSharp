@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics;
 using FerretSharp.ModelHost.Resources;
 using Microsoft.CodeAnalysis;
@@ -14,7 +15,7 @@ namespace FerretSharp.ModelHost;
 /// <c>ExecuteDelete</c> straight to the project's database, committed, without a workspace and without showing SQL.
 /// Two nets: <see cref="Check"/> refuses such code before the run; <see cref="Guard"/> stops every EF connection and
 /// command of a context without the console's interceptors while it runs (a project method that builds its own
-/// context). The console's own context carries a placeholder connection string, so a connection taken from it reaches
+/// context) – and, while the model is read, of every context (<see cref="Program"/>). The console's own context carries a placeholder connection string, so a connection taken from it reaches
 /// no database either (code review R11 #1). A trip wire against habits, not a sandbox: reflection, <c>dynamic</c> or
 /// plain ADO.NET with a connection string of its own behind the project's methods pass the checks.
 /// </summary>
@@ -117,14 +118,18 @@ internal static class ScriptGuard
     }
 
     /// <summary>
-    /// Watches EF's diagnostics in the console's process: opening a connection or executing a command of a context that
-    /// does not carry the console's interceptors throws before anything is sent.
+    /// Watches EF's diagnostics in the host's process: opening a connection or executing a command of a context that is not
+    /// allowed to – in the console one without its interceptors – throws before anything is sent.
     /// </summary>
-    internal sealed class Guard(Func<DbContext, bool> isIntercepted) : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
+    /// <param name="refusal">The exception to throw, for the name of the context's type.</param>
+    internal sealed class Guard(Func<DbContext, bool> isAllowed, Func<string, Exception> refusal) : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
     {
         private static readonly string?[] Watched = [RelationalEventId.ConnectionOpening.Name, RelationalEventId.CommandExecuting.Name];
 
         private readonly List<IDisposable> _subscriptions = [];
+
+        /// <summary>Something was stopped, whatever the project's code made of the exception.</summary>
+        public bool HasStopped { get; private set; }
 
         /// <summary>Watches every EF listener there is and every one created later (one per internal service provider).</summary>
         public IDisposable Start() => DiagnosticListener.AllListeners.Subscribe(this);
@@ -148,9 +153,10 @@ internal static class ScriptGuard
                 CommandEventData command => command.Context,
                 _ => null,
             };
-            if (context is null || !isIntercepted(context))
+            if (context is null || !isAllowed(context))
             {
-                throw new InvalidOperationException(Program.Text(ModelHostText.ScriptForeignContext, context?.GetType().Name ?? "DbContext"));
+                HasStopped = true;
+                throw refusal(context?.GetType().Name ?? "DbContext");
             }
         }
 
@@ -170,4 +176,20 @@ internal static class ScriptGuard
         {
         }
     }
+}
+
+/// <summary>
+/// An access to a database stopped while the model is read. A <see cref="DbException"/>, as code that can do without the database
+/// expects one when it is not there (<c>catch (DbException)</c>; the provider's own exception is sealed).
+/// </summary>
+internal sealed class DatabaseStoppedException(string message) : DbException(message)
+{
+    /// <summary>Whether it is the reason of <paramref name="ex"/>, also wrapped by the project.</summary>
+    public static bool IsReasonOf(Exception? ex) => ex switch
+    {
+        null => false,
+        DatabaseStoppedException => true,
+        AggregateException several => several.InnerExceptions.Any(IsReasonOf),
+        _ => IsReasonOf(ex.InnerException),
+    };
 }

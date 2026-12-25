@@ -111,4 +111,20 @@
     <value>{0} tried to reach the database without the console’s interceptors (a context the script or the project built itself). The LINQ console stopped it; nothing was sent.</value>
     <comment>{0} = DbContext type name</comment>
   </data>
+  <data name="ModelReadStopped" xml:space="preserve">
+    <value>{0} tried to reach a database while the model was read. FerretSharp stopped this access before anything was sent.</value>
+    <comment>{0} the type of the DbContext</comment>
+  </data>
+  <data name="ModelNeedsDatabase" xml:space="preserve">
+    <value>{0} reaches for the database while its model is built (in the constructor, the design-time factory or OnModelCreating). FerretSharp reads the model from the code alone and stopped this access before anything was sent. The model loads if the project does without it there, or catches the error – a DbException, not an OracleException.</value>
+    <comment>{0} the type of the DbContext</comment>
+  </data>
+  <data name="StepDatabaseStopped" xml:space="preserve">
+    <value>Stopped the project’s access to a database</value>
+    <comment>A step of loading the model, shown with the others: the project caught the error and goes on without the database</comment>
+  </data>
+  <data name="DatabaseStoppedBefore" xml:space="preserve">
+    <value>Before that, FerretSharp stopped an access of the project to a database.</value>
+    <comment>Behind another error of building the model</comment>
+  </data>
 </root>

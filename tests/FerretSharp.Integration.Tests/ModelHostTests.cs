@@ -125,6 +125,53 @@ public sealed class ModelHostTests
         Assert.Contains(kategorie.Properties, p => p is { Name: "GeaendertAm", Column: "GEAENDERT_AM", Nullable: true });
     }
 
+    /// <summary>
+    /// Reading the model ran the project's code against the project's own database, at each connect and after each build (deep review
+    /// 3.84.0 clr-model, MG-2). Nobody listens at that address, so without the guard an ORA error comes from the attempt. Stopped before
+    /// anything is sent, with the reason also where the project wraps the error.
+    /// </summary>
+    [Theory]
+    [InlineData("TouchingInConstructor")]
+    [InlineData("TouchingThroughAnother")]
+    [InlineData("TouchingOnAThread")] // ends the process: with the reason all the same
+    public async Task A_model_that_reaches_for_the_database_is_refused_with_the_reason(string context)
+    {
+        var link = FakeEfModelLink(context);
+
+        var error = (await Runner().ReadModelAsync(link, BuildOutputLocator.Find(link), Ct)).Error!;
+
+        Assert.Equal(ModelHostErrorKind.ModelNeedsDatabase, error.Kind);
+        Assert.StartsWith($"{context} greift beim Aufbau des Modells auf die Datenbank zu", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("ORA-", error.Detail, StringComparison.Ordinal); // not even tried
+    }
+
+    /// <summary>The access was caught, so it is not the reason: the one there is stays in the message (code review, 1).</summary>
+    [Fact]
+    public async Task Another_failure_after_a_stopped_access_keeps_its_own_reason()
+    {
+        var link = FakeEfModelLink("TouchingThenFailing");
+
+        var error = (await Runner().ReadModelAsync(link, BuildOutputLocator.Find(link), Ct)).Error!;
+
+        Assert.Equal(ModelHostErrorKind.ModelBuildFailed, error.Kind);
+        Assert.Contains("Dimensions", error.Message, StringComparison.Ordinal);
+        Assert.EndsWith("Vorher hat FerretSharp einen Zugriff des Projekts auf eine Datenbank angehalten.", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("TouchingWithCare", "WITHOUT_DATABASE")] // catches a DbException (code review, 2)
+    [InlineData("TouchingInConverter", "Flag")] // only while the model is exported, and swallowed there
+    public async Task A_model_that_does_without_the_database_when_it_is_not_there_is_read(string context, string table)
+    {
+        var link = FakeEfModelLink(context);
+        var steps = new StepRecorder();
+
+        var model = (await Runner().ReadModelAsync(link, BuildOutputLocator.Find(link), Ct, steps)).Model!;
+
+        Assert.Contains(model.Entities, e => e.Table == table);
+        Assert.Contains("Zugriff des Projekts auf eine Datenbank angehalten", steps.All); // it may be another model than with the database
+    }
+
     /// <summary>What the export left out or named by its CLR type only (deep review 3.84.0 clr-model, MD10, MD11, MD15).</summary>
     [Fact]
     public async Task Reads_what_an_entity_maps_beside_its_properties_and_entities_without_a_class()

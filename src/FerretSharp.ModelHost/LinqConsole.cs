@@ -57,7 +57,7 @@ internal sealed class LinqConsole
         _contextMembers = contextType.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
             .Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
 
-        _guard = new ScriptGuard.Guard(IsIntercepted).Start();
+        _guard = new ScriptGuard.Guard(IsIntercepted, context => new InvalidOperationException(Program.Text(ModelHostText.ScriptForeignContext, context))).Start();
 
         // One context up front: builds the model (and fails early if it cannot), and loads the assemblies scripts refer to.
         using var context = Create();

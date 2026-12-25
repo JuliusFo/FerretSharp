@@ -74,7 +74,7 @@ internal static class Program
 
         try
         {
-            File.WriteAllText(options.Output, JsonSerializer.Serialize(result, ModelHostResult.JsonOptions));
+            Write(result, options.Output);
         }
         catch (Exception ex)
         {
@@ -85,17 +85,70 @@ internal static class Program
         return result.Model is null ? 1 : 0;
     }
 
+    /// <summary>
+    /// EF builds a model without a database, the project's code may not: its constructor, its factory and <c>OnModelCreating</c> run
+    /// here, with the connection string the project brings, at each connect and after each build. Whatever they send through EF is
+    /// stopped (deep review 3.84.0 clr-model, MG-2; decision of the user) – plain ADO.NET of theirs is not seen (ADR 0011).
+    /// </summary>
     private static ModelHostResult ReadModel(Arguments options)
     {
         var (contextType, types) = LoadContextType(options);
-        Step(ModelHostText.StepCreateContext);
-        var (context, createdBy) = CreateContext(contextType, types);
-        using (context)
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => EndedByThread(e.ExceptionObject as Exception, contextType, options.Output!);
+        // Never ended: a thread of the project may go on after the model was read. No static field of this class – in a project without
+        // EF Core its type is missing, and the process would end before it can say so (second pass of the code review).
+        var guard = new ScriptGuard.Guard(_ => false, context => new DatabaseStoppedException(Text(ModelHostText.ModelReadStopped, context)));
+        _ = guard.Start();
+        try
         {
-            Step(ModelHostText.StepBuildModel);
-            var model = BuildModel(context, contextType);
-            Step(ModelHostText.StepReadModel);
-            return new ModelHostResult(ModelReader.Read(model, contextType, createdBy), null);
+            Step(ModelHostText.StepCreateContext);
+            var (context, createdBy) = CreateContext(contextType, types);
+            using (context)
+            {
+                Step(ModelHostText.StepBuildModel);
+                var model = BuildModel(context, contextType);
+                Step(ModelHostText.StepReadModel);
+                var export = ModelReader.Read(model, contextType, createdBy); // runs the project's converters, too
+                if (guard.HasStopped)
+                {
+                    Step(ModelHostText.StepDatabaseStopped); // the project does without it: its model may be another one than with the database
+                }
+
+                return new ModelHostResult(export, null);
+            }
+        }
+        catch (ModelHostException ex) when (DatabaseStoppedException.IsReasonOf(ex.InnerException))
+        {
+            throw new ModelHostException(NeedsDatabase(contextType, ex.Error.Detail)); // the project may have wrapped it in one that says nothing of a database
+        }
+        catch (ModelHostException ex) when (guard.HasStopped)
+        {
+            // Something else failed after the project had caught it – or it threw on without the reason.
+            throw new ModelHostException(ex.Error with { Message = $"{ex.Error.Message} {ModelHostText.DatabaseStoppedBefore}" });
+        }
+    }
+
+    private static ModelHostError NeedsDatabase(Type contextType, string? detail) =>
+        new(ModelHostErrorKind.ModelNeedsDatabase, Text(ModelHostText.ModelNeedsDatabase, contextType.Name), detail);
+
+    /// <summary>
+    /// A thread of the project met the guard and nobody caught it: the process ends, and without a result FerretSharp could only say so.
+    /// </summary>
+    private static void EndedByThread(Exception? ex, Type contextType, string output)
+    {
+        if (DatabaseStoppedException.IsReasonOf(ex))
+        {
+            Monitor.Enter(Writing); // never left: the runtime ends the process then, and the main thread must not write over the reason
+            Write(new ModelHostResult(null, NeedsDatabase(contextType, ex!.ToString())), output);
+        }
+    }
+
+    private static readonly object Writing = new();
+
+    private static void Write(ModelHostResult result, string output)
+    {
+        lock (Writing)
+        {
+            File.WriteAllText(output, JsonSerializer.Serialize(result, ModelHostResult.JsonOptions));
         }
     }
 
@@ -265,7 +318,7 @@ internal static class Program
         new(null, new ModelHostError(kind, message, ex?.ToString()));
 
     private static ModelHostException Error(string kind, string message, Exception? ex = null) =>
-        new(new ModelHostError(kind, message, ex?.ToString()));
+        new(new ModelHostError(kind, message, ex?.ToString()), ex);
 
     internal sealed record Arguments(string? Assembly, string? Output, string? Context, string? Culture, string? Console, string? UiCulture)
     {
@@ -283,7 +336,7 @@ internal static class Program
 }
 
 /// <summary>A failure with a message for the user, reported as the result's error.</summary>
-internal sealed class ModelHostException(ModelHostError error) : Exception(error.Message)
+internal sealed class ModelHostException(ModelHostError error, Exception? inner = null) : Exception(error.Message, inner)
 {
     public ModelHostError Error { get; } = error;
 }

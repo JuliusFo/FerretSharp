@@ -333,3 +333,134 @@ public static class Audit<TKey>
         public TValue Value { get; set; } = default!;
     }
 }
+
+/// <summary>
+/// Reaches for the project's database while its model is read (deep review 3.84.0 clr-model, MG-2), as project code does it: in the
+/// constructor or with a context of its own in <c>OnModelCreating</c>. Created by its factory with a connection string of its own.
+/// </summary>
+public abstract class TouchingContext : DbContext
+{
+    protected TouchingContext(DbContextOptions options) : base(options)
+    {
+    }
+
+    public DbSet<Thing> Things => Set<Thing>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Thing>().ToTable("THINGS");
+
+    protected static DbContextOptions<T> Options<T>() where T : DbContext => new DbContextOptionsBuilder<T>().UseOracle(Unreachable.ConnectionString).Options;
+}
+
+public sealed class TouchingInConstructor : TouchingContext, IDesignTimeDbContextFactory<TouchingInConstructor>
+{
+    public TouchingInConstructor() : base(Options<TouchingInConstructor>())
+    {
+    }
+
+    private TouchingInConstructor(DbContextOptions options) : base(options) => Database.ExecuteSqlRaw("DELETE FROM THINGS");
+
+    public TouchingInConstructor CreateDbContext(string[] args) => new(Options<TouchingInConstructor>());
+}
+
+public sealed class TouchingThroughAnother : TouchingContext, IDesignTimeDbContextFactory<TouchingThroughAnother>
+{
+    public TouchingThroughAnother() : base(Options<TouchingThroughAnother>())
+    {
+    }
+
+    public TouchingThroughAnother CreateDbContext(string[] args) => new();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        try
+        {
+            ThingCleanup.DeleteAll();
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException("Settings not read.", ex); // the reason only inside
+        }
+
+        base.OnModelCreating(modelBuilder);
+    }
+}
+
+/// <summary>On a thread of its own, where nobody catches it.</summary>
+public sealed class TouchingOnAThread : TouchingContext, IDesignTimeDbContextFactory<TouchingOnAThread>
+{
+    public TouchingOnAThread() : base(Options<TouchingOnAThread>())
+    {
+    }
+
+    public TouchingOnAThread CreateDbContext(string[] args)
+    {
+        var thread = new Thread(() => ThingCleanup.DeleteAll()); // not in OnModelCreating: EF builds one model at a time
+        thread.Start();
+        thread.Join();
+        return new();
+    }
+}
+
+/// <summary>Asks whether the database is there and goes on without; the model then fails at something else.</summary>
+public sealed class TouchingThenFailing : TouchingContext, IDesignTimeDbContextFactory<TouchingThenFailing>
+{
+    public TouchingThenFailing() : base(Options<TouchingThenFailing>())
+    {
+    }
+
+    public TouchingThenFailing CreateDbContext(string[] args) => new();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        using var other = new FactoryContextFactory().CreateDbContext([]);
+        if (!other.Database.CanConnect())
+        {
+            modelBuilder.Entity<Dimensions>(); // no key
+        }
+    }
+}
+
+/// <summary>In a converter, which the export runs for the values of a <c>bool</c>.</summary>
+public sealed class TouchingInConverter : TouchingContext, IDesignTimeDbContextFactory<TouchingInConverter>
+{
+    public TouchingInConverter() : base(Options<TouchingInConverter>())
+    {
+    }
+
+    public TouchingInConverter CreateDbContext(string[] args) => new();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<Flag>().Property(f => f.On).HasConversion(on => Write(on), text => text == "J");
+
+    private static string Write(bool on) => ThingCleanup.DeleteAll() == 0 && on ? "J" : "N";
+
+    public sealed class Flag
+    {
+        public int Id { get; set; }
+
+        public bool On { get; set; }
+    }
+}
+
+/// <summary>Does without the database if it is not there, as such code usually does.</summary>
+public sealed class TouchingWithCare : TouchingContext, IDesignTimeDbContextFactory<TouchingWithCare>
+{
+    public TouchingWithCare() : base(Options<TouchingWithCare>())
+    {
+    }
+
+    public TouchingWithCare CreateDbContext(string[] args) => new();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        try
+        {
+            ThingCleanup.DeleteAll();
+        }
+        catch (DbException)
+        {
+            modelBuilder.Entity<Thing>().ToTable("WITHOUT_DATABASE");
+        }
+    }
+}
