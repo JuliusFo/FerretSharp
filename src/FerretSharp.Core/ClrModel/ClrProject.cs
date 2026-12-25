@@ -20,7 +20,8 @@ public sealed record ClrProjectLink(string ProjectFile, string Configuration = "
         configuration is { Length: > 0 and <= 100 }
         && char.IsLetterOrDigit(configuration[0])
         && configuration[^1] is not (' ' or '.')
-        && configuration.All(c => char.IsLetterOrDigit(c) || c is ' ' or '_' or '-' or '.' or '+' or '(' or ')');
+        && configuration.All(c => char.IsLetterOrDigit(c) || c is ' ' or '_' or '-' or '.' or '+' or '(' or ')')
+        && VisibleText.IsClean(configuration); // some fillers nobody sees are letters
 
     /// <summary>Why the configuration is refused, for the dialog, the import and a load.</summary>
     internal static string ConfigurationProblem(string? configuration) =>

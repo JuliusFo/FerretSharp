@@ -436,7 +436,7 @@
     <value>Durch {0} ersetzen</value>
   </data>
   <data name="LinkNameInvisible" xml:space="preserve">
-    <value>Der Link nennt eine Tabelle oder Verbindung mit unsichtbaren Zeichen und wird nicht geöffnet.</value>
+    <value>Der Link enthält einen Namen mit unsichtbaren Zeichen (Tabelle, Spalte, Verbindung oder Adresse) und wird nicht geöffnet.</value>
   </data>
   <data name="InsertExportUtf8" xml:space="preserve">
     <value>Diese Datei ist UTF-8: Vor dem Ausführen in SQL*Plus NLS_LANG=.AL32UTF8 setzen, sonst kommen Umlaute falsch an.</value>

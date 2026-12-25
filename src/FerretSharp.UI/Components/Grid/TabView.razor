@@ -91,6 +91,13 @@
             <button class="link-btn" @onclick="LoadStructureAsync">@GridText.Structure_Retry</button>
         </div>
     }
+    else if (_modelWait is { IsCancellationRequested: false } wait)
+    {
+        <div class="structure-loading padded" role="status">
+            <span class="spinner"></span> @GridText.Relation_WaitsForModel
+            <button class="link-btn" title="@GridText.Relation_DoNotWaitTitle" @onclick="wait.Cancel">@GridText.Relation_DoNotWait</button>
+        </div>
+    }
     else if (_details is null)
     {
         <div class="structure-loading padded"><span class="spinner"></span> @(_behind switch { DbAction.ModelLoad => SchemaViewText.Tab_LoadingStructureBehindModel, DbAction.ColumnSearch => SchemaViewText.Tab_LoadingStructureBehindColumnSearch, _ => SchemaViewText.Tab_LoadingStructure })</div>
@@ -526,6 +533,19 @@ else if (_dockShown == DockPanel.Inspector)
 
         _structureLoading = true;
         _loadError = null;
+        if (Tab.WaitsForModel(Models, RelationLookup.Of(schema)))
+        {
+            await WaitForModelAsync();
+            if (_closed || Active.Schema is not { } current)
+            {
+                _structureLoading = false;
+                return; // the tab's next view waits again
+            }
+
+            schema = current;
+            StateHasChanged(); // the note goes, the structure loads
+        }
+
         _structureRead = new CancellationTokenSource();
         var table = Tab.Table;
         var relatedTables = RelatedTableLoader.Outdated(Active, Tab); // the tab's rows are the UI thread's: asked before the call
@@ -581,6 +601,30 @@ else if (_dockShown == DockPanel.Inspector)
             }
 
             _dockShown = DockShown; // the structure is there: the dock's panel may show now
+        }
+    }
+
+    /// <summary>The wait for the C# model whose relationship a link's filter needs, for the note with its button; null while there is none.</summary>
+    private CancellationTokenSource? _modelWait;
+
+    /// <summary>The view is gone (another connection or workspace is shown, or the tab closed).</summary>
+    private bool _closed;
+
+    private async Task WaitForModelAsync()
+    {
+        _modelWait = new CancellationTokenSource(); // never disposed: the button may be clicked as the wait ends
+        try
+        {
+            StateHasChanged();
+            await Models.WhenLoadedAsync(_modelWait.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // the user does not wait: the filter comes switched off, and the note names it
+        }
+        finally
+        {
+            _modelWait = null;
         }
     }
 
@@ -1212,6 +1256,8 @@ else if (_dockShown == DockPanel.Inspector)
 
     public void Dispose()
     {
+        _closed = true;
+        _modelWait?.Cancel();
         _relatedLoad?.Wait.Cancel();
         _structureRead.Cancel(); // never disposed: the structure read may still cancel it after the tab closed
         Shell.TabCommandRequested -= OnTabCommand;

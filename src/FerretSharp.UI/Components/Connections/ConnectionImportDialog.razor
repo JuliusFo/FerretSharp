@@ -48,6 +48,13 @@
                 {
                     <span class="hint"> @TextFormat.Plural(plan.File.OtherDatabases, ConnectionViewText.Import_OtherDatabasesOne, ConnectionViewText.Import_OtherDatabasesOther)</span>
                 }
+                @if (plan.File.Skipped is { Count: > 0 } skipped)
+                {
+                    <span class="field-error import-skipped" title="@string.Join(Environment.NewLine, skipped.Take(MaxNamed).Select(s => $"{s.Name}: {s.Reason}"))">
+                        @TextFormat.Plural(skipped.Count, ConnectionViewText.Import_SkippedOne, ConnectionViewText.Import_SkippedOther,
+                            string.Join(", ", skipped.Take(MaxNamed).Select(s => s.Name)) + (skipped.Count > MaxNamed ? " …" : ""))
+                    </span>
+                }
             </div>
             @if (plan.Rows.Count > 0)
             {
@@ -93,15 +100,21 @@
                                                     <option value="@environment.Kind.Id">@ConnectionKindInfo.Choice(environment)</option>
                                                 }
                                             </select>
-                                            @if (r.Overwrites is { } overwritten && overwritten.Kind != r.Kind)
+                                            @* Also beside a copy: the same database and user, next to a production connection writable
+                                               (deep review 3.84.0 outside-input, OI12). *@
+                                            @if (r.Duplicate is { } saved && saved.Kind != r.Kind)
                                             {
-                                                <div class="import-sub">@TextFormat.Format(ConnectionViewText.Import_KindWas, ConnectionKindInfo.Label(overwritten))</div>
+                                                <div class="import-sub">@TextFormat.Format(ConnectionViewText.Import_KindWas, ConnectionKindInfo.Label(saved))</div>
                                             }
                                         }
                                     </td>
                                     <td class="addr" title="@r.Candidate.Address">
                                         @r.Candidate.Address
-                                        @if (r.CanImport && r.LocalPaths.Count > 0)
+                                        @if (r.CanImport && Brings(r) is { Length: > 0 } brings)
+                                        {
+                                            <div class="import-more" title="@brings">@brings</div>
+                                        }
+                                        @if ((r.CanImport || plan.TakeLocalPaths) && r.LocalPaths.Count > 0)
                                         {
                                             @* Review 3.31.0, A4: the paths of the source's computer, taken only when asked for. *@
                                             <div class="import-paths @(plan.TakeLocalPaths ? "" : "skipped")" title="@string.Join(Environment.NewLine, r.ShownPaths)">
@@ -110,9 +123,9 @@
                                         }
                                     </td>
                                     <td class="user">
-                                        @if (r.CanImport && (string.IsNullOrEmpty(r.Candidate.Profile?.User) || r.UserMissing))
+                                        @if (r.CanImport && (string.IsNullOrEmpty(r.Candidate.Profile?.User) || r.UserMissing || r.UserInvalid is not null))
                                         {
-                                            <input class="field @(r.UserMissing && r.Selected && _submitted ? "invalid" : "")" value="@r.User"
+                                            <input class="field @((r.UserMissing || r.UserInvalid is not null) && r.Selected && _submitted ? "invalid" : "")" value="@r.User"
                                                    placeholder="@ConnectionViewText.ConnectionDialog_User" spellcheck="false" autocomplete="off"
                                                    @onchange="e => SetUser(r, e.Value as string)" />
                                         }
@@ -202,6 +215,9 @@
 </ModalFrame>
 
 @code {
+    /// <summary>The projects that could not be read which are named; the others are only counted.</summary>
+    private const int MaxNamed = 5;
+
     private readonly CancellationTokenSource _cts = new();
     private IReadOnlyList<FoundInstallation> _installations = [];
     private FoundInstallation? _chosen;
@@ -242,7 +258,7 @@
 
     private async Task ReadAsync(Func<Task<ImportFile>> read)
     {
-        (_busy, _error, _plan, _submitted) = (true, null, null, false);
+        (_busy, _error, _saveError, _plan, _submitted) = (true, null, null, null, false);
         try
         {
             _plan = Transfer.Plan(await read());
@@ -278,6 +294,14 @@
         }
     }
 
+    /// <summary>What the import sets without a column of its own (deep review 3.84.0 outside-input, OI11).</summary>
+    private static string Brings(ImportRow row) => string.Join(" · ", new[]
+    {
+        (Label: "Schema", Value: row.NewDefaultSchema),
+        (Label: ConnectionViewText.ConnectionDialog_AppEnvironment, Value: row.NewAppEnvironment),
+        (Label: ConnectionViewText.ConnectionDialog_AgentHidden, Value: row.NewAgentHiddenColumns),
+    }.Where(b => b.Value is not null).Select(b => $"{b.Label}: {b.Value}"));
+
     private static void SetAction(ImportRow row, object? value)
     {
         if (Enum.TryParse<DuplicateAction>(value as string, out var action))
@@ -301,10 +325,16 @@
         try
         {
             var openBefore = Hub.Open.Select(s => s.Profile).OfType<ConnectionProfile>().ToList();
-            var count = await Transfer.ImportAsync(plan, _cts.Token);
+            var result = await Transfer.ImportAsync(plan, _cts.Token);
+            if (result.Renewed is { } renewed)
+            {
+                (_plan, _submitted, _saveError) = (renewed, false, ConnectionViewText.Import_ChangedMeanwhile);
+                return;
+            }
+
             Shell.CloseImport();
             Shell.OfferReconnects(openBefore, Connections.Profiles);
-            Shell.Notify(TextFormat.Plural(count, ConnectionViewText.Import_DoneOne, ConnectionViewText.Import_DoneOther), on: NoticeSource.App);
+            Shell.Notify(TextFormat.Plural(result.Saved, ConnectionViewText.Import_DoneOne, ConnectionViewText.Import_DoneOther), on: NoticeSource.App);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {

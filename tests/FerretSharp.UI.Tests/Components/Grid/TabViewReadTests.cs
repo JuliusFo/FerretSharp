@@ -1,4 +1,5 @@
 using Bunit;
+using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Display;
@@ -45,9 +46,9 @@ public sealed class TabViewReadTests : ComponentTest
 
     private int Calls(string name) => _grid.Invocations[name].Count;
 
-    private async Task<(IRenderedComponent<TabView> View, TableTab Tab)> OpenAsync(Action<TableTab>? before = null, bool created = true)
+    private async Task<(IRenderedComponent<TabView> View, TableTab Tab)> OpenAsync(Action<TableTab>? before = null, bool created = true, ConnectionScope? scope = null)
     {
-        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        scope ??= await App.OpenAsync(TestApp.Profile("Test"));
         var tab = App.Shell.OpenTable(TestApp.Kunden)!;
         before?.Invoke(tab);
         var view = Render<TabView>(p => p
@@ -404,6 +405,96 @@ public sealed class TabViewReadTests : ComponentTest
 
         Assert.Empty(tab.Sorts);
         Assert.Contains("WEG", App.Shell.Notice?.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>KUNDEN and AUFTRAG without a foreign key; the C# model relates them, and its load ends when the source returned is done.</summary>
+    private async Task<(IRenderedComponent<TabView> View, TableTab Tab, TaskCompletionSource ModelRead)> OpenLinkWhileTheModelLoadsAsync(FilterCondition filter)
+    {
+        static PropertyExport Property(string name, string column) => new(name, "int", false, false, column, null, null, null, false, null);
+        var model = new ModelExport(1, "8.0.0", "Shop.Data.ShopContext", "options", null,
+        [
+            new EntityExport("Shop.Auftrag", "Shop.Auftrag", false, null, "AUFTRAG", null, null, null,
+                [Property("Id", "ID"), Property("KundeId", "KUNDE_ID")], ["Id"], [new(["KundeId"], "Shop.Kunde", ["Id"], null, null, false)], "Auftraege"),
+            new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null, [Property("Id", "ID")], ["Id"], [], "Kunden"),
+        ]);
+        App.Tables = [TestApp.Kunden, RelationFilterRowsTests.AuftragDetails.Table];
+        App.OtherDetails["AUFTRAG"] = RelationFilterRowsTests.AuftragDetails;
+        var read = new TaskCompletionSource();
+        App.OnColumns = () => read.Task;
+        var scope = await App.OpenWithProjectAsync(model, mapped: false);
+        var (view, tab) = await OpenAsync(
+            t =>
+            {
+                t.AppliedFilters = [filter];
+                t.SetFilterRows([filter]);
+                t.FitToStructure = true;
+            },
+            created: false, scope);
+        return (view, tab, read);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OL1: a link's filter over a relationship of the C# model went off for good while the model still
+    /// loaded, and the grid showed every row. Its conditions are fitted all the same.
+    /// </summary>
+    [Fact]
+    public async Task A_link_over_a_relationship_of_the_model_waits_for_it()
+    {
+        var (view, tab, modelRead) = await OpenLinkWhileTheModelLoadsAsync(
+            HasOrders(FilterCondition.Of("STATUS", FilterOperator.IsNull), FilterCondition.Of("WEG", FilterOperator.IsNull)));
+
+        await view.WaitForAssertionAsync(() => Assert.Contains(GridText.Relation_WaitsForModel, view.Markup, StringComparison.Ordinal));
+        Assert.Equal(0, Calls("create"));
+        Assert.False(Assert.Single(tab.ToState([tab]).AppliedFilters).Enabled); // unchecked: a restored tab is not fitted any more
+        modelRead.SetResult();
+
+        await Wait.UntilAsync(() => Calls("create") == 1, "the grid created");
+        var filter = Assert.Single(tab.AppliedFilters);
+        Assert.True(filter.Enabled);
+        Assert.Equal([true, false], filter.Relation!.Conditions.Select(c => c.Enabled));
+        Assert.True(Assert.Single(tab.FilterRows).Enabled);
+        Assert.NotNull(tab.Related.DetailsOf(RelationFilterRowsTests.AuftragDetails.Table.Ref));
+        Assert.True(Assert.Single(tab.ToState([tab]).AppliedFilters).Enabled);
+    }
+
+    /// <summary>OL1: the user need not wait, and a path the model does not know either comes off as before.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_link_over_an_unknown_relationship_comes_off_once_nothing_is_waited_for(bool skipped)
+    {
+        var step = RelationFilterRowsTests.Orders with { ToColumns = [skipped ? "KUNDE_ID" : "ID"] };
+        var (view, tab, modelRead) = await OpenLinkWhileTheModelLoadsAsync(FilterCondition.Over(new(RelationMatch.Has, [step], [])));
+        await view.WaitForAssertionAsync(() => Assert.Contains(GridText.Relation_WaitsForModel, view.Markup, StringComparison.Ordinal));
+
+        if (skipped)
+        {
+            await view.InvokeAsync(() => view.FindAll("button").Single(b => b.TextContent.Trim() == GridText.Relation_DoNotWait).ClickAsync(new()));
+        }
+        else
+        {
+            modelRead.SetResult();
+        }
+
+        await Wait.UntilAsync(() => Calls("create") == 1, "the grid created");
+        Assert.False(Assert.Single(tab.AppliedFilters).Enabled);
+        Assert.Contains("AUFTRAG", App.Shell.Notice?.Text, StringComparison.Ordinal);
+        modelRead.TrySetResult();
+    }
+
+    /// <summary>OL1: leaving the connection while the tab waits fits nothing; the next view of the tab waits again.</summary>
+    [Fact]
+    public async Task A_tab_left_while_it_waits_for_the_model_keeps_its_filter()
+    {
+        var (view, tab, modelRead) = await OpenLinkWhileTheModelLoadsAsync(HasOrders());
+        await view.WaitForAssertionAsync(() => Assert.Contains(GridText.Relation_WaitsForModel, view.Markup, StringComparison.Ordinal));
+
+        await DisposeComponentsAsync();
+        modelRead.SetResult();
+        await Wait.UntilAsync(() => App.Window.Shown!.Models.Mapping is not null, "the model mapped");
+
+        Assert.True(tab.FitToStructure);
+        Assert.True(Assert.Single(tab.AppliedFilters).Enabled);
     }
 
     protected override async ValueTask DisposeAsyncCore()

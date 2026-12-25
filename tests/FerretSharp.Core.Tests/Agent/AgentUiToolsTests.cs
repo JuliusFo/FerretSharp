@@ -153,6 +153,7 @@ public sealed class AgentUiToolsTests
     [InlineData("key changed", "a proposal does not change keys")]
     [InlineData("lob", "a proposal does not set LOBs")]
     [InlineData("hidden", "has no column \"EMAIL\"")]
+    [InlineData("key hidden", "its key is hidden from agents")]
     [InlineData("twice", "the row is changed twice")]
     [InlineData("not a number", "Change 1: ID:")]
     [InlineData("values of a delete", "a delete takes the key only")]
@@ -161,11 +162,15 @@ public sealed class AgentUiToolsTests
     [InlineData("control in a key", "Change 1: ID holds the invisible character U+0007")]
     [InlineData("zero width in the reason", "The reason holds the invisible character U+200B")]
     [InlineData("tag in the reason", "The reason holds the invisible character U+E0041")]
+    [InlineData("filler in a value", "Change 1: NAME holds the invisible character U+3164")] // deep review 3.84.0 outside input, OA7
+    [InlineData("line separator in a key", "Change 1: ID holds the invisible character U+2028")]
+    [InlineData("grouped number", "Change 1: ID: \"1.500\" is no whole number")] // OA8
+    [InlineData("grouped key", "Change 1: ID: \"1.500\" is no whole number")]
     [InlineData("lone surrogate", "Change 1: NAME holds a broken character")]
     [InlineData("too large", "more than 200000 characters")]
     public async Task A_proposal_that_does_not_fit_the_table_is_refused(string what, string message)
     {
-        await OpenAsync(kind: what == "prod" ? ConnectionKind.Prod : ConnectionKind.Dev);
+        await OpenAsync(kind: what == "prod" ? ConnectionKind.Prod : ConnectionKind.Dev, hidden: what == "key hidden" ? "*.ID" : "*.EMAIL");
         var (table, changes) = what switch
         {
             "prod" => ("KUNDEN", new[] { Change("delete", [("ID", "1")]) }),
@@ -175,11 +180,16 @@ public sealed class AgentUiToolsTests
             "key changed" => ("KUNDEN", [Change("update", [("ID", "1")], ("ID", "2"))]),
             "lob" => ("KUNDEN", [Change("update", [("ID", "1")], ("NOTIZ", "x"))]),
             "hidden" => ("KUNDEN", [Change("update", [("ID", "1")], ("EMAIL", "x"))]),
+            "key hidden" => ("KUNDEN", [Change("insert", null, ("NAME", "x"))]),
             "twice" => ("KUNDEN", [Change("delete", [("ID", "1")]), Change("update", [("ID", "1")], ("NAME", "x"))]),
             "not a number" => ("KUNDEN", [Change("insert", null, ("ID", "abc"))]),
             "values of a delete" => ("KUNDEN", [Change("delete", [("ID", "1")], ("NAME", "x"))]),
             "bidi in a value" => ("KUNDEN", [Change("update", [("ID", "1")], ("NAME", "Rechnung\u202Efdp.exe"))]),
             "control in a key" => ("KUNDEN", [Change("delete", [("ID", "1\u0007")])]),
+            "filler in a value" => ("KUNDEN", [Change("update", [("ID", "1")], ("NAME", "Meier\u3164"))]),
+            "line separator in a key" => ("KUNDEN", [Change("delete", [("ID", "1\u2028")])]),
+            "grouped number" => ("KUNDEN", [Change("insert", null, ("ID", "1.500"))]),
+            "grouped key" => ("KUNDEN", [Change("delete", [("ID", "1.500")])]),
             "zero width in the reason" or "tag in the reason" => ("KUNDEN", [Change("delete", [("ID", "1")])]),
             "lone surrogate" => ("KUNDEN", [Change("update", [("ID", "1")], ("NAME", "Kunde\uD800"))]),
             "too large" => ("KUNDEN", [.. Enumerable.Range(1, AgentToolbox.MaxProposedRows).Select(i => Change("update", [("ID", $"{i}")], ("NAME", new string('x', 2000))))]),
@@ -209,7 +219,11 @@ public sealed class AgentUiToolsTests
 
         Assert.Contains("5 tabs", refused.Message, StringComparison.Ordinal);
         await _ui.Received(1).OpenSqlAsync(Arg.Is<AgentSqlRequest>(r => r.Sql == "UPDATE kunden SET name = 'x'"), Arg.Any<CancellationToken>());
-        await Assert.ThrowsAsync<AgentException>(() => Box.PutSqlInEditorAsync("erp-dev", new string('x', 1024 * 1024 + 1), Ct));
-        await _ui.ReceivedWithAnyArgs(1).OpenSqlAsync(default!, Ct);
+        // What the window tells the user (deep review 3.84.0 outside input, OA12): the second statement stands far to the right.
+        await Assert.ThrowsAsync<AgentException>(() => Box.PutSqlInEditorAsync(
+            "erp-dev", $"SELECT * FROM kunden;{new string(' ', 400)}DELETE FROM kunden; SELECT 1 FROM dual FOR UPDATE; -- end", Ct));
+        await _ui.Received(1).OpenSqlAsync(Arg.Is<AgentSqlRequest>(r => r.Statements == 3 && r.NotQueries == 2), Arg.Any<CancellationToken>());
+        await Assert.ThrowsAsync<AgentException>(() => Box.PutSqlInEditorAsync("erp-dev", new string('x', AgentToolbox.MaxEditorSql + 1), Ct));
+        await _ui.ReceivedWithAnyArgs(2).OpenSqlAsync(default!, Ct);
     }
 }

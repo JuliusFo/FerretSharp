@@ -33,6 +33,11 @@ public static class ConnectionProfileValidator
         {
             errors[ConnectionField.User] = ConnectionText.UserMissing;
         }
+        else if (!template && !VisibleText.IsClean(profile.User))
+        {
+            // Looks like another user, in lists and where the password is asked for (deep review 3.84.0 outside-input, OI5).
+            errors[ConnectionField.User] = ConnectionText.UserInvisible;
+        }
 
         switch (profile.Address)
         {
@@ -78,7 +83,8 @@ public static class ConnectionProfileValidator
         }
 
         // One field in the dialog for both (WP-64): the error goes there.
-        if (profile.ClrProject is { } project && !project.ProjectFile.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+        // A file edited by hand may have a link without a project ("clrProject": {}): null, whatever the type says.
+        if (profile.ClrProject is { } project && ((string?)project.ProjectFile)?.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) != true
             || profile.ClrModelFile is { } file && !ClrModel.ModelFile.IsModelFile(file)
             || profile is { ClrProject: not null, ClrModelFile: not null })
         {

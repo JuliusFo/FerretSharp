@@ -19,15 +19,20 @@ public static class DbeaverConnections
     /// <summary>A project export: every project in it, each with its credentials. Only the entries needed are unpacked.</summary>
     internal static ImportFile ReadExport(byte[] zip, CancellationToken cancellationToken)
     {
-        var candidates = new List<ImportCandidate>();
-        var others = 0;
+        var read = new ProjectsRead();
         long unpacked = 0;
         byte[] Unpack(ZipArchiveEntry entry)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var content = ImportLimits.ReadEntry(entry);
-            unpacked += content.LongLength;
-            return unpacked > ImportLimits.MaxZipBytes ? throw new ConnectionImportException(ConnectionText.ImportFileTooLarge) : content;
+            return ImportLimits.ReadEntry(entry, ref unpacked);
+        }
+
+        void RefuseLarge()
+        {
+            if (unpacked > ImportLimits.MaxZipBytes)
+            {
+                throw new ConnectionImportException(ConnectionText.ImportFileTooLarge);
+            }
         }
 
         try
@@ -41,24 +46,75 @@ public static class DbeaverConnections
 
             foreach (var project in entries.Select(ProjectOf).OfType<string>().Distinct(StringComparer.Ordinal))
             {
+                RefuseLarge(); // after the credentials of a project without data sources
                 var folder = $"projects/{project}/.dbeaver/";
                 var credentials = entries.FirstOrDefault(e => e.FullName == folder + CredentialsFile);
-                var users = DbeaverCredentials.ReadUsers(credentials is null ? null : Unpack(credentials));
+                var users = credentials is null ? ReadUsers(() => null) : ReadUsers(() => Unpack(credentials));
                 foreach (var dataSources in entries.Where(e => IsDataSources(e.FullName, folder)))
                 {
-                    var file = Read(Unpack(dataSources), users, project);
-                    candidates.AddRange(file.Candidates);
-                    others += file.OtherDatabases;
+                    read.Add(project, () => Read(Unpack(dataSources), users, project));
+                    RefuseLarge();
                 }
             }
         }
-        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             // A damaged or unusual zip (unsupported compression, encrypted entries).
             throw new ConnectionImportException(TextFormat.Format(ConnectionText.ImportUnreadable, ex.Message), ex);
         }
 
-        return new ImportFile(ConnectionImportSource.DBeaver, candidates, others);
+        return read.File();
+    }
+
+    /// <summary>A damaged or unusual zip entry, or a file that cannot be read.</summary>
+    private static bool IsUnreadable(Exception ex) => ex is InvalidDataException or NotSupportedException or IOException or UnauthorizedAccessException;
+
+    /// <summary>The users of a project's credentials; none if the file cannot be read – they are typed in the preview then.</summary>
+    internal static IReadOnlyDictionary<string, string> ReadUsers(Func<byte[]?> credentials)
+    {
+        try
+        {
+            return DbeaverCredentials.ReadUsers(credentials());
+        }
+        catch (Exception ex) when (ex is ConnectionImportException || IsUnreadable(ex))
+        {
+            return DbeaverCredentials.ReadUsers(null);
+        }
+    }
+
+    /// <summary>
+    /// The files of several projects together. One that cannot be read leaves out only itself and is named (deep review 3.84.0
+    /// outside-input, OI6: an empty file in a forgotten project kept the connections of all others out); if none can be read,
+    /// the first reason is the error.
+    /// </summary>
+    internal sealed class ProjectsRead
+    {
+        private readonly List<ImportCandidate> _candidates = [];
+        private readonly List<SkippedProject> _skipped = [];
+        private ConnectionImportException? _first;
+        private int _others;
+        private bool _any;
+
+        public void Add(string project, Func<ImportFile> read)
+        {
+            try
+            {
+                var file = read();
+                _candidates.AddRange(file.Candidates);
+                _others += file.OtherDatabases;
+                _any = true;
+            }
+            catch (Exception ex) when (ex is ConnectionImportException || IsUnreadable(ex))
+            {
+                var error = ex as ConnectionImportException ?? new ConnectionImportException(TextFormat.Format(ConnectionText.ImportUnreadable, ex.Message), ex);
+                _first ??= error;
+                _skipped.Add(new SkippedProject(project, error.Message));
+            }
+        }
+
+        public ImportFile File() => _first is not null && !_any
+            ? throw _first
+            : new ImportFile(ConnectionImportSource.DBeaver, _candidates, _others, Skipped: [.. _skipped.DistinctBy(s => s.Name)]);
     }
 
     /// <summary>One <c>data-sources*.json</c>.</summary>
@@ -96,7 +152,7 @@ public static class DbeaverConnections
                 continue;
             }
 
-            candidates.Add(Candidate(connection.Name, connection.Value, types, users, projectGroup));
+            candidates.Add(Candidate(ImportJson.Name(connection) ?? "?", connection.Value, types, users, projectGroup));
         }
 
         return new ImportFile(ConnectionImportSource.DBeaver, candidates, others);
@@ -147,7 +203,7 @@ public static class DbeaverConnections
         if (string.Equals(connectionType, "CUSTOM", StringComparison.OrdinalIgnoreCase)
             || string.Equals(ImportJson.Text(config, "configurationType"), "URL", StringComparison.OrdinalIgnoreCase))
         {
-            address = JdbcUrl.TryParse(url);
+            address = JdbcUrl.TryParse(ImportJson.Text(config, "url"));
             if (address is null)
             {
                 return new ImportCandidate(name, url ?? "", null, Unsupported: ConnectionText.ImportUrlUnsupported);

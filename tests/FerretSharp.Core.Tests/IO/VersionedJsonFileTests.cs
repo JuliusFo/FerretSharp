@@ -61,6 +61,15 @@ public sealed class VersionedJsonFileTests : IDisposable
     public async Task No_document_or_an_incomplete_one_is_empty(string json) =>
         Assert.Equal(JsonFileState.Empty, (await ReadAsync(json, complete: d => d.Items is not null)).State);
 
+    /// <summary>Deep review 3.84.0 outside-input: a version written as text threw an InvalidOperationException nobody caught.</summary>
+    [Theory]
+    [InlineData("\"1\"", JsonFileState.Ok)]
+    [InlineData("\"2\"", JsonFileState.Newer)]
+    [InlineData("\"x\"", JsonFileState.Broken)]
+    [InlineData("[]", JsonFileState.Broken)]
+    public async Task A_version_that_is_no_number_does_not_throw(string version, object state) =>
+        Assert.Equal(state, (await ReadAsync($$"""{ "version": {{version}}, "items": [] }""")).State);
+
     [Theory]
     [InlineData("{ kaputt")]
     [InlineData("""{ "version": 1, "items": 42 }""")]

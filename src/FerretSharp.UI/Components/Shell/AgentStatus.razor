@@ -65,8 +65,24 @@
         Shell.ShowDock(DockPanel.Agents);
     }
 
-    /// <summary>The log changes on the pipe's threads: render on the UI thread.</summary>
-    private void OnChanged() => InvokeAsync(StateHasChanged);
+    /// <summary>A render is waiting for the UI thread; it shows every change up to then.</summary>
+    private int _rendering;
+
+    /// <summary>
+    /// The log changes on the pipe's threads: render on the UI thread, once for all calls that came while it was busy (an agent
+    /// in a loop sends hundreds a second; deep review 3.84.0 outside input, OA10).
+    /// </summary>
+    private void OnChanged()
+    {
+        if (Interlocked.Exchange(ref _rendering, 1) == 0)
+        {
+            InvokeAsync(() =>
+            {
+                Volatile.Write(ref _rendering, 0); // before the render: a change during it asks for the next
+                StateHasChanged();
+            });
+        }
+    }
 
     public void Dispose()
     {

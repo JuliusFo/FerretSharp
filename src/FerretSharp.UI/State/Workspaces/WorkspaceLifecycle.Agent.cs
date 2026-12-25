@@ -2,6 +2,7 @@ using FerretSharp.Core.Agent;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
@@ -101,7 +102,13 @@ public sealed partial class WorkspaceLifecycle
         CheckAgentTabs();
         var title = Workspace.FirstFreeName(ShellText.Agent_SqlTabPrefix + " ", workspace.Tabs.OfType<SqlTab>().Select(t => t.Title));
         shell.OpenForAgent(workspace, new SqlTab(workspace.WorkspaceId, title) { Text = request.Sql, FromAgent = true });
-        shell.Notify(TextFormat.Format(ShellText.Agent_OpenedSql, scope.Active.Profile?.Name ?? "", title), on: new(scope.Id));
+
+        // More than one query is said here: a statement far to the right in the editor is out of sight, "run all" takes it along
+        // (deep review 3.84.0 outside input, OA12). The request brings the numbers: no look at the text on this thread.
+        var connection = scope.Active.Profile?.Name ?? "";
+        shell.Notify(request.Statements > 1 || request.NotQueries > 0
+            ? TextFormat.Format(ShellText.Agent_OpenedSqlStatements, connection, title, request.Statements, request.NotQueries)
+            : TextFormat.Format(ShellText.Agent_OpenedSql, connection, title), on: new(scope.Id));
         return $"Put the SQL into the new editor tab \"{title}\" of the workspace \"{WorkspaceName(workspace.WorkspaceId)}\"{Where(scope)}; nothing ran. The user is told and looks when they want to.";
     }
 

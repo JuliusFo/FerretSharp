@@ -90,13 +90,20 @@ public class TableLinkTests
     [Theory]
     [InlineData("tns")]
     [InlineData("sid")]
+    [InlineData("ipv6")] // read back as a TNS alias: the link never found the connection it was copied on (3.84.0, OL7)
     public void Addresses_of_every_kind_read_back(string kind)
     {
-        OracleAddress address = kind == "tns" ? new TnsAliasAddress("ERP_PROD", @"C:\oracle") : new HostPortAddress("db02", 1522, null, "ERP");
-        var link = TableLink.For(Profile("X", address), new TableRef("ERP", "AUFTRAG"), [], [], TabMode.Data);
+        OracleAddress address = kind switch
+        {
+            "tns" => new TnsAliasAddress("ERP_PROD", @"C:\oracle"),
+            "sid" => new HostPortAddress("db02", 1522, null, "ERP"),
+            _ => new HostPortAddress("[fe80::1%4]", 1521, "ERP", null),
+        };
+        var link = TableLink.For(Profile("❤\uFE0F X", address), new TableRef("ERP", "AUFTRAG"), [], [], TabMode.Data);
 
         var read = Read(link.ToUri());
 
+        Assert.Equal("❤\uFE0F X", read.Connection); // as the connection may be called (code review R23, 3)
         Assert.True(read.Address!.SameAs(address));
         Assert.Null(read.Mode);
     }
@@ -123,7 +130,15 @@ public class TableLinkTests
     [InlineData("ferretsharp://open?v=1&t=X", "nennt keine Tabelle")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=A%22B", "\"")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=A%E2%80%AEB", "unsichtbaren Zeichen")] // it would read as another table (A31)
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=KUNDEN%E3%85%A4", "unsichtbaren Zeichen")] // U+3164, a letter to Unicode (code review R23, 3)
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=KUNDEN%EF%B8%8F", "unsichtbaren Zeichen")]
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS%E2%A0%80,isNull", "unsichtbaren Zeichen")] // U+2800
+    [InlineData("ferretsharp://open?v=1&c=DEV%EF%B8%8F&s=ERP&t=X", "unsichtbaren Zeichen")]
     [InlineData("ferretsharp://open?v=1&c=DEV%0AX&s=ERP&t=X", "unsichtbaren Zeichen")]
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=X&a=db01%3A1521%2FERP%E2%80%8B", "unsichtbaren Zeichen")] // the warning would name the receiver's own address (3.84.0, OL5)
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STA%E2%80%AETUS,isNull", "unsichtbaren Zeichen")]
+    [InlineData("ferretsharp://open?v=2&s=ERP&t=X&g=1,any,STA%E2%80%8BTUS,isNull", "unsichtbaren Zeichen")]
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=X&o=STATUS%E2%80%8B,asc", "unsichtbaren Zeichen")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS,drop,1", "ungültigen Filter auf STATUS")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS,3,1", "ungültigen Filter auf STATUS")] // enum numbers are no names
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS,equals", "ungültigen Filter auf STATUS")] // value missing
@@ -137,6 +152,21 @@ public class TableLinkTests
     public void Foreign_input_is_refused_with_the_reason(string text, string error)
     {
         Assert.Contains(error, Error(text));
+    }
+
+    /// <summary>Deep review 3.84.0 outside-input, OL5: the reason repeated the foreign text whole, up to 32 KB of it.</summary>
+    [Theory]
+    [InlineData("&s=ERP&t={0}")]
+    [InlineData("&s={0}&t=X")]
+    [InlineData("&s=ERP&t=X&f={0},isNull")]
+    [InlineData("&s=ERP&t=X&f=A%0A%E2%80%AE{0},drop")]
+    [InlineData("&s=ERP&t=X&o={0},asc")]
+    public void The_reason_names_foreign_text_shortened(string parameters)
+    {
+        var error = Error("ferretsharp://open?v=1" + parameters.Replace("{0}", new string('X', 5000), StringComparison.Ordinal));
+
+        Assert.InRange(error.Length, 20, 250);
+        Assert.True(VisibleText.IsClean(error));
     }
 
     [Fact]
@@ -232,6 +262,18 @@ public class TableLinkTests
         Assert.Contains("ROWID", disabledKey.Unavailable);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OL9: the grid's menu hands over the row as shown; a link with a key changed but not committed
+    /// points at no row for the receiver.
+    /// </summary>
+    [Fact]
+    public void A_link_to_a_row_names_its_key_in_the_database_not_a_changed_one()
+    {
+        var link = TableLink.ForRows(ErpTest, Auftrag, [new(new RowKey.PrimaryKey([4711]), [9999, "OFFEN"])]).Link!;
+
+        Assert.Equal(["4711"], Assert.Single(link.Filters).Values);
+    }
+
     [Fact]
     public void The_connection_is_found_by_name_and_address_then_by_address_then_by_name()
     {
@@ -252,6 +294,8 @@ public class TableLinkTests
         Assert.True(byNameOnly.AddressDiffers);
         Assert.False(LinkConnectionMatch.Find([colleaguesName, otherSchema, mine], link).AddressDiffers);
         Assert.False(LinkConnectionMatch.Find([colleaguesName], link with { Address = null }).AddressDiffers);
+        // 3.84.0, OL8: an address that cannot be read is one all the same, and none of the receiver's.
+        Assert.True(LinkConnectionMatch.Find([colleaguesName], Read("ferretsharp://open?v=1&c=ERP%20Test&a=db01%3A99999%2FX&s=ERP&t=AUFTRAG")).AddressDiffers);
     }
 
     [Fact]

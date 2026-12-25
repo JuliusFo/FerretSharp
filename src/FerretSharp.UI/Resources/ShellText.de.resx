@@ -759,6 +759,12 @@
   <data name="Link_NotCopied" xml:space="preserve">
     <value>Link nicht kopiert: {0}</value>
   </data>
+  <data name="Link_MissingRows" xml:space="preserve">
+    <value>{0} der Auswahl nicht mehr geladen – nicht im Link.</value>
+  </data>
+  <data name="Link_Long" xml:space="preserve">
+    <value>Der Link ist lang ({0} Zeichen): Manche Browser geben ihn vielleicht nicht an FerretSharp weiter. Sicherer ist ein Link auf weniger Zeilen oder mit weniger Filterwerten.</value>
+  </data>
   <data name="Link_CopiedWithProdValues" xml:space="preserve">
     <value>Link kopiert. Er enthält Werte aus {0} (Produktion):</value>
   </data>
@@ -1460,6 +1466,9 @@
   </data>
   <data name="Agent_OpenedSql" xml:space="preserve">
     <value>Ein Agent hat SQL in den neuen Tab „{1}“ in {0} gelegt – ausgeführt wurde nichts.</value>
+  </data>
+  <data name="Agent_OpenedSqlStatements" xml:space="preserve">
+    <value>Ein Agent hat SQL in den neuen Tab „{1}“ in {0} gelegt – ausgeführt wurde nichts. Statements: {2}, davon keine reine Abfrage: {3}.</value>
   </data>
   <data name="AgentProposal_Title" xml:space="preserve">
     <value>Von einem Agenten vorgeschlagene Änderungen</value>

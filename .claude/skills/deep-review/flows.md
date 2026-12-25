@@ -207,3 +207,25 @@ Entry points easily missed (review 3.84.0): the object menu into the LINQ consol
 5. A mismatch is reported only where model and database really differ in what the project configured, and the change offered for it removes it.
 
 **Angles** (proposal, not confirmed): GD data and meaning (1, 5), GW writing and state (3, 4), GG guards (2, 3 paths; outside sources: names and values from the database, filter text, model file, source files of the project), GT tests.
+
+## outside-input (Eingaben von außen: Agenten, Links, Import)
+
+**Bounds** (proposal, not confirmed): everything another program or person hands to a running FerretSharp. *Agents:* from the pipe and the relay through the MCP server and its tools to what is read, shown, proposed and logged, with release per connection, hidden columns, limits and masking. *Links:* from `ferretsharp://`, the redirect page and the second start through the pipe to the tab, connection and filter that open, and what a copied link holds. *Connections:* import from FerretSharp files, DBeaver, SQL Developer and JDBC URLs, with what happens to their passwords, and export. *Files others write:* scripts, display columns and audit templates in shared folders, only as far as they reach the same sinks. Not part: the model file (clr-model), the traced app, what a read shows once it runs (read-path).
+
+**Start at:** `FerretMcpServer`, `MessageLimitStream`, `AgentTools`, `AgentToolbox`, `AgentConnections`, `AgentRows`, `AgentCallLog`, `AgentUiInbox`; `StatementGuard` and `SqlTokenizer` (the real limit for free SQL); in the App `McpPipe`, `LinkPipe`, `ProtocolRegistration`, `Program`; `TableLink`, `LinkConnectionMatch`, `LinkTargetChoice`, `LinkOpenDialog`, `LinkInbox`, `LinkCopy`, `pages/open`; `ImportFile`, `ImportJson`, the readers in `Core/Connections/Transfer`, `ConnectionImportPlan`, `ConnectionTransfer`, the export; `ScriptFiles`, `ScriptHeader`, `VisibleText`.
+
+**Read first:** rules `mcp.md`, `links.md`, `connection-transfer.md`, `connections.md`, `user-files.md`; ADRs 0025, 0026, 0046, 0058 and those the rules name; `docs/backlog/app-statements.md`.
+
+Entry points easily missed (review 3.84.0): a release, a hidden column or the production flag changed while a call runs; the C# model still loading when a link's tab opens (`FilterPresets.Fit`); a link that comes while another question is open; another window changing connections while the import preview is open (`ConnectionManager.SaveManyAsync`); the password prompt after an import; the update hook that registers the protocol; opening a shared script (`ShellState.OpenScriptIn`).
+
+**Size:** about 7,700 lines in full plus named members of the shared files (2026-12-25).
+
+**Invariants** (proposal, not confirmed):
+1. An agent reads only on connections the user released, only through the existing read ways, and sees no hidden column, bind or literal it is not meant to – in no answer, error text, statement or proposal. On production free queries stay closed.
+2. Nothing from outside writes, runs a statement that changes something, changes a setting or opens a session without the user's click on what they were shown.
+3. A link opens exactly what it names on the connection the user confirms, or says why not; values reach the database as binds, names checked, and a link holds nothing the user was not told.
+4. An import shows what comes in before anything is stored; nothing weakens a protection silently (production, read-only, release for agents), a password reaches only the Credential Manager, and a damaged or hostile file costs its entry, not the app.
+5. Only programs of the same user reach the pipes; size, time and number of requests are limited, and a broken or hanging client never blocks the app or a user's session.
+6. Text from outside is shown as text: no control, reversing or invisible character changes what the user thinks they confirm, and none reaches the log as something else.
+
+**Angles** (proposal, not confirmed): OA agents (1, 2, 5), OL links and pages (2, 3, 5, 6), OI import and files (4, 6), OT tests.

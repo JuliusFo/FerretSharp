@@ -196,7 +196,8 @@ public class ConnectionImportPlanTests
         // A file never releases a connection for agents (WP-99): that is up to this computer – the export leaves it out
         // (review WP-99: it told which connections were released), the import sets it off for files of older versions.
         Assert.Equal(ExistingTest with { Id = imported.Id, AgentAccess = AgentAccess.Off, AgentUi = false }, imported);
-        Assert.Equal((AgentAccess.Off, false), Assert.Single(Plan(file).Build()) is var built ? (built.AgentAccess, built.AgentUi) : default);
+        var older = file with { Candidates = [file.Candidates[0] with { Profile = imported with { AgentAccess = AgentAccess.Data, AgentUi = true } }] };
+        Assert.Equal((AgentAccess.Off, false), Assert.Single(Plan(older).Build()) is var built ? (built.AgentAccess, built.AgentUi) : default);
     }
 
     [Fact]

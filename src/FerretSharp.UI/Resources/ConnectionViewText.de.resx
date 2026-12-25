@@ -789,4 +789,13 @@
   <data name="ConnectionMenu_OpenInNewWindowTitle" xml:space="preserve">
     <value>Öffnet die Verbindung in einem eigenen Fenster; eine offene zieht mit Workspaces, Tabs und Transaktionen um, nichts wird neu verbunden.</value>
   </data>
+  <data name="Import_SkippedOne" xml:space="preserve">
+    <value>{0} Projekt ließ sich nicht lesen: {1}</value>
+  </data>
+  <data name="Import_SkippedOther" xml:space="preserve">
+    <value>{0} Projekte ließen sich nicht lesen: {1}</value>
+  </data>
+  <data name="Import_ChangedMeanwhile" xml:space="preserve">
+    <value>Nichts importiert: Deine Verbindungen haben sich inzwischen geändert. Sieh dir die Vorschau noch einmal an und importiere dann erneut.</value>
+  </data>
 </root>

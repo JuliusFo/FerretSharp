@@ -72,7 +72,7 @@ public sealed class ScriptHeadersTests
     {
         var header = new ScriptHeader(null, [new(broken, SqlVariableType.Text)], ["-- @connections " + broken])
         {
-            Targets = [new ScriptTarget(broken, "T", "C")],
+            Targets = [new ScriptTarget(broken, "T", "C"), new ScriptTarget("x", broken, broken)],
         };
         const string body = "SELECT 1 FROM dual";
 
@@ -313,4 +313,65 @@ public sealed class ScriptHeadersTests
         Assert.Equal(expected, ScriptHeaders.ForSave(saved, [], null, false).TextFor(current, saved));
         Assert.Null(ScriptHeaders.ForSave("SELECT 1 FROM dual", [], null, false).TextFor("SELECT 1 FROM dual", "SELECT 1 FROM dual")); // nothing rebuilt
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OI7: 45,000 header lines fit into a script of 1 MB; each was compared with all before it –
+    /// when reading, and again on the UI thread when the script was opened. The lines beyond the limit are reported and kept.
+    /// </summary>
+    [Theory]
+    [InlineData("param")]
+    [InlineData("target")]
+    public void Lines_beyond_the_limit_are_reported_and_kept(string directive)
+    {
+        var many = string.Concat(Enumerable.Range(0, 5_000).Select(i => directive == "param" ? $"-- @param a{i} text\n" : $"-- @target a T.C{i}\n"));
+        var text = (directive == "param" ? "" : "-- @param a text\n") + many + "\nSELECT 1 FROM dual";
+
+        var parsed = ScriptHeaders.Parse(text);
+
+        Assert.InRange(parsed.Header.Parameters.Count + parsed.Header.Targets.Count, 100, 1_000);
+        Assert.Single(parsed.Errors);
+        Assert.Equal(text, ScriptHeaders.Compose(parsed.Header, parsed.Body));
+    }
+
+    /// <summary>Code review R23, 5: lines with errors do not count for the limit – each reported one, 40,000 for a tooltip and a notice.</summary>
+    [Theory]
+    [InlineData("-- @param x foo")]
+    [InlineData("-- @param x text")]
+    [InlineData("-- @target x")]
+    public void Lines_with_errors_are_kept_but_only_the_first_are_reported(string line)
+    {
+        var text = string.Concat(Enumerable.Repeat(line + "\n", 5_000)) + "\nSELECT :x FROM dual";
+
+        var parsed = ScriptHeaders.Parse(text);
+        var saved = ScriptHeaders.ForSave(text, [], null, fileHeaderInText: false);
+
+        Assert.All([parsed.Errors, saved.Errors], errors =>
+        {
+            Assert.Equal(ScriptHeaders.MaxErrors + 1, errors.Count);
+            Assert.Matches(@"^Weitere Fehler ab hier: 49\d\d$", errors[^1].Message);
+        });
+        Assert.Equal(ScriptHeaders.MaxErrors + 1, saved.Problems.Count);
+        Assert.InRange(parsed.Header.Other.Count, 4_999, 5_000);
+    }
+
+    /// <summary>Code review R23, 5: one line of the file may be as long as the file.</summary>
+    [Fact]
+    public void An_error_shows_a_long_line_shortened()
+    {
+        var text = $"-- @param x {new string('y', 100_000)}\n\nSELECT :x FROM dual";
+
+        Assert.InRange(Assert.Single(ScriptHeaders.Parse(text).Errors).Message.Length, 1, 400);
+        Assert.InRange(Assert.Single(ScriptHeaders.ForSave(text, [], null, fileHeaderInText: false).Problems).Length, 1, 800);
+    }
+
+    /// <summary>OI7: also lines without a limit of their own – the description was put together anew with every line.</summary>
+    [Theory]
+    [InlineData("-- @description a line of the description")]
+    [InlineData("-- @unknown")]
+    public void A_header_of_many_lines_is_read_and_saved_in_one_pass(string line) =>
+        Growth.AssertLinear(4_000, n => string.Concat(Enumerable.Range(0, n).Select(i => $"{line} {i}\n")) + "\nSELECT 1 FROM dual", text =>
+        {
+            var header = ScriptHeaders.Parse(text).Header;
+            ScriptHeaders.ForSave("SELECT 1 FROM dual", [], header, fileHeaderInText: false);
+        });
 }

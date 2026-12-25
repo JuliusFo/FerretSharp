@@ -61,11 +61,26 @@ public sealed record TableLink(
     /// </summary>
     public const int MaxLength = 32 * 1024;
 
+    /// <summary>
+    /// Browsers may not hand a longer link over to its program: about 2,048 characters from memory of their source, not measured (deep
+    /// review 3.84.0 outside-input, OL3). Such a link is copied and opened all the same; the note on copying and the redirect page say so.
+    /// </summary>
+    public const int LongLength = 2048;
+
     public const int MaxFilters = 50;
 
     public const int MaxValues = FkNavigation.MaxValues;
 
     private const int MaxConnectionName = 200;
+
+    /// <summary>
+    /// The link's address if <see cref="OracleAddress.Parse"/> cannot read it (a port no number holds): it finds no connection, but a
+    /// connection found by name only is still one at another address (deep review 3.84.0 outside-input, OL8).
+    /// </summary>
+    public string? UnreadAddress { get; init; }
+
+    /// <summary>The address the link names, for the confirmation; null if it has none.</summary>
+    public string? AddressText => Address?.Display ?? UnreadAddress;
 
     /// <summary>
     /// The link to a view of <paramref name="table"/> on <paramref name="profile"/>. Only the rows that filter go in: a
@@ -86,7 +101,8 @@ public sealed record TableLink(
     /// <summary>
     /// The link to <paramref name="rows"/> of <paramref name="table"/>: a filter on the primary key – equality for one row,
     /// an IN list for several (single-column keys), with the rules of the FK jump of several rows. ROWIDs are no key for a
-    /// link: they change with a move or an export/import, and another database has others.
+    /// link: they change with a move or an export/import, and another database has others. The key is the row's in the database, not
+    /// one changed in the grid and not committed, which the receiver has no row for (deep review 3.84.0 outside-input, OL9).
     /// </summary>
     public static (TableLink? Link, string? Unavailable) ForRows(ConnectionProfile profile, TableDetails table, IReadOnlyList<RowData> rows)
     {
@@ -95,7 +111,7 @@ public sealed record TableLink(
             return (null, QueryText.LinkRowsNeedPrimaryKey);
         }
 
-        var key = FkNavigation.KeyFilters(table, rows, table.PrimaryKey, table.PrimaryKey);
+        var key = FkNavigation.OwnKeyFilters(table, rows);
         return key.Unavailable is { } reason
             ? (null, reason)
             : (new TableLink(profile.Name, profile.Address, table.Table.Owner, table.Table.Name, key.Filters, []), null);
@@ -147,7 +163,7 @@ public sealed record TableLink(
 
         if (Address is { } address)
         {
-            Add("a", [AddressText(address)]);
+            Add("a", [DataSource(address)]);
         }
 
         Add("s", [Owner]);
@@ -242,14 +258,15 @@ public sealed record TableLink(
             return Failed(QueryText.LinkTableMissing);
         }
 
-        if (!VisibleText.IsClean(owner) || !VisibleText.IsClean(table) || !VisibleText.IsClean(Single("c")))
+        var addressText = Single("a");
+        if (!VisibleText.IsClean(owner) || !VisibleText.IsClean(table) || !VisibleText.IsClean(Single("c"), emoji: true) || !VisibleText.IsClean(addressText))
         {
             return Failed(QueryText.LinkNameInvisible); // the confirmation would show another name than the one opened (A31)
         }
 
-        if ((OracleIdentifier.Problem(owner) ?? OracleIdentifier.Problem(table)) is { } nameProblem)
+        if (new[] { owner, table }.FirstOrDefault(n => OracleIdentifier.Problem(n) is not null) is { } bad)
         {
-            return Failed(nameProblem);
+            return Failed(OracleIdentifier.Problem(bad)!.Replace(bad, Shown(bad), StringComparison.Ordinal));
         }
 
         var connection = Single("c")?.Trim();
@@ -281,8 +298,17 @@ public sealed record TableLink(
             mode = parsed == TabMode.Data ? null : parsed;
         }
 
-        return new(new TableLink(string.IsNullOrEmpty(connection) ? null : connection, OracleAddress.Parse(Single("a")), owner, table, filters, sorts, mode), null);
+        var address = OracleAddress.Parse(addressText);
+        return new(new TableLink(string.IsNullOrEmpty(connection) ? null : connection, address, owner, table, filters, sorts, mode)
+        {
+            UnreadAddress = address is null && !string.IsNullOrWhiteSpace(addressText) ? Shown(addressText) : null,
+        }, null);
     }
+
+    /// <summary>Text of the link in a message: what nobody sees left out, and no more than fits.</summary>
+    private static string Shown(string? text) => VisibleText.Clean(text) is { Length: > MaxShown } shown ? OracleIdentifier.Cut(shown, MaxShown) + "…" : VisibleText.Clean(text);
+
+    private const int MaxShown = 100;
 
     /// <summary>The query as written, not <see cref="Uri.Query"/>: each part is unescaped once, after splitting at the separators.</summary>
     private static List<(string Key, string Raw)> Parameters(string link)
@@ -387,7 +413,7 @@ public sealed record TableLink(
             // The first row of a group decides its kind. Ids are numbered from 1 (FilterGroups.Normalize): at most one group per row.
             if (parts.Length < 2 || !TryNumber(parts[0], MaxFilters, out var id) || !TryEnum<FilterGroupKind>(parts[1], out var kind))
             {
-                return (null, TextFormat.Format(QueryText.LinkFilterInvalid, parts.ElementAtOrDefault(2) ?? parts.ElementAtOrDefault(0)));
+                return (null, TextFormat.Format(QueryText.LinkFilterInvalid, Shown(parts.ElementAtOrDefault(2) ?? parts.ElementAtOrDefault(0))));
             }
 
             if (!groups.TryGetValue(id, out group))
@@ -398,10 +424,15 @@ public sealed record TableLink(
             parts = parts[2..];
         }
 
+        if (!VisibleText.IsClean(parts.ElementAtOrDefault(0)))
+        {
+            return (null, QueryText.LinkNameInvisible); // a column that reads as another one (3.84.0, OL5); values may hold such characters
+        }
+
         if (parts.Length < 2 || OracleIdentifier.Problem(parts[0]) is not null || parts[0].Length == 0
             || !TryEnum<FilterOperator>(parts[1], out var op))
         {
-            return (null, TextFormat.Format(QueryText.LinkFilterInvalid, parts.ElementAtOrDefault(0)));
+            return (null, TextFormat.Format(QueryText.LinkFilterInvalid, Shown(parts.ElementAtOrDefault(0))));
         }
 
         var values = parts[2..];
@@ -455,10 +486,15 @@ public sealed record TableLink(
         foreach (var (_, raw) in parameters.Where(p => p.Key == "o"))
         {
             var parts = raw.Split(',').Select(Unescape).ToArray();
+            if (!VisibleText.IsClean(parts[0]))
+            {
+                return (sorts, QueryText.LinkNameInvisible);
+            }
+
             if (parts.Length != 2 || parts[0].Length == 0 || OracleIdentifier.Problem(parts[0]) is not null || parts[1] is not ("asc" or "desc")
                 || sorts.Count == MaxFilters)
             {
-                return (sorts, TextFormat.Format(QueryText.LinkSortInvalid, parts[0]));
+                return (sorts, TextFormat.Format(QueryText.LinkSortInvalid, Shown(parts[0])));
             }
 
             if (sorts.All(s => s.Column != parts[0]))
@@ -471,7 +507,7 @@ public sealed record TableLink(
     }
 
     /// <summary>The address as text <see cref="OracleAddress.Parse"/> reads back (<see cref="OracleAddress.ToDataSource"/>).</summary>
-    private static string AddressText(OracleAddress address) => address.ToDataSource() ?? address.Display;
+    private static string DataSource(OracleAddress address) => address.ToDataSource() ?? address.Display;
 
     private static void Add(StringBuilder uri, string key, string value) => Add(uri, key, [value]);
 

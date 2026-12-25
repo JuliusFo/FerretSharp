@@ -91,7 +91,7 @@ Nicht geprüft:
 - **MS1:** Bei unverändertem Build lädt die App dann aus dem Cache, ohne die Konsole neu zu starten. Alternative: wie ein neuer Build.
 - **MS4:** Nach DDL auf einem behaltenen Modell bleiben Phase, Fehler und „Stand“. Alternative: „Stand“ mitziehen.
 - **MS7:** Das Log bleibt, solange die Build-Ausgabe leer oder gleich ist. Alternative: nach der Uhr.
-- **MG-1:** Erlaubt sind Buchstaben, Ziffern, Leerzeichen und `_ - . + ( )`, am Anfang Buchstabe oder Ziffer, höchstens 100 Zeichen. Eine andere, schon gespeicherte Konfiguration lädt nicht mehr und nennt den Grund; eine Import-Zeile damit ist „nicht unterstützt“, auch ohne den Haken für Pfade. Alternative: nur die Verknüpfung fallen lassen.
+- **MG-1:** Erlaubt sind Buchstaben, Ziffern, Leerzeichen und `_ - . + ( )`, am Anfang Buchstabe oder Ziffer, höchstens 100 Zeichen. Eine andere, schon gespeicherte Konfiguration lädt nicht mehr und nennt den Grund; eine Import-Zeile damit ist „nicht unterstützt“, seit R23 erst mit dem Haken für Pfade. Alternative: nur die Verknüpfung fallen lassen.
 - **MG-1:** Die Vorschau zeigt die Konfiguration immer, auch „Debug“. Alternative: nur eine abweichende.
 
 **Verwendung**

@@ -51,7 +51,7 @@ public static class FerretSharpConnections
     internal static ImportFile Read(JsonElement root)
     {
         // The version first: a newer file may hold shapes this version cannot deserialize (a new address type).
-        if (root.TryGetProperty("version", out var version) && version.TryGetInt32(out var number) && number > ConnectionStore.CurrentVersion)
+        if (JsonFiles.VersionOf(root) is { } number && number > ConnectionStore.CurrentVersion)
         {
             throw new ConnectionImportException(TextFormat.Format(ConnectionText.ImportNewerVersion, number));
         }

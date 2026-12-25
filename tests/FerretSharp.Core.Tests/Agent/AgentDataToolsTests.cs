@@ -273,6 +273,18 @@ public sealed class AgentDataToolsTests
     }
 
     [Fact]
+    public async Task A_number_that_looks_grouped_is_refused_as_a_filter()
+    {
+        await OpenAsync();
+
+        var error = await Assert.ThrowsAsync<AgentException>(() => Box.CountAsync("erp-dev", "KUNDEN", Filter("ID", "in", "7", "1.500"), Ct)); // OA8
+
+        Assert.Contains("ID: \"1.500\" is no whole number", error.Message, StringComparison.Ordinal);
+        await Box.CountAsync("erp-dev", "KUNDEN", Filter("ID", "in", "7", "1500", "1.0"), Ct);
+        await Box.CountAsync("erp-dev", "KUNDEN", Filter("NAME", "eq", "1.500"), Ct);
+    }
+
+    [Fact]
     public async Task Run_select_reads_the_first_rows_and_binds_by_name_each_once()
     {
         await OpenAsync(hidden: null);
@@ -353,6 +365,97 @@ public sealed class AgentDataToolsTests
         await _reader.DidNotReceive().ExplainAsync(Arg.Any<QuerySpec>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA3: a release tightened while a call reads applies to that call too.</summary>
+    [Theory]
+    [InlineData("off")]
+    [InlineData("schema")]
+    [InlineData("prod")]
+    [InlineData("hidden")]
+    [InlineData("closed")]
+    [InlineData(null)] // loosened: no reason to refuse
+    public async Task Rows_read_while_the_user_tightened_the_release_are_not_handed_out(string? change)
+    {
+        var connection = await OpenAsync(hidden: null);
+        _rows.Data.Add(new() { ["ID"] = 1m });
+        _rows.Sql = new SqlPage([new SqlColumn("ID", KundenColumns[0])], [[1m]], true, TimeSpan.Zero);
+        _reader.ExplainAsync(Arg.Any<QuerySpec>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            _rows.OnRead?.Invoke();
+            return new ExecutionPlan(PlanSource.Estimated, call.Arg<QuerySpec>().Sql, []);
+        });
+        void Tighten()
+        {
+            var profile = connection.Profile;
+            _open.Clear();
+            if (change != "closed")
+            {
+                _open.Add(connection with
+                {
+                    Profile = change switch
+                    {
+                        "off" => profile with { AgentAccess = AgentAccess.Off },
+                        "schema" => profile with { AgentAccess = AgentAccess.Schema },
+                        "prod" => profile.InEnvironment(ConnectionEnvironments.BuiltIn(ConnectionKind.Prod)),
+                        "hidden" => profile with { AgentHiddenColumns = "*.EMAIL" },
+                        _ => profile with { AgentUi = true },
+                    },
+                });
+            }
+        }
+
+        foreach (var call in new Func<Task>[]
+                 {
+                     () => Box.QueryTableAsync("erp-dev", "KUNDEN", [], [], null, 10, 0, Ct),
+                     () => Box.CountAsync("erp-dev", "KUNDEN", [], Ct),
+                     () => Box.RunSelectAsync("erp-dev", "SELECT * FROM KUNDEN", null, 10, Ct),
+                     () => Box.ExplainPlanAsync("erp-dev", "SELECT * FROM KUNDEN", Ct),
+                 })
+        {
+            _open.Clear();
+            _open.Add(connection);
+            _rows.OnRead = Tighten;
+
+            if (change is null)
+            {
+                await call();
+            }
+            else
+            {
+                Assert.Contains("while the call ran", (await Assert.ThrowsAsync<AgentException>(call)).Message, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_free_query_does_not_start_once_the_release_was_tightened()
+    {
+        var connection = await OpenAsync(hidden: null);
+        _rows.OnLinkProbe = () => _open[0] = connection with { Profile = connection.Profile with { AgentAccess = AgentAccess.Off } };
+
+        await Assert.ThrowsAsync<AgentException>(() => Box.RunSelectAsync("erp-dev", "SELECT * FROM KUNDEN", null, 10, Ct));
+
+        Assert.Null(_rows.Query);
+    }
+
+    /// <summary>The structure is read first, over the VPN: tightened meanwhile, no row is asked for.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_table_is_not_read_once_the_release_was_tightened(bool count)
+    {
+        var connection = await OpenAsync();
+        _reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            _open[0] = connection with { Profile = connection.Profile with { AgentAccess = AgentAccess.Off } };
+            return new TableDetails(Kunden, KundenColumns, ["ID"], [], false);
+        });
+
+        await Assert.ThrowsAsync<AgentException>(() =>
+            count ? Box.CountAsync("erp-dev", "KUNDEN", [], Ct) : (Task)Box.QueryTableAsync("erp-dev", "KUNDEN", [], [], null, 10, 0, Ct));
+
+        Assert.Null(_rows.Details);
+    }
+
     [Fact]
     public async Task Describe_table_and_the_list_of_connections_tell_what_is_hidden()
     {
@@ -372,6 +475,12 @@ public sealed class AgentDataToolsTests
 
         public SqlPage? Sql { get; set; }
 
+        /// <summary>What happens while a read runs.</summary>
+        public Action? OnRead { get; set; }
+
+        /// <summary>What happens while the question for database links runs.</summary>
+        public Action? OnLinkProbe { get; set; }
+
         public TableDetails? Details { get; private set; }
 
         public RowFilter? Filter { get; private set; }
@@ -387,6 +496,7 @@ public sealed class AgentDataToolsTests
         public Task<RowPage> ReadPageAsync(TableDetails table, RowFilter filters, IReadOnlyList<SortSpec> sorts, PageSpec page, CancellationToken cancellationToken)
         {
             (Details, Filter, Sorts, Page) = (table, filters, sorts, page);
+            OnRead?.Invoke();
             var rows = Data.Skip(page.Offset).Take(page.Limit)
                 .Select(d => new RowData(RowKey.None.Instance, [.. table.Columns.Select(c => d.GetValueOrDefault(c.Name))]))
                 .ToList();
@@ -396,6 +506,7 @@ public sealed class AgentDataToolsTests
         public Task<long> CountAsync(TableDetails table, RowFilter filters, CancellationToken cancellationToken)
         {
             (Details, Filter) = (table, filters);
+            OnRead?.Invoke();
             return Task.FromResult(42L);
         }
 
@@ -408,10 +519,12 @@ public sealed class AgentDataToolsTests
         {
             if (query.Sql == OracleCatalogProbes.DbLinks)
             {
+                OnLinkProbe?.Invoke();
                 LinkProbes++;
                 return Task.FromResult(new SqlPage([], Links ? [[1m]] : [], true, TimeSpan.Zero));
             }
 
+            OnRead?.Invoke();
             (Query, Take) = (query, take);
             return Task.FromResult(Sql ?? new SqlPage([], [], true, TimeSpan.Zero));
         }

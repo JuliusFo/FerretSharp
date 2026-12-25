@@ -48,4 +48,19 @@ public sealed class DisplayColumnsTests
         Assert.True(one.SameAs(DisplayColumns.Empty.With("MITARBEITER", ["NACHNAME", "VORNAME"])));
         Assert.False(one.SameAs(DisplayColumns.Empty.With("MITARBEITER", ["VORNAME", "NACHNAME"])));
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OI14: a file of 4 MB named hundreds of thousands of columns for one table, each searched
+    /// among its columns for every relationship to it.
+    /// </summary>
+    [Fact]
+    public void A_table_has_no_more_display_columns_than_a_name_can_use()
+    {
+        var names = Enumerable.Range(0, 300_000).Select(i => $"C{i}").Prepend("NACHNAME").ToList();
+
+        var columns = DisplayColumns.From(null, new Dictionary<string, List<string>> { ["MITARBEITER"] = names });
+
+        Assert.InRange(columns.ColumnsOf("MITARBEITER").Count, 1, 100);
+        Assert.Equal([2], columns.IndexesIn(Mitarbeiter));
+    }
 }

@@ -15,10 +15,14 @@ public sealed class AgentAppTrace(AppTraceService trace, AppSettingsService sett
 
     public AgentAppRecording? Recording =>
         trace.Process is { } process
-            ? Of(process, trace.Match.Profile)
+            ? Of(process, trace.Match)
             : null;
 
-    private AgentAppRecording Of(TraceableProcess process, Core.Connections.ConnectionProfile? profile) => new(
-        TraceableProcess.NameOf(process.Name, process.CommandLine), trace.Status == TraceStatus.Recording, profile?.Id, trace.Snapshot,
-        profile is not null && AgentHiddenColumns.Parse(profile.AgentHiddenColumns).Count > 0);
+    /// <remarks>
+    /// Several connections that fit the app equally well (a reader and a writer on one address): one that hides columns is
+    /// enough, it may be the app's (deep review 3.84.0 outside input, OA4).
+    /// </remarks>
+    private AgentAppRecording Of(TraceableProcess process, AppConnectionMatch match) => new(
+        TraceableProcess.NameOf(process.Name, process.CommandLine), trace.Status == TraceStatus.Recording, match.Profile?.Id, trace.Snapshot,
+        (match.Profile is { } profile ? [profile] : match.Candidates).Any(p => AgentHiddenColumns.Parse(p.AgentHiddenColumns).Count > 0));
 }

@@ -35,6 +35,7 @@ public sealed class LinkPageTests
         Assert.EndsWith("/open/", TableLink.WebPage, StringComparison.Ordinal); // pages/open/index.html
         Assert.Contains($"const link = \"{TableLink.UriStart}\" + parameters;", page, StringComparison.Ordinal);
         Assert.Contains($"parameters.length <= {TableLink.MaxLength}", page, StringComparison.Ordinal);
+        Assert.Contains($"hidden = link.length <= {TableLink.LongLength};", page, StringComparison.Ordinal); // where copying notes it, too (3.84.0, OL3)
         Assert.Contains("<a href=\"../de/impressum.html\">Impressum</a> · <a href=\"../de/datenschutz.html\">Datenschutz</a>", page, StringComparison.Ordinal);
     }
 

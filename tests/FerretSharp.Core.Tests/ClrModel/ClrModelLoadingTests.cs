@@ -315,6 +315,42 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         Assert.DoesNotContain(_active.Schema.ForeignKeys, f => f.Source == FkSource.ClrModel);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OL1: who needs the model's relationships waits from the moment of connecting, when the state
+    /// says nothing yet, until the load ends – loaded or failed.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_model_is_pending_from_connecting_until_its_load_ends(bool loads)
+    {
+        RelationshipInTheModel();
+        var profile = loads ? _profile : _profile with { ClrProject = null, ClrModelFile = _folder.Combine("missing.ferretmodel.json") };
+        await _connections.SaveAsync(profile, null, Ct);
+        Assert.False(_models.IsPending);
+        using var hold = new ManualResetEventSlim();
+        _models.LinkRead = () => hold.Wait(Wait.Limit, TestContext.Current.CancellationToken);
+        Task waited;
+        try
+        {
+            await _active.ConnectAsync(profile, Ct);
+            Assert.Equal(ClrModelPhase.None, _models.State.Phase);
+            Assert.True(_models.IsPending);
+            waited = _models.WhenLoadedAsync(Ct);
+            Assert.False(waited.IsCompleted);
+        }
+        finally
+        {
+            hold.Set();
+        }
+
+        await waited.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal(loads ? ClrModelPhase.Loaded : ClrModelPhase.Failed, _models.State.Phase);
+        Assert.False(_models.IsPending);
+        Assert.Equal(loads, _active.Schema!.ForeignKeys.Any(f => f.Source == FkSource.ClrModel));
+    }
+
     /// <summary>Tables KUNDEN and AUFTRAG; the project's model relates them by the navigation <c>Auftrag.Kunde</c>.</summary>
     private void RelationshipInTheModel()
     {

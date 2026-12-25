@@ -56,6 +56,10 @@ public sealed class ReadGuardTests(OracleContainerFixture oracle)
     [InlineData("uq'[a'b]'")]
     [InlineData("\u2019a'")]
     [InlineData("\u201DDUMMY\"")]
+    [InlineData("\uFF51'[a'b]'")]
+    [InlineData("\uFF55q'[a'b]'")]
+    [InlineData("1 \uFF0F* ' */")]
+    [InlineData("1 \uFF0D- '\n")]
     [InlineData("JSON_OBJECT(dummy:\u201DDUMMY\")")]
     public async Task A_function_behind_a_text_oracle_ends_is_seen_by_the_guard(string column)
     {

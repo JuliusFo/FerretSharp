@@ -144,8 +144,8 @@ internal static class AgentTools
             "Puts SQL into a new editor tab of FerretSharp's window for the user to read, change and run – nothing runs. Only on connections that let agents " +
             "act in the window (list_connections: actInWindow). Use it to hand over a statement the user should run themselves (also one that writes).",
             $$"""{ "type": "object", "properties": { {{Connection}}, "sql": { "type": "string", "description": "One or more statements, as the user would type them." } }, "required": ["connection", "sql"] }""",
-            (a, ct) => Boxed(box.PutSqlInEditorAsync(a.Text("connection"), a.Sql("sql"), ct)),
-            a => Sql(a.Sql("sql")), ActsInWindow: true),
+            (a, ct) => Boxed(box.PutSqlInEditorAsync(a.Text("connection"), a.Sql("sql", AgentToolbox.MaxEditorSql), ct)),
+            a => Sql(a.Sql("sql", AgentToolbox.MaxEditorSql)), ActsInWindow: true),
         new("propose_changes",
             "Proposes changes of one table to the user: updates and deletes by the full primary key, inserts with their values. FerretSharp shows them in a dialog; " +
             "only if the user accepts do they become pending changes of a tab – writing and commit stay with the user, you learn nothing about the outcome. " +
@@ -284,14 +284,7 @@ internal sealed class ToolArgs(IDictionary<string, JsonElement>? args)
     /// <summary>The most entries of an array argument (filters, values of an IN list, columns).</summary>
     public const int MaxItems = 1000;
 
-    public string? Sql(string name) => Get(name) switch
-    {
-        null => null,
-        { ValueKind: JsonValueKind.String } value => value.GetString() is { Length: > MaxSql }
-            ? throw new AgentException($"\"{name}\" is longer than {MaxSql} characters.")
-            : value.GetString(),
-        _ => throw new AgentException($"\"{name}\" must be a string."),
-    };
+    public string? Sql(string name, int max = MaxSql) => Text(name, max);
 
     /// <summary>A list of names (query_table's columns); null if not given.</summary>
     public IReadOnlyList<string>? Names(string name) => Get(name) switch

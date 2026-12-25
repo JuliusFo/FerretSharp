@@ -106,10 +106,12 @@ public class ImportReviewTests
     }
 
     /// <summary>Review 3.31.0, A5: overwriting made a saved Prod connection Dev – only "read-only" was kept.</summary>
-    [Fact]
-    public void Overwriting_a_prod_connection_changes_its_kind_only_when_picked_on_purpose()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // unlocked by the user: that was for Prod, not for what the import makes of it
+    public void Overwriting_a_prod_connection_changes_its_kind_only_when_picked_on_purpose(bool readOnly)
     {
-        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(DbeaverDataSources), Ct), [SavedProd]);
+        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(DbeaverDataSources), Ct), [SavedProd with { ReadOnly = readOnly }]);
         var row = plan.Rows.Single(r => r.Candidate.Name == "erp-test");
         plan.SelectAll(false);
         row.User = "erp_app";
@@ -128,15 +130,15 @@ public class ImportReviewTests
     {
         var colleague = SavedProd with
         {
-            Id = Guid.NewGuid(), Name = "Neu", Address = new TnsAliasAddress("ERP_NEU", @"\server	ns"),
-            ClrProject = new ClrProjectLink(@"\servershareErp.Data.csproj"), ScriptFolder = @"D:kollegesql",
+            Id = Guid.NewGuid(), Name = "Neu", Address = new TnsAliasAddress("ERP_NEU", @"\\server\tns"),
+            ClrProject = new ClrProjectLink(@"\\server\share\Erp.Data.csproj"), ScriptFolder = @"D:\kollege\sql",
         };
         var file = Utf8(FerretSharpConnections.Export([colleague], includeLocalPaths: true));
         var plan = new ConnectionImportPlan(ConnectionImportReader.Read(file, Ct), []);
         var row = Assert.Single(plan.Rows);
 
         Assert.True(plan.HasLocalPaths);
-        Assert.Equal([@"\servershareErp.Data.csproj", @"D:kollegesql", @"\server	ns"], row.LocalPaths);
+        Assert.Equal([@"\\server\share\Erp.Data.csproj", @"D:\kollege\sql", @"\\server\tns"], row.LocalPaths);
         var plain = Assert.Single(plan.Build());
         Assert.Null(plain.ClrProject);
         Assert.Null(plain.ScriptFolder);
@@ -151,12 +153,11 @@ public class ImportReviewTests
     [Fact]
     public void An_export_without_local_paths_leaves_out_tns_admin_too_an_overwrite_keeps_the_own()
     {
-        var own = SavedProd with { Address = new TnsAliasAddress("ERP", @"C:oracle
-etworkadmin") };
+        var own = SavedProd with { Address = new TnsAliasAddress("ERP", @"C:\oracle\network\admin") };
         var exported = FerretSharpConnections.Export([own with { Id = Guid.NewGuid() }], includeLocalPaths: false);
         Assert.DoesNotContain("network", exported, StringComparison.Ordinal);
 
-        var colleague = own with { Id = Guid.NewGuid(), Address = new TnsAliasAddress("ERP", @"\server	ns") };
+        var colleague = own with { Id = Guid.NewGuid(), Address = new TnsAliasAddress("ERP", @"\\server\tns") };
         var plan = new ConnectionImportPlan(
             ConnectionImportReader.Read(Utf8(FerretSharpConnections.Export([colleague], includeLocalPaths: true)), Ct), [own]);
         Assert.Single(plan.Rows).Selected = true;
@@ -191,15 +192,18 @@ etworkadmin") };
         var colleague = SavedProd with
         {
             Id = Guid.NewGuid(), ClrProject = new ClrProjectLink(@"D:\kollege\Erp.Data.csproj"), ScriptFolder = @"D:\kollege\sql",
+            AuditTemplatePath = @"D:\kollege\audit.json",
         };
+        var own = SavedProd with { AuditTemplatePath = @"C:\mein\audit.json" };
         var plan = new ConnectionImportPlan(
-            ConnectionImportReader.Read(Utf8(FerretSharpConnections.Export([colleague], includeLocalPaths: true)), Ct), [SavedProd]);
+            ConnectionImportReader.Read(Utf8(FerretSharpConnections.Export([colleague], includeLocalPaths: true)), Ct), [own]) { TakeLocalPaths = true };
         Assert.Single(plan.Rows).Selected = true;
 
         var saved = Assert.Single(plan.Build());
 
         Assert.Equal(@"C:\mein\Erp.Data.csproj", saved.ClrProject!.ProjectFile);
         Assert.Equal(@"C:\mein\sql", saved.ScriptFolder);
+        Assert.Equal(@"C:\mein\audit.json", saved.AuditTemplatePath);
     }
 
     [Fact]

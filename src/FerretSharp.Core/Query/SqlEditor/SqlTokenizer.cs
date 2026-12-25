@@ -41,8 +41,8 @@ public readonly record struct SqlToken(SqlTokenKind Kind, int Start, int Length,
 /// <remarks>
 /// Where a literal, a name or a comment starts and ends has to be where Oracle has it: read otherwise, code hides in a text from
 /// the read guard. Measured for every character of the BMP on Oracle 23 (deep review 3.84.0 outside input, OA1;
-/// <c>ReadGuardTests</c>): <c>’</c> opens a literal and <c>”</c> a quoted name, both closed by the plain quote only; <c>；</c>
-/// ends a statement; NUL is a blank; only a line feed ends a <c>--</c> comment.
+/// <c>ReadGuardTests</c>): <c>’</c> opens a literal and <c>”</c> a quoted name, both closed by the plain quote only; a full-width
+/// sign or prefix at the start of a token counts as the ASCII one (<c>；</c>, <c>／*</c>, <c>ｑ'[…]'</c>); NUL is a blank; only a line feed ends a <c>--</c> comment.
 /// </remarks>
 public static class SqlTokenizer
 {
@@ -56,7 +56,7 @@ public static class SqlTokenizer
         while (i < text.Length)
         {
             var start = i;
-            var c = text[i];
+            var c = Folded(text[i]);
             SqlTokenKind kind;
             string? value = null;
             if (IsBlank(c))
@@ -153,9 +153,9 @@ public static class SqlTokenizer
             }
             else
             {
-                i += i + 1 < text.Length && TwoCharSymbols.Contains(text.Substring(i, 2)) ? 2 : 1;
+                value = i + 1 < text.Length && string.Concat(c, Folded(text[i + 1])) is var two && TwoCharSymbols.Contains(two) ? two : c.ToString();
+                i += value.Length;
                 kind = SqlTokenKind.Symbol;
-                value = c == '\uFF1B' ? ";" : null;
             }
 
             tokens.Add(new SqlToken(kind, start, i - start, value ?? text[start..i]));
@@ -211,6 +211,10 @@ public static class SqlTokenizer
     /// <summary>What opens a quoted name; only <c>"</c> closes it.</summary>
     private static bool IsNameQuote(char c) => c is '"' or '\u201D';
 
+    /// <summary>A full-width sign as Oracle reads it; not the quotes, the point and the underscore, which it refuses.</summary>
+    private static char Folded(char c) =>
+        c is >= '\uFF01' and <= '\uFF5E' and not ('\uFF02' or '\uFF07' or '\uFF0E' or '\uFF3F') && !char.IsLetterOrDigit(c) ? (char)(c - 0xFEE0) : c;
+
     private static bool IsWordStart(char c) => char.IsLetter(c) || c == '_';
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '$' or '#';
@@ -229,12 +233,13 @@ public static class SqlTokenizer
         }
 
         var j = i;
-        if (text[j] is 'n' or 'N' or 'u' or 'U')
+        if (text[j] is 'n' or 'N' or 'u' or 'U' or 'ｎ' or 'Ｎ' or 'ｕ' or 'Ｕ')
         {
             j++;
         }
 
-        var alternative = At(text, j) is 'q' or 'Q' && At(text, j + 1) == '\'';
+        // Full-width only as the first character, as Oracle does.
+        var alternative = (At(text, j) is 'q' or 'Q' || (j == i && text[j] is 'ｑ' or 'Ｑ')) && At(text, j + 1) == '\'';
         if (alternative)
         {
             j++;

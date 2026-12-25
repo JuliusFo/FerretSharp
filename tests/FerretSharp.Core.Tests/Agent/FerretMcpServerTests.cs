@@ -235,6 +235,32 @@ public sealed class FerretMcpServerTests
         }
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA5: in the dock a call given up looked like one that was answered.</summary>
+    [Fact]
+    public async Task A_call_the_agent_gives_up_is_logged_as_cancelled()
+    {
+        var arrived = 0;
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            Interlocked.Increment(ref arrived);
+            await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            return [];
+        });
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var server = new FerretMcpServer(await ToolboxAsync(), _log);
+        var call = server.CallAsync(new CallToolRequestParams
+        {
+            Name = "search_plsql",
+            Arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("{\"connection\":\"erp-dev\",\"text\":\"KUNDEN\"}"),
+        }, cancel.Token);
+        await Wait.UntilAsync(() => Volatile.Read(ref arrived) == 1, "the call reached the database");
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+        Assert.StartsWith("Cancelled", Assert.Single(_log.Calls).Error, StringComparison.Ordinal);
+    }
+
     /// <summary>Review 3.83.0, A22: hidden and reversed text of the database is marked in an error as it is in an answer.</summary>
     [Fact]
     public async Task Invisible_characters_in_an_error_are_shown()
@@ -273,6 +299,80 @@ public sealed class FerretMcpServerTests
         }
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA11: the limit of a free query stood in the way of the editor's larger one.</summary>
+    [Theory]
+    [InlineData("put_sql_in_editor", "does not let agents act in the window")]
+    [InlineData("run_select", "\"sql\" is longer than 20000 characters")]
+    public async Task A_script_for_the_editor_may_be_longer_than_a_free_query(string tool, string message)
+    {
+        var (client, _, stop) = await ConnectAsync();
+        using (stop)
+        {
+            await using (client)
+            {
+                var result = await client.CallToolAsync(
+                    tool, new Dictionary<string, object?> { ["connection"] = "erp-dev", ["sql"] = "SELECT 1 FROM dual --" + new string('x', 30_000) }, cancellationToken: Ct);
+
+                Assert.Contains(message, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 outside input, OA10: the SDK reads a message of any size into the memory of the app, where the user's
+    /// open transactions live (measured: 64 MB without a line end, all of it read).
+    /// </summary>
+    [Fact]
+    public async Task A_message_without_end_ends_the_session()
+    {
+        var endless = new EndlessStream(64 * 1024 * 1024);
+
+        await new FerretMcpServer(await ToolboxAsync(), _log).RunAsync(endless, Stream.Null, Ct).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+
+        Assert.InRange(endless.Taken, FerretMcpServer.MaxMessageBytes, FerretMcpServer.MaxMessageBytes + 1024 * 1024);
+        Assert.Equal(0, _log.Sessions);
+    }
+
+    /// <summary>OA10: a client in a loop does not queue calls without end behind one that hangs.</summary>
+    [Fact]
+    public async Task Calls_beyond_the_most_that_may_wait_are_refused_at_once()
+    {
+        var gate = new TaskCompletionSource<IReadOnlyList<SourceHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(_ => gate.Task);
+        var server = new FerretMcpServer(await ToolboxAsync(), _log);
+        Task<CallToolResult> Call() => server.CallAsync(new CallToolRequestParams
+        {
+            Name = "search_plsql",
+            Arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("{\"connection\":\"erp-dev\",\"text\":\"KUNDEN\"}"),
+        }, Ct);
+        var calls = Enumerable.Range(0, FerretMcpServer.MaxWaiting + 1).Select(_ => Call()).ToList(); // one runs, the others wait
+
+        var refused = await Call();
+        gate.SetResult([]);
+
+        Assert.True(refused.IsError);
+        Assert.Contains("calls of yours are waiting", Assert.IsType<TextContentBlock>(Assert.Single(refused.Content)).Text, StringComparison.Ordinal);
+        Assert.All(await Task.WhenAll(calls), r => Assert.NotEqual(true, r.IsError));
+        Assert.NotEqual(true, (await Call()).IsError); // counted down again
+    }
+
+    /// <summary>One line without an end, up to <paramref name="length"/> bytes.</summary>
+    private sealed class EndlessStream(long length) : MemoryStream
+    {
+        public long Taken { get; private set; }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var count = (int)Math.Min(buffer.Length, length - Taken);
+            buffer.Span[..count].Fill((byte)'a');
+            Taken += count;
+            return ValueTask.FromResult(count);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int seen;
@@ -292,12 +392,12 @@ public sealed class FerretMcpServerTests
             {
                 var name = "erp\nprod" + new string('x', 500);
 
-                await client.CallToolAsync("describe_table", new Dictionary<string, object?> { ["connection"] = name, ["table"] = "K\r\nUNDEN" }, cancellationToken: Ct);
+                await client.CallToolAsync("describe_table", new Dictionary<string, object?> { ["connection"] = name, ["table"] = $"K\r\nUND{new string(' ', 300)}EN\u202E\u3164\U000E0041" }, cancellationToken: Ct);
 
                 var call = Assert.Single(_log.Calls);
                 Assert.StartsWith("erp prod", call.Connection, StringComparison.Ordinal);
                 Assert.Equal(201, call.Connection!.Length); // 200 and the ellipsis
-                Assert.Equal("K UNDEN", call.Subject);
+                Assert.Equal("K UND EN\\u202E\\u3164\\uDB40\\uDC41", call.Subject);
                 Assert.DoesNotContain('\n', call.Error!);
             }
         }

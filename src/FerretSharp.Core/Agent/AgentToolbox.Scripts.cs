@@ -32,6 +32,9 @@ public sealed partial class AgentToolbox
 {
     public const int MaxScripts = 200;
 
+    /// <summary>The longest description of a script handed out: the header of a file others share has no limit of its own.</summary>
+    public const int MaxDescription = 1000;
+
     /// <summary>The scripts the connection sees, by part of their name, folder or description; those with errors in their header are left out.</summary>
     public AgentScripts ListScripts(string? connection, string? query, int limit)
     {
@@ -45,7 +48,7 @@ public sealed partial class AgentToolbox
             .ToList();
         return new AgentScripts(
             [.. found.Take(limit).Select(s => new AgentScript(
-                IdOf(s.Root, s.Path), s.Name, s.Folder, CamelCase(s.Root.Kind.ToString()), s.Description,
+                IdOf(s.Root, s.Path), s.Name, s.Folder, CamelCase(s.Root.Kind.ToString()), s.Description is null ? null : Cut(s.Description, MaxDescription),
                 [.. s.Parameters.Select(p => new AgentScriptParameter(p.Name, ScriptHeaders.TypeName(p.Type), p.List))]))],
             found.Count, scans.Any(scan => !scan.Loaded));
     }
@@ -123,7 +126,9 @@ public sealed partial class AgentToolbox
 
         limit = Math.Clamp(limit, 1, MaxRows);
         await RefuseWhereLinksAsync(schema, rows, c.Profile, "run_script", cancellationToken);
+        StillReleased(c);
         var page = await rows.ReadSqlAsync(query, limit + 1, cancellationToken);
+        StillReleased(c);
         return SqlRows(IdOf(entry.Root, entry.Path), page, limit);
     }
 

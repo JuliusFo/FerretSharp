@@ -66,7 +66,9 @@ public sealed partial class AgentToolbox
             throw new AgentException("offset must be 0 or more.");
         }
 
+        StillReleased(read.Connection);
         var page = await read.Rows.ReadPageAsync(read.Details, read.Filter, read.Sorts, new PageSpec(offset, limit + 1), cancellationToken);
+        StillReleased(read.Connection);
         var presentation = TablePresentation.Create(read.Details, read.Connection.Mapping, ClrNameDisplay.Off);
         var shown = read.Shown;
         var cells = new CellBudget();
@@ -93,7 +95,9 @@ public sealed partial class AgentToolbox
     public async Task<AgentCount> CountAsync(string? connection, string? table, IReadOnlyList<AgentFilter> filters, CancellationToken cancellationToken)
     {
         var read = await ReadTableAsync(connection, table, filters, [], null, cancellationToken);
+        StillReleased(read.Connection);
         var count = await read.Rows.CountAsync(read.Details, read.Filter, cancellationToken);
+        StillReleased(read.Connection);
         return new AgentCount(Name(read.Summary.Ref), count);
     }
 
@@ -117,7 +121,9 @@ public sealed partial class AgentToolbox
         var parameters = Parameters(binds);
         limit = Math.Clamp(limit, 1, MaxRows);
         await RefuseWhereLinksAsync(schema, rows, c.Profile, "run_select", cancellationToken);
+        StillReleased(c);
         var page = await rows.ReadSqlAsync(new QuerySpec(text, parameters), limit + 1, cancellationToken);
+        StillReleased(c);
         return SqlRows("query", page, limit);
     }
 
@@ -251,6 +257,7 @@ public sealed partial class AgentToolbox
             throw new AgentException($"No plan: {ex.Message}");
         }
 
+        StillReleased(c);
         return new AgentPlan(
             [.. plan.Steps.Take(MaxPlanSteps).Select(s => new AgentPlanStep(
                 s.Id, s.Depth, string.IsNullOrEmpty(s.Options) ? s.Operation : $"{s.Operation} {s.Options}",
@@ -393,7 +400,24 @@ public sealed partial class AgentToolbox
         var values = presentation.ValuesOf(full.IndexOf(column)) is { } table
             ? filter.Values.Select(v => table.OptionNamed(v)?.Value ?? v).ToList()
             : filter.Values;
+        foreach (var value in values)
+        {
+            Ungrouped(full.Columns[full.IndexOf(column)], value, "");
+        }
+
         return new FilterCondition(column, op, values);
+    }
+
+    /// <summary>
+    /// Refuses "1.500" for a column of whole numbers: the tools take numbers with a decimal point, the grid's input reads
+    /// thousands – the filter found the rows of 1500 without a word (deep review 3.84.0 outside input, OA8).
+    /// </summary>
+    private static void Ungrouped(ColumnInfo column, string value, string where)
+    {
+        if (ValueInput.IsGroupedFor(column, value))
+        {
+            throw new AgentException($"{where}{column.Name}: \"{value}\" is no whole number: numbers take a decimal point and no thousands separators.");
+        }
     }
 
     /// <summary>The text of a plain query as it runs, or why it does not (<see cref="AgentSql"/>).</summary>

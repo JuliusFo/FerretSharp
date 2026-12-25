@@ -460,7 +460,7 @@ public sealed class WindowRoutingTests : IAsyncDisposable
         await _app.OpenInAsync(other.Window, profile);
         var proposal = new AgentProposal(profile.Id, TestApp.Kunden.Ref, ["ID"], [new AgentProposedRow(AgentChangeKind.Delete, ["1"], [])], "because");
 
-        _app.Controller.HandleAgentRequest(new AgentUiRequest(new AgentSqlRequest(profile.Id, "SELECT 1 FROM dual")));
+        _app.Controller.HandleAgentRequest(new AgentUiRequest(new AgentSqlRequest(profile.Id, "SELECT 1 FROM dual", 1, 0)));
         _app.Controller.HandleAgentRequest(new AgentUiRequest(proposal));
 
         Assert.NotNull(other.State.Notice);

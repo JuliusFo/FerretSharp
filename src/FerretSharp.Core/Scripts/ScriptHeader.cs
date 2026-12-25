@@ -111,6 +111,36 @@ public sealed record ScriptSave(ScriptHeader Header, string Body, string Text, I
 /// <summary>Reads and writes the header of a SQL script (WP-77). Syntax: <c>docs/sql-scripts.md</c>.</summary>
 public static partial class ScriptHeaders
 {
+    /// <summary>
+    /// The parameters and the targets a header has at most (deep review 3.84.0 outside-input, OI7): a shared script of 1 MB
+    /// brought 45,000 – compared with one another, each drawn as a variable. The lines beyond are kept as they are.
+    /// </summary>
+    internal const int MaxLinesEach = 500;
+
+    /// <summary>
+    /// The errors a header reports; the last one says how many more there are. Each may come from a line of its own: 40,000 went
+    /// into the tooltip of the script's row and into the notice after saving (code review R23, 5). Proposal (not confirmed).
+    /// </summary>
+    internal const int MaxErrors = 20;
+
+    /// <summary>What an error shows of the file's text: a line may be as long as the file.</summary>
+    private const int MaxErrorText = 300;
+
+    /// <summary>The errors in the order of their lines, no more and none longer than anyone reads (<see cref="MaxErrors"/>).</summary>
+    private static List<LineError> Reported(List<LineError> errors)
+    {
+        errors.Sort((a, b) => a.Line.CompareTo(b.Line));
+        var shown = errors.Take(MaxErrors).Select(e => e with { Message = Shortened(e.Message) }).ToList();
+        if (errors.Count > MaxErrors)
+        {
+            shown.Add(new(errors[MaxErrors].Line, TextFormat.Format(ScriptText.MoreErrors, errors.Count - MaxErrors)));
+        }
+
+        return shown;
+    }
+
+    private static string Shortened(string text) => text.Length > MaxErrorText ? OracleIdentifier.Cut(text, MaxErrorText) + "…" : text;
+
     /// <summary>The type names of <c>@param</c>, as written.</summary>
     private static readonly IReadOnlyDictionary<string, SqlVariableType> TypeNames = new Dictionary<string, SqlVariableType>(StringComparer.OrdinalIgnoreCase)
     {
@@ -146,9 +176,8 @@ public static partial class ScriptHeaders
         var other = read.Other.Select(o => o.Text).ToList();
         var errors = read.Errors.ToList();
         var targets = Checked(read.Targets, read.Parameters, lines, other, errors, ScriptText.TargetUnknownParameter);
-        errors.Sort((a, b) => a.Line.CompareTo(b.Line));
         return new ParsedScript(
-            new ScriptHeader(read.Description, read.Parameters, other) { Targets = targets }, string.Join('\n', lines[read.End..]), errors);
+            new ScriptHeader(read.Description, read.Parameters, other) { Targets = targets }, string.Join('\n', lines[read.End..]), Reported(errors));
     }
 
     /// <summary>
@@ -213,7 +242,7 @@ public static partial class ScriptHeaders
                 }
             }
 
-            foreach (var line in file.Other.Where(l => !other.Contains(l, StringComparer.Ordinal)))
+            foreach (var line in file.Other.Where(new HashSet<string>(other, StringComparer.Ordinal).Add))
             {
                 if (!ShownInText(line))
                 {
@@ -234,7 +263,7 @@ public static partial class ScriptHeaders
             }
         }
 
-        errors.Sort((a, b) => a.Line.CompareTo(b.Line));
+        errors = Reported(errors);
         var header = new ScriptHeader(read.Description ?? file?.Description, parameters, other) { Targets = targets };
         // The @param and @description lines that took effect leave the text, the file's lines join it; every other line
         // stays as typed. Nothing to change: the text as it is (the cursor stays where it is).
@@ -242,7 +271,7 @@ public static partial class ScriptHeaders
         // What the file holds, as the tab would show it: without the lines not written, so "●" stays while the tab
         // shows them, and a change on disk asks instead of reloading them away (third review K2).
         var savedText = unwritten.Count == 0 ? after : Rebuilt(new HashSet<int>(taken.Concat(unwritten)));
-        var problems = errors.Select(e => TextFormat.Format(ScriptText.HeaderLineProblem, lines[e.Line - 1].Trim(), e.Message)).ToList();
+        var problems = errors.Select(e => TextFormat.Format(ScriptText.HeaderLineProblem, Shortened(lines[e.Line - 1].Trim()), e.Message)).ToList();
         return new ScriptSave(header, body, after, typed, problems, joined.Count > 0) { SavedText = savedText, Errors = errors };
 
         string Rebuilt(IReadOnlySet<int> leaving)
@@ -294,13 +323,15 @@ public static partial class ScriptHeaders
             return new HeaderLines(null, [], [], [], [], [], [], 0, 0, 0);
         }
 
-        string? description = null;
+        List<string>? description = null;
         var parameters = new List<ScriptParameter>();
+        var parameterNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // as SameName compares
         var parameterLines = new List<int>();
         var targets = new List<(ScriptTarget Target, int Line)>();
         var other = new List<(string Text, int Line)>();
         var errors = new List<LineError>();
         var taken = new List<int>();
+        var (tooManyParameters, tooManyTargets) = (false, false);
         var n = first;
         for (; n < lines.Length && DirectiveLines.Directive().Match(lines[n]) is { Success: true } directive; n++)
         {
@@ -309,11 +340,17 @@ public static partial class ScriptHeaders
             switch (name.ToLowerInvariant())
             {
                 case "description":
-                    description = description is null ? value : description + "\n" + value;
+                    (description ??= []).Add(value);
                     taken.Add(n);
                     break;
+                case "param" when parameters.Count == MaxLinesEach:
+                    TooMany("@param", ref tooManyParameters);
+                    break;
+                case "target" when targets.Count == MaxLinesEach:
+                    TooMany("@target", ref tooManyTargets);
+                    break;
                 case "param" when Parameter(value, n + 1, errors) is { } parameter:
-                    if (parameters.Any(p => SameName(p.Name, parameter.Name)))
+                    if (!parameterNames.Add(parameter.Name))
                     {
                         errors.Add(new(n + 1, TextFormat.Format(ScriptText.ParamRepeated, parameter.Name)));
                         other.Add((lines[n], n + 1));
@@ -349,8 +386,20 @@ public static partial class ScriptHeaders
             n++;
         }
 
+        var described = description is null ? null : string.Join('\n', description);
         return new HeaderLines(
-            string.IsNullOrWhiteSpace(description) ? null : description, parameters, parameterLines, targets, other, errors, taken, first, directivesEnd, n);
+            string.IsNullOrWhiteSpace(described) ? null : described, parameters, parameterLines, targets, other, errors, taken, first, directivesEnd, n);
+
+        // Kept like an unknown line; reported once, at the first of them.
+        void TooMany(string directive, ref bool reported)
+        {
+            other.Add((lines[n], n + 1));
+            if (!reported)
+            {
+                errors.Add(new(n + 1, TextFormat.Format(ScriptText.TooManyLines, MaxLinesEach, directive)));
+                reported = true;
+            }
+        }
     }
 
     /// <summary>

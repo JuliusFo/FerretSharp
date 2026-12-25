@@ -1,3 +1,4 @@
+using FerretSharp.Core;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -16,13 +17,14 @@ public static class FilterPresetText
     /// rows of a group (WP-50) with the group's kind and number ("ODER-Gruppe 1: …"), a disabled group's as disabled.
     /// Without a presentation (the link dialog, the note on Prod values) the values stand as the link carries them.
     /// </summary>
-    public static IEnumerable<string> FilterLines(IReadOnlyList<FilterCondition> filters, TablePresentation? presentation = null)
+    /// <param name="keys">Names the foreign key's columns of a relation filter (<see cref="FilterText.Row"/>).</param>
+    public static IEnumerable<string> FilterLines(IReadOnlyList<FilterCondition> filters, TablePresentation? presentation = null, bool keys = false)
     {
         var groups = Core.Query.FilterGroups.Of(filters);
         var numbers = new Dictionary<int, int>();
         foreach (var f in filters)
         {
-            var text = FilterText.Row(f, presentation);
+            var text = FilterText.Row(f, presentation, keys: keys);
             if (f.Group is { } own)
             {
                 var group = groups[own.Id];
@@ -37,6 +39,18 @@ public static class FilterPresetText
             yield return Core.Query.FilterGroups.IsActive(f, groups) ? text : TextFormat.Format(GridText.Presets_Off, text);
         }
     }
+
+    /// <summary>
+    /// The filters of a link from outside, for the question whether to open it: characters nobody sees written out in the values
+    /// (<see cref="VisibleText.Reveal"/>), relationships with their foreign key's columns.
+    /// </summary>
+    public static IEnumerable<string> LinesFromOutside(IReadOnlyList<FilterCondition> filters) => FilterLines([.. filters.Select(Revealed)], keys: true);
+
+    private static FilterCondition Revealed(FilterCondition filter) => filter with
+    {
+        Values = [.. filter.Values.Select(VisibleText.Reveal)],
+        Relation = filter.Relation is { } relation ? relation with { Conditions = [.. relation.Conditions.Select(Revealed)] } : null,
+    };
 
     /// <summary><c>ERSTELLT ↓, ID ↑</c></summary>
     public static string SortText(IReadOnlyList<SortSpec> sorts) =>

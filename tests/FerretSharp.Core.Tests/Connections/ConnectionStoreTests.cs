@@ -204,4 +204,22 @@ public sealed class ConnectionStoreTests : IDisposable
 
         Assert.Equal(("DEVDORP", null), (profile.Name, profile.Group));
     }
+
+    /// <summary>Code review R23, 3: a stricter notion of invisible never costs a saved connection, only its dialog and an import ask for another user.</summary>
+    [Fact]
+    public async Task A_connection_saved_before_loads_whatever_its_names_hold()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new ConnectionStore(FilePath);
+        var kind = ConnectionKind.FromId("env-x");
+        await store.SaveAsync(new ConnectionsFile(
+            [TestProfiles.HostPort() with { Name = "❤\uFE0F ERP\u3164", Group = "❤\uFE0F", User = "APP\u3164", Kind = kind }],
+            [.. ConnectionEnvironments.Default.All, new ConnectionEnvironment(kind, "Abnahme\uFE0F")]), ct);
+
+        var file = await store.LoadAsync(ct);
+
+        var profile = Assert.Single(file.Profiles);
+        Assert.Equal(("❤\uFE0F ERP", "❤\uFE0F", "APP\u3164"), (profile.Name, profile.Group, profile.User));
+        Assert.Equal("Abnahme", ConnectionEnvironments.From(file.Environments).Of(kind).Name);
+    }
 }

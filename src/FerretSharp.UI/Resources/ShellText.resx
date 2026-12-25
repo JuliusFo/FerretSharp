@@ -938,6 +938,14 @@
     <value>Link not copied: {0}</value>
     <comment>{0}: why nobody could open it, a whole sentence (e.g. it has more than 50 filters)</comment>
   </data>
+  <data name="Link_MissingRows" xml:space="preserve">
+    <value>{0} of the selection no longer loaded – not in the link.</value>
+    <comment>{0}: "2 rows"; after copying a link to the selected rows</comment>
+  </data>
+  <data name="Link_Long" xml:space="preserve">
+    <value>The link is long ({0} characters): some browsers may not hand it over to FerretSharp. A link to fewer rows or with fewer filter values is safer.</value>
+    <comment>After copying a link; the limit of the browsers is not known for sure</comment>
+  </data>
   <data name="Link_CopiedWithProdValues" xml:space="preserve">
     <value>Link copied. It contains values from {0} (production):</value>
     <comment>{0}: connection name; the values follow as a list</comment>
@@ -1778,6 +1786,10 @@
   <data name="Agent_OpenedSql" xml:space="preserve">
     <value>An agent put SQL into the new tab “{1}” in {0} – nothing ran.</value>
     <comment>{0}: the connection; {1}: the title of the new tab</comment>
+  </data>
+  <data name="Agent_OpenedSqlStatements" xml:space="preserve">
+    <value>An agent put SQL into the new tab “{1}” in {0} – nothing ran. Statements: {2}, of these more than a query: {3}.</value>
+    <comment>{0}: the connection; {1}: the title of the new tab; {2}: number of statements; {3}: how many of them write, change the schema or lock</comment>
   </data>
   <data name="AgentProposal_Title" xml:space="preserve">
     <value>Changes proposed by an agent</value>

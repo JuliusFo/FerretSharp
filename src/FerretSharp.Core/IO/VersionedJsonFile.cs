@@ -81,7 +81,7 @@ public static class VersionedJsonFile
 
             using var json = JsonDocument.Parse(utf8);
             var root = json.RootElement;
-            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("version", out var number) && number.TryGetInt32(out var found))
+            if (JsonFiles.VersionOf(root) is { } found)
             {
                 version = found;
                 if (found > currentVersion)

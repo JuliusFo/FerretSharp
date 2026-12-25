@@ -28,7 +28,7 @@
                     {
                         <span class="muted">@ShellText.Link_NoFilters</span>
                     }
-                    @foreach (var line in FilterPresetText.FilterLines(link.Filters).Take(ShownFilters))
+                    @foreach (var line in FilterPresetText.LinesFromOutside(link.Filters).Take(ShownFilters))
                     {
                         <code>@line</code>
                     }
@@ -47,7 +47,7 @@
                     @if (Request.Match.Profile is null && Request.Match.Candidates.Count == 0)
                     {
                         <div class="field-error">@ShellText.Link_NoConnection</div>
-                        <div class="muted">@TextFormat.Format(ShellText.Link_NoConnectionNamed, link.Connection ?? "–", link.Address?.Display ?? "–")</div>
+                        <div class="muted">@TextFormat.Format(ShellText.Link_NoConnectionNamed, link.Connection ?? "–", link.AddressText ?? "–")</div>
                     }
 
                     @if (Choice.Choosing)
@@ -103,11 +103,11 @@
             </dl>
             @if (Choice.Elsewhere && Choice.Target is { } elsewhere)
             {
-                <p class="hint">@TextFormat.Format(ShellText.Link_OpensElsewhere, link.Connection ?? "–", link.Address?.Display ?? "–", ConnectionLabel.Of(elsewhere, Settings.Current))</p>
+                <p class="hint">@TextFormat.Format(ShellText.Link_OpensElsewhere, link.Connection ?? "–", link.AddressText ?? "–", ConnectionLabel.Of(elsewhere, Settings.Current))</p>
             }
-            @if (Choice.AddressDiffers && link.Address is { } linkAddress)
+            @if (Choice.AddressDiffers && link.AddressText is { } linkAddress)
             {
-                <p class="field-error">@TextFormat.Format(ShellText.Link_AddressDiffers, linkAddress.Display)</p>
+                <p class="field-error">@TextFormat.Format(ShellText.Link_AddressDiffers, linkAddress)</p>
             }
             @if (Target is { } target && NeedsConnect(target))
             {

@@ -414,7 +414,7 @@ kbd { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 4px; border: 
 .import-table tr.off td.name, .import-table tr.off td.addr { color: var(--faint); }
 .import-table tr.unsupported td { color: var(--faint); }
 .import-sub { margin-top: 2px; font-size: 11.5px; color: var(--prod); }
-.import-paths { margin-top: 2px; font-size: 11.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-paths, .import-more { margin-top: 2px; font-size: 11.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .import-paths.skipped { color: var(--faint); text-decoration: line-through; }
 .import-paths-option { margin-top: 8px; }
 .import-tag { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 11.5px; font-weight: 600; }
@@ -2819,9 +2819,10 @@ table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-ali
 
 /* WP-99 M3: changes an agent proposes – its text shown as text, the list scrolls */
 .agent-reason { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; padding: 6px 8px; margin: 4px 0 10px; border-left: 3px solid var(--accent); background: var(--surface-2); }
+.agent-counts { margin: 0 0 6px; font-weight: 600; }
 .agent-proposal { max-height: 340px; overflow: auto; }
 .agent-proposal td { vertical-align: top; overflow-wrap: break-word; }
-.agent-proposal .agent-value { white-space: pre-wrap; }
+.agent-proposal .agent-value, .agent-proposal .agent-key { white-space: pre-wrap; }
 .agent-proposal .null { font-style: italic; color: var(--muted); }
 .agent-proposal td:first-child { width: 1%; white-space: nowrap; }
 .agent-proposal .proposal-delete td:first-child { color: var(--danger); }

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.Connections.Transfer;
@@ -20,6 +22,7 @@ public sealed class ImportRow
 {
     private readonly ConnectionImportPlan _plan;
     private readonly string? _invalid;
+    private readonly string? _invalidPaths;
     private string _user;
     private ConnectionKind _kind;
     private bool _kindPicked;
@@ -29,7 +32,10 @@ public sealed class ImportRow
     {
         _plan = plan;
         Candidate = candidate;
-        _user = candidate.Profile?.User ?? "";
+        NewAgentHiddenColumns = Agent.AgentHiddenColumns.Union(candidate.Profile?.AgentHiddenColumns) is { } hidden
+            ? ImportLimits.Shown(hidden.ReplaceLineEndings(", "))
+            : null;
+        _user = ShownUser(candidate.Profile?.User ?? "");
         _kind = plan.Matched(candidate.Profile?.Kind ?? ConnectionKind.Other);
         _guessed = candidate.KindGuessed;
         if (_guessed)
@@ -39,21 +45,47 @@ public sealed class ImportRow
         }
 
         // Checked like a saved connection, apart from the user (typed in the preview): a port of 99999 or a missing name
-        // shows here instead of failing the whole import when saving.
-        if (candidate.Profile is { } profile
-            && ConnectionProfileValidator.Validate(profile with { User = "-" }) is { Count: > 0 } errors)
+        // shows here instead of failing the whole import when saving. The paths only count when they are taken (deep review
+        // 3.84.0 outside-input, OI10): one the import leaves out made its connection unsupported.
+        if (candidate.Profile is { } profile)
         {
-            _invalid = string.Join(" ", errors.Values);
+            _invalid = Problem(profile.WithoutLocalPaths()) ?? UserProblem(profile.User);
+            // The DbContext goes with the project (code review R23, 10: any length, and the preview did not name it).
+            IReadOnlyList<string> taken = [.. profile.LocalPaths(), profile.ClrProject?.ContextType ?? ""];
+            _invalidPaths = _invalid
+                ?? (taken.Any(p => p.Length > ImportLimits.MaxShown) ? ConnectionText.ImportValueTooLong
+                    : !taken.All(p => VisibleText.IsClean(p)) ? ConnectionText.ImportPathInvisible // not the path the preview shows
+                    : Problem(profile));
         }
     }
+
+    private static string? Problem(ConnectionProfile profile) =>
+        ConnectionProfileValidator.Validate(profile with { User = "-" }) is { Count: > 0 } errors ? string.Join(" ", errors.Values) : null;
+
+    /// <summary>
+    /// Why this is not the user it looks like (deep review 3.84.0 outside-input, OI5): invisible characters, or a login as in
+    /// SQL*Plus – its password would go to connections.json and into every list. Null for one Oracle takes, also a quoted name
+    /// with <c>@</c> or a proxy user (<c>app[client]</c>), and for none.
+    /// </summary>
+    private static string? UserProblem(string user) =>
+        !VisibleText.IsClean(user) ? ConnectionText.UserInvisible
+        : ConnectionTemplates.LooksLikeLogin(user) ? ConnectionText.ImportUserIsLogin
+        : null;
+
+    /// <summary>The user as the preview shows it: never the password of a <c>user/password</c>.</summary>
+    private static string ShownUser(string user) =>
+        VisibleText.Clean(ConnectionTemplates.LooksLikeLogin(user) ? user[..user.IndexOfAny(['/', '@'])] : user);
 
     public ImportCandidate Candidate { get; }
 
     /// <summary>Whether FerretSharp can connect this way at all.</summary>
-    public bool CanImport => Candidate.Profile is not null && _invalid is null;
+    public bool CanImport => Candidate.Profile is not null && Unsupported is null;
+
+    /// <summary><see cref="CanImport"/> as long as the local paths are left out: the choice to take them must not vanish with it.</summary>
+    internal bool CanImportWithoutPaths => Candidate.Profile is not null && _invalid is null;
 
     /// <summary>Why not (<see cref="ImportCandidate.Unsupported"/>, or a value FerretSharp does not accept); null if it can.</summary>
-    public string? Unsupported => Candidate.Unsupported ?? _invalid;
+    public string? Unsupported => Candidate.Unsupported ?? (_plan.TakeLocalPaths ? _invalidPaths : _invalid);
 
     public bool Selected { get; set; }
 
@@ -78,15 +110,18 @@ public sealed class ImportRow
     }
 
     /// <summary>The paths of the source's computer in this connection; taken only when the plan says so (<see cref="ConnectionImportPlan.TakeLocalPaths"/>).</summary>
-    public IReadOnlyList<string> LocalPaths => Candidate.Profile?.LocalPaths() ?? [];
+    public IReadOnlyList<string> LocalPaths => Candidate.Profile?.LocalPaths().Select(p => ImportLimits.Shown(p)).ToList() ?? [];
 
     /// <summary>
-    /// <see cref="LocalPaths"/> as the preview shows them: the project with its build configuration – together they name the DLL
-    /// that runs (deep review 3.84.0 clr-model, MG-1).
+    /// <see cref="LocalPaths"/> as the preview shows them: the project with its build configuration and DbContext – together they
+    /// name the DLL that runs (deep review 3.84.0 clr-model, MG-1) and the class made from it.
     /// </summary>
     public IReadOnlyList<string> ShownPaths => Candidate.Profile?.ClrProject is { } project
-        ? [.. LocalPaths.Select(p => p == project.ProjectFile ? $"{p} ({project.Configuration})" : p)]
+        ? [.. LocalPaths.Select(p => p == ImportLimits.Shown(project.ProjectFile) ? $"{p} ({BuildOf(project)})" : p)]
         : LocalPaths;
+
+    private static string BuildOf(ClrModel.ClrProjectLink project) =>
+        string.Join(", ", new[] { project.Configuration, project.ContextType }.Select(t => ImportLimits.Shown(t)).Where(t => t.Length > 0));
 
     /// <summary>
     /// Typed in the preview when the source had none (DBeaver without credentials). A user that makes the row a duplicate
@@ -108,6 +143,9 @@ public sealed class ImportRow
     }
 
     public bool UserMissing => CanImport && string.IsNullOrWhiteSpace(User);
+
+    /// <summary>What is wrong with a user typed in the preview; null if nothing.</summary>
+    public string? UserInvalid => CanImport ? UserProblem(User) : null;
 
     /// <summary>The saved connection with the same address and user, if there is one.</summary>
     public ConnectionProfile? Duplicate => _plan.DuplicateOf(this);
@@ -131,6 +169,49 @@ public sealed class ImportRow
         || Candidate.Profile is { ReadOnly: true }
         || _plan.ProductionInSource(Kind)
         || Overwrites is { } existing && (existing.ReadOnly || existing.IsProduction);
+
+    // What the import sets that has no column in the preview (deep review 3.84.0 outside-input, OI11); null where the overwritten
+    // connection keeps its own.
+
+    /// <summary>The default schema the connection gets from the file.</summary>
+    public string? NewDefaultSchema => Overwrites?.DefaultSchema is null ? Candidate.Profile?.DefaultSchema : null;
+
+    /// <summary>The app environment it gets from the file: "App statements" matches a running app by it.</summary>
+    public string? NewAppEnvironment => Overwrites?.AppEnvironment is null ? Candidate.Profile?.AppEnvironment : null;
+
+    /// <summary>The columns the file hides from agents, comma-separated; they join the own ones.</summary>
+    public string? NewAgentHiddenColumns { get; }
+
+    /// <summary>The user and the action of the same row in an earlier preview.</summary>
+    internal void TakeInput(ImportRow before)
+    {
+        _user = before._user;
+        Action = before.Action;
+    }
+
+    /// <summary>Its environment and selection, after <see cref="TakeInput"/> of every row.</summary>
+    internal void TakeChoice(ImportRow before)
+    {
+        if (before._kindPicked && _plan.Matched(before._kind) is var kind && _plan.Environments.Contains(kind))
+        {
+            SetKind(kind);
+        }
+
+        // Another connection now has this address and user: not overwritten unless picked on purpose.
+        Selected = before.Selected && CanImport && (Duplicate is null || Duplicate.Id == before.Duplicate?.Id);
+    }
+
+    /// <summary>
+    /// Whether importing means the same as in <paramref name="before"/>: the environment, the protection and the connection it
+    /// meets. What FerretSharp saves by itself in the background – the solution, the script folder – is no question to the user.
+    /// </summary>
+    internal bool MeansTheSameAs(ImportRow before)
+    {
+        return Selected == before.Selected && ReadOnly == before.ReadOnly && _plan.Environments.Of(Kind) == before._plan.Environments.Of(before.Kind)
+               && Seen(Duplicate) == Seen(before.Duplicate);
+
+        static ConnectionProfile? Seen(ConnectionProfile? profile) => profile is null ? null : profile with { CodeSolution = null, ScriptFolder = null };
+    }
 
     /// <summary>What is saved for this row.</summary>
     internal ConnectionProfile Build(string? defaultGroup)
@@ -163,14 +244,15 @@ public sealed class ImportRow
                 Address = (profile.Address, existing.Address) is (TnsAliasAddress tns, TnsAliasAddress own)
                     ? tns with { TnsAdminPath = own.TnsAdminPath }
                     : profile.Address,
-                DefaultSchema = imported.DefaultSchema ?? existing.DefaultSchema,
+                // The own one stays, also against a FerretSharp file, which has one (deep review 3.84.0 outside-input, OI4).
+                DefaultSchema = NewDefaultSchema ?? existing.DefaultSchema,
                 Group = imported.Group ?? existing.Group ?? fallbackGroup,
                 // A model of its own (project or file) wins as a whole: never both.
                 ClrProject = OwnModel(existing) ? existing.ClrProject : imported.ClrProject,
                 ClrModelFile = OwnModel(existing) ? existing.ClrModelFile : imported.ClrModelFile,
                 CodeSolution = OwnModel(existing) ? existing.CodeSolution : imported.CodeSolution,
                 ScriptFolder = existing.ScriptFolder ?? imported.ScriptFolder,
-                AppEnvironment = existing.AppEnvironment ?? imported.AppEnvironment,
+                AppEnvironment = NewAppEnvironment ?? existing.AppEnvironment,
                 AuditTemplatePath = existing.AuditTemplatePath ?? imported.AuditTemplatePath,
                 TemplateId = existing.TemplateId, // stays under its template (WP-116)
             };
@@ -187,17 +269,28 @@ public sealed class ImportRow
 /// (same address and user), repeats within the file and ones FerretSharp cannot use do not. Unsupported ones can never be
 /// selected.
 /// </summary>
-public sealed class ConnectionImportPlan
+public sealed partial class ConnectionImportPlan
 {
     private readonly IReadOnlyList<ConnectionProfile> _existing;
     private readonly ConnectionEnvironments _local;
+    private readonly Func<ConnectionEnvironment, string> _label;
     private readonly Dictionary<ConnectionKind, ConnectionKind> _matched = [];
 
     /// <param name="environments">The environments of this computer; null = the default list.</param>
-    public ConnectionImportPlan(ImportFile file, IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments? environments = null)
+    /// <param name="label">
+    /// What the window calls an environment, also a built-in one, which has no name of its own until it is renamed: the file's are
+    /// matched and told apart by it (<see cref="Match"/>). Null = by the names alone.
+    /// </param>
+    public ConnectionImportPlan(
+        ImportFile file, IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments? environments = null, Func<ConnectionEnvironment, string>? label = null)
     {
+        _label = label ?? (e => e.Name ?? "");
         // Names as the lists, questions and window titles show them (review 3.83.0 windows, A31).
-        file = file with { Candidates = [.. file.Candidates.Select(c => c with { Name = VisibleText.Clean(c.Name), Profile = c.Profile?.WithVisibleNames() })] };
+        file = file with
+        {
+            Candidates = [.. file.Candidates.Select(Visible)],
+            Skipped = file.Skipped?.Select(s => s with { Name = ImportLimits.Shown(s.Name) }).ToList(),
+        };
         File = file;
         _existing = existing;
         _local = environments ?? ConnectionEnvironments.Default;
@@ -220,6 +313,55 @@ public sealed class ConnectionImportPlan
             ConnectionImportSource.SqlDeveloper => "SQL Developer",
             _ => "",
         };
+    }
+
+    /// <summary>
+    /// The same file with the decisions made so far, against the connections and environments as they are now: another window may
+    /// have changed or deleted one while the preview was open (deep review 3.84.0 outside-input, OI1).
+    /// </summary>
+    public ConnectionImportPlan Renewed(IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments environments)
+    {
+        var plan = new ConnectionImportPlan(File, existing, environments, _label) { DefaultGroup = DefaultGroup, TakeLocalPaths = TakeLocalPaths };
+        foreach (var (row, before) in plan.Rows.Zip(Rows))
+        {
+            row.TakeInput(before);
+        }
+
+        plan.ForgetTwins();
+        foreach (var (row, before) in plan.Rows.Zip(Rows))
+        {
+            row.TakeChoice(before);
+        }
+
+        return plan;
+    }
+
+    /// <summary>Whether what is selected here means the same as in <paramref name="before"/>, the preview the user saw.</summary>
+    public bool MeansTheSameAs(ConnectionImportPlan before) =>
+        Rows.Zip(before.Rows).All(r => !r.Second.Selected || !r.Second.CanImport || r.First.MeansTheSameAs(r.Second));
+
+    /// <summary>What the preview shows of a candidate: nothing invisible, nothing longer than anyone needs (OI8).</summary>
+    private static ImportCandidate Visible(ImportCandidate candidate)
+    {
+        var shown = candidate with
+        {
+            Name = ImportLimits.Shown(candidate.Name, emoji: true), // as it is saved
+            Address = ImportLimits.Shown(candidate.Address),
+            Unsupported = candidate.Unsupported is { } reason ? ImportLimits.Shown(reason) : null, // may name a role of the file
+        };
+        return candidate.Profile is not { } profile ? shown
+            : ImportLimits.TooLong(profile) ? shown with { Profile = null, Unsupported = ConnectionText.ImportValueTooLong }
+            : shown with
+            {
+                Profile = profile.WithVisibleNames() with
+                {
+                    User = profile.User?.Trim() ?? "", // null in a FerretSharp file without one
+                    DefaultSchema = NoneIfEmpty(profile.DefaultSchema),
+                    AppEnvironment = NoneIfEmpty(profile.AppEnvironment),
+                },
+            };
+
+        static string? NoneIfEmpty(string? text) => VisibleText.Clean(text) is { Length: > 0 } visible ? visible : null;
     }
 
     public ImportFile File { get; }
@@ -246,16 +388,18 @@ public sealed class ConnectionImportPlan
     /// <summary>
     /// The file's environments this computer does not know by id, matched by name (review WP-103: two computers that both
     /// created "Staging" have two ids). The same name and the same flag is this computer's environment; the same name with
-    /// another flag comes as its own, with a number after the name – the list never holds a name twice.
+    /// another flag comes as its own, with a number after the name – the list never holds a name twice. The built-in ones count
+    /// with the name they are shown with (deep review 3.84.0 outside-input, OI3): a file's "Production" without the flag stood
+    /// beside the real one with the same text, and its connection was saved writable and unprotected.
     /// </summary>
     private List<ConnectionEnvironment> Match(IEnumerable<ConnectionEnvironment> fromFile)
     {
-        var names = _local.All.Where(e => e.Name is not null).Select(e => e.Name!).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var names = _local.All.Select(_label).Where(n => n.Length > 0).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         var added = new List<ConnectionEnvironment>();
-        foreach (var environment in fromFile.Where(e => !_local.Contains(e.Kind) && !e.Kind.IsBuiltIn))
+        foreach (var environment in fromFile.Select(WithoutProductionMark).Where(e => !_local.Contains(e.Kind) && !e.Kind.IsBuiltIn && e.Kind.Id.Length <= ImportLimits.MaxShown))
         {
             var name = environment.Name?.Trim();
-            var same = name is null ? null : _local.All.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.CurrentCultureIgnoreCase));
+            var same = name is null ? null : _local.All.FirstOrDefault(e => string.Equals(_label(e), name, StringComparison.CurrentCultureIgnoreCase));
             if (same is not null && same.IsProduction == environment.IsProduction)
             {
                 _matched[environment.Kind] = same.Kind;
@@ -273,6 +417,16 @@ public sealed class ConnectionImportPlan
         return added;
     }
 
+    /// <summary>An environment that is not production does not say it is, as the lists mark one: "… · Prod", the short label PROD (OI3).</summary>
+    private static ConnectionEnvironment WithoutProductionMark(ConnectionEnvironment environment) => environment.IsProduction ? environment : environment with
+    {
+        Name = environment.Name is { } name && ProductionMark().Replace(name, "") is { Length: > 0 } plain ? plain : null,
+        Short = string.Equals(environment.Short, ConnectionEnvironments.DefaultShort(ConnectionKind.Prod), StringComparison.OrdinalIgnoreCase) ? null : environment.Short,
+    };
+
+    [GeneratedRegex(@"(\s*[·•∙⋅‧・]\s*prod\s*)+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ProductionMark();
+
     private static string Numbered(string name, HashSet<string> names)
     {
         for (var n = 2; ; n++)
@@ -285,6 +439,7 @@ public sealed class ConnectionImportPlan
             }
         }
     }
+
     public IReadOnlyList<ImportRow> Rows { get; }
 
     /// <summary>The group for imported connections that bring none; empty = no group.</summary>
@@ -298,7 +453,7 @@ public sealed class ConnectionImportPlan
     public bool TakeLocalPaths { get; set; }
 
     /// <summary>Whether any importable row brings local paths (the dialog offers <see cref="TakeLocalPaths"/> only then).</summary>
-    public bool HasLocalPaths => Rows.Any(r => r.CanImport && r.LocalPaths.Count > 0);
+    public bool HasLocalPaths => Rows.Any(r => r.CanImportWithoutPaths && r.LocalPaths.Count > 0);
 
     public IEnumerable<ImportRow> SelectedRows => Rows.Where(r => r.Selected && r.CanImport);
 
@@ -326,6 +481,11 @@ public sealed class ConnectionImportPlan
             if (missing > 0)
             {
                 return TextFormat.Plural(missing, ConnectionText.ImportUserMissingOne, ConnectionText.ImportUserMissingOther);
+            }
+
+            if (SelectedRows.FirstOrDefault(r => r.UserInvalid is not null) is { } invalid)
+            {
+                return $"{invalid.Candidate.Name}: {invalid.UserInvalid}";
             }
 
             var twice = SelectedRows
@@ -369,11 +529,13 @@ public sealed class ConnectionImportPlan
 
     private static string? KeyOf(ImportRow row) => row.Candidate.Profile is { } imported && !row.UserMissing ? KeyOf(imported.Address, row.User) : null;
 
-    private static string KeyOf(OracleAddress address, string user) => $"{address.Identity}\n\n{user}";
+    // The address without letter case, the user as Oracle sees it – like the templates (ConnectionTemplates.SameUser): "App_a" and
+    // "APP_A" are two users, app_a and "APP_A" one (deep review 3.84.0 outside-input, OI13).
+    private static string KeyOf(OracleAddress address, string user) => $"{address.Identity.ToUpperInvariant()}\n\n{OracleIdentifier.Normalize(user)}";
 
     private static Dictionary<string, T> FirstByKey<T>(IEnumerable<T> items, Func<T, string?> keyOf)
     {
-        var first = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+        var first = new Dictionary<string, T>(StringComparer.Ordinal);
         foreach (var item in items)
         {
             if (keyOf(item) is { } key)

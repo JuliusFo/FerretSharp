@@ -46,10 +46,17 @@ public static class ValueInput
     /// </summary>
     public static bool TryParseNumberFor(ColumnInfo column, string text, out decimal value) => Fits(TypedFor(column, text), out value);
 
+    /// <summary>
+    /// A number <see cref="TryParseNumberFor"/> reads as grouped ("1.500" as 1500) – the user means it so, someone who writes
+    /// numbers with a decimal point (an agent) may not.
+    /// </summary>
+    public static bool IsGroupedFor(ColumnInfo column, string text) =>
+        OracleTypes.HoldsWholeNumbers(column) && CellFormatter.IsGrouped(text.AsSpan().Trim());
+
     private static string? TypedFor(ColumnInfo column, string text)
     {
         ArgumentNullException.ThrowIfNull(column);
-        return ExactNumber.Typed(OracleTypes.HoldsWholeNumbers(column) && CellFormatter.IsGrouped(text.AsSpan().Trim())
+        return ExactNumber.Typed(IsGroupedFor(column, text)
             ? text.Replace(".", "", StringComparison.Ordinal)
             : text);
     }

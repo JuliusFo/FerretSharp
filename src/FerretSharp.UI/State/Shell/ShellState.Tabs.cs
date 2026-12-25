@@ -1043,6 +1043,7 @@ public sealed partial class ShellState
             TimeTravel = source.TimeTravel,
             AppliedFilters = source.ShownFilters, // a copy of a linked tab (WP-113) filters by itself
             Sorts = source.Sorts,
+            FitToStructure = source.FitToStructure, // a link's tab whose structure is still to come
             Preset = source.Preset,
             Mode = source.Mode,
             PinnedColumns = source.PinnedColumns,

@@ -57,7 +57,7 @@ public sealed partial class AgentToolbox
     }
 
     /// <summary>SQL an agent may put into the editor, in characters: what a script file may have in bytes (review 3.83.0 SQL run, A23; proposal, not confirmed).</summary>
-    private const int MaxEditorSql = (int)Scripts.ScriptFiles.MaxBytes;
+    public const int MaxEditorSql = (int)Scripts.ScriptFiles.MaxBytes;
 
     /// <summary>Puts SQL into a new editor tab of the connection's active workspace; nothing runs – the user reads and runs it.</summary>
     public async Task<AgentDone> PutSqlInEditorAsync(string? connection, string? sql, CancellationToken cancellationToken)
@@ -73,7 +73,11 @@ public sealed partial class AgentToolbox
             throw new AgentException($"The SQL is longer than {MaxEditorSql} characters.");
         }
 
-        return new AgentDone(await bridge.OpenSqlAsync(new AgentSqlRequest(c.Profile.Id, sql.Trim()), cancellationToken));
+        // Counted here, on the pool: in the window, a long text held its thread (code review R23, 1).
+        sql = sql.Trim();
+        var statements = SqlScript.Statements(sql);
+        var request = new AgentSqlRequest(c.Profile.Id, sql, statements.Count, statements.Count(s => !StatementGuard.IsQuery(s.Text)));
+        return new AgentDone(await bridge.OpenSqlAsync(request, cancellationToken));
     }
 
     /// <summary>
@@ -239,6 +243,7 @@ public sealed partial class AgentToolbox
             var typed = presentation.ValuesOf(at) is { } table
                 ? table.OptionNamed(text)?.Value ?? text
                 : text;
+            Ungrouped(full.Columns[at], typed, $"Change {index}: ");
             var parsed = OracleTypeMapper.Parse(full.Columns[at], typed);
             return parsed.IsValid ? typed : throw new AgentException($"Change {index}: {column}: {parsed.Error}");
         }
@@ -246,7 +251,8 @@ public sealed partial class AgentToolbox
 
     /// <summary>
     /// Refuses characters the dialog would not show for what they are (review of WP-99 M3): control characters other than line
-    /// breaks and tabs, and format characters – bidi overrides that turn the text around, zero-width ones that hide in it. The
+    /// breaks and tabs, format characters – bidi overrides that turn the text around, zero-width ones that hide in it – and others
+    /// that show as nothing (<see cref="VisibleText.IsHidden"/>; deep review 3.84.0 outside input, OA7). The
     /// user decides from what they read; it must be what becomes pending.
     /// </summary>
     private static void Unseen(string? text, string what)
@@ -260,8 +266,7 @@ public sealed partial class AgentToolbox
                 throw new AgentException($"{what} holds a broken character (a lone surrogate); a proposal shows the user only what they can read.");
             }
 
-            if (rune.Value is not ('\n' or '\r' or '\t')
-                && Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format)
+            if (rune.Value is not ('\n' or '\r' or '\t') && VisibleText.IsHidden(rune))
             {
                 throw new AgentException($"{what} holds the invisible character U+{rune.Value:X4}; a proposal shows the user only what they can read.");
             }

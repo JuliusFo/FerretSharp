@@ -67,23 +67,20 @@ public static class ConnectionInstallations
             return SqlDeveloperConnections.Read(content);
         }
 
-        var candidates = new List<ImportCandidate>();
-        var others = 0;
+        var read = new DbeaverConnections.ProjectsRead();
         foreach (var project in installation.Projects)
         {
             var folder = Path.Combine(installation.Folder, project, ".dbeaver");
             var credentialsPath = Path.Combine(folder, DbeaverConnections.CredentialsFile);
-            var users = DbeaverCredentials.ReadUsers(
-                File.Exists(credentialsPath) ? await ImportLimits.ReadFileAsync(credentialsPath, cancellationToken) : null);
+            var users = DbeaverConnections.ReadUsers(() => File.Exists(credentialsPath) ? ImportLimits.ReadFile(credentialsPath) : null);
             foreach (var file in DataSources(folder))
             {
-                var read = DbeaverConnections.Read(await ImportLimits.ReadFileAsync(file, cancellationToken), users, project);
-                candidates.AddRange(read.Candidates);
-                others += read.OtherDatabases;
+                cancellationToken.ThrowIfCancellationRequested();
+                read.Add(project, () => DbeaverConnections.Read(ImportLimits.ReadFile(file), users, project));
             }
         }
 
-        return new ImportFile(ConnectionImportSource.DBeaver, candidates, others);
+        return read.File();
     }
 
     private static FoundInstallation? FindDbeaver(string workspace)

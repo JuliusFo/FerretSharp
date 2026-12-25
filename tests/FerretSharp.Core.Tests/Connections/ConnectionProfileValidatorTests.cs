@@ -98,6 +98,7 @@ public class ConnectionProfileValidatorTests
     [InlineData("-o", false)]
     [InlineData("Debug ", false)]
     [InlineData("Debug\u202E", false)]
+    [InlineData("Debug\u3164", false)]
     [InlineData("", false)]
     [InlineData(null, false)] // "configuration": null in a file
     public void The_build_configuration_of_the_project_is_a_plain_name(string? configuration, bool valid)

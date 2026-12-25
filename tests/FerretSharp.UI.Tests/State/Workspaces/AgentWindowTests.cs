@@ -57,7 +57,7 @@ public sealed class AgentWindowTests : IAsyncDisposable
         var profile = TestApp.Profile("ERP Test", ConnectionKind.Test) with { AgentAccess = AgentAccess.Schema, AgentUi = true };
         await _app.Connections.SaveAsync(profile, null, Ct);
         var test = await _app.OpenInAsync(other.Window, profile);
-        var request = new AgentUiRequest(new AgentSqlRequest(test.Id, "SELECT 1 FROM dual"));
+        var request = new AgentUiRequest(new AgentSqlRequest(test.Id, "SELECT 1 FROM dual", 1, 0));
 
         _app.Controller.HandleAgentRequest(request);
         await request.Answer;
@@ -74,14 +74,14 @@ public sealed class AgentWindowTests : IAsyncDisposable
         var posted = 0;
         inbox.Received += () => Interlocked.Increment(ref posted);
 
-        var late = inbox.OpenSqlAsync(new AgentSqlRequest(Guid.NewGuid(), "SELECT 1 FROM dual"), Ct);
+        var late = inbox.OpenSqlAsync(new AgentSqlRequest(Guid.NewGuid(), "SELECT 1 FROM dual", 1, 0), Ct);
         await Wait.UntilAsync(() => Volatile.Read(ref posted) == 1, "the request was posted");
         time.Advance(AgentUiInbox.AnswerTime);
 
         Assert.Contains("did not take the request in time", (await Assert.ThrowsAsync<AgentException>(() => late)).Message, StringComparison.Ordinal);
         Assert.False(inbox.TryTake(out _));
 
-        var taken = inbox.OpenSqlAsync(new AgentSqlRequest(Guid.NewGuid(), "SELECT 2 FROM dual"), Ct);
+        var taken = inbox.OpenSqlAsync(new AgentSqlRequest(Guid.NewGuid(), "SELECT 2 FROM dual", 1, 0), Ct);
         Assert.True(inbox.TryTake(out var request));
         Assert.True(request.Take());
         time.Advance(AgentUiInbox.AnswerTime); // taken: the window is at it, the tool keeps waiting
@@ -91,7 +91,7 @@ public sealed class AgentWindowTests : IAsyncDisposable
 
         // Review M3: a tool cancelled before the window took its request – the window never carries it out.
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        var cancelled = inbox.OpenSqlAsync(new AgentSqlRequest(Guid.NewGuid(), "SELECT 3 FROM dual"), cancel.Token);
+        var cancelled = inbox.OpenSqlAsync(new AgentSqlRequest(Guid.NewGuid(), "SELECT 3 FROM dual", 1, 0), cancel.Token);
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
         Assert.False(inbox.TryTake(out _));
@@ -109,10 +109,10 @@ public sealed class AgentWindowTests : IAsyncDisposable
         await Ask(new AgentTableRequest(test.Id, TestApp.Kunden.Ref, [new FilterCondition("ID", FilterOperator.Gt, ["10"])], [new SortSpec("ID", true)]));
         for (var i = 0; i < AgentToolbox.MaxAgentTabs - 1; i++)
         {
-            Assert.Contains("nothing ran", await Ask(new AgentSqlRequest(test.Id, "UPDATE kunden SET name = 'x'")), StringComparison.Ordinal);
+            Assert.Contains("nothing ran", await Ask(new AgentSqlRequest(test.Id, "UPDATE kunden SET name = 'x'", 1, 1)), StringComparison.Ordinal);
         }
 
-        var tooMany = await Assert.ThrowsAsync<AgentException>(() => Ask(new AgentSqlRequest(test.Id, "SELECT 1 FROM dual")));
+        var tooMany = await Assert.ThrowsAsync<AgentException>(() => Ask(new AgentSqlRequest(test.Id, "SELECT 1 FROM dual", 1, 0)));
 
         var tabs = _app.WorkspaceOf(test).Tabs.Where(t => t != mine).ToList();
         Assert.All(tabs, t => Assert.True(t.FromAgent));
@@ -124,6 +124,20 @@ public sealed class AgentWindowTests : IAsyncDisposable
         Assert.Equal("UPDATE kunden SET name = 'x'", tabs.OfType<SqlTab>().First().Text); // put there, never run
         Assert.Equal("ERP Dev", _app.Window.Shown?.Active.Profile?.Name); // the window stays where the user is
         Assert.Contains("5 tabs opened by agents", tooMany.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Deep review 3.84.0 outside input, OA12; the window takes the toolbox's numbers and never reads the text (code review R23, 1).</summary>
+    [Fact]
+    public async Task The_notice_of_an_agent_s_sql_counts_its_statements()
+    {
+        var test = await OpenAsync("ERP Test");
+
+        await Ask(new AgentSqlRequest(test.Id, "SELECT * FROM kunden;DELETE FROM kunden", Statements: 7, NotQueries: 3));
+        var both = _app.Shell.Notice?.Text;
+        await Ask(new AgentSqlRequest(test.Id, "SELECT * FROM kunden", 1, 0));
+
+        Assert.Contains(TextFormat.Format(ShellText.Agent_OpenedSqlStatements, "ERP Test", "Agent 1", 7, 3), both, StringComparison.Ordinal);
+        Assert.Contains(TextFormat.Format(ShellText.Agent_OpenedSql, "ERP Test", "Agent 2"), _app.Shell.Notice?.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -302,7 +316,7 @@ public sealed class AgentWindowTests : IAsyncDisposable
         var saved = _app.Connections.Profiles.Single(p => p.Id == scope.Id);
         await _app.Connections.SaveAsync(saved with { AgentUi = false }, null, Ct);
 
-        var refused = await Assert.ThrowsAsync<AgentException>(() => Ask(new AgentSqlRequest(scope.Id, "SELECT 1 FROM dual")));
+        var refused = await Assert.ThrowsAsync<AgentException>(() => Ask(new AgentSqlRequest(scope.Id, "SELECT 1 FROM dual", 1, 0)));
 
         Assert.Contains("no longer lets agents act in the window", refused.Message, StringComparison.Ordinal);
     }

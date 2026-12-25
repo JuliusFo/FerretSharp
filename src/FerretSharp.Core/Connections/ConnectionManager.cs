@@ -2,6 +2,15 @@ using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.Connections;
 
+/// <summary>What one write adds or replaces (<see cref="ConnectionManager.SaveManyAsync(Func{IReadOnlyList{ConnectionProfile}, ConnectionEnvironments, ConnectionChanges?}, CancellationToken)"/>).</summary>
+/// <param name="Environments">
+/// Environments the profiles bring (an import, WP-103): the ones the list does not hold yet are added at its end, the known
+/// ones keep their definition here.
+/// </param>
+/// <param name="Templates">Templates to add or replace in the same write (WP-116: renaming a group moves its templates too).</param>
+public sealed record ConnectionChanges(
+    IReadOnlyList<ConnectionProfile> Profiles, IReadOnlyList<ConnectionEnvironment>? Environments = null, IReadOnlyList<ConnectionProfile>? Templates = null);
+
 /// <summary>
 /// In-memory list of saved connections and connection templates (WP-116), backed by <see cref="IConnectionStore"/> (profiles)
 /// and <see cref="ISecretStore"/> (passwords).
@@ -185,16 +194,45 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// Adds or replaces several profiles in one write (WP-35, import): one <see cref="Changed"/>, and nothing is saved if one
     /// is invalid. Passwords are left as they are.
     /// </summary>
-    /// <param name="templates">Templates to add or replace in the same write (WP-116: renaming a group moves its templates too).</param>
-    /// <param name="environments">
-    /// Environments the profiles bring (an import, WP-103): the ones this list does not hold yet are added at its end, the
-    /// known ones keep their definition here.
-    /// </param>
-    public async Task SaveManyAsync(
+    /// <param name="templates"><see cref="ConnectionChanges.Templates"/></param>
+    /// <param name="environments"><see cref="ConnectionChanges.Environments"/></param>
+    public Task SaveManyAsync(
         IReadOnlyList<ConnectionProfile> profiles, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? environments = null,
-        IReadOnlyList<ConnectionProfile>? templates = null)
+        IReadOnlyList<ConnectionProfile>? templates = null) =>
+        SaveManyAsync((_, _) => new ConnectionChanges(profiles, environments, templates), cancellationToken);
+
+    /// <summary>
+    /// As above, worked out from the connections and environments as they are when this write's turn comes: profiles made from an
+    /// earlier list put back what was changed since – a release for agents taken back in another window (deep review 3.84.0
+    /// outside-input, OI1).
+    /// </summary>
+    /// <param name="change">What to save; null saves nothing.</param>
+    /// <returns>Whether something was saved.</returns>
+    public async Task<bool> SaveManyAsync(
+        Func<IReadOnlyList<ConnectionProfile>, ConnectionEnvironments, ConnectionChanges?> change, CancellationToken cancellationToken)
     {
-        templates ??= [];
+        ArgumentNullException.ThrowIfNull(change);
+        var saved = false;
+        await WriteAsync(async () =>
+        {
+            if (change(_profiles, _environments) is { } changes)
+            {
+                await SaveChangesAsync(changes, cancellationToken);
+                saved = true;
+            }
+        }, cancellationToken);
+        if (saved)
+        {
+            Changed?.Invoke();
+        }
+
+        return saved;
+    }
+
+    private async Task SaveChangesAsync(ConnectionChanges changes, CancellationToken cancellationToken)
+    {
+        var profiles = changes.Profiles;
+        var templates = changes.Templates ?? [];
         foreach (var (profile, template) in profiles.Select(p => (p, false)).Concat(templates.Select(t => (t, true))))
         {
             var errors = ConnectionProfileValidator.Validate(profile, template);
@@ -213,20 +251,16 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             throw new ArgumentException("The same connection id is saved twice.");
         }
 
-        await WriteAsync(async () =>
-        {
-            RefuseWithoutFile();
-            RefuseIdsOfTheOtherList(ids, templateIds);
-            var list = _environments.With(environments ?? []);
-            var updated = _profiles.Where(p => !ids.Contains(p.Id)).Concat(profiles.Select(p => p.WithVisibleNames())).ToList();
-            var updatedTemplates = _templates.Where(t => !templateIds.Contains(t.Id)).Concat(templates.Select(t => t.WithVisibleNames())).ToList();
-            await SaveFileAsync(updated, list, updatedTemplates, cancellationToken);
+        RefuseWithoutFile();
+        RefuseIdsOfTheOtherList(ids, templateIds);
+        var list = _environments.With(changes.Environments ?? []);
+        var updated = _profiles.Where(p => !ids.Contains(p.Id)).Concat(profiles.Select(p => p.WithVisibleNames())).ToList();
+        var updatedTemplates = _templates.Where(t => !templateIds.Contains(t.Id)).Concat(templates.Select(t => t.WithVisibleNames())).ToList();
+        await SaveFileAsync(updated, list, updatedTemplates, cancellationToken);
 
-            _environments = list;
-            _profiles = Sort(updated);
-            _templates = Sort(updatedTemplates);
-        }, cancellationToken);
-        Changed?.Invoke();
+        _environments = list;
+        _profiles = Sort(updated);
+        _templates = Sort(updatedTemplates);
     }
 
     /// <summary>Adds or replaces a connection template (WP-116); it has no user and no password.</summary>

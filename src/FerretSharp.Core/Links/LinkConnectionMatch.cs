@@ -37,7 +37,7 @@ public sealed record LinkConnectionMatch(ConnectionProfile? Profile, IReadOnlyLi
             }
         }
 
-        return Of(byName) with { AddressDiffers = link.Address is not null && byName.Count > 0 };
+        return Of(byName) with { AddressDiffers = link.AddressText is not null && byName.Count > 0 };
     }
 
     /// <summary>

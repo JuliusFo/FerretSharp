@@ -33,14 +33,19 @@ public sealed record ImportCandidate(
 /// The environments a FerretSharp file defines (WP-103); the ones this computer does not know are added with the import.
 /// Empty for other sources.
 /// </param>
+/// <param name="Skipped">DBeaver's projects of which a file could not be read; the others are there (deep review 3.84.0 outside-input, OI6).</param>
 public sealed record ImportFile(
-    ConnectionImportSource Source, IReadOnlyList<ImportCandidate> Candidates, int OtherDatabases = 0, IReadOnlyList<ConnectionEnvironment>? Environments = null)
+    ConnectionImportSource Source, IReadOnlyList<ImportCandidate> Candidates, int OtherDatabases = 0, IReadOnlyList<ConnectionEnvironment>? Environments = null,
+    IReadOnlyList<SkippedProject>? Skipped = null)
 {
     /// <summary>At most <see cref="ImportLimits.MaxConnections"/>, whatever the format: every reader ends here.</summary>
     public IReadOnlyList<ImportCandidate> Candidates { get; init; } = Candidates.Count <= ImportLimits.MaxConnections
         ? Candidates
         : throw new ConnectionImportException(TextFormat.Format(ConnectionText.ImportTooManyConnections, ImportLimits.MaxConnections));
 }
+
+/// <summary>A project that could not be read (or not all of it), and why – for the user.</summary>
+public sealed record SkippedProject(string Name, string Reason);
 
 /// <summary>A file that cannot be imported; the message is for the user.</summary>
 public sealed class ConnectionImportException(string message, Exception? inner = null) : Exception(message, inner);

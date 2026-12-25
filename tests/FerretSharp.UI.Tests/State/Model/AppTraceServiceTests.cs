@@ -362,14 +362,22 @@ public sealed class AppTraceServiceTests : IAsyncDisposable
     [Theory]
     [InlineData("*.IBAN", true)]
     [InlineData(null, false)]
-    public async Task The_agents_learn_whether_the_app_s_saved_connection_hides_columns(string? hidden, bool hides)
+    [InlineData("*.IBAN", true, true)] // which of the two is the app's is open: masked (deep review 3.84.0 outside input, OA4)
+    [InlineData(null, false, true)]
+    public async Task The_agents_learn_whether_the_app_s_saved_connection_hides_columns(string? hidden, bool hides, bool two = false)
     {
         await _connections.SaveAsync(Profile("ERP Test", environment: "erp-test") with { AgentHiddenColumns = hidden }, "pw", Ct);
+        if (two)
+        {
+            await _connections.SaveAsync(Profile("ERP Test (reader)", environment: "erp-test"), "pw", Ct);
+        }
+
         using var folder = new TestFolder();
         var agents = new AgentAppTrace(_service, new AppSettingsService(new SettingsStore(folder.Combine("settings.json")), new AppSettings()));
 
         await _service.AttachAsync(ErpApi);
 
+        Assert.Equal(two, _service.Match.Profile is null);
         Assert.Equal(hides, agents.Recording?.HidesColumns);
     }
 

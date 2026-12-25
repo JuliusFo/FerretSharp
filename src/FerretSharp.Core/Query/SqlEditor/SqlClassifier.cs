@@ -187,7 +187,7 @@ public static class SqlClassifier
     /// </summary>
     internal static bool HasUncertainText(IReadOnlyList<SqlToken> tokens) => tokens.Any(t =>
         t.Kind is SqlTokenKind.Text or SqlTokenKind.QuotedIdentifier or SqlTokenKind.Bind or SqlTokenKind.Symbol && HasLoneSurrogate(t.Value)
-        || t.Kind == SqlTokenKind.Text && t.Value.TrimStart(['n', 'N', 'u', 'U']) is ['q' or 'Q', '\'', < '!' or > '~', ..]);
+        || t.Kind == SqlTokenKind.Text && t.Value.TrimStart(['n', 'N', 'u', 'U', 'ｎ', 'Ｎ', 'ｕ', 'Ｕ']) is ['q' or 'Q' or 'ｑ' or 'Ｑ', '\'', < '!' or > '~', ..]);
 
     internal static bool HasLoneSurrogate(string text)
     {

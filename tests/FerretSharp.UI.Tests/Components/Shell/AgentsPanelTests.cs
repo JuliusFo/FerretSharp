@@ -53,6 +53,35 @@ public sealed class AgentsPanelTests : ComponentTest
         await panel.WaitForAssertionAsync(() => Assert.Empty(panel.FindAll(".agents-released")));
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA10: each call of an agent in a loop rendered the panel and the status bar.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Calls_that_come_while_the_window_is_busy_render_once(bool inPanel)
+    {
+        var log = Services.GetRequiredService<AgentCallLog>();
+        IRenderedComponent<Microsoft.AspNetCore.Components.IComponent> shown = inPanel
+            ? Render<AgentsPanel>(p => p.AddCascadingValue(App.Shell))
+            : Render<AgentStatus>(p => p.AddCascadingValue(App.Shell));
+        var before = shown.RenderCount;
+
+        await shown.InvokeAsync(() =>
+        {
+            var agent = new Thread(() =>
+            {
+                for (var i = 0; i < 50; i++)
+                {
+                    log.Add(new AgentCall(DateTimeOffset.UtcNow, "count", null, null, TimeSpan.Zero, null));
+                }
+            });
+            agent.Start();
+            agent.Join(); // the window's thread is held: all of them wait for it
+        });
+
+        await shown.WaitForAssertionAsync(() => Assert.NotEqual(before, shown.RenderCount));
+        Assert.InRange(shown.RenderCount - before, 1, 2);
+    }
+
     protected override async ValueTask DisposeAsyncCore()
     {
         try

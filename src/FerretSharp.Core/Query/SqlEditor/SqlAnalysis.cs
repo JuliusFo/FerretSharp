@@ -717,7 +717,7 @@ public static class SqlAnalysis
     private static List<SqlBindUse> BindUsesOf(List<SqlToken> tokens, int[] scopes)
     {
         var uses = new List<SqlBindUse>();
-        var lastInList = (Bind: -1, Column: ((string? Qualifier, string Column)?)null);
+        var walked = (Bind: -1, Column: ((string? Qualifier, string Column)?)null);
         for (var k = 0; k < tokens.Count; k++)
         {
             if (tokens[k].Kind != SqlTokenKind.Bind)
@@ -748,10 +748,10 @@ public static class SqlAnalysis
             {
                 column = ColumnOfOperator(tokens, k - 3);
             }
-            else if (InListColumn(tokens, k, lastInList) is { } inList)
+            else
             {
-                column = inList;
-                lastInList = (k, inList);
+                column = InListColumn(tokens, k, walked);
+                walked = (k, column);
             }
 
             if (column is { } c)
@@ -846,8 +846,9 @@ public static class SqlAnalysis
         return null;
     }
 
-    /// <param name="last">The bind before in the same list, if it was one, and its column: the walk back stops there – walking
-    /// the whole list for every bind made a list of 1,000 binds quadratic (review WP-76).</param>
+    /// <param name="last">The bind walked back from before and what that found, also nothing: the walk stops there – walking the whole
+    /// list for every bind made a list of 1,000 binds quadratic (review WP-76), and one that is no <c>IN</c> list still was
+    /// (<c>SELECT :a, :b, …</c>; code review R23, 1: 60 KB took 13 seconds).</param>
     private static (string? Qualifier, string Column)? InListColumn(List<SqlToken> tokens, int k, (int Bind, (string? Qualifier, string Column)? Column) last)
     {
         var i = k - 1;

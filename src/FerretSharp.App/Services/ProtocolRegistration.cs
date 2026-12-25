@@ -15,6 +15,12 @@ internal sealed class ProtocolRegistration : IProtocolRegistration
     private const string KeyPath = @"Software\Classes\" + TableLink.Scheme;
     private const string CommandPath = KeyPath + @"\shell\open\command";
 
+    /// <summary>
+    /// Left in the key when the user removes the registration: the update hook runs before the settings are loaded and found nothing
+    /// registered, so the next update opened the way in again (deep review 3.84.0 outside-input, OL10). The key alone is no protocol.
+    /// </summary>
+    private const string RemovedValue = "RemovedByUser";
+
     public string OwnProgram { get; } = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "FerretSharp.exe");
 
     public string? RegisteredProgram
@@ -28,7 +34,29 @@ internal sealed class ProtocolRegistration : IProtocolRegistration
 
     public void Register() => Register(OwnProgram);
 
-    public void Unregister() => Unregister(OwnProgram);
+    public void Unregister()
+    {
+        if (Unregister(OwnProgram))
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(KeyPath);
+            key.SetValue(RemovedValue, 1);
+        }
+    }
+
+    /// <summary>After an update: registers <paramref name="program"/> only where no program is and the user did not remove it.</summary>
+    public static void RegisterAfterUpdate(string program)
+    {
+        bool removed;
+        using (var key = Registry.CurrentUser.OpenSubKey(KeyPath))
+        {
+            removed = key?.GetValue(RemovedValue) is not null;
+        }
+
+        if (ProtocolCommand.RegistersAfterUpdate(new ProtocolRegistration().RegisteredProgram, removed))
+        {
+            Register(program);
+        }
+    }
 
     /// <summary>Links open with <paramref name="program"/>; what the key held before is replaced.</summary>
     public static void Register(string program)
@@ -36,6 +64,7 @@ internal sealed class ProtocolRegistration : IProtocolRegistration
         using var key = Registry.CurrentUser.CreateSubKey(KeyPath);
         key.SetValue(null, "URL:FerretSharp");
         key.SetValue("URL Protocol", "");
+        key.DeleteValue(RemovedValue, throwOnMissingValue: false);
         using (var icon = key.CreateSubKey("DefaultIcon"))
         {
             icon.SetValue(null, $"\"{program}\",0");
@@ -45,8 +74,11 @@ internal sealed class ProtocolRegistration : IProtocolRegistration
         command.SetValue(null, ProtocolCommand.For(program));
     }
 
-    /// <summary>Removes the protocol if it starts <paramref name="program"/> (an uninstall leaves another copy's registration).</summary>
-    public static void Unregister(string program)
+    /// <summary>
+    /// Removes the protocol if it starts <paramref name="program"/> (an uninstall leaves another copy's registration), and what a
+    /// removal by the user left behind. False if another copy's stays.
+    /// </summary>
+    public static bool Unregister(string program)
     {
         string? registered;
         using (var command = Registry.CurrentUser.OpenSubKey(CommandPath))
@@ -54,9 +86,12 @@ internal sealed class ProtocolRegistration : IProtocolRegistration
             registered = ProtocolCommand.ProgramOf(command?.GetValue(null) as string);
         }
 
-        if (ProtocolCommand.SameProgram(registered, program))
+        if (registered is not null && !ProtocolCommand.SameProgram(registered, program))
         {
-            Registry.CurrentUser.DeleteSubKeyTree(KeyPath, throwOnMissingSubKey: false);
+            return false;
         }
+
+        Registry.CurrentUser.DeleteSubKeyTree(KeyPath, throwOnMissingSubKey: false);
+        return true;
     }
 }

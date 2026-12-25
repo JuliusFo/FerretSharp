@@ -70,6 +70,9 @@ public class ReadOnlyTests
     [InlineData("SELECT uq'[a'b]' FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
     [InlineData("SELECT \u2019a' FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
     [InlineData("SELECT 1 \u201Da\" FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT \uFF51'[a'b]' FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT 1 \uFF0F* ' */ FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT 1 \uFF0D- '\n FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
     [InlineData("SELECT * FROM t WHERE 1=1dFOR UPDATE")]
     [InlineData("SELECT * FROM t FOR\0UPDATE")]
     [InlineData("SELECT * FROM t\uFF1B DELETE FROM t")]
@@ -92,6 +95,10 @@ public class ReadOnlyTests
     [InlineData("SELECT 'a\u00B4b' FROM t", false)]
     [InlineData("SELECT 'a\u2019b' FROM t", false)]
     [InlineData("SELECT '\uFF37\uFF29\uFF34\uFF28' FROM t", false)]
+    [InlineData("SELECT ' (with--x\n\0/* a */ /**/procedure ' FROM t", false)]
+    [InlineData("SELECT ' (\u0174ITH\u2217\u2215FU\u0143CTI\u00D8N ' FROM t", false)] // what WE8MSWIN1252 and others make ASCII of
+    [InlineData("SELECT ' (with\u00B4* a *\u2215\uF8FDunction ) ' FROM t", false)]
+    [InlineData("SELECT ' (WITH \u20A7ROC\u2107DURE ) ' FROM t", false)]
     [InlineData("SELECT job_function, LEVEL FROM t START WITH mgr IS NULL CONNECT BY PRIOR id = mgr", true)] // no word of its own
     [InlineData("SELECT * FROM t -- Kunden \u2013 aktiv, \u20AC\n WHERE a = 1 /* WITH FUNCTION, DBMS_XMLGEN */", true)] // comments are taken out
     [InlineData("SELECT /*+ WITH_PLSQL */ a FROM t", true)]
@@ -100,12 +107,14 @@ public class ReadOnlyTests
     [InlineData("SELECT * FROM EXTERNAL ((a NUMBER) DEFAULT DIRECTORY d ACCESS PARAMETERS (LOGFILE 'x.log'))", false)]
     [InlineData("SELECT * FROM EXTERNAL/**/((a NUMBER) LOCATION (d:'x.csv'))", false)]
     [InlineData("SELECT * FROM t external modify (ACCESS PARAMETERS (LOGFILE d:'x.log'))", false)]
+    [InlineData("SELECT * FROM t EXTERNAL MODIFY (REJECT LIMIT UNLIMITED)", false)]
     // OA2: SQL in a literal can be put together, the name of what runs it cannot.
     [InlineData("SELECT DBMS_XMLGEN.GETXML(DBMS_XMLGEN.NEWCONTEXT('WI' || 'TH FUNC' || 'TION f ')) FROM dual", false)]
     [InlineData("SELECT sys.\"DBMS_XMLGEN\".getxml('SELECT 1 FROM dual') FROM dual", false)]
     [InlineData("SELECT 1fdbms_xmlgen.getxml('SELECT 1 FROM dual') FROM dual", false)]
     [InlineData("SELECT owa_util.x('SELECT 1 FROM dual') FROM dual", false)]
     [InlineData("SELECT DBMS_LOB.SUBSTR(text, 100), UTL_MATCH.JARO_WINKLER(a, b) FROM t WHERE ROWNUM < 5", true)]
+    [InlineData("SELECT kupv$ft.x('SELECT 1 FROM dual') FROM dual", false)] // internal, its prefix ends with "$"
     [InlineData("SELECT * FROM kupplung JOIN my_dbms_log ON 1 = 1", true)]
     [InlineData("SELECT ctx_id, odm_name FROM t", true)]
     [InlineData("SELECT HTTPURITYPE('http://db01/').GETCLOB() FROM dual", false)]
@@ -117,6 +126,18 @@ public class ReadOnlyTests
 
     [Fact]
     public void A_query_of_an_agent_holds_no_half_character() => Assert.Null(AgentSql.Check($"SELECT '{'\uD83D'}' FROM t").Text);
+
+    /// <summary>A script file may be up to 1 MB long, so the limit holds here and not only for the tool's argument.</summary>
+    [Theory]
+    [InlineData(AgentSql.MaxLength, true)]
+    [InlineData(AgentSql.MaxLength + 1, false)]
+    public void A_query_of_an_agent_has_a_longest_length(int length, bool allowed) =>
+        Assert.Equal(allowed ? null : AgentSqlRefusal.TooLong, AgentSql.Check("SELECT 1 FROM dual".PadRight(length)).Refusal);
+
+    /// <summary>A hint decides the plan the agent asks for; only remarks go.</summary>
+    [Fact]
+    public void Hints_stay_in_a_query_of_an_agent() =>
+        Assert.Equal("SELECT /*+ FULL(t) */  a FROM t", AgentSql.Check("SELECT /*+ FULL(t) */ /*x*/a FROM t").Text);
 
     /// <summary>The second pass of the review: an expression for the clause took 25 s for 240 KB of <c>with/*</c>.</summary>
     [Fact]

@@ -146,7 +146,7 @@ public sealed class ConnectionEnvironments
             problems.Add(ConnectionText.EnvironmentStillUsed);
         }
 
-        if (environments.Any(e => !e.Kind.IsBuiltIn && string.IsNullOrWhiteSpace(e.Name)))
+        if (environments.Any(e => !e.Kind.IsBuiltIn && VisibleText.Clean(e.Name).Length == 0))
         {
             problems.Add(ConnectionText.EnvironmentNameMissing);
         }
@@ -157,8 +157,9 @@ public sealed class ConnectionEnvironments
         }
 
         var twice = environments
-            .Where(e => !string.IsNullOrWhiteSpace(e.Name))
-            .GroupBy(e => e.Name!.Trim(), StringComparer.CurrentCultureIgnoreCase)
+            .Select(e => VisibleText.Clean(e.Name)) // as it is saved (code review R23, 3)
+            .Where(name => name.Length > 0)
+            .GroupBy(name => name, StringComparer.CurrentCultureIgnoreCase)
             .FirstOrDefault(g => g.Count() > 1);
         if (twice is not null)
         {

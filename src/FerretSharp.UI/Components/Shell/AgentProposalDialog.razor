@@ -1,5 +1,6 @@
 @* WP-99 M3: changes an agent proposes. Everything here is the agent's text – shown as text, never as markup; "Reject" is the
    safe answer (focused, also Esc). Accepted, the changes become pending; writing and commit stay the user's. *@
+@using FerretSharp.Core
 @using FerretSharp.Core.Agent
 @inherits FerretComponent
 @implements IDisposable
@@ -18,6 +19,8 @@
         <div class="hint small">@ShellText.AgentProposal_Reason</div>
         <div class="agent-reason">@reason</div>
     }
+    @* How many of each kind, deletes first: one far down the list is out of sight (deep review 3.84.0 outside input, OA7). *@
+    <p class="agent-counts">@string.Join(" · ", View.Proposal.Rows.GroupBy(r => r.Kind).OrderByDescending(g => g.Key == AgentChangeKind.Delete).ThenBy(g => g.Key).Select(g => $"{KindLabel(g.Key)}: {g.Count()}"))</p>
     <div class="agent-proposal">
         <table class="report-table">
             <thead>
@@ -28,7 +31,14 @@
                 {
                     <tr class="@KindClass(row.Kind)">
                         <td>@KindLabel(row.Kind)</td>
-                        <td class="mono">@(row.Key is null ? "" : string.Join(", ", View.Proposal.KeyColumns.Zip(row.Key, (c, v) => $"{c} = {v}")))</td>
+                        <td class="mono">
+                            @* A line per column, blanks kept and those at the edge drawn: of a delete the key is all there is to judge (OA7;
+                               code review R23, 11: 'A ' looked like 'A'). *@
+                            @foreach (var (column, value) in View.Proposal.KeyColumns.Zip(row.Key ?? []))
+                            {
+                                <div>@column = <span class="agent-key">@VisibleText.Reveal(value)</span></div>
+                            }
+                        </td>
                         <td class="mono">
                             @foreach (var value in row.Values)
                             {
@@ -38,7 +48,7 @@
                                 }
                                 else
                                 {
-                                    <span class="agent-value">@value.Text</span>
+                                    <span class="agent-value">@VisibleText.Reveal(value.Text)</span>
                                 }</div>
                             }
                         </td>

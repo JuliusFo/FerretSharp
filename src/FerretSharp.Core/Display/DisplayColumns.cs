@@ -97,9 +97,15 @@ public sealed class DisplayColumns
         return new DisplayColumns(sorted);
     }
 
-    /// <summary>Without blank names and repeats, in order.</summary>
+    /// <summary>
+    /// The display columns a table has at most: a shared file of 4 MB named hundreds of thousands, each searched among the
+    /// table's columns for every relationship to it (deep review 3.84.0 outside-input, OI14).
+    /// </summary>
+    private const int MaxPerTable = 100;
+
+    /// <summary>Without blank names and repeats, in order, at most <see cref="MaxPerTable"/>.</summary>
     private static List<string> Cleaned(IEnumerable<string?> columns) =>
-        [.. columns.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!).Distinct(StringComparer.Ordinal)];
+        [.. columns.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!).Distinct(StringComparer.Ordinal).Take(MaxPerTable)];
 
     /// <summary>
     /// Whether a column can be a display column: its value must read as a short text. Not LOBs, LONG, RAW or types that

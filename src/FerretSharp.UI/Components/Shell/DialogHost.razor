@@ -20,11 +20,6 @@
     <TemplateConnectDialog @key="template" Template="template" />
 }
 
-@if (Shell.IncomingLink is { } incomingLink)
-{
-    <LinkOpenDialog @key="incomingLink" Request="incomingLink" Lifecycle="Lifecycle" />
-}
-
 @if (Shell.ImportOpen)
 {
     <ConnectionImportDialog />
@@ -306,6 +301,13 @@
 @if (Shell.PendingTemplateDelete is { } pendingTemplate)
 {
     <TemplateDeleteConfirm @key="pendingTemplate" Template="pendingTemplate" />
+}
+
+@* Last, above every other dialog: a link comes at any moment, also while another question waits for its answer – below that one it
+   took the focus, and Enter answered what nobody saw (deep review 3.84.0 outside-input, OL4). *@
+@if (Shell.IncomingLink is { } incomingLink)
+{
+    <LinkOpenDialog @key="incomingLink" Request="incomingLink" Lifecycle="Lifecycle" />
 }
 
 @code {
