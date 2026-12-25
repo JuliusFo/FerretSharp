@@ -899,7 +899,7 @@ public sealed partial class WorkspaceEditing(
     }
 
     /// <summary>A form holds a typed value that cannot be taken (WP-21): nothing is written, the field shows why.</summary>
-    private bool StoppedByForm(WorkspaceTabs workspace, bool dropped = false)
+    internal bool StoppedByForm(WorkspaceTabs workspace, bool dropped = false)
     {
         if (shell.PrepareWrite(workspace.WorkspaceId) is not { } reason || dropped)
         {

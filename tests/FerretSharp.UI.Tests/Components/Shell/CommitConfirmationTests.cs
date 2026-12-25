@@ -1,7 +1,9 @@
 using Bunit;
 using FerretSharp.Core.Connections;
 using FerretSharp.UI.Components.Shell;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace FerretSharp.UI.Tests.Components.Shell;
 
@@ -27,5 +29,35 @@ public sealed class CommitConfirmationTests : ComponentTest
         var text = host.Find(".modal").TextContent;
         Assert.Contains("Kasse", text);
         Assert.DoesNotContain("Spielwiese", text);
+    }
+
+    /// <summary>
+    /// More came in than the dialog showed: it asks again and says so, with the focus on "Cancel" – and the second click of a double
+    /// click does not answer the question nobody has read.
+    /// </summary>
+    [Fact]
+    public async Task A_double_click_does_not_answer_the_question_asked_again()
+    {
+        var prod = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Prod));
+        var workspace = App.WorkspaceOf(prod);
+        await App.Lifecycle.UnlockAsync(workspace.WorkspaceId);
+        App.AddPendingWork(prod);
+        await App.Lifecycle.RequestCommitAsync(workspace);
+        var host = Render<DialogHost>(p => p
+            .AddCascadingValue(prod.Active)
+            .AddCascadingValue(App.Shell)
+            .Add(d => d.Lifecycle, App.Lifecycle));
+        Assert.DoesNotContain(ShellText.Leave_Again, host.Find(".modal").TextContent);
+        App.AddPendingWork(prod); // the dialog is not drawn again: a tab in a window of its own
+
+        await host.Find(".danger-solid").ClickAsync(new MouseEventArgs { Detail = 1 });
+        Assert.Contains(ShellText.Leave_Again, host.Find(".modal").TextContent);
+        JSInterop.VerifyFocusAsyncInvoke(calledTimes: 2); // a new dialog: "Cancel" has the focus again
+
+        await host.Find(".danger-solid").ClickAsync(new MouseEventArgs { Detail = 2 });
+        Assert.Equal(2, App.Editing.SummaryOf(workspace).Pending);
+
+        await host.Find(".danger-solid").ClickAsync(new MouseEventArgs { Detail = 1 });
+        Assert.False(App.Editing.SummaryOf(workspace).HasWork);
     }
 }

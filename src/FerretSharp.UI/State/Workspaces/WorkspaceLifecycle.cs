@@ -49,6 +49,12 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>Asking before a commit of this workspace on Prod.</summary>
     public WorkspaceTabs? ConfirmCommit { get; private set; }
 
+    /// <summary>
+    /// How often <see cref="ConfirmCommit"/> was asked for this commit: again when there was more than it had shown. The dialog says
+    /// so and starts anew, with the focus on "Cancel".
+    /// </summary>
+    public int CommitAsked { get; private set; }
+
     /// <summary>Asking before closing this pinned workspace (WP-39, <see cref="RequestCloseWorkspaceAsync"/>).</summary>
     public Guid? ConfirmClosePinned { get; private set; }
 
@@ -323,16 +329,40 @@ public sealed partial class WorkspaceLifecycle(
             return editing.CommitAsync(workspace);
         }
 
-        ConfirmCommit = workspace;
-        shell.NotifyChanged(); // also reached from the shortcut, outside a Blazor event
+        // Values typed in a form belong to what the confirmation shows; an invalid one is named instead of asking.
+        if (!editing.StoppedByForm(workspace))
+        {
+            AskToCommit(workspace, asked: 1);
+        }
+
         return Task.CompletedTask;
     }
 
-    /// <param name="shown">The writes the confirmation listed; nothing else is committed unseen (R4a).</param>
-    public async Task CommitAsync(WorkspaceTabs workspace, IReadOnlyList<WriteAction> shown)
+    private void AskToCommit(WorkspaceTabs workspace, int asked)
+    {
+        (ConfirmCommit, CommitAsked) = (workspace, asked);
+        shell.NotifyChanged(); // also reached from the shortcut, outside a Blazor event
+    }
+
+    /// <param name="shown">
+    /// What the confirmation showed (<see cref="WorkspaceEditing.SnapshotOf"/>); nothing else is committed unseen (R4a). With more
+    /// than that – a tab in a window of its own goes on while the question is open – it is asked again, as before leaving.
+    /// </param>
+    public async Task CommitAsync(WorkspaceTabs workspace, EditSummary shown)
     {
         ConfirmCommit = null;
-        await editing.CommitAsync(workspace, shown);
+        if (editing.StoppedByForm(workspace)) // typed in a form since: counts as a pending change
+        {
+            return;
+        }
+
+        if (!editing.SnapshotOf(workspace).IsCoveredBy(shown))
+        {
+            AskToCommit(workspace, CommitAsked + 1);
+            return;
+        }
+
+        await editing.CommitAsync(workspace, shown.Actions);
     }
 
     public void RequestRollback(WorkspaceTabs workspace)

@@ -53,11 +53,91 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         Assert.Equal(1, tab.Changes.PendingCount);
 
         await Lifecycle.RequestCommitAsync(workspace);
-        await Lifecycle.CommitAsync(workspace, _app.Editing.SummaryOf(workspace).Actions);
+        await Lifecycle.CommitAsync(workspace, _app.Editing.SnapshotOf(workspace));
 
         Assert.Null(Lifecycle.ConfirmCommit);
         Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
         Assert.Equal(GridText.Editing_Committed, _app.Shell.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Code review R14: a cell changed in a tab of its own window while the confirmation was open, or a value typed in a form, was
+    /// committed on production without having been shown.
+    /// </summary>
+    [Theory]
+    [InlineData("tab")]
+    [InlineData("form")]
+    [InlineData("statement")]
+    public async Task A_commit_on_prod_asks_again_about_what_came_since(string since)
+    {
+        var scope = await OpenUnlockedProdAsync();
+        var workspace = _app.WorkspaceOf(scope);
+        _app.AddPendingWork(scope);
+        var commits = 0;
+        _app.OnCommit = () => { commits++; return Task.CompletedTask; };
+        await Lifecycle.RequestCommitAsync(workspace);
+        var shown = _app.Editing.SnapshotOf(workspace);
+        switch (since)
+        {
+            case "tab":
+                _app.AddPendingWork(scope);
+                break;
+            case "statement":
+                await _app.WriteAsync(scope);
+                break;
+            default:
+                TypeInForm(scope);
+                break;
+        }
+
+        await Lifecycle.CommitAsync(workspace, shown);
+
+        Assert.Equal((0, workspace, 2), (commits, Lifecycle.ConfirmCommit, Lifecycle.CommitAsked));
+
+        await Lifecycle.CommitAsync(workspace, _app.Editing.SnapshotOf(workspace));
+
+        Assert.Equal((1, null, false), (commits, Lifecycle.ConfirmCommit, _app.Editing.SummaryOf(workspace).HasWork));
+    }
+
+    /// <summary>What is typed in a form when the commit is asked for is part of the first question, not a reason for a second one.</summary>
+    [Fact]
+    public async Task A_value_typed_in_a_form_before_the_confirmation_is_shown_with_it()
+    {
+        var scope = await OpenUnlockedProdAsync();
+        var workspace = _app.WorkspaceOf(scope);
+        TypeInForm(scope);
+
+        await Lifecycle.RequestCommitAsync(workspace);
+
+        Assert.Equal((workspace, 1), (Lifecycle.ConfirmCommit, _app.Editing.SummaryOf(workspace).Pending));
+    }
+
+    [Fact]
+    public async Task An_invalid_value_in_a_form_is_named_instead_of_asking_for_the_commit()
+    {
+        var scope = await OpenUnlockedProdAsync();
+        _app.AddPendingWork(scope);
+        _app.Shell.BeforeWrite += _ => "Kein gültiges Datum.";
+
+        await Lifecycle.RequestCommitAsync(_app.WorkspaceOf(scope));
+
+        Assert.Equal((null, "Kein gültiges Datum."), (Lifecycle.ConfirmCommit, _app.Shell.Notice?.Text));
+    }
+
+    /// <summary>A valid value typed in a form: it becomes a pending change once something asks for it.</summary>
+    private void TypeInForm(ConnectionScope scope)
+    {
+        var typed = true;
+        _app.Shell.BeforeWrite += _ =>
+        {
+            if (typed)
+            {
+                typed = false;
+                _app.AddPendingWork(scope);
+            }
+
+            return null;
+        };
     }
 
     [Fact]
