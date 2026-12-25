@@ -750,6 +750,9 @@
   <data name="Editing_TransactionGone" xml:space="preserve">
     <value>Nicht committet: Die Transaktion endete ohne Commit (Verbindung verloren?). Die geschriebenen Grid-Änderungen sind wieder ausstehend; Statements daraus sind nicht in der Datenbank.</value>
   </data>
+  <data name="Editing_PendingSinceConfirm" xml:space="preserve">
+    <value>Nicht committet: Nach dem Anzeigen der Bestätigung sind weitere Änderungen dazugekommen. Änderungen prüfen und erneut committen.</value>
+  </data>
   <data name="Editing_WrittenSinceConfirm" xml:space="preserve">
     <value>Nicht committet: „{0}“ wurde nach dem Anzeigen der Bestätigung geschrieben. Änderungen prüfen und erneut committen.</value>
   </data>

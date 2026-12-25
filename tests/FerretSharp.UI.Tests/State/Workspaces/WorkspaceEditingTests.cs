@@ -4,6 +4,7 @@ using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -720,6 +721,37 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.Null(_app.Editing.Problem);
         Assert.Equal((0, 1), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
+    /// <summary>
+    /// A confirmed commit that stopped at a write problem went on with everything pending by then – also with what a tab in a window
+    /// of its own had added while the problem was open, unseen on production.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_confirmed_commit_goes_on_after_a_write_problem_only_with_what_was_shown(bool changedMeanwhile)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => Locked(operations[0]);
+        var commits = 0;
+        _app.OnCommit = () => { commits++; return Task.CompletedTask; };
+        var shown = _app.Editing.SnapshotOf(workspace);
+        Assert.False(await _app.Editing.CommitAsync(workspace, shown.Actions, shownRows: shown.PendingRows));
+
+        editor.FailFlush = null;
+        if (changedMeanwhile)
+        {
+            tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz");
+        }
+
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+
+        Assert.Equal(changedMeanwhile ? (0, 2) : (1, 0), (commits, tab.Changes.PendingCount));
+        Assert.Equal(changedMeanwhile ? GridText.Editing_PendingSinceConfirm : null, changedMeanwhile ? _app.Shell.Notice?.Text : null);
     }
 
     /// <summary>

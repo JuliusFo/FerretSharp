@@ -362,7 +362,7 @@ public sealed partial class WorkspaceLifecycle(
             return;
         }
 
-        await editing.CommitAsync(workspace, shown.Actions);
+        await editing.CommitAsync(workspace, shown.Actions, shownRows: shown.PendingRows);
     }
 
     public void RequestRollback(WorkspaceTabs workspace)
@@ -699,7 +699,7 @@ public sealed partial class WorkspaceLifecycle(
             }
 
             var listed = ScopeOf(id).Profile?.IsProduction == true ? seen?.Actions ?? [] : null;
-            var done = commit ? await editing.CommitAsync(workspace, listed, leave.FormsDropped.Contains(id)) : await editing.RollbackAsync(workspace);
+            var done = commit ? await editing.CommitAsync(workspace, listed, leave.FormsDropped.Contains(id), seen?.PendingRows) : await editing.RollbackAsync(workspace);
             if (!ReferenceEquals(PendingLeave, leave))
             {
                 return; // cancelled, or another question took its place
@@ -750,7 +750,7 @@ public sealed partial class WorkspaceLifecycle(
         foreach (var (workspace, shown) in named)
         {
             if (!editing.SnapshotOf(workspace).IsCoveredBy(shown)
-                || !await editing.CommitAsync(workspace, ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? shown.Actions : null))
+                || !await editing.CommitAsync(workspace, ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? shown.Actions : null, shownRows: shown.PendingRows))
             {
                 return false;
             }

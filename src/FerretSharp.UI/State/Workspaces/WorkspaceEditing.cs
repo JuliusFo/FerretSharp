@@ -71,9 +71,16 @@ public sealed record WriteAttempt(Guid WorkspaceId, bool DuringCommit)
     /// <summary>The writes the commit's confirmation listed: the commit continues with them (R11 A9), not unchecked.</summary>
     public IReadOnlyList<WriteAction>? Shown { get; init; }
 
+    /// <summary>
+    /// The pending rows that confirmation listed: what came since – a tab in a window of its own goes on while the write problem or
+    /// the key question is open – is not committed with them.
+    /// </summary>
+    public IReadOnlyList<PendingRowState>? ShownRows { get; init; }
+
     public static WriteAttempt Write(Guid workspaceId) => new(workspaceId, DuringCommit: false);
 
-    public static WriteAttempt Commit(Guid workspaceId, IReadOnlyList<WriteAction>? shown) => new(workspaceId, DuringCommit: true) { Shown = shown };
+    public static WriteAttempt Commit(Guid workspaceId, IReadOnlyList<WriteAction>? shown, IReadOnlyList<PendingRowState>? shownRows) =>
+        new(workspaceId, DuringCommit: true) { Shown = shown, ShownRows = shownRows };
 
     public static WriteAttempt Redo(Guid workspaceId, Guid redoOf) => new(workspaceId, DuringCommit: false) { RedoOf = redoOf };
 }
@@ -503,7 +510,8 @@ public sealed partial class WorkspaceEditing(
     /// The user agreed to drop what a form cannot take (leaving, <see cref="LostWork"/>): its valid values are written all the
     /// same, an invalid one no longer stops the commit.
     /// </param>
-    public Task<bool> CommitAsync(WorkspaceTabs workspace, IReadOnlyList<WriteAction>? shown = null, bool formsDropped = false) =>
+    /// <param name="shownRows">The pending rows it listed (<see cref="EditSummary.PendingRows"/>): the only ones a commit goes on with after a halt.</param>
+    public Task<bool> CommitAsync(WorkspaceTabs workspace, IReadOnlyList<WriteAction>? shown = null, bool formsDropped = false, IReadOnlyList<PendingRowState>? shownRows = null) =>
         StoppedByForm(workspace, formsDropped) ? Task.FromResult(false) : RunAsync(workspace, async run =>
     {
         RefuseWhileStatementRuns(workspace);
@@ -522,7 +530,7 @@ public sealed partial class WorkspaceEditing(
             throw new RefusedException(GridText.Editing_TransactionGone);
         }
 
-        if (!await FlushCoreAsync(workspace, WriteAttempt.Commit(workspace.WorkspaceId, shown), run))
+        if (!await FlushCoreAsync(workspace, WriteAttempt.Commit(workspace.WorkspaceId, shown, shownRows), run))
         {
             return false;
         }
@@ -683,10 +691,22 @@ public sealed partial class WorkspaceEditing(
             return;
         }
 
+        if (attempt is { DuringCommit: true, Shown: { } shown, ShownRows: { } rows })
+        {
+            shell.PrepareWrite(workspace.WorkspaceId); // typed in a form since: counts as a pending change
+            var now = SnapshotOf(workspace);
+            if (!(now with { Actions = [] }).IsCoveredBy(now with { PendingRows = rows, Actions = shown }))
+            {
+                ClearDecisions(workspace.WorkspaceId);
+                shell.Notify(GridText.Editing_PendingSinceConfirm, level: NoticeLevel.Warning, on: shell.SourceOf(workspace.WorkspaceId));
+                return;
+            }
+        }
+
         _ = attempt switch
         {
             { RedoOf: { } redo } => await RedoGridAsync(workspace, redo),
-            { DuringCommit: true } => await CommitAsync(workspace, attempt.Shown),
+            { DuringCommit: true } => await CommitAsync(workspace, attempt.Shown, shownRows: attempt.ShownRows),
             _ => await FlushAsync(workspace),
         };
     }
