@@ -26,7 +26,7 @@ public static class CodeTarget
         var warnings = new List<string>();
         var branch = GitFolder.Branch(plan.Root);
         var linked = linkedProjectFiles.Select(GitFolder.FindRoot).OfType<string>()
-            .Where(r => !string.Equals(Path.GetFullPath(r), Path.GetFullPath(plan.Root), StringComparison.OrdinalIgnoreCase))
+            .Where(r => !UserFolderPaths.SameFolder(r, plan.Root))
             .Select(GitFolder.Branch).OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
         if (branch is not null && linked.Contains(branch))
@@ -59,11 +59,20 @@ public static class CodeTarget
     /// is switched off – a repository's config could name a program for it –, optional locks too, so the index is not
     /// written while the user works in the clone, and the paths are taken literally, not as patterns (<c>[Kunde].cs</c>).
     /// </summary>
-    public static async Task<GitStatus> DirtyAsync(string root, IReadOnlyList<string> relative, CancellationToken cancellationToken)
+    public static Task<GitStatus> DirtyAsync(string root, IReadOnlyList<string> relative, CancellationToken cancellationToken) =>
+        DirtyAsync(ExecutableSearch.FindOnPath(OperatingSystem.IsWindows() ? "git.exe" : "git"), root, relative, cancellationToken);
+
+    /// <param name="git">The program; null if there is none.</param>
+    internal static async Task<GitStatus> DirtyAsync(string? git, string root, IReadOnlyList<string> relative, CancellationToken cancellationToken)
     {
-        if (ExecutableSearch.FindOnPath(OperatingSystem.IsWindows() ? "git.exe" : "git") is not { } git)
+        if (git is null)
         {
             return new GitStatus(false, null);
+        }
+
+        if (GitFolder.LeadsToForeignShare(root))
+        {
+            return new GitStatus(true, null); // git would follow it and sign in there (deep review 3.84.0 code-write, GG6)
         }
 
         var start = new ProcessStartInfo(git)
@@ -158,9 +167,9 @@ public static class CodeTarget
     {
         try
         {
-            process.Kill();
+            process.Kill(entireProcessTree: true); // Git for Windows' cmd\git.exe only starts the real one, which went on alone
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
         {
             // gone already
         }

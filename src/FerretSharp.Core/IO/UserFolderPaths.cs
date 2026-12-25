@@ -47,6 +47,53 @@ public static class UserFolderPaths
     }
 
     /// <summary>
+    /// Both name the same folder, also where one goes through a junction or symbolic link (deep review 3.84.0 code-write, GG5: the
+    /// linked clone was written into when it was chosen under another name). A drive made by <c>subst</c> or a network drive is not
+    /// seen through.
+    /// </summary>
+    public static bool SameFolder(string a, string b) => string.Equals(WithoutLinks(a), WithoutLinks(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The full path with every link on its way replaced by its target; as far as they can be read.</summary>
+    private static string WithoutLinks(string path)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        for (var hops = 0; hops < 40; hops++) // links that lead in a circle
+        {
+            var parts = new List<string>();
+            for (var part = full; part is not null; part = Path.GetDirectoryName(part))
+            {
+                parts.Insert(0, part);
+            }
+
+            string? next = null;
+            foreach (var part in parts)
+            {
+                try
+                {
+                    if (new DirectoryInfo(part).LinkTarget is { } target)
+                    {
+                        next = Path.GetFullPath(target, Path.GetDirectoryName(part) ?? part) + full[part.Length..];
+                        break;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    return full;
+                }
+            }
+
+            if (next is null)
+            {
+                return full;
+            }
+
+            full = Path.TrimEndingDirectorySeparator(next);
+        }
+
+        return full;
+    }
+
+    /// <summary>
     /// The <c>.cs</c> files below the root depth first – a folder's files, then its subfolders, each in ordinal order, the
     /// same on every system; <c>bin</c>, <c>obj</c>, dot folders and links skipped: a junction in the work clone could lead
     /// anywhere, only files really below it are read and written (WP-41; review 3.70.0, A4 and B2: "Usage" had its own walk

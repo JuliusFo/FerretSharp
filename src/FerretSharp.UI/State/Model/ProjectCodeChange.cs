@@ -194,9 +194,8 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
     /// <summary>The folder is the working copy of one of the linked projects (the same Git root).</summary>
     internal static bool IsLinkedClone(string workClone, IEnumerable<string> linkedProjects)
     {
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(GitFolder.FindRoot(workClone) ?? workClone));
-        return linkedProjects.Select(GitFolder.FindRoot).OfType<string>()
-            .Any(r => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(r)), root, StringComparison.OrdinalIgnoreCase));
+        var root = GitFolder.FindRoot(workClone) ?? workClone;
+        return linkedProjects.Select(GitFolder.FindRoot).OfType<string>().Any(r => Core.IO.UserFolderPaths.SameFolder(r, root));
     }
 
     private CodeChangePlan Planned(CancellationToken cancellationToken)

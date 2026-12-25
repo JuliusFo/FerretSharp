@@ -147,6 +147,33 @@ public static class GitFolder
         !IsShare(folder) || string.Equals(Path.GetPathRoot(folder), Path.GetPathRoot(Path.GetFullPath(root)), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Git started in <paramref name="path"/> would read from a share the working copy is not on (<see cref="Followed"/>): through its
+    /// <c>.git</c> file or the common folder that names. Also true where that cannot be told.
+    /// </summary>
+    internal static bool LeadsToForeignShare(string path)
+    {
+        try
+        {
+            if (FindRoot(path) is not { } root)
+            {
+                return false; // no working copy: git says so itself
+            }
+
+            if (GitDirectory(root) is not { } git)
+            {
+                return true;
+            }
+
+            var common = Path.Combine(git, "commondir");
+            return File.Exists(common) && !Followed(Path.GetFullPath(Path.Combine(git, File.ReadAllText(common).Trim())), root);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
     /// A path on another machine (UNC, also with forward slashes): touching it signs in there over SMB (NTLM). Also every path
     /// with the prefix of the NT namespace (<c>\??\UNC\host\…</c>, deep review 3.84.0 clr-model, MG-4): Windows takes it, and
     /// no project names a local file that way.
