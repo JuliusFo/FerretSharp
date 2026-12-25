@@ -162,7 +162,11 @@ else
         }
     }
 
-    protected override void OnInitialized() => _draft = Tab?.IndexDraft;
+    protected override void OnInitialized()
+    {
+        _closedToken = _closed.Token;
+        _draft = Tab?.IndexDraft;
+    }
 
     protected override Task OnAfterRenderAsync(bool firstRender) => firstRender && _draft is not null ? ReadNamesAsync() : Task.CompletedTask;
 
@@ -204,7 +208,7 @@ else
     {
         if (_draft is not null && _elsewhere is null && Active.Schema is { } schema)
         {
-            var (table, token) = (Table.Ref, _closed.Token);
+            var (table, token) = (Table.Ref, _closedToken);
             // Two reads: without the tablespaces the default is left, the names still guard against ORA-00955.
             var names = await Shell.RunDbAsync(Logger, Active, () => schema.GetNamesElsewhereAsync(table, token), token);
             _elsewhere = names.Value?.Indexes;
@@ -222,10 +226,12 @@ else
     /// <summary>The view is gone. Not the token of its load: a reload (F5) keeps the draft and what is read for it.</summary>
     private readonly CancellationTokenSource _closed = new();
 
+    /// <summary>Its token, taken before the source may be gone.</summary>
+    private CancellationToken _closedToken;
+
     public override void Dispose()
     {
-        _closed.Cancel();
-        _closed.Dispose();
+        CancelOffThread.End(_closed);
         base.Dispose();
     }
 

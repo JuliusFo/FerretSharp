@@ -849,7 +849,7 @@ internal sealed class DdlWriter(
             Add(table, DdlStepKind.CreateIndex, create, Join([.. IndexWarnings(reference), .. fails ? [CompareText.UniqueIndexFails] : Array.Empty<string>()]),
                 fails ? DdlRisk.MayFailOnValues : DdlRisk.Safe);
         }));
-        indexes.There[indexes.There.FindIndex(i => i.Name == target.Name)] = local with { Name = IndexName(referenceTable, reference) };
+        indexes.There[indexes.There.FindIndex(i => i.Name == target.Name)] = local with { Owner = target.Owner, Name = IndexName(referenceTable, reference) };
         indexes.Dropped.Add((target, rebuilt));
     }
 

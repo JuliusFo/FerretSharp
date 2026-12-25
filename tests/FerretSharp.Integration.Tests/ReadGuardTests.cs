@@ -29,6 +29,16 @@ public sealed class ReadGuardTests(OracleContainerFixture oracle)
         Assert.False(OracleSession.IsReadOnlyStatement(sql));
     }
 
+    /// <summary>The quote itself as the delimiter: legal, plain ASCII, and allowed.</summary>
+    [Fact]
+    public async Task The_quote_is_a_delimiter_too()
+    {
+        const string sql = "SELECT q''a'b'' AS x FROM dual";
+
+        Assert.Equal("a'b", await ScalarAsync(sql));
+        Assert.Equal(["SELECT", "q''a'b''", "AS"], SqlTokenizer.Significant(sql).Take(3).Select(t => t.Value));
+    }
+
     [Theory]
     [InlineData(" ")]
     [InlineData("\t")]

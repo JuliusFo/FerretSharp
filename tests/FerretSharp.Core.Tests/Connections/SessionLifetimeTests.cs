@@ -438,6 +438,39 @@ public sealed class SessionLifetimeTests : IDisposable
         Assert.False(Disposed(_opened[1].Connection));
     }
 
+    /// <summary>
+    /// Review of fix-backlog-core: a read waiting behind one that found the side session gone ended as "cancelled", and its block
+    /// stayed empty without a word. It has not run yet, so it runs on the next session.
+    /// </summary>
+    [Fact]
+    public async Task A_read_waiting_behind_one_that_lost_the_session_runs_on_the_next()
+    {
+        var reads = new ReadSession(_connections, _connector, _time);
+        reads.Attach(_profile);
+        await reads.ReadAsync((_, _) => Task.FromResult(0), Ct);
+        var first = _opened[0].Connection;
+        var closed = new TaskCompletionSource();
+        first.When(c => c.DisposeAsync()).Do(_ => closed.TrySetResult());
+        var waits = new TaskCompletionSource();
+        var runs = 0;
+        var behind = reads.ReadAsync(async (_, _) =>
+        {
+            if (Interlocked.Increment(ref runs) == 2)
+            {
+                return 2;
+            }
+
+            waits.TrySetResult();
+            await closed.Task;
+            throw new OperationCanceledException(); // the gate of a closed session lets go of who waits
+        }, Ct);
+        await waits.Task.WaitAsync(Wait.Limit, Ct);
+
+        await Assert.ThrowsAsync<DatabaseException>(() => reads.ReadAsync<int>((_, _) => throw new DatabaseException("gone", "ORA-03113"), Ct));
+
+        Assert.Equal(2, await behind.WaitAsync(Wait.Limit, Ct));
+    }
+
     /// <summary>Review 3.83.0, C5: not on a read session the test built itself.</summary>
     [Fact]
     public async Task The_agents_session_of_a_connection_is_read_only_on_a_writable_profile()

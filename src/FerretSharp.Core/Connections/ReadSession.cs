@@ -127,13 +127,27 @@ public sealed class ReadSession(
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost)
         {
-            Drop(lease);
+            DropLost(lease);
             return ex;
         }
         catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
         {
             return null; // cancelled, closed meanwhile or another error: not a lost session
         }
+    }
+
+    /// <summary>
+    /// The session is gone. A read that only waited behind the one that found out runs once on the next session: it ended as
+    /// "cancelled", without a word, and its block stayed empty (review of fix-backlog-core).
+    /// </summary>
+    private void DropLost(Lease lease)
+    {
+        lock (_lock)
+        {
+            lease.GivenUp = true;
+        }
+
+        Drop(lease);
     }
 
     /// <summary>The connection is open: reads may open a session of <paramref name="profile"/>.</summary>
@@ -428,7 +442,7 @@ public sealed class ReadSession(
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost)
         {
-            Drop(lease);
+            DropLost(lease);
             if (lineGone is null || await lineGone())
             {
                 throw;
