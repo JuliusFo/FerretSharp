@@ -247,7 +247,8 @@ public sealed partial class AgentToolbox
 
     /// <summary>
     /// Refuses characters the dialog would not show for what they are (review of WP-99 M3): control characters other than line
-    /// breaks and tabs, and format characters – bidi overrides that turn the text around, zero-width ones that hide in it. The
+    /// breaks and tabs, format characters – bidi overrides that turn the text around, zero-width ones that hide in it – and others
+    /// that show as nothing (<see cref="VisibleText.IsHidden"/>; deep review 3.84.0 outside input, OA7). The
     /// user decides from what they read; it must be what becomes pending.
     /// </summary>
     private static void Unseen(string? text, string what)
@@ -261,8 +262,7 @@ public sealed partial class AgentToolbox
                 throw new AgentException($"{what} holds a broken character (a lone surrogate); a proposal shows the user only what they can read.");
             }
 
-            if (rune.Value is not ('\n' or '\r' or '\t')
-                && Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format)
+            if (rune.Value is not ('\n' or '\r' or '\t') && VisibleText.IsHidden(rune))
             {
                 throw new AgentException($"{what} holds the invisible character U+{rune.Value:X4}; a proposal shows the user only what they can read.");
             }
