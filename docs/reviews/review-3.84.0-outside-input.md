@@ -16,7 +16,7 @@ Tests bewertet die Mutations-Stichprobe unten. Gelesen wurde `3bd7d945` (3.84.0 
 - **Gemessen** = gegen Oracle 23 in einem eigenen Container, am MCP-SDK oder als Aufwand bei n und 8n.
 - **Am Code** = im Code bestätigt; der Test entstand erst mit dem Fix oder prüft nur einen Teil.
 
-**Ergebnis:** 1× S, 12× M, 23× K, alle behoben; ein zweiter Verdacht auf S ist widerlegt. Umgesetzt als R23 (Branch `wp/r23-review-outside-input`, Protokoll `docs/work-packages/r23-review-outside-input.md`). Drei Befunde sind anderswo behoben: OA1 im Kern schon in `fix/backlog-core`, OA9 und OI2 in R21.
+**Ergebnis:** 2× S, 12× M, 23× K, alle behoben; OA2 galt zuerst als widerlegt und hat sich beim Code-Review bestätigt. Umgesetzt als R23 (Branch `wp/r23-review-outside-input`, Protokoll `docs/work-packages/r23-review-outside-input.md`). Vier Befunde sind anderswo behoben: OA1 im Kern und OA2 in `fix/backlog-core`, OA9 und OI2 in R21.
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
@@ -25,7 +25,7 @@ Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** 
 | # | Invariante (Vorschlag, nicht bestätigt) | Ergebnis vor R23 |
 |---|---|---|
 | 1 | Ein Agent liest nur auf freigegebenen Verbindungen, nur über die vorhandenen Lesewege, und sieht nirgends eine ausgeblendete Spalte, einen Bind oder ein Literal, das nicht für ihn ist; auf Prod keine freien Abfragen | Lücke: OA3 (Freigabe nur am Anfang geprüft), OA4, OA9. Verbindungen, ausgeblendete Spalten und Fehlertexte halten |
-| 2 | Nichts von außen schreibt, führt etwas Änderndes aus, ändert eine Einstellung oder öffnet eine Session, ohne dass der Nutzer auf das klickt, was er gesehen hat | Lücke: **OA1**; OL4, OL10; Rand OA7, OA8, OA12 |
+| 2 | Nichts von außen schreibt, führt etwas Änderndes aus, ändert eine Einstellung oder öffnet eine Session, ohne dass der Nutzer auf das klickt, was er gesehen hat | Lücke: **OA1**, **OA2**; OL4, OL10; Rand OA7, OA8, OA12 |
 | 3 | Ein Link öffnet genau, was er nennt, auf der bestätigten Verbindung, oder sagt, warum nicht; Werte sind Binds, Namen geprüft | Lücke: OL1, OL2, OL3; Rand OL6–OL9, OL11. Binds und geprüfte Namen halten |
 | 4 | Ein Import zeigt vorher, was kommt; nichts lockert still einen Schutz; Passwörter nur im Credential Manager; eine beschädigte Datei kostet ihren Eintrag, nicht die App | Lücke: OI1–OI4, OI6, OI7; Rand OI8–OI14. Passwortfelder halten; ein Passwort in einem fremden Feld nicht (OI5, OI9) |
 | 5 | Nur Programme desselben Benutzers erreichen die Pipes; Größe, Zeit und Zahl der Anfragen sind begrenzt, ein kaputter Client blockiert weder App noch Session | Zugang, Zeit und Sessions halten. Lücke: OA10 (Größe und Zahl) |
@@ -46,6 +46,7 @@ Orte ab `src/`: `AG` = `FerretSharp.Core/Agent`, `MCP` = `FerretSharp.Mcp`, `CT`
 | # | Ort | Befund → Lösung | Beleg | Stand |
 |---|---|---|---|---|
 | OA1 | `Core/Query/SqlEditor/SqlTokenizer`, `Core/Oracle/StatementGuard` | **Ein Agent konnte mit `run_select` außerhalb von Prod schreiben.** `q'X…X'` nimmt in Oracle fast jedes Zeichen als Trenner; der Tokenizer las einige anders, hielt den Rest des Texts für ein Literal und sah die Funktion mit autonomer Transaktion darin nicht.<br>→ Der Tokenizer liest wie Oracle, die Sperre lehnt Abfragen mit eigener Funktion ab. Für Agenten gilt dazu eine Regel, die an keinem Ende eines Literals hängt (`IsAgentQuery`): `WITH` und `FUNCTION` oder `PROCEDURE` stehen nicht beide im Text, und er enthält nur ASCII und Buchstaben mit Akzent.<br>R23 ergänzt vollbreite Zeichen am Anfang eines Tokens und lehnt für Agenten Inline External Tables ab. | nachgestellt und gemessen: die Funktion schrieb | behoben in `fix/backlog-core`, ergänzt in R23 |
+| OA2 | `Core/Oracle/StatementGuard` | **Ein Agent konnte die schreibende Funktion in einem Literal mitbringen,** das ein Datenbank-Package als SQL ausführt; die Wortregeln für Agenten sehen zerteilte Literale nicht.<br>→ Für Agenten sind Packages gesperrt, die SQL als Text ausführen können (`DBMS_…`, `UTL_…` bis auf wenige harmlose). | gemessen am 2026-12-25: `DBMS_XMLGEN.GETXML` mit Text nimmt keine Funktion (ORA-32034), über `DBMS_XMLGEN.NEWCONTEXT` lief sie und schrieb | behoben in PR 3 (`fix/backlog-core`) |
 
 ### Mittel
 
@@ -85,7 +86,7 @@ Orte ab `src/`: `AG` = `FerretSharp.Core/Agent`, `MCP` = `FerretSharp.Mcp`, `CT`
 | OL10 | Ein Update registrierte `ferretsharp://` wieder, nachdem der Nutzer es entfernt hatte. → „Entfernen“ bleibt vermerkt. | am Code; nur die Regel hat einen Test, der Zugriff auf die Registry nicht | behoben |
 | OL11 | Zwei Beziehungen zur selben Tabelle sahen im Link-Dialog gleich aus. → Mit FK-Spalten. | nachgestellt | behoben |
 | OI8 | Werte einer Verbindung hatten keine Längengrenze. → 300 Zeichen, sonst „nicht unterstützt“. | nachgestellt; Dauer in der WebView nicht gemessen | behoben |
-| OI9 | Die Vorschau zeigte Passwörter aus ungewöhnlichen JDBC-URLs. → Alles zwischen Treiber und letztem `@` und alles ab `?` fällt weg. | nachgestellt | behoben |
+| OI9 | Die Vorschau zeigte Passwörter aus ungewöhnlichen JDBC-URLs. → Gezeigt wird nur, was sich als Adresse liest (seit dem Code-Review; vorher fielen nur Teile weg). | nachgestellt | behoben |
 | OI10 | Pfade, die der Import verwirft, ließen ihn trotzdem scheitern. → Geprüft werden sie erst mit dem Haken „Pfade übernehmen“. | nachgestellt | behoben |
 | OI11 | Schema, App-Umgebung und ausgeblendete Spalten kamen mit, ohne in der Vorschau zu stehen. → Eigene Zeile. | nachgestellt | behoben |
 | OI12 | „Als Kopie“ verschwieg, dass dieselbe Datenbank schon als Produktion da ist. → Der Hinweis bleibt. | nachgestellt | behoben |
@@ -97,9 +98,8 @@ Orte ab `src/`: `AG` = `FerretSharp.Core/Agent`, `MCP` = `FerretSharp.Mcp`, `CT`
 - `list_scripts` gab Beschreibungen aus geteilten Ordnern ohne Längengrenze weiter. Der Hinweis der OI-Lesung, sie gingen mit unsichtbaren Zeichen hinaus, trifft nicht zu: `AnswerText` schreibt sie sichtbar.
 - Inline External Tables (`FROM EXTERNAL (…)`) galten als reine Abfrage. Mit Rechten auf ein Directory schreiben sie Logdateien auf dem Server. Gemessen: Oracle nimmt den Text auch ohne `LOCATION` an und scheitert erst am fehlenden Directory. Für Agenten abgelehnt.
 
-## Verworfen und nicht behoben
+## Widerlegt und nicht behoben
 
-- **Verworfen: OA2** (Verdacht auf S): Der Agent könnte die schreibende Funktion in einem Literal für `DBMS_XMLGEN.GETXML` mitbringen. Oracle 23 nimmt dort keine Funktion an (ORA-32034). `ReadGuardTests` meldet, falls eine spätere Version das ändert.
 - **Widerlegt, Teil von OA1:** Ein einzelnes CR beendet für Oracle keinen `--`-Kommentar.
 - **Offen, Rest von OA1:** Eine Datenbank mit 8-Bit-Zeichensatz wandelt manche Zeichen in Anführungszeichen, Kommentarzeichen oder Buchstaben um (gemessen mit WE8MSWIN1252). Für Agenten schließt die Regel das aus. Die Sperre der Session, also SQL-Editor und Skripte aus der Zelle, kennt diese Zeichen nicht. Der Text kommt dort vom Nutzer selbst oder aus einem geteilten Skript, siehe „Zu entscheiden“ im Protokoll.
 - **Nicht gemessen:** alles zur Lesesperre auf Oracle 19c; die Grenze der Browser für lange Links (OL3); ob eine External Table über `PREPROCESSOR` wirklich ein Programm startet.

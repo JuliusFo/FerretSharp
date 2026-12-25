@@ -26,7 +26,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An import no longer undoes what another window changed while its preview was open: a connection made read-only or taken back from agents in the meantime stays so, and the preview is shown again.
 - An imported environment called "Production" that is not marked as production no longer looks like the real one.
 - The import refuses users and TNS aliases with invisible characters or marks that turn the writing direction, and a user that also holds a password. The password prompt shows user and address apart.
-- The import preview no longer shows passwords contained in unusual JDBC URLs.
+- The import preview shows of a JDBC URL only what reads as an address, so no password in an unusual one.
+- Filler characters nobody sees (such as the Hangul filler) count as invisible in imported connections and environments, in links and in the connection dialogs.
+- The import preview names the DbContext of a linked project beside its build configuration.
+- An agent's proposal draws blanks at the start and end of keys and values, and spaces that only look like blanks.
 - A link with invisible characters in a column name or its address is refused, and such characters in its filter values are written out in the question before it opens.
 - A free query of an agent could write outside production: a PL/SQL function hidden behind an unusual quote character (`q'…'` with, say, an emoji as its delimiter) got past the check for plain queries. Such delimiters and queries that declare a function are refused now, in the SQL editor with a message. For agents, `WITH` together with `FUNCTION` or `PROCEDURE` anywhere in the text and characters other than ASCII and accented letters are refused as well; other text goes into a bind.
 - Credentials a trigger hands over (`utl_http.set_authentication('user', '…')`) no longer appear in the SQL history or the log.
@@ -50,6 +53,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A link copied on a connection with an IPv6 address finds that connection again.
 - A link to selected rows names their key as it is in the database, not one changed and not yet written.
 - Removing the registration of `ferretsharp://` in the settings lasts; before, the next update registered it again.
+- SQL with thousands of bind variables outside an `IN` list – also from an agent – froze the window.
+- A script header with thousands of faulty lines reports the first 20 and how many more there are.
 - A script started from the cell menu while its tab holds another text opens with its header; saved as a script from there, it had lost its target columns.
 - *Close tabs* after an error of the tab bar no longer asks about drafts in tabs that have a window of their own and stay open.
 - *Back* and the trail of jumps no longer bring back a tab whose table has been dropped meanwhile.

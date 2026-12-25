@@ -7,6 +7,8 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-outside-input.md`) i
 - Neu: Der Tokenizer liest vollbreite Zeichen und Präfixe am Anfang eines Tokens wie Oracle. Damit stimmen auch Maskierung, Binds und die Einordnung von DDL.
 - Neu: `EXTERNAL` zusammen mit `DIRECTORY`, `LOCATION`, `ACCESS` oder `MODIFY` lehnt `IsAgentQuery` ab. Eine External Table in der Abfrage schreibt mit Rechten auf ein Directory Logdateien auf dem Server.
 
+**SQL im Literal (OA2):** galt zuerst als widerlegt, ist aber bestätigt und in PR 3 (`fix/backlog-core`) behoben, siehe „Messungen“ und „Nachtrag“.
+
 **Während ein Aufruf läuft (OA3, OA5, OA10)**
 - `AgentToolbox.StillReleased` vergleicht nach jedem Lesen mit dem jetzigen Profil: Verbindung zu, niedrigere Freigabe, neu Prod oder ein neues Muster heißt, dass der Agent nichts bekommt. Vor einem Statement, das gewartet hat, wird ebenso gefragt.
 - `MessageLimitStream` beendet eine Sitzung bei einer Nachricht über 8 MB, höchstens 16 Aufrufe warten.
@@ -38,6 +40,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-outside-input.md`) i
 Gegen Oracle 23 in einem eigenen Container, soweit nicht anders gesagt.
 - **Tokenizer gegen Oracle:** jedes Zeichen der BMP in rund 30 Stellungen. Sechs Arten von Text las Oracle anders; an zwei davon schrieb eine Funktion mit autonomer Transaktion wirklich eine Zeile, obwohl die Sperre „lesend“ sagte. Kein Unterschied: CR in einem `--`-Kommentar, `/*/`, Zeilenumbruch in einem gequoteten Namen.
 - **8-Bit-Zeichensatz:** Eine Test-PDB auf WE8MSWIN1252 umgestellt, über ODP.NET gelesen: Einige Zeichen kommen als Anführungszeichen, Kommentarzeichen oder Buchstabe an. Deshalb nimmt die Regel für Agenten nur ASCII und Buchstaben mit Akzent.
+- **SQL im Literal (OA2), 2026-12-25:** `DBMS_XMLGEN.GETXML` mit Text nimmt keine Funktion (ORA-32034). Über `DBMS_XMLGEN.NEWCONTEXT` lief sie und schrieb.
 - **External Table:** Oracle nimmt `FROM EXTERNAL (…)` auch ohne `LOCATION` an und scheitert erst am fehlenden Directory.
 - **MCP-SDK 2.4.1:** liest 64 MB ohne Zeilenende ganz in den Speicher.
 - **Rendern:** vorher 50 Rendervorgänge bei 50 Aufrufen.
@@ -113,8 +116,10 @@ Vorgesehen; was oben nicht als geprüft steht, ist offen.
 - **OI3:** Gleicher Name und gleicher Haken wie eine eingebaute Umgebung heißt die eingebaute, ohne Haken „Produktion (2)“. Alternative: ablehnen.
 - **OI4:** Hat die eigene Verbindung kein Standardschema, kommt das der Datei, sichtbar in der Vorschau. Alternative: „keins“ behalten.
 - **OI5:** `name/passwort` und `name@db` ohne Anführungszeichen werden abgelehnt, angezeigt wird nur der Teil davor. Pfade mit unsichtbaren Zeichen zählen erst mit dem Haken. Alternative: den User beim Import kürzen.
+- **Unsichtbare Zeichen (Code-Review, 3):** Der Variantenwähler eines Emojis (❤️) bleibt in Namen von Verbindungen und Gruppen, in Umgebungen fällt er weg (❤), in Usern, Adressen und Tabellennamen aus Links führt er zur Ablehnung. Alternative: in Umgebungen behalten und nur beim Vergleich ignorieren.
+- **JDBC-URL (Code-Review, 8):** Ein Alias hinter zwei `@` und ein Descriptor mit unbekannten Einträgen erscheinen als „…“. Alternative: mehr zeigen, mit dem Risiko eines Passwortteils.
 - **OI6:** Eine Datei, die kein UTF-8 ist, wird als Windows-1252 gelesen. Alternative: ablehnen und den Grund nennen.
-- **Grenzen:** 500 `@param` und 500 `@target` je Skript, 300 Zeichen je Wert einer Verbindung, 20.000 für ausgeblendete Spalten, 100 Anzeigespalten je Tabelle. Alternative: andere Werte.
+- **Grenzen:** 500 `@param` und 500 `@target` je Skript, 20 gemeldete Fehler je Skript-Kopf, 300 Zeichen je Wert einer Verbindung, 20.000 für ausgeblendete Spalten, 100 Anzeigespalten je Tabelle. Alternative: andere Werte.
 
 ## Zu entscheiden (nicht gebaut)
 - **Trenner außerhalb von ASCII im eigenen SQL-Editor:** `q'§…§'` lehnt seit `fix/backlog-core` auch der SQL-Editor ab, vorher lief es. Nötig ist das nur bei Datenbanken mit 8-Bit-Zeichensatz. Vorschlag: im Editor wieder erlauben, für Agenten gesperrt lassen. Alternative: so lassen, die Meldung nennt `q'[…]'`. Nicht gebaut, weil es die Lesesperre lockert.
@@ -123,4 +128,19 @@ Vorgesehen; was oben nicht als geprüft steht, ist offen.
 
 ## Nachtrag: Code-Review
 
-<!-- REVIEW -->
+Eigener Reviewer-Agent, geprüft bis `00824cb9`: 2× S, 3× M, 6× K, alle behoben. Zu jedem hier behobenen Befund gibt es einen Test, der ohne den Fix scheitert.
+
+- **1, S, behoben:** Ein langes `put_sql_in_editor` hielt das Fenster an. `InListColumn` merkt sich auch „keine IN-Liste“ (60 KB vorher 13 s, jetzt unter 0,1 s; 1 MB rund 1 s), und die Statements zählt die Toolbox auf dem Pool-Thread (`AgentSqlRequest.Statements`, `NotQueries`).
+- **2, S, behoben in PR 3 (`fix/backlog-core`):** SQL im Literal (OA2).
+- **3, M, behoben:** Ein Begriff von „unsichtbar“ (`VisibleText.IsHidden`) für Import, Links, Umgebungen und Validator, auch für Host, Service, Build-Konfiguration und „zwei Umgebungen heißen gleich“. Manche Füllzeichen sind für Unicode Buchstaben (U+3164). `emoji: true` lässt den Variantenwähler in Namen von Verbindungen und Gruppen, aber nur hinter einem Symbol.
+- **4, M, behoben in PR 3 (`fix/backlog-core`):** `run_script` lehnte gewöhnliche deutsche Skripte ab. Der Satz in der Hilfe (`HelpText.Agents_RunSelect`) steht hier.
+- **5, M, behoben:** Ein Skript-Kopf meldet höchstens 20 Fehler und die Zahl der übrigen (`ScriptHeaders.MaxErrors`), jeder auf 300 Zeichen gekürzt.
+- **6, K, behoben in PR 3 (`fix/backlog-core`):** Die Wortregeln trafen Spaltennamen mit Unterstrich.
+- **7, K, behoben in PR 3 (`fix/backlog-core`):** `FOR UPDATE` mit Akzent.
+- **8, K, behoben:** `JdbcUrl.ForDisplay` zeigt nur, was sich als Adresse liest: Host, Port, Service oder SID, einen Alias, einen Descriptor aus bekannten Einträgen. Der Rest ist „…“.
+- **9, K, behoben:** Gezählt wird, was wirklich entpackt wurde. Ein zu großer Export wird weiter abgelehnt.
+- **10, K, behoben:** Der DbContext steht in der Vorschau hinter der Konfiguration und wird mit den Pfaden geprüft (Länge, unsichtbare Zeichen). Wie sie zählt er erst mit dem Haken, deshalb nicht in `ImportLimits.TooLong`.
+- **11, K, behoben:** Der Vorschlagsdialog zeigt Schlüssel und Werte über `VisibleText.Reveal`; ein Zeilenumbruch erscheint damit als `↵` statt als neue Zeile.
+
+**Bekannte Grenze zu 3:** Gespeicherte Verbindungen laden unverändert. Enthält ein User ein solches Zeichen, verlangt der Dialog beim nächsten Speichern einen anderen; mit einem solchen Host, Service oder TNS-Alias lehnt schon das Verbinden ab.
+
