@@ -22,7 +22,8 @@ public static partial class SqlRedaction
     /// literals: it looks for such a text (<c>LIKE '%IDENTIFIED BY%'</c>), and the history runs it again.
     /// Review 3.83.0 SQL run: a password typed without the quotes it needs (<c>2024Winter</c>, <c>a!b</c>) is masked up to the next
     /// blank, comma or <c>;</c> – just such a statement fails and is logged (A16). A block or CALL that hands over credentials loses
-    /// its other literals too (A17, decision of the user): the history no longer runs it as it was.
+    /// its other literals too (A17, decision of the user): the history no longer runs it as it was. A trigger loses those it hands over
+    /// (proposal, not confirmed).
     /// </remarks>
     public static string Redact(string sql)
     {
@@ -87,6 +88,10 @@ public static partial class SqlRedaction
         {
             secrets.AddRange(tokens.Where(t => t.Kind == SqlTokenKind.Text && !HasIdentifiedBy(sql, t)).Select(t => (t.Start, t.Length)));
         }
+        else if (tokens.Count > 0 && SqlClassifier.KindOf(tokens) is SqlStatementKind.Trigger or SqlStatementKind.SystemTrigger)
+        {
+            secrets.AddRange(HandedOver(tokens).Where(t => !HasIdentifiedBy(sql, t)).Select(t => (t.Start, t.Length)));
+        }
 
         secrets.AddRange(InsideTexts(sql, isQuery: tokens.Count > 0 && (tokens[0].IsWord("SELECT") || tokens[0].IsWord("WITH"))));
         var text = new StringBuilder();
@@ -115,6 +120,62 @@ public static partial class SqlRedaction
         tokens.Count > 0 && SqlClassifier.KindOf(tokens) is SqlStatementKind.PlSql or SqlStatementKind.Call
         && tokens.Any(t => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier ? CredentialNames().IsMatch(t.Value)
             : t.Kind == SqlTokenKind.Text && HasIdentifiedBy(sql, t));
+
+    /// <summary>
+    /// The literals in the arguments of the calls that hand over credentials, by the name of the call (<c>utl_http.set_authentication(…)</c>)
+    /// or of an argument (<c>p_password => …</c>). For a trigger, where <see cref="HandsOverCredentials"/> masked too much: one that
+    /// audits a table with a column <c>PASSWORD_HASH</c> would stand in the history without any of its literals.
+    /// </summary>
+    private static IEnumerable<SqlToken> HandedOver(List<SqlToken> tokens)
+    {
+        var calls = new HashSet<int>(); // the opening parenthesis of each
+        var open = new Stack<int>();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (tokens[i].IsSymbol("("))
+            {
+                open.Push(i);
+                for (var name = i - 1; name >= 0 && tokens[name].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier; name -= 2)
+                {
+                    if (CredentialNames().IsMatch(tokens[name].Value))
+                    {
+                        calls.Add(i);
+                    }
+
+                    if (name == 0 || !tokens[name - 1].IsSymbol("."))
+                    {
+                        break;
+                    }
+                }
+            }
+            else if (tokens[i].IsSymbol(")"))
+            {
+                open.TryPop(out _);
+            }
+            else if (tokens[i].IsSymbol("=>") && open.TryPeek(out var list) && CredentialNames().IsMatch(tokens[i - 1].Value))
+            {
+                calls.Add(list);
+            }
+        }
+
+        var inCall = new Stack<bool>();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var masks = inCall.TryPeek(out var around) && around;
+            if (tokens[i].IsSymbol("("))
+            {
+                inCall.Push(masks || calls.Contains(i));
+            }
+            else if (tokens[i].IsSymbol(")"))
+            {
+                inCall.TryPop(out _);
+            }
+            else if (masks && tokens[i].Kind == SqlTokenKind.Text)
+            {
+                yield return tokens[i];
+            }
+        }
+    }
 
     private static bool HasIdentifiedBy(string sql, SqlToken token) => IdentifiedBy().Match(sql, token.Start, token.Length).Success;
 

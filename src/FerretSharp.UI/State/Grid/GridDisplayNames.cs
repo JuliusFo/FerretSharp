@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.Resources;
@@ -144,9 +145,10 @@ public sealed class GridDisplayNames(
                     continue; // read from the first row meanwhile: Clear forgot the keys, the new blocks ask again
                 }
 
-                if (result.Cancelled)
+                if (result.Cancelled || result.Error?.InnerException is DatabaseException { IsConnectionLost: true })
                 {
-                    names.Dropped(asked); // session reset or closing: the keys may be asked for again
+                    // Session reset or closing, or only this side session gone: the keys may be asked for again.
+                    names.Dropped(asked);
                 }
                 else if (result.Error is { } error)
                 {

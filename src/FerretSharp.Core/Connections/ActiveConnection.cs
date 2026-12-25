@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Resources;
@@ -87,6 +88,9 @@ public sealed class ActiveConnection(
 
     /// <summary>The columns named like a key could not be read (review WP-87): the schema has no inferred relationships.</summary>
     public event Action<DatabaseException>? KeyNamedColumnsFailed;
+
+    /// <summary>The schema as read last could not be shown although its file looked complete: it is read from the database.</summary>
+    public event Action<Exception>? CachedSchemaUnusable;
 
     /// <summary>While connecting: what is being done right now, since <see cref="StepStartedAt"/>; null otherwise.</summary>
     public string? Step { get; private set; }
@@ -281,9 +285,10 @@ public sealed class ActiveConnection(
 
             StartStep(ConnectionText.Step_RestoringWorkspaces);
             await workspaces.AttachAsync(profile, cts.Token);
-            Reads.Attach(profile);
-            AgentReads.Attach(profile);
-            WatchReads.Attach(profile);
+            var explorer = _explorer;
+            Reads.Attach(profile, () => LineGoneAsync(explorer));
+            AgentReads.Attach(profile, () => LineGoneAsync(explorer));
+            WatchReads.Attach(profile, () => LineGoneAsync(explorer));
 
             Schema = schema;
             ServerVersion = first.ServerVersion;
@@ -369,25 +374,35 @@ public sealed class ActiveConnection(
         if (schemaStates.UseCache)
         {
             StartStep(ConnectionText.Step_ReadingCachedSchema);
-            if (await schemaStates.ReadAsync(connection, schema.Owner, cancellationToken) is { } cached && TryFill(schema, cached))
+            if (await schemaStates.ReadAsync(connection, schema.Owner, cancellationToken) is { } cached)
             {
-                return;
+                if (TryFill(schema, cached, out var problem))
+                {
+                    return;
+                }
+
+                CachedSchemaUnusable?.Invoke(problem);
             }
         }
 
         await schema.LoadAsync(new SyncProgress<string>(StartStep), cancellationToken);
     }
 
-    /// <summary>The store hands out only complete states (<see cref="SchemaStateStore.IsComplete"/>); anything else is read as before.</summary>
-    private static bool TryFill(SchemaCache schema, SchemaState cached)
+    /// <summary>
+    /// The store hands out only complete states (<see cref="SchemaStateStore.IsComplete"/>); whatever slips through is read as before.
+    /// Any exception: the file stays until the schema was read, and would keep the connection from opening every time (review WP-87).
+    /// </summary>
+    internal static bool TryFill(SchemaCache schema, SchemaState cached, [NotNullWhen(false)] out Exception? problem)
     {
         try
         {
             schema.Fill(cached);
+            problem = null;
             return true;
         }
-        catch (ArgumentException)
+        catch (Exception ex)
         {
+            problem = ex;
             return false;
         }
     }
@@ -419,11 +434,12 @@ public sealed class ActiveConnection(
     /// <summary>
     /// Keep-alive: pings the explorer session and the open workspace sessions that have been idle for at least
     /// <paramref name="idleFor"/>. Returns the error if a session turned out to be gone; other failures are left to
-    /// the next statement. Does nothing while connecting or disconnecting.
+    /// the next statement. A side session gone alone (<see cref="Reads"/>, <see cref="AgentReads"/>, <see cref="WatchReads"/>) is
+    /// only dropped (<see cref="LineGoneAsync"/>). Does nothing while connecting or disconnecting.
     /// </summary>
     public async Task<DatabaseException?> PingIdleSessionsAsync(TimeSpan idleFor, CancellationToken cancellationToken)
     {
-        IDatabaseConnection? explorer;
+        ExplorerSession? held;
         bool connected;
         if (!_gate.Wait(0))
         {
@@ -433,14 +449,14 @@ public sealed class ActiveConnection(
         try
         {
             connected = IsConnected;
-            explorer = connected ? _explorer?.Current : null;
+            held = connected ? _explorer : null;
         }
         finally
         {
             _gate.Release();
         }
 
-        if (!connected)
+        if (held is null)
         {
             return null;
         }
@@ -448,10 +464,7 @@ public sealed class ActiveConnection(
         // An explorer session given up and not replaced yet is skipped – the others are still pinged (review WP-101, 3).
         IDatabaseConnection[] sessions =
         [
-            .. explorer is null ? Array.Empty<IDatabaseConnection>() : [explorer], .. workspaces.OpenSessions(),
-            .. Reads.Open is { } reads ? [reads] : Array.Empty<IDatabaseConnection>(),
-            .. AgentReads.Open is { } agent ? [agent] : Array.Empty<IDatabaseConnection>(),
-            .. WatchReads.Open is { } watch ? [watch] : Array.Empty<IDatabaseConnection>(),
+            .. held.Current is { } explorer ? [explorer] : Array.Empty<IDatabaseConnection>(), .. workspaces.OpenSessions(),
         ];
         foreach (var session in sessions)
         {
@@ -469,7 +482,47 @@ public sealed class ActiveConnection(
             }
         }
 
+        foreach (var side in new[] { Reads, AgentReads, WatchReads })
+        {
+            if (await side.PingIfIdleAsync(idleFor, cancellationToken) is { } lost && await LineGoneAsync(held))
+            {
+                return lost;
+            }
+        }
+
         return null;
+    }
+
+    /// <summary>
+    /// A side session was lost: is the whole connection gone, or did only that session die (killed, its idle limit)? Asks the
+    /// explorer session at once, so a line that broke is still reported without waiting for the next click. Only an answer clears
+    /// it: none within <see cref="SessionWaits.CancelGrace"/>, or an explorer session given up, counts as gone.
+    /// </summary>
+    /// <param name="explorer">The explorer session of the connect the side session belonged to.</param>
+    private async Task<bool> LineGoneAsync(ExplorerSession explorer)
+    {
+        if (explorer.Current is not { } session)
+        {
+            return ReferenceEquals(_explorer, explorer);
+        }
+
+        using var limit = new CancellationTokenSource(SessionWaits.CancelGrace, time ?? TimeProvider.System);
+        var token = limit.Token;
+        var ping = Task.Run(() => session.PingIfIdleAsync(TimeSpan.Zero, token), CancellationToken.None);
+        try
+        {
+            await ping.WaitAsync(token);
+            return false; // it answered, or it is busy: the call running there tells its own loss
+        }
+        catch (DatabaseException ex) when (!ex.IsConnectionLost)
+        {
+            return false; // an answer as well
+        }
+        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
+        {
+            _ = ping.ContinueWith(left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            return ReferenceEquals(_explorer, explorer); // connected again meanwhile: nothing to say about the new sessions
+        }
     }
 
     public async Task DisconnectAsync()

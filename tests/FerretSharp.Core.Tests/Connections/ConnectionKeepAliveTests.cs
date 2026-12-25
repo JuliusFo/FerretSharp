@@ -14,6 +14,7 @@ public sealed class ConnectionKeepAliveTests : IDisposable
     private readonly TestFolder _folder = new();
     private readonly IDatabaseConnection _explorer = FakeDatabase.Connection();
     private readonly IDatabaseConnection _workspaceSession = Substitute.For<IDatabaseConnection>();
+    private readonly Dictionary<string, IDatabaseConnection> _side = [];
     private readonly FakeTimeProvider _time = new();
     private readonly WorkspaceManager _workspaces;
     private readonly ActiveConnection _active;
@@ -25,7 +26,7 @@ public sealed class ConnectionKeepAliveTests : IDisposable
 
     public ConnectionKeepAliveTests()
     {
-        _connector = FakeDatabase.Connector(action => action == ActiveConnection.ExplorerAction ? _explorer : _workspaceSession);
+        _connector = FakeDatabase.Connector(action => action == ActiveConnection.ExplorerAction ? _explorer : _side.GetValueOrDefault(action, _workspaceSession));
         var secrets = new InMemorySecretStore();
         secrets.SetPassword(_profile.Id, "pw");
         var connections = new ConnectionManager(Substitute.For<IConnectionStore>(), secrets);
@@ -113,6 +114,33 @@ public sealed class ConnectionKeepAliveTests : IDisposable
         await _keepAlive.TickAsync();
 
         Assert.Same(gone, Assert.Single(_lost));
+    }
+
+    /// <summary>
+    /// Backlog (review WP-109): a side session found gone reported the whole connection as lost – with "Reconnect" throwing away
+    /// a transaction that was alive. It alone is dropped, unless the explorer session does not answer either.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_side_session_gone_is_reported_only_if_the_explorer_session_is_gone_too(bool explorerGone)
+    {
+        var gone = new DatabaseException("Verbindung beendet", "ORA-02396");
+        var reads = _side[ReadSession.Action] = Substitute.For<IDatabaseConnection>();
+        var watch = _side[ReadSession.WatchAction] = Substitute.For<IDatabaseConnection>();
+        await ConnectAsync();
+        await _active.Reads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+        await _active.WatchReads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+        reads.PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).ThrowsAsync(gone);
+        _explorer.PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(
+            _ => Task.FromResult(true), // alive at the start of the round
+            _ => explorerGone ? Task.FromException<bool>(new DatabaseException("Verbindung beendet", "ORA-03113")) : Task.FromResult(true));
+
+        await _keepAlive.TickAsync();
+
+        Assert.Equal(explorerGone ? [gone] : [], _lost);
+        Assert.False(_active.Reads.HasSession);
+        await watch.Received(explorerGone ? 0 : 1).PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

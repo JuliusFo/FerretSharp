@@ -36,6 +36,11 @@ public class SqlRedactionTests
     [InlineData("DECLARE pw VARCHAR2(30) := 'geheim'; BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY ' || pw; END;",
         "DECLARE pw VARCHAR2(30) := ***; BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY ***' || pw; END;")]
     [InlineData("BEGIN v_password := 'geheim'; END;", "BEGIN v_password := ***; END;")]
+    // A trigger loses only what it hands over: it is DDL the history has to keep, and an audit trigger may name a column PASSWORD.
+    [InlineData("CREATE TRIGGER t AFTER INSERT ON k BEGIN utl_http.set_authentication(r, 'app', NVL('geheim', x)); INSERT INTO log VALUES ('I'); END;",
+        "CREATE TRIGGER t AFTER INSERT ON k BEGIN utl_http.set_authentication(r, ***, NVL(***, x)); INSERT INTO log VALUES ('I'); END;")]
+    [InlineData("CREATE TRIGGER t AFTER INSERT ON k BEGIN DBMS_CREDENTIAL.UPDATE_ATTRIBUTE('C1', 'password', 'geheim'); ruf('x', p_password => 'geheim'); ruf('x'); END;",
+        "CREATE TRIGGER t AFTER INSERT ON k BEGIN DBMS_CREDENTIAL.UPDATE_ATTRIBUTE(***, ***, ***); ruf(***, p_password => ***); ruf('x'); END;")]
     [InlineData("ALTER USER app IDENTIFIED BY \"Neu#2026\"", "ALTER USER app IDENTIFIED BY ***")]
     [InlineData("create user x identified by geheim default tablespace users", "create user x identified by *** default tablespace users")]
     [InlineData("ALTER USER app IDENTIFIED BY \"neu\"REPLACE \"alt\" ACCOUNT UNLOCK", "ALTER USER app IDENTIFIED BY ***REPLACE *** ACCOUNT UNLOCK")] // code review R17, 3
@@ -68,6 +73,8 @@ public class SqlRedactionTests
     [InlineData("ALTER USER app IDENTIFIED BY")]
     [InlineData("SELECT password FROM users WHERE name = 'a'")] // a query is found and run again from the history
     [InlineData("BEGIN x := 'a'; END;")]
+    [InlineData("CREATE TRIGGER t_password AFTER UPDATE OF password ON k FOR EACH ROW BEGIN IF UPDATING('PASSWORD') AND :new.password >= 'a' THEN "
+        + "INSERT INTO password_log (password, art) VALUES (:old.password, 'U'); END IF; END;")]
     public void Text_without_a_password_stays_as_it_is(string sql) =>
         Assert.Equal(sql, SqlRedaction.Redact(sql));
 

@@ -159,6 +159,9 @@
   <data name="ForeignKeyTypes" xml:space="preserve">
     <value>{0}: {1} ({2}) kann nicht auf {3} ({4}) verweisen – die Typen passen nicht (ORA-02267).</value>
   </data>
+  <data name="ForeignKeyMayLoseIndex" xml:space="preserve">
+    <value>{0} hat als Index nur {1}, den Index des gelöschten Schlüssels. Geht er mit dem Schlüssel (nicht vorher eigens angelegt), sperrt Löschen oder Ändern eines referenzierten Schlüssels diese ganze Tabelle und durchsucht sie – dann danach einen Index anlegen.</value>
+  </data>
   <data name="ForeignKeyWithoutIndex" xml:space="preserve">
     <value>{0} bekommt keinen Index: Löschen oder Ändern eines referenzierten Schlüssels sperrt dann diese ganze Tabelle und durchsucht sie.</value>
   </data>
@@ -224,6 +227,9 @@
   </data>
   <data name="TablespaceTemporaryTable" xml:space="preserve">
     <value>Eine temporäre Tabelle hält ihre Indizes im temporären Tablespace – Oracle würde die Wahl ignorieren.</value>
+  </data>
+  <data name="KeyOnBitmapIndex" xml:space="preserve">
+    <value>{0}: Auf genau diesen Spalten liegt der Bitmap-Index {1}. Er kann den Schlüssel nicht stützen, und einen zweiten Index lehnt Oracle ab (ORA-01408) – vorher den Bitmap-Index löschen.</value>
   </data>
   <data name="KeyMayUseDroppedIndex" xml:space="preserve">
     <value>{0} nutzt den Index {1}, falls er beim Löschen von {2} bleibt (vorher eigens angelegt) – sonst legt Oracle einen neuen im Standard-Tablespace an, nicht im Index-Tablespace.</value>

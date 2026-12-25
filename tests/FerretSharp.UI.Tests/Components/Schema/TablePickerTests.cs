@@ -50,6 +50,27 @@ public sealed class TablePickerTests : ComponentTest
     }
 
     /// <summary>
+    /// Code review of small-fk-target-picker: a table that cannot be chosen here (a view, another schema's) looked as if none was,
+    /// while the foreign key kept it.
+    /// </summary>
+    [Theory]
+    [InlineData("APP_USER", "V_KUNDEN", "V_KUNDEN")]
+    [InlineData("STAMM", "LAND", "STAMM.LAND")]
+    [InlineData("APP_USER", "KUNDEN", "KUNDEN")]
+    [InlineData(null, "", "Tabelle wählen")]
+    public void The_button_names_the_table_also_one_outside_the_choice(string? owner, string name, string shown)
+    {
+        var picker = Render<TablePicker>(p => p
+            .Add(t => t.Tables, [Kunden, Auftrag, Position])
+            .Add(t => t.Value, owner is null ? null : new TableRef(owner, name))
+            .Add(t => t.Placeholder, "Tabelle wählen"));
+
+        var label = picker.Find(".table-pick-name");
+        Assert.Equal(shown, label.TextContent);
+        Assert.Equal(owner is null, label.ClassList.Contains("placeholder"));
+    }
+
+    /// <summary>
     /// Escape gives the focus back to the button – it was left on the gone menu, and the keyboard started from the page
     /// (backlog after small-fk-target-picker, fixed in fix/robustness without a test). The next opening starts empty.
     /// </summary>

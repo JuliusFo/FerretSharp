@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - *App statements* names the places in your code that sent each statement, with how often, file and line – also for `async` queries, lazy loading and `SaveChanges`. Unfold a place for the methods that called it, click it to open the line in your editor. No change in the app and no linked project needed. The server load shows these places for the statements of the attached app before its estimated candidates. Attaching reads the app's compiled methods once: about a second for a very large app. (WP-45)
 
+### Security
+- A free query of an agent could write outside production: a PL/SQL function hidden behind an unusual quote character (`q'…'` with, say, an emoji as its delimiter) got past the check for plain queries. Such delimiters and queries that declare a function are refused now, in the SQL editor with a message. `DBMS_XMLGEN` opened a second way. For agents, a query is refused if it declares a function, names a package that can run SQL given as text (`DBMS_…`, `UTL_…`, except a few that only work on values) or an external table, or holds characters other than ASCII and accented letters outside its comments; other text goes into a bind.
+- Credentials a trigger hands over (`utl_http.set_authentication('user', '…')`) no longer appear in the SQL history or the log.
+
 ### Fixed
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)
 - An app halted at a breakpoint when you attached to it answered no later attach until you restarted it or FerretSharp, and a trace begun right after detaching from a halted app stayed silent. (WP-45)
@@ -36,9 +40,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - In tables with more than about a million rows, the column search, a watched tab and coming back to a tab use the rows actually shown instead of rows far away.
 - Double-clicking a flags cell no longer leaves a word of the cell marked behind the editor.
 - A NUL character (`CHR(0)`) in a value no longer cuts off the copied text: it is left out and the notice says so; CSV and Excel files keep it.
+- SQL editor: a text variable follows the right column in more statements – behind `FORALL … UPDATE`, in the later parts of a `UNION`, `INTERSECT` or `MINUS`, in `INSERT … SELECT` and in `column = (:p)`; before, characters like Ł could become `?` there.
+- Saving another file for the display columns no longer freezes the app while its network share does not answer.
+- A damaged schema cache file no longer keeps a connection from opening; the schema is read from the database instead.
+- Schema comparison: an index the target lacks is created in the first run when the index that has its columns there is rebuilt on others in the same script; it was only a hint to rename until the second comparison.
+- Table designer: when the audit template is replaced by one with other names while the designer is open, it says that the audit table is not read and offers *Reload*, instead of planning with what the old names had found.
+- Table designer: a new constraint follows a column renamed after it, also in the columns a foreign key to the same table references; it kept the old name, and the draft was refused.
+- Table designer: a new key on exactly the columns of a bitmap index is reported before the run instead of failing with ORA-01408, and a new foreign key on the columns of a key dropped in the same draft warns that its index may go with the key.
+- Table designer: a foreign key to a table outside the list (a view, another schema) shows its name instead of the placeholder.
+- When only a session beside the workspaces dies (watched tab, data diff, time travel, agent), the connection is no longer reported as lost: its next read opens a new session, and open transactions stay.
+- Disconnecting over a VPN that went silent takes at most 10 seconds per session, not up to 20.
+- Server load, *Since loading*: a statement with several execution plans shows their number; before, it was always one.
+- Over a VPN that went silent, reading the schema could hang without *Cancel* or the time limit having any effect.
 
 ### Internal
 - `samples/` is a whole solution now: services, an app to attach to, tests and a project left unbuilt around the sample model. `tools/e2e/New-LinkedSample.ps1` sets up a test instance with it – database, linked clone, work clone, connections –, and `tools/large-model` generates a model with 425 entities for run times. (WP-123)
+- The download is about 8 MB smaller (unpacked): helper files for other processor types are no longer included.
 
 ## [3.84.0] - 2026-12-24
 

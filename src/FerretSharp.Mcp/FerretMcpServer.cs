@@ -177,7 +177,8 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     {
         DatabaseException { ErrorCode: { } code } when ReconnectPolicy.IsNetworkError(code) =>
             $"{code}: {Unreachable}",
-        SessionOpenTimeoutException or DatabaseException { IsConnectionLost: true } or DatabaseException { InnerException: SessionOpenTimeoutException } =>
+        SessionOpenTimeoutException or DatabaseException { IsConnectionLost: true }
+            or DatabaseException { InnerException: SessionOpenTimeoutException or DatabaseException { IsConnectionLost: true } } => // the latter: only its own session
             Unreachable,
         DatabaseException database => database.Display,
         RefusedException => ex.Message, // FerretSharp's own message

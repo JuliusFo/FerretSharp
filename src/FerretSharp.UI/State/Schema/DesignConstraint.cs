@@ -25,7 +25,7 @@ public sealed class DesignConstraint
     /// <summary>The suggested name for its type and columns, unless the user typed one (<see cref="TableDesignerDraft.SuggestName"/>).</summary>
     internal void Suggest(string name) => _name.Follow(name);
 
-    public List<string> Columns { get; } = [];
+    public DesignColumnNames Columns { get; } = new();
 
     public string Condition { get; set; } = "";
 
@@ -38,7 +38,7 @@ public sealed class DesignConstraint
     public bool ReferenceChosen { get; set; }
 
     /// <summary>Referenced columns, one per entry of <see cref="Columns"/>.</summary>
-    public List<string> ReferencedColumns { get; } = [];
+    public DesignColumnNames ReferencedColumns { get; } = new();
 
     /// <summary><c>CASCADE</c>, <c>SET NULL</c> or empty for none.</summary>
     public string DeleteRule { get; set; } = "";
@@ -49,14 +49,15 @@ public sealed class DesignConstraint
     public ConstraintInfo? As { get; init; }
 
     /// <summary>The referenced column for the key column at <paramref name="at"/> (a foreign key); missing entries before it stay empty.</summary>
-    public void SetReferenced(int at, string? column)
+    /// <param name="row">Its row, for a foreign key on the designed table itself (<see cref="TableDesignerDraft.SetReferenced"/>).</param>
+    internal void SetReferenced(int at, string? column, DesignColumn? row)
     {
         while (ReferencedColumns.Count <= at)
         {
             ReferencedColumns.Add("");
         }
 
-        ReferencedColumns[at] = column ?? "";
+        ReferencedColumns.Replace(at, column ?? "", row);
     }
 
     public ConstraintDraft ToDraft() => new(

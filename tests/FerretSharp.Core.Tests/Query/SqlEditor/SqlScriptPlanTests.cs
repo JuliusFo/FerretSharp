@@ -123,6 +123,25 @@ public sealed class SqlScriptPlanTests
     [InlineData("BEGIN UPDATE kunden SET land = 'DE'; DELETE FROM orte WHERE ort = :p; END;", OracleTypeHint.Varchar2)]
     [InlineData("BEGIN UPDATE orte SET ort = 'x'; DELETE FROM kunden WHERE (ort = :p); END;", OracleTypeHint.NVarchar2)]
     [InlineData("BEGIN UPDATE kunden SET land = 'DE'; IF ort = :p THEN NULL; END IF; END;", OracleTypeHint.Varchar2)] // a variable of the block
+    // The UPDATE or DELETE behind FORALL starts a statement too.
+    [InlineData("BEGIN FORALL i IN 1..3 UPDATE kunden SET ort = :p; END;", OracleTypeHint.NVarchar2)]
+    [InlineData("BEGIN DELETE FROM orte; FORALL i IN INDICES OF ids SAVE EXCEPTIONS DELETE kunden WHERE kunde_id = ids(i) AND ort = :p; END;", OracleTypeHint.NVarchar2)]
+    // The branches of a set operation and the SELECT of an INSERT are queries of their own.
+    [InlineData("INSERT INTO orte (ort) SELECT ort FROM kunden WHERE ort = :p", OracleTypeHint.NVarchar2)]
+    [InlineData("INSERT INTO kunden (ort) SELECT ort FROM orte WHERE ort = :p", OracleTypeHint.Varchar2)]
+    [InlineData("SELECT ort FROM orte UNION SELECT ort FROM kunden WHERE ort = :p", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT ort FROM kunden WHERE land = 'DE' MINUS SELECT ort FROM orte WHERE ort = :p", OracleTypeHint.Varchar2)]
+    [InlineData("SELECT * FROM dual WHERE 'a' IN (SELECT ort FROM orte UNION ALL SELECT ort FROM kunden WHERE ort = :p)", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM kunden WHERE EXISTS (SELECT 1 FROM orte UNION SELECT 1 FROM dual WHERE ort = :p)", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM orte WHERE EXISTS (SELECT 1 FROM kunden INTERSECT SELECT 1 FROM dual) AND ort = :p", OracleTypeHint.Varchar2)]
+    [InlineData("WITH k AS (SELECT ort AS stadt, ort FROM kunden) SELECT * FROM k WHERE ort = :p", OracleTypeHint.NVarchar2)]
+    [InlineData("WITH k AS (SELECT ort FROM kunden) SELECT 1 FROM dual UNION SELECT 1 FROM k WHERE ort = :p", OracleTypeHint.NVarchar2)]
+    // Plain parentheses around the bind, but not those of a list or of a function.
+    [InlineData("SELECT * FROM kunden WHERE ort = (:p)", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM kunden WHERE ((:p)) = ort", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM kunden WHERE land = 'DE' AND UPPER(ort) LIKE UPPER((:p))", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM kunden WHERE ort IN (:p)", OracleTypeHint.NVarchar2)]
+    [InlineData("SELECT * FROM kunden WHERE ort = REVERSE(:p)", OracleTypeHint.Varchar2)]
     public async Task A_text_bind_is_national_as_the_column_it_is_meant_for(string sql, OracleTypeHint expected)
     {
         var (schema, _) = await KundenAsync();
@@ -145,6 +164,21 @@ public sealed class SqlScriptPlanTests
                 Script("BEGIN " + string.Concat(Enumerable.Repeat("UPDATE orte SET ort = :p WHERE kunde_id = '1'; ", n)) + "END;"),
                 [new SqlVariable("p", SqlVariableType.Text, "a")], writable: true, single: true),
             plan => plan.FollowColumnsAsync(schema, Ct));
+    }
+
+    /// <summary>Each branch is a query of its own: its columns, also one no table has, are looked for once per statement.</summary>
+    [Theory]
+    [InlineData("ort")]
+    [InlineData("stadt")]
+    public async Task A_union_of_many_branches_finds_its_columns_in_one_pass(string column)
+    {
+        var (schema, _) = await KundenAsync();
+
+        await Growth.AssertLinearAsync(
+            1_000,
+            n => string.Join(" UNION ALL ", Enumerable.Repeat($"SELECT ort FROM orte WHERE {column} = :p", n)),
+            sql => SqlScriptPlan.Prepare(Script(sql), [new SqlVariable("p", SqlVariableType.Text, "a")], writable: true, single: true)
+                .FollowColumnsAsync(schema, Ct));
     }
 
     private static async Task<(SchemaCache Schema, ISchemaReader Reader)> KundenAsync()

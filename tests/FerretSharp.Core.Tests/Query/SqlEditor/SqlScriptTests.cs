@@ -29,6 +29,14 @@ public sealed class SqlScriptTests
         Assert.Equal([(SqlTokenKind.Word, "x"), (SqlTokenKind.Symbol, ":="), (SqlTokenKind.Number, "1")], Tokens("x := 1"));
         Assert.Equal([(SqlTokenKind.Word, "WHEN"), (SqlTokenKind.Text, "'a'")], Tokens("WHEN'a'"));
         Assert.Equal([(SqlTokenKind.Text, "nq'{x}'")], Tokens("nq'{x}'"));
+        Assert.Equal([(SqlTokenKind.Text, "q'\U0001F600a'b\U0001F600'"), (SqlTokenKind.Word, "x")], Tokens("q'\U0001F600a'b\U0001F600' x"));
+        Assert.Equal([(SqlTokenKind.Text, "q'\u00A0a'b\u00A0'"), (SqlTokenKind.Word, "x")], Tokens("q'\u00A0a'b\u00A0' x"));
+        // Deep review 3.84.0 outside input, OA1, all as Oracle 23 reads them (measured, ReadGuardTests).
+        Assert.Equal([(SqlTokenKind.Text, "u'a'"), (SqlTokenKind.Text, "UQ'[a'b]'")], Tokens("u'a' UQ'[a'b]'"));
+        Assert.Equal([(SqlTokenKind.Text, "\u2019a\u2019b'"), (SqlTokenKind.QuotedIdentifier, "x")], Tokens("\u2019a\u2019b' \u201Dx\""));
+        Assert.Equal([(SqlTokenKind.Word, "a"), (SqlTokenKind.Symbol, ":"), (SqlTokenKind.Text, "q'[a'b]'"), (SqlTokenKind.Symbol, ","), (SqlTokenKind.Bind, "q")], Tokens("a:q'[a'b]', :q"));
+        Assert.Equal([(SqlTokenKind.Number, "1d"), (SqlTokenKind.Word, "FOR"), (SqlTokenKind.Number, "1.."), (SqlTokenKind.Word, "first")], Tokens("1dFOR 1..first"));
+        Assert.Equal([(SqlTokenKind.Word, "a"), (SqlTokenKind.Word, "b"), (SqlTokenKind.Symbol, ";")], Tokens("a\0b\uFF1B"));
         // Review 3.83.0 SQL run, A34: a key of JSON_OBJECT and its value, as Oracle reads it; the bind of "'id'::name" stays one.
         Assert.Equal([(SqlTokenKind.Text, "'id'"), (SqlTokenKind.Symbol, ":"), (SqlTokenKind.Word, "name")], Tokens("'id':name"));
         Assert.Equal([(SqlTokenKind.Text, "'id'"), (SqlTokenKind.Symbol, ":"), (SqlTokenKind.Bind, "name")], Tokens("'id'::name"));
@@ -575,6 +583,8 @@ public sealed class SqlScriptTests
     [InlineData("DELETE FROM kunden WHERE id = 1", "KUNDEN", null)]
     [InlineData("SELECT * FROM kunden AS OF TIMESTAMP SYSDATE - 1", "KUNDEN", null)]
     [InlineData("SELECT * FROM (SELECT * FROM kunden) x", "KUNDEN", null)]
+    [InlineData("BEGIN FORALL i IN 1..3 UPDATE kunden k SET k.name = 'x'; END;", "KUNDEN", "K")]
+    [InlineData("SELECT * FROM kunden k WHERE k.id > forall FOR UPDATE OF k.name", "KUNDEN", "K")] // a column of that name
     public void Tables_of_dml_and_special_forms(string statement, string name, string? alias)
     {
         var table = Assert.Single(SqlScript.Analyze(statement).Tables);

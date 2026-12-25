@@ -82,6 +82,42 @@ public sealed class ExplorerSessionTests
     }
 
     /// <summary>
+    /// Seen in <c>SilentPathExplorerTests</c>, three runs of four: on a silent line ODP.NET now and then blocks in the call
+    /// itself, before it returns a task – then the cancel ended nothing and the session was never given up.
+    /// </summary>
+    [Fact]
+    public async Task A_cancel_ends_also_a_call_that_blocks_its_thread()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource();
+        var reader = Substitute.For<ISchemaReader>();
+        reader.GetTablesAsync(default!, Ct).ReturnsForAnyArgs(_ =>
+        {
+            entered.TrySetResult();
+            release.Wait(Wait.Limit);
+            return Task.FromResult<IReadOnlyList<TableSummary>>([]);
+        });
+        await using var explorer = new ExplorerSession(FakeDatabase.Connection(reader), _ => throw new InvalidOperationException("not opened again"), _time);
+        using var cancel = new CancellationTokenSource();
+        var reading = Task.Run(() => explorer.Schema.GetTablesAsync("APP_USER", cancel.Token), Ct);
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+
+        await cancel.CancelAsync();
+        try
+        {
+            await Wait.UntilAsync(() => _time.Timers == 1, "the grace after the cancel");
+            _time.Advance(SessionWaits.CancelGrace);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading.WaitAsync(Wait.Limit, Ct));
+            Assert.Null(explorer.Current);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    /// <summary>
     /// A call that waited behind the one that hung (on the session's gate) is let go when that session closes: it runs on
     /// the new session instead of failing with "the session was closed". One new session for both.
     /// </summary>
@@ -249,13 +285,14 @@ public sealed class ExplorerSessionTests
         private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _calls;
 
-        private StandIn(Func<StandIn, CancellationToken, Task<IReadOnlyList<TableSummary>>> read)
+        /// <param name="read">Gets the number of its call: asked for later, <see cref="Calls"/> may count the next one already.</param>
+        private StandIn(Func<StandIn, int, CancellationToken, Task<IReadOnlyList<TableSummary>>> read)
         {
             var reader = Substitute.For<ISchemaReader>();
             reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
             {
-                Interlocked.Increment(ref _calls);
-                return read(this, call.ArgAt<CancellationToken>(1));
+                var number = Interlocked.Increment(ref _calls);
+                return read(this, number, call.ArgAt<CancellationToken>(1));
             });
             Connection = Substitute.For<IDatabaseConnection>();
             Connection.Schema.Returns(reader);
@@ -273,7 +310,7 @@ public sealed class ExplorerSessionTests
         public bool Closed => _closed.Task.IsCompleted;
 
         /// <summary>Ignores the cancel (a silent VPN); ends as the session's gate does when the session closes.</summary>
-        public static StandIn Hanging() => new(async (self, _) =>
+        public static StandIn Hanging() => new(async (self, _, _) =>
         {
             await self._closed.Task;
             throw new OperationCanceledException("The session was closed.");
@@ -283,9 +320,9 @@ public sealed class ExplorerSessionTests
         /// The first call ignores the cancel; later ones wait behind it at the session's gate, and that wait ends with their
         /// own cancel (<c>SessionGate</c>) – or when the session closes.
         /// </summary>
-        public static StandIn HangingWithGate() => new(async (self, ct) =>
+        public static StandIn HangingWithGate() => new(async (self, number, ct) =>
         {
-            if (self.Calls == 1)
+            if (number == 1)
             {
                 await self._closed.Task;
             }
@@ -297,10 +334,10 @@ public sealed class ExplorerSessionTests
             throw new OperationCanceledException("The session was closed.");
         });
 
-        public static StandIn Answering() => new((_, _) => Task.FromResult<IReadOnlyList<TableSummary>>([Kunden]));
+        public static StandIn Answering() => new((_, _, _) => Task.FromResult<IReadOnlyList<TableSummary>>([Kunden]));
 
         /// <summary>Runs until cancelled, then ends like a command the server cancelled.</summary>
-        public static StandIn AnsweringTheCancel() => new(async (_, ct) =>
+        public static StandIn AnsweringTheCancel() => new(async (_, _, ct) =>
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             return [];

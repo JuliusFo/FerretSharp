@@ -23,8 +23,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private Dictionary<TableRef, TableSummary> _byRef = [];
     private Dictionary<string, TableSummary> _bySynonym = [];
     private Dictionary<PlSqlRef, PlSqlObjectSummary> _plSqlByRef = [];
-    private ILookup<TableRef, ForeignKeyInfo> _outgoing = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.From);
-    private ILookup<TableRef, ForeignKeyInfo> _incoming = Array.Empty<ForeignKeyInfo>().ToLookup(f => f.To);
+    private volatile Relations _relations = Relations.Of([]);
     private Dictionary<TableRef, IReadOnlyList<string>> _primaryKeys = [];
     private IReadOnlyList<KeyNamedColumn> _keyNamed = [];
     private IReadOnlySet<TableRef> _auditSources = new HashSet<TableRef>();
@@ -46,7 +45,17 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// Declared foreign keys, then relationships of other sources that no declared one covers, then the ones inferred from
     /// column names (WP-87, <see cref="InferredRelations"/>) for columns none of them starts from.
     /// </summary>
-    public IReadOnlyList<ForeignKeyInfo> ForeignKeys { get; private set; } = [];
+    public IReadOnlyList<ForeignKeyInfo> ForeignKeys => _relations.All;
+
+    /// <summary>
+    /// The relationships with both ways to look them up, replaced as one: set one by one, a reader without the lock saw the new
+    /// list with the old lookup (review WP-87). Who needs more than one of them takes <see cref="_relations"/> once.
+    /// </summary>
+    private sealed record Relations(
+        IReadOnlyList<ForeignKeyInfo> All, ILookup<TableRef, ForeignKeyInfo> Outgoing, ILookup<TableRef, ForeignKeyInfo> Incoming)
+    {
+        public static Relations Of(IReadOnlyList<ForeignKeyInfo> all) => new(all, all.ToLookup(f => f.From), all.ToLookup(f => f.To));
+    }
 
     /// <summary>
     /// Replaces the relationships of a source other than <see cref="FkSource.Declared"/> (the C# model's navigations).
@@ -206,11 +215,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
 
         all.AddRange(InferredRelations.Infer(Owner, Tables, _primaryKeys, _keyNamed, all, _auditSources));
-        // The list last: who builds on it (AuditTablesNow) took the new list with the old lookup, and kept that until the next
-        // load (review 3.83.0 schema-compare-audit, A54).
-        _outgoing = all.ToLookup(f => f.From);
-        _incoming = all.ToLookup(f => f.To);
-        ForeignKeys = all;
+        _relations = Relations.Of(all);
     }
 
     /// <summary>A relationship by what it connects: both tables and the column pairs in a fixed order.</summary>
@@ -529,7 +534,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// Relationships where <paramref name="table"/> references other tables, as the database and the C# model have them, and
     /// the ones inferred from column names (<see cref="ForeignKeyInfo.IsInferred"/>).
     /// </summary>
-    public IEnumerable<ForeignKeyInfo> OutgoingOf(TableRef table) => _outgoing[table];
+    public IEnumerable<ForeignKeyInfo> OutgoingOf(TableRef table) => _relations.Outgoing[table];
 
     /// <summary>
     /// The relationships to follow from rows of <paramref name="table"/> (grid, form, menus, names beside foreign keys):
@@ -539,8 +544,11 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// <see cref="IncomingOf"/>, <see cref="ForeignKeys"/> and the diagrams stay the database's – nothing leads into an
     /// audit table, and nothing takes a copy for a constraint.
     /// </summary>
-    public IEnumerable<ForeignKeyInfo> LinksOf(TableRef table) =>
-        AuditTablesNow() is { } audit && audit.BaseOf.ContainsKey(table) ? audit.Outgoing(table) : _outgoing[table];
+    public IEnumerable<ForeignKeyInfo> LinksOf(TableRef table)
+    {
+        var relations = _relations;
+        return AuditTablesNow(relations) is { } audit && audit.BaseOf.ContainsKey(table) ? audit.Outgoing(table) : relations.Outgoing[table];
+    }
 
     /// <summary>
     /// Where the audit template of the connection comes from (WP-63): which table is the audit table of which follows its
@@ -603,10 +611,10 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     public AuditTemplate? AuditTemplate => _template;
 
     /// <summary>The base table of an audit table by the template's names (WP-63); null for any other table or without a template.</summary>
-    public TableRef? AuditBaseOf(TableRef table) => AuditTablesNow()?.BaseOf.GetValueOrDefault(table);
+    public TableRef? AuditBaseOf(TableRef table) => AuditTablesNow(_relations)?.BaseOf.GetValueOrDefault(table);
 
     /// <summary>The audit tables of the current template, table list and relationships; built again when one of them changed.</summary>
-    private AuditTables? AuditTablesNow()
+    private AuditTables? AuditTablesNow(Relations relations)
     {
         if (_template is not { } template)
         {
@@ -614,15 +622,14 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         }
 
         var current = _auditTables;
-        var foreignKeys = ForeignKeys;
         if (current is not null && ReferenceEquals(current.Template, template) && ReferenceEquals(current.Tables, Tables)
-            && ReferenceEquals(current.ForeignKeys, foreignKeys))
+            && ReferenceEquals(current.ForeignKeys, relations.All))
         {
             return current;
         }
 
         var own = Tables.Where(t => t.Kind == TableKind.Table && t.Synonym is null).Select(t => t.Ref);
-        current = new AuditTables(template, Tables, foreignKeys, AuditStatus.Pairs(template, own), _outgoing, PrimaryKeyOf);
+        current = new AuditTables(template, Tables, relations.All, AuditStatus.Pairs(template, own), relations.Outgoing, PrimaryKeyOf);
         _auditTables = current;
         return current;
     }
@@ -656,7 +663,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     }
 
     /// <summary>Relationships where other tables reference <paramref name="table"/>.</summary>
-    public IEnumerable<ForeignKeyInfo> IncomingOf(TableRef table) => _incoming[table];
+    public IEnumerable<ForeignKeyInfo> IncomingOf(TableRef table) => _relations.Incoming[table];
 
     /// <summary>
     /// The primary key columns of <paramref name="table"/> (enabled or not; a view's declarative key too); empty for a table
@@ -668,8 +675,11 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// Relationships into the base tables of <paramref name="table"/> that reach its rows too, by their shared primary key
     /// (<see cref="BaseTables"/>).
     /// </summary>
-    public IReadOnlyList<InheritedReference> InheritedIncomingOf(TableRef table) =>
-        BaseTables.ReferencesOf(table, PrimaryKeyOf, OutgoingOf, IncomingOf);
+    public IReadOnlyList<InheritedReference> InheritedIncomingOf(TableRef table)
+    {
+        var relations = _relations;
+        return BaseTables.ReferencesOf(table, PrimaryKeyOf, t => relations.Outgoing[t], t => relations.Incoming[t]);
+    }
 
     /// <summary>
     /// Own objects win over synonyms to them; several synonyms for the same object collapse into one entry,

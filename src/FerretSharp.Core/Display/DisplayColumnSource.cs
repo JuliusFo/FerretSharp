@@ -80,7 +80,7 @@ public sealed class DisplayColumnSource : IDisposable
         Watching = watch;
         if (watch)
         {
-            Watch(_reported.Path);
+            StartWatching(_reported.Path);
             _poll = new Timer(_ => Poll(), null, PollInterval, PollInterval);
         }
 
@@ -91,6 +91,21 @@ public sealed class DisplayColumnSource : IDisposable
     internal Action? Looking
     {
         set => _file.Looking = value;
+    }
+
+    /// <summary>Called on the watching thread before a folder is looked at, with its path: tests play a silent share.</summary>
+    internal Action<string>? LookingAtFolder { get; set; }
+
+    /// <summary>The folder watched now; null if none (tests).</summary>
+    internal string? WatchedFolder
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _watcher?.Path;
+            }
+        }
     }
 
     private bool Watching { get; }
@@ -182,9 +197,9 @@ public sealed class DisplayColumnSource : IDisposable
                 throw new RefusedException(TextFormat.Format(DisplayText.FileNotWritten, path, ex.Message), ex);
             }
 
-            if (Watching && _watcher is null)
+            if (Watching && WatchedFolder is null)
             {
-                Watch(path); // the folder may have been created just now
+                StartWatching(path); // the folder may have been created just now
             }
         }
         finally
@@ -226,7 +241,7 @@ public sealed class DisplayColumnSource : IDisposable
 
         if (moved && Watching)
         {
-            Watch(path);
+            StartWatching(path);
         }
 
         Report();
@@ -329,14 +344,28 @@ public sealed class DisplayColumnSource : IDisposable
         return string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<DisplayColumnDocument>(text, DisplayColumnDocument.Options);
     }
 
-    /// <summary>Watches the folder of <paramref name="path"/> for changes of the file; a folder that is missing is not watched.</summary>
-    private void Watch(string path)
+    /// <summary>
+    /// <see cref="Watch"/> on the pool: whether the folder exists, a share behind a silent VPN answers after its timeout, and the UI
+    /// thread stood still that long when the setting was saved (code review of R19).
+    /// </summary>
+    private void StartWatching(string path) => _ = Task.Run(() => Watch(path));
+
+    /// <summary>
+    /// Watches the folder of <paramref name="path"/> for changes of the file; a folder that is missing is not watched. Waits for the
+    /// share: never on the UI thread.
+    /// </summary>
+    internal void Watch(string path)
     {
         FileSystemWatcher? watcher = null;
         try
         {
             var full = System.IO.Path.GetFullPath(path);
             var directory = System.IO.Path.GetDirectoryName(full);
+            if (directory is not null)
+            {
+                LookingAtFolder?.Invoke(directory);
+            }
+
             if (directory is not null && Directory.Exists(directory))
             {
                 // Broken (a share that went away, a buffer overflow): watch anew (the poll covers the time until then).
@@ -357,16 +386,22 @@ public sealed class DisplayColumnSource : IDisposable
         FileSystemWatcher? old;
         lock (_lock)
         {
-            if (_disposed)
+            if (_disposed || PathOf(_settings.Current) != path)
             {
-                watcher?.Dispose();
-                return;
+                old = watcher; // the setting names another file by now, whose own look may have ended first
+                watcher = null;
             }
-
-            (old, _watcher) = (_watcher, watcher);
+            else
+            {
+                (old, _watcher) = (_watcher, watcher);
+            }
         }
 
         old?.Dispose();
+        if (watcher is not null)
+        {
+            Reload(); // what changed between the last read and the first event
+        }
     }
 
     public void Dispose()

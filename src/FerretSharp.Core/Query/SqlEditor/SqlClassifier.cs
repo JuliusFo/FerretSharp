@@ -160,11 +160,52 @@ public static class SqlClassifier
 
     /// <summary>
     /// A query with PL/SQL in it: <c>WITH FUNCTION f(…) RETURN …</c>, <c>WITH PROCEDURE …</c> – not a subquery of that name
-    /// (<c>WITH function AS (…)</c>). Its body holds <c>;</c>, which the read guard refuses.
+    /// (<c>WITH function AS (…)</c>, <c>WITH function (a) AS (…)</c>). Its body holds <c>;</c>, which the read guard refuses.
     /// </summary>
     internal static bool DeclaresFunction(IReadOnlyList<SqlToken> tokens) =>
         tokens is [var with, var function, var next, ..] && with.IsWord("WITH") && (function.IsWord("FUNCTION") || function.IsWord("PROCEDURE"))
-        && next.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier && !next.IsWord("AS");
+        && !next.IsWord("AS") && !next.IsSymbol("(");
+
+    /// <summary>A function declared at the start or in a subquery (<c>SELECT /*+ WITH_PLSQL */ … FROM (WITH FUNCTION …)</c>).</summary>
+    internal static bool DeclaresFunctionAnywhere(IReadOnlyList<SqlToken> tokens)
+    {
+        for (var i = 0; i + 2 < tokens.Count; i++)
+        {
+            if (tokens[i].IsWord("WITH") && (i == 0 || tokens[i - 1].IsSymbol("(")) && DeclaresFunction([tokens[i], tokens[i + 1], tokens[i + 2]]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// A literal the server may end elsewhere than the tokenizer: <c>q'X…X'</c> with a delimiter outside ASCII – a database of
+    /// another character set turns two different ones into the same replacement – or half a surrogate pair, which reaches the
+    /// server as U+FFFD. What follows would be read as text here and as SQL there.
+    /// </summary>
+    internal static bool HasUncertainText(IReadOnlyList<SqlToken> tokens) => tokens.Any(t =>
+        t.Kind is SqlTokenKind.Text or SqlTokenKind.QuotedIdentifier or SqlTokenKind.Bind or SqlTokenKind.Symbol && HasLoneSurrogate(t.Value)
+        || t.Kind == SqlTokenKind.Text && t.Value.TrimStart(['n', 'N', 'u', 'U']) is ['q' or 'Q', '\'', < '!' or > '~', ..]);
+
+    internal static bool HasLoneSurrogate(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (char.IsSurrogate(text[i]))
+            {
+                if (i + 1 >= text.Length || !char.IsSurrogatePair(text[i], text[i + 1]))
+                {
+                    return true;
+                }
+
+                i++;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary><c>TRUNCATE</c> or <c>DROP</c> of partitions anywhere in an ALTER TABLE: the rows in them are gone.</summary>
     private static bool DropsPartition(IReadOnlyList<SqlToken> tokens)

@@ -30,6 +30,9 @@ public class ReadOnlyTests
     [InlineData("SELECT q'[a;b]', q'{for update}' FROM DUAL")]
     [InlineData("SELECT \"A;B\" FROM t")]
     [InlineData("SELECT * FROM t;;")]
+    [InlineData("SELECT JSON_OBJECT(name:q'[a;b]') FROM t")]
+    [InlineData("SELECT U'a;b', uq'[it's; for update]', 1.5f x FROM t")]
+    [InlineData("WITH function (a) AS (SELECT 1 FROM dual) SELECT a FROM function")]
     public void Plain_queries_are_allowed(string sql) => Assert.True(OracleSession.IsReadOnlyStatement(sql), sql);
 
     [Theory]
@@ -55,9 +58,70 @@ public class ReadOnlyTests
     [InlineData("-- only a comment")]
     [InlineData("SELECT * FROM t /* ; */ ; DELETE FROM t")]
     [InlineData("SELECT q'[x]' FROM t; DELETE FROM t")]
+    // Deep review 3.84.0 outside input, OA1: Oracle ended these literals (measured), the tokenizer did not – and a function wrote.
+    [InlineData("WITH FUNCTION f(p VARCHAR2 DEFAULT q'\U0001F600a\U0001F600') RETURN NUMBER IS PRAGMA AUTONOMOUS_TRANSACTION; BEGIN RETURN 1; END; SELECT f FROM dual")]
+    [InlineData("WITH FUNCTION f(p VARCHAR2 DEFAULT q'\u00A0a'b\u00A0') RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual")]
+    [InlineData("WITH FUNCTION f(p VARCHAR2 DEFAULT q'\u3000a'b\u3000') RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual")]
+    [InlineData("SELECT /*+ WITH_PLSQL */ * FROM (WITH FUNCTION f(p VARCHAR2 DEFAULT q'\ra'b\r') RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1 END SELECT f FROM dual")] // whatever may hide the ";"
+    [InlineData("SELECT q'\u03A9a\u2603' FROM t WHERE x = '\u03A9'")] // the same replacement character in an 8-bit database
+    // Found while reviewing the fix of OA1, all measured on Oracle 23 (ReadGuardTests): more literals and names that end elsewhere.
+    [InlineData("SELECT JSON_OBJECT(dummy:q'[a'b]') FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT uq'[a'b]' FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT \u2019a' FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT 1 \u201Da\" FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT * FROM t WHERE 1=1dFOR UPDATE")]
+    [InlineData("SELECT * FROM t FOR\0UPDATE")]
+    [InlineData("SELECT * FROM t\uFF1B DELETE FROM t")]
     [InlineData("SELECT * FROM t FOR /* lock */ UPDATE")]
     [InlineData("(SELECT * FROM t)")]
     public void Everything_else_is_refused(string sql) => Assert.False(OracleSession.IsReadOnlyStatement(sql), sql);
+
+    /// <summary>For SQL of agents nothing hangs on where a literal or a comment ends.</summary>
+    [Theory]
+    [InlineData("SELECT * FROM t WHERE name = 'M\u00FCller Stra\u00DFe' AND fk = 'withfunctional'", true)]
+    [InlineData("WITH x AS (SELECT procedure_id, function$ FROM t) SELECT * FROM x", true)]
+    [InlineData("SELECT with_x, function FROM t", true)]
+    [InlineData("SELECT ' (WITH FUNCTION f ' FROM t", false)]
+    [InlineData("SELECT function FROM (WITH/**/x AS (SELECT 1 FROM t) SELECT * FROM x)", false)] // the price of the rule: no order, no comments
+    [InlineData("SELECT ' (WITH /* \u00D7/ b */ FUNCTION f ' FROM t", false)] // second pass of the review: a comment that seems to end
+    [InlineData("SELECT ' (WITH /* *\u2044 b */ procedure f ' FROM t", false)]
+    [InlineData("SELECT ' (\u0174ITH f\u00FC\u0143CTION ' FROM t", false)] // without accents: fuNCTION
+    [InlineData("SELECT ' (\u0174ITH FU\u0143CTI\u00D3N ' FROM t", false)]
+    [InlineData("SELECT 'x\uFF07' FROM t", false)] // may become a quote
+    [InlineData("SELECT 'a\u00B4b' FROM t", false)]
+    [InlineData("SELECT 'a\u2019b' FROM t", false)]
+    [InlineData("SELECT '\uFF37\uFF29\uFF34\uFF28' FROM t", false)]
+    [InlineData("SELECT job_function, LEVEL FROM t START WITH mgr IS NULL CONNECT BY PRIOR id = mgr", true)] // no word of its own
+    [InlineData("SELECT * FROM t -- Kunden \u2013 aktiv, \u20AC\n WHERE a = 1 /* WITH FUNCTION, DBMS_XMLGEN */", true)] // comments are taken out
+    [InlineData("SELECT /*+ WITH_PLSQL */ a FROM t", true)]
+    [InlineData("SELECT * FROM t FOR \u00DAPDATE", false)] // a lock where the database takes the accent off
+    [InlineData("SELECT external, access_type FROM all_tables", true)]
+    [InlineData("SELECT * FROM EXTERNAL ((a NUMBER) DEFAULT DIRECTORY d ACCESS PARAMETERS (LOGFILE 'x.log'))", false)]
+    [InlineData("SELECT * FROM EXTERNAL/**/((a NUMBER) LOCATION (d:'x.csv'))", false)]
+    [InlineData("SELECT * FROM t external modify (ACCESS PARAMETERS (LOGFILE d:'x.log'))", false)]
+    // OA2: SQL in a literal can be put together, the name of what runs it cannot.
+    [InlineData("SELECT DBMS_XMLGEN.GETXML(DBMS_XMLGEN.NEWCONTEXT('WI' || 'TH FUNC' || 'TION f ')) FROM dual", false)]
+    [InlineData("SELECT sys.\"DBMS_XMLGEN\".getxml('SELECT 1 FROM dual') FROM dual", false)]
+    [InlineData("SELECT 1fdbms_xmlgen.getxml('SELECT 1 FROM dual') FROM dual", false)]
+    [InlineData("SELECT owa_util.x('SELECT 1 FROM dual') FROM dual", false)]
+    [InlineData("SELECT DBMS_LOB.SUBSTR(text, 100), UTL_MATCH.JARO_WINKLER(a, b) FROM t WHERE ROWNUM < 5", true)]
+    [InlineData("SELECT * FROM kupplung JOIN my_dbms_log ON 1 = 1", true)]
+    [InlineData("SELECT ctx_id, odm_name FROM t", true)]
+    [InlineData("SELECT HTTPURITYPE('http://db01/').GETCLOB() FROM dual", false)]
+    [InlineData("SELECT xmlparser.x('a') FROM dual", false)] // a public synonym of DBMS_XMLPARSER
+    [InlineData("SELECT 1 FROM dual; -- done", true)]
+    [InlineData("SELECT * FROM t FOR UPDATE", false)]
+    public void A_query_of_an_agent_holds_no_function_clause_and_nothing_that_may_be_read_otherwise(string sql, bool allowed) =>
+        Assert.Equal(allowed, AgentSql.Check(sql).Text is not null);
+
+    [Fact]
+    public void A_query_of_an_agent_holds_no_half_character() => Assert.Null(AgentSql.Check($"SELECT '{'\uD83D'}' FROM t").Text);
+
+    /// <summary>The second pass of the review: an expression for the clause took 25 s for 240 KB of <c>with/*</c>.</summary>
+    [Fact]
+    public void A_long_query_of_an_agent_is_checked_in_one_pass() =>
+        Growth.AssertLinear(2_000, n => "SELECT '" + string.Concat(Enumerable.Repeat("with/*1dbms", n)) + "' FROM t", sql => Assert.NotNull(AgentSql.Check(sql).Text));
 
     [Theory]
     [InlineData("INSERT INTO t (a) VALUES (:p0)")]

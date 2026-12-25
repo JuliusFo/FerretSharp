@@ -12,9 +12,12 @@ namespace FerretSharp.Core.Oracle;
 /// </summary>
 internal static class StatementGuard
 {
-    /// <summary>A single plain query: starts with SELECT or WITH, no FOR UPDATE (row locks).</summary>
+    /// <summary>
+    /// A single plain query: starts with SELECT or WITH, no FOR UPDATE (row locks), no PL/SQL function of its own – one with an
+    /// autonomous transaction writes, also from a read-only snapshot.
+    /// </summary>
     public static bool IsQuery(string sql) =>
-        Significant(sql) is { } tokens && StartsWithQuery(tokens) && !HasForUpdate(tokens);
+        Significant(sql) is { } tokens && StartsWithQuery(tokens) && !HasForUpdate(tokens) && !SqlClassifier.DeclaresFunctionAnywhere(tokens);
 
     /// <summary>A single INSERT, UPDATE, DELETE or MERGE. Never DDL: it would commit implicitly, also inside a read-only transaction.</summary>
     public static bool IsWrite(string sql) =>
@@ -47,7 +50,7 @@ internal static class StatementGuard
     public static bool IsPlSql(string sql)
     {
         var tokens = SqlTokenizer.Significant(sql);
-        return tokens.Count > 0 && SqlClassifier.KindOf(tokens) switch
+        return tokens.Count > 0 && !SqlClassifier.HasUncertainText(tokens) && SqlClassifier.KindOf(tokens) switch
         {
             SqlStatementKind.PlSql => SqlPlSql.ProblemOf(tokens) is null,
             // Oracle refuses CALL with a ";" (ORA-00911) – the editor hands statements without it.
@@ -65,11 +68,14 @@ internal static class StatementGuard
             _ => false,
         };
 
-    /// <summary>The tokens without spaces and comments, without trailing <c>;</c>; null if that is no single statement.</summary>
+    /// <summary>
+    /// The tokens without spaces and comments, without trailing <c>;</c>; null if that is no single statement, or cannot be told
+    /// for sure (<see cref="SqlClassifier.HasUncertainText"/>).
+    /// </summary>
     private static List<SqlToken>? Significant(string sql)
     {
         var tokens = WithoutTerminator(SqlTokenizer.Significant(sql));
-        return tokens.Count == 0 || tokens.Any(t => t.IsSymbol(";")) ? null : tokens;
+        return tokens.Count == 0 || tokens.Any(t => t.IsSymbol(";")) || SqlClassifier.HasUncertainText(tokens) ? null : tokens;
     }
 
     private static List<SqlToken> WithoutTerminator(List<SqlToken> tokens)

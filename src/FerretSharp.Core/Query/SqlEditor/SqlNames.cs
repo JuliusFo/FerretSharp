@@ -219,8 +219,8 @@ internal sealed class SqlNames
     }
 
     /// <summary>
-    /// The value a literal stands for: <c>'O''Neil'</c> → <c>O'Neil</c>, <c>N'x'</c> → <c>x</c>, <c>q'[x]'</c> → <c>x</c>, a
-    /// number as written. Null for a literal that is not closed.
+    /// The value a literal stands for: <c>'O''Neil'</c> → <c>O'Neil</c>, <c>N'x'</c> and <c>U'x'</c> → <c>x</c>, <c>q'[x]'</c> → <c>x</c>, a
+    /// number as written. Null for a literal that is not closed, or has escapes (<c>U'\00e4'</c>).
     /// </summary>
     public static string? LiteralValue(SqlToken token)
     {
@@ -230,8 +230,13 @@ internal sealed class SqlNames
         }
 
         var text = token.Value;
-        if (text.Length > 0 && text[0] is 'n' or 'N')
+        if (text.Length > 0 && text[0] is 'n' or 'N' or 'u' or 'U')
         {
+            if (text[0] is 'u' or 'U' && text.Contains('\\', StringComparison.Ordinal))
+            {
+                return null;
+            }
+
             text = text[1..];
         }
 
@@ -240,6 +245,6 @@ internal sealed class SqlNames
             return text[^1] == '\'' ? text[3..^2] : null;
         }
 
-        return text.Length >= 2 && text[0] == '\'' && text[^1] == '\'' ? text[1..^1].Replace("''", "'", StringComparison.Ordinal) : null;
+        return text.Length >= 2 && text[0] is '\'' or '\u2019' && text[^1] == '\'' ? text[1..^1].Replace("''", "'", StringComparison.Ordinal) : null;
     }
 }

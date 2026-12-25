@@ -50,6 +50,11 @@ internal sealed class BreakProxy : IAsyncDisposable
 
     private bool _silent;
 
+    /// <summary>Something arrived while <see cref="Silent"/>: the statement is on its way, not only about to be sent.</summary>
+    public bool Holds => Volatile.Read(ref _holds);
+
+    private bool _holds;
+
     private async Task AcceptAsync()
     {
         while (!_stop.IsCancellationRequested)
@@ -100,6 +105,7 @@ internal sealed class BreakProxy : IAsyncDisposable
 
                 while (Silent)
                 {
+                    Volatile.Write(ref _holds, true);
                     await Task.Delay(20, _stop.Token);
                 }
 

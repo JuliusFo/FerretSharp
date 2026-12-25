@@ -4,10 +4,10 @@ public enum SqlTokenKind
 {
     Word,
 
-    /// <summary><c>"Name"</c>; <see cref="SqlToken.Value"/> is the name without quotes.</summary>
+    /// <summary><c>"Name"</c>, also opened with <c>”</c>; <see cref="SqlToken.Value"/> is the name without quotes.</summary>
     QuotedIdentifier,
 
-    /// <summary>A string literal, also <c>N'…'</c> and <c>q'[…]'</c>.</summary>
+    /// <summary>A string literal, also <c>N'…'</c>, <c>U'…'</c> and <c>q'[…]'</c>, or opened with <c>’</c>.</summary>
     Text,
     Number,
 
@@ -38,6 +38,12 @@ public readonly record struct SqlToken(SqlTokenKind Kind, int Start, int Length,
 /// <c>q'[…]'</c>, quoted names, bind variables, numbers, words and symbols. The session's statement guards are built on it,
 /// so they see a script exactly as the editor does.
 /// </summary>
+/// <remarks>
+/// Where a literal, a name or a comment starts and ends has to be where Oracle has it: read otherwise, code hides in a text from
+/// the read guard. Measured for every character of the BMP on Oracle 23 (deep review 3.84.0 outside input, OA1;
+/// <c>ReadGuardTests</c>): <c>’</c> opens a literal and <c>”</c> a quoted name, both closed by the plain quote only; <c>；</c>
+/// ends a statement; NUL is a blank; only a line feed ends a <c>--</c> comment.
+/// </remarks>
 public static class SqlTokenizer
 {
     private static readonly string[] TwoCharSymbols = ["<=", ">=", "<>", "!=", "^=", "||", ":=", "=>"];
@@ -53,9 +59,9 @@ public static class SqlTokenizer
             var c = text[i];
             SqlTokenKind kind;
             string? value = null;
-            if (char.IsWhiteSpace(c))
+            if (IsBlank(c))
             {
-                while (i < text.Length && char.IsWhiteSpace(text[i]))
+                while (i < text.Length && IsBlank(text[i]))
                 {
                     i++;
                 }
@@ -82,16 +88,17 @@ public static class SqlTokenizer
                 i = StringEnd(text, quote);
                 kind = SqlTokenKind.Text;
             }
-            else if (c == '"')
+            else if (IsNameQuote(c))
             {
                 var end = text.IndexOf('"', i + 1);
                 i = end < 0 ? text.Length : end + 1;
                 kind = SqlTokenKind.QuotedIdentifier;
                 value = text[(start + 1)..(end < 0 ? text.Length : end)];
             }
-            else if (c == ':' && !afterText && At(text, i + 1) is { } next && (IsWordChar(next) || next == '"')) // 'id':name is a key of JSON_OBJECT with its value
+            else if (c == ':' && !afterText && At(text, i + 1) is { } next && (IsWordChar(next) || IsNameQuote(next)) // 'id':name is a key of JSON_OBJECT with its value
+                     && QuoteStart(text, i + 1) is null) // JSON_OBJECT(name:q'[…]'): a literal, not the bind :q
             {
-                if (next == '"')
+                if (IsNameQuote(next))
                 {
                     var end = text.IndexOf('"', i + 2);
                     i = end < 0 ? text.Length : end + 1;
@@ -127,6 +134,12 @@ public static class SqlTokenizer
                     }
                 }
 
+                // 1d, 1.5f: the suffix belongs to the number, also in "1dFOR UPDATE". Not behind "1.." – a range of PL/SQL (1..first).
+                if (At(text, i) is 'd' or 'D' or 'f' or 'F' && !text.AsSpan(start, i - start).EndsWith(".."))
+                {
+                    i++;
+                }
+
                 kind = SqlTokenKind.Number;
             }
             else if (IsWordStart(c))
@@ -142,6 +155,7 @@ public static class SqlTokenizer
             {
                 i += i + 1 < text.Length && TwoCharSymbols.Contains(text.Substring(i, 2)) ? 2 : 1;
                 kind = SqlTokenKind.Symbol;
+                value = c == '\uFF1B' ? ";" : null;
             }
 
             tokens.Add(new SqlToken(kind, start, i - start, value ?? text[start..i]));
@@ -172,26 +186,37 @@ public static class SqlTokenizer
         // One more character behind it: a token that was closed stays as it is, an open one takes the character in.
         return last.Kind is SqlTokenKind.Text or SqlTokenKind.QuotedIdentifier or SqlTokenKind.Comment or SqlTokenKind.Bind
                && !(last.Kind == SqlTokenKind.Comment && last.Value.StartsWith("--", StringComparison.Ordinal))
-               && !(last.Kind == SqlTokenKind.Bind && text[last.Start + 1] != '"')
+               && !(last.Kind == SqlTokenKind.Bind && !IsNameQuote(text[last.Start + 1]))
                && Tokenize(text + "\n") is [.., { } longer] && longer.End > text.Length && longer.Start == last.Start;
     }
 
     private static char? At(string text, int i) => i < text.Length ? text[i] : null;
 
+    /// <summary>NUL too: Oracle reads on behind it.</summary>
+    private static bool IsBlank(char c) => char.IsWhiteSpace(c) || c == '\0';
+
+    /// <summary>What opens a quoted name; only <c>"</c> closes it.</summary>
+    private static bool IsNameQuote(char c) => c is '"' or '\u201D';
+
     private static bool IsWordStart(char c) => char.IsLetter(c) || c == '_';
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '$' or '#';
 
-    /// <summary>Where a string literal starts: <c>'</c>, <c>N'</c>, <c>q'X</c>, <c>nq'X</c>; null if none starts here.</summary>
-    private static (int Content, char Close, bool Alternative)? QuoteStart(string text, int i)
+    /// <summary>Where a string literal starts: <c>'</c>, <c>N'</c>, <c>U'</c>, <c>q'X</c>, <c>nq'X</c>, <c>uq'X</c>, <c>’</c>; null if none starts here.</summary>
+    private static (int Content, string Close, bool Alternative)? QuoteStart(string text, int i)
     {
+        if (text[i] == '\u2019')
+        {
+            return (i + 1, "'", false); // takes no prefix
+        }
+
         if (text[i] != '\'' && i > 0 && IsWordChar(text[i - 1]))
         {
             return null; // a prefix letter must start a word: "abn'x'" has no N'…' literal
         }
 
         var j = i;
-        if (text[j] is 'n' or 'N')
+        if (text[j] is 'n' or 'N' or 'u' or 'U')
         {
             j++;
         }
@@ -209,24 +234,34 @@ public static class SqlTokenizer
 
         if (!alternative)
         {
-            return (j + 1, '\'', false);
+            return (j + 1, "'", false);
         }
 
-        if (At(text, j + 1) is not { } open || char.IsWhiteSpace(open))
+        // Any character but these three, as Oracle does (measured): also a no-break space or one of two UTF-16 units. Read
+        // otherwise, the literal ran on here where it had ended for Oracle, and hid what follows from the read guard.
+        if (At(text, j + 1) is not { } open || open is ' ' or '\t' or '\n')
         {
             return null;
         }
 
-        var close = open switch { '[' => ']', '{' => '}', '(' => ')', '<' => '>', _ => open };
-        return (j + 2, close, true);
+        var close = open switch
+        {
+            '[' => "]",
+            '{' => "}",
+            '(' => ")",
+            '<' => ">",
+            _ when j + 2 < text.Length && char.IsSurrogatePair(open, text[j + 2]) => text.Substring(j + 1, 2),
+            _ => open.ToString(),
+        };
+        return (j + 1 + close.Length, close, true);
     }
 
-    private static int StringEnd(string text, (int Content, char Close, bool Alternative) quote)
+    private static int StringEnd(string text, (int Content, string Close, bool Alternative) quote)
     {
         if (quote.Alternative)
         {
             var end = text.IndexOf(quote.Close + "'", quote.Content, StringComparison.Ordinal);
-            return end < 0 ? text.Length : end + 2;
+            return end < 0 ? text.Length : end + quote.Close.Length + 1;
         }
 
         var i = quote.Content;

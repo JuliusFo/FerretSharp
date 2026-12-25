@@ -261,6 +261,9 @@
   <data name="SqlRejectRunsIntoBlock" xml:space="preserve">
     <value>Vor dem PL/SQL-Block (BEGIN/DECLARE) fehlt ein „;“ – ohne laufen das Statement davor und der Block als eines. Das Statement mit „;“ beenden und den Block mit einer Zeile nur mit „/“.</value>
   </data>
+  <data name="SqlRejectUncertainText" xml:space="preserve">
+    <value>Ein Textliteral endet für die Datenbank womöglich an anderer Stelle: q'…' mit einem ungewöhnlichen Trennzeichen oder ein halbes Zeichen. Den Text mit einfachem '…' oder q'[…]' schreiben.</value>
+  </data>
   <data name="SqlRejectWithFunction" xml:space="preserve">
     <value>Eine Abfrage mit einer PL/SQL-Funktion darin (WITH FUNCTION, WITH PROCEDURE) führt der SQL-Editor nicht aus. Die Funktion im Schema anlegen oder den Wert in SQL berechnen.</value>
   </data>

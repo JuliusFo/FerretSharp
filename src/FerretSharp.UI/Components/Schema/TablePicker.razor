@@ -16,8 +16,8 @@
         }
         else
         {
-            <span class="table-pick-name @(Chosen is null ? "placeholder" : "")">@(Chosen?.DisplayName ?? Placeholder)</span>
-            @if (Suggested && Chosen is not null)
+            <span class="table-pick-name @(Value is null ? "placeholder" : "")">@(ValueName ?? Placeholder)</span>
+            @if (Suggested && Value is not null)
             {
                 <span class="table-pick-hint">@SchemaViewText.TablePicker_Suggested</span>
             }
@@ -118,9 +118,12 @@
     [Parameter]
     public bool ShowKeys { get; set; } = true;
 
-    private TableSummary? Chosen => Value is { } value ? Tables.FirstOrDefault(t => t.Ref == value) : null;
+    /// <summary>The value's name; one that is not among <see cref="Tables"/> (a view, another schema's table) by itself, with an owner that is not theirs.</summary>
+    private string? ValueName => Value is not { } value ? null
+        : Tables.FirstOrDefault(t => t.Ref == value)?.DisplayName
+            ?? (Tables.Any(t => t.Owner == value.Owner) ? value.Name : $"{value.Owner}.{value.Name}");
 
-    private string? ButtonTitle => Title ?? (Suggested && Chosen is not null ? SchemaViewText.TablePicker_SuggestedTitle : AriaLabel);
+    private string? ButtonTitle => Title ?? (Suggested && Value is not null ? SchemaViewText.TablePicker_SuggestedTitle : AriaLabel);
 
     /// <summary>Each opening starts with an empty field.</summary>
     private Task Opening()

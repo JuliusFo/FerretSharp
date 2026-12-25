@@ -40,7 +40,7 @@ public sealed partial class OracleSession : IAsyncDisposable
     /// </summary>
     internal const int LongFetchSize = 32767;
 
-    /// <summary>How long disposing waits for a running command after cancelling it, before closing anyway.</summary>
+    /// <summary>How long disposing waits at most: for a running command after cancelling it, then for rollback and close.</summary>
     private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(10);
 
     private readonly OracleConnection _connection;
@@ -303,40 +303,16 @@ public sealed partial class OracleSession : IAsyncDisposable
     /// Rolls back an open transaction first: nothing uncommitted may survive by accident. A running command (grid page,
     /// keep-alive ping) is cancelled and finishes before the connection closes – <see cref="OracleConnection"/> is not
     /// thread-safe. Callers – the one whose command runs and those waiting for the session – get an
-    /// <see cref="OperationCanceledException"/> at once. Takes at most <see cref="DisposeWait"/>: a command that ignores the
-    /// cancel (a VPN that went silent) is left behind, and its connection closes in the background.
+    /// <see cref="OperationCanceledException"/> at once. Takes at most <see cref="DisposeWait"/> (<see cref="SessionGate.CloseAsync"/>):
+    /// a command that ignores the cancel (a VPN that went silent) is left behind, and its connection closes in the background.
     /// </summary>
-    public async ValueTask DisposeAsync()
-    {
-        if (_gate.IsClosed)
-        {
-            return;
-        }
-
-        await _gate.BeginCloseAsync();
-        CancelRunningCommand();
-        if (!await _gate.EnterAfterCloseAsync(DisposeWait))
-        {
-            // ODP.NET closes synchronously, and on a connection that went silent it blocks until TCP gives up – never on
-            // the caller's (UI) thread. Closing ends the session; Oracle rolls back.
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await _connection.DisposeAsync();
-                }
-                catch (Exception ex) when (ex is OracleException or InvalidOperationException or ObjectDisposedException)
-                {
-                    // the connection is gone either way
-                }
-            });
-            return;
-        }
-
-        // Rollback and close in the background as well, within the same limit (review 3.31.0, A7): ODP.NET has no DisposeAsync
-        // of its own – DbConnection's closes synchronously, and on a connection that went silent while idle that blocked the
-        // caller (the UI thread when disconnecting) until TCP gave up. An error closing it changes nothing (ST-9).
-        var closing = Task.Run(async () =>
+    public async ValueTask DisposeAsync() => await _gate.CloseAsync(
+        DisposeWait,
+        TimeProvider.System,
+        CancelRunningCommand,
+        // Rollback first; ODP.NET has no DisposeAsync of its own – DbConnection's closes synchronously, and on a connection that
+        // went silent while idle that blocked the caller (the UI thread when disconnecting) until TCP gave up (review 3.31.0, A7).
+        close: async () =>
         {
             try
             {
@@ -344,26 +320,20 @@ public sealed partial class OracleSession : IAsyncDisposable
             }
             finally
             {
-                try
-                {
-                    await _connection.DisposeAsync();
-                }
-                catch (Exception ex) when (ex is OracleException or InvalidOperationException or ObjectDisposedException)
-                {
-                    // the connection is gone either way
-                }
-
-                _gate.Release();
+                await CloseConnectionQuietlyAsync();
             }
-        });
+        },
+        closeUnderWork: CloseConnectionQuietlyAsync); // closing ends the session; Oracle rolls back
 
+    /// <summary>An error closing it changes nothing: the connection is gone either way (ST-9).</summary>
+    private async Task CloseConnectionQuietlyAsync()
+    {
         try
         {
-            await closing.WaitAsync(DisposeWait);
+            await _connection.DisposeAsync();
         }
-        catch (TimeoutException)
+        catch (Exception ex) when (ex is OracleException or InvalidOperationException or ObjectDisposedException)
         {
-            // left behind: it closes in the background
         }
     }
 

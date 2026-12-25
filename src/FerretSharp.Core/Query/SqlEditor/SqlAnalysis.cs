@@ -17,8 +17,9 @@ public sealed record SqlTableReference(string? Owner, string Name, string? Alias
 internal sealed record SqlTableUse(SqlTableReference Reference, SqlToken Name, SqlToken? Owner, SqlToken? Alias);
 
 /// <summary>
-/// The queries of a statement, as numbers: 0 for the statement itself, another for each subquery, and in a PL/SQL block for each of
-/// its statements. Not the depth of parentheses: <c>IN (:p)</c> and <c>UPPER(:p)</c> are in the query around them (code review R17, 1).
+/// The queries of a statement, as numbers: 0 for the statement itself, another for each subquery, each SELECT of a set operation or
+/// of an INSERT, and in a PL/SQL block for each of its statements. Not the depth of parentheses: <c>IN (:p)</c> and
+/// <c>UPPER(:p)</c> are in the query around them (code review R17, 1).
 /// </summary>
 public sealed class SqlScopes
 {
@@ -54,13 +55,10 @@ public sealed class SqlScopes
     public IEnumerable<int> TablesFrom(int scope)
     {
         var around = new HashSet<int>();
-        for (var at = scope; at >= 0; at = _parents[at])
+        foreach (var table in TablesAround(scope))
         {
-            foreach (var table in _tables[at])
-            {
-                around.Add(table);
-                yield return table;
-            }
+            around.Add(table);
+            yield return table;
         }
 
         foreach (var table in _tablesOfStatements[_statements[scope]].Where(t => !around.Contains(t)))
@@ -68,6 +66,21 @@ public sealed class SqlScopes
             yield return table;
         }
     }
+
+    /// <summary><see cref="TablesFrom"/> without the rest of the statement, which is the same for all its queries.</summary>
+    internal IEnumerable<int> TablesAround(int scope)
+    {
+        for (var at = scope; at >= 0; at = _parents[at])
+        {
+            foreach (var table in _tables[at])
+            {
+                yield return table;
+            }
+        }
+    }
+
+    /// <summary>The number of the statement <paramref name="scope"/> is in.</summary>
+    internal int StatementOf(int scope) => _statements[scope];
 }
 
 /// <summary>A bind variable compared with a column (<c>k.KUNDE_ID = :id</c>) or inserted into one: the column suggests its type.</summary>
@@ -109,6 +122,9 @@ public sealed record SqlStatementInfo(
     /// <summary>A query with a PL/SQL function in it (<c>WITH FUNCTION …</c>): kept whole up to the <c>/</c> line and refused (review 3.83.0 SQL run, A32).</summary>
     public bool DeclaresFunction { get; init; }
 
+    /// <summary>A literal the server may read otherwise (<see cref="SqlClassifier.HasUncertainText"/>): the session's guard refuses it.</summary>
+    public bool HasUncertainText { get; init; }
+
     /// <summary>
     /// A PL/SQL block: the first statement in it that would end the workspace's transaction (WP-94, <see cref="SqlPlSql"/>);
     /// null if there is none.
@@ -138,6 +154,7 @@ public sealed record SqlStatementInfo(
     public string? Rejection => Kind switch
     {
         _ when DeclaresFunction => QueryText.SqlRejectWithFunction,
+        _ when HasUncertainText && !IsDdl => QueryText.SqlRejectUncertainText,
         _ when RunsIntoBlock => QueryText.SqlRejectRunsIntoBlock,
         SqlStatementKind.Query when ForUpdate => QueryText.SqlRejectForUpdate,
         SqlStatementKind.Query or SqlStatementKind.Insert or SqlStatementKind.Update or SqlStatementKind.Delete or SqlStatementKind.Merge => null,
@@ -188,6 +205,12 @@ public static class SqlAnalysis
     private static readonly HashSet<string> ComparisonOperators = new(StringComparer.OrdinalIgnoreCase)
     {
         "=", "<>", "!=", "^=", "<", ">", "<=", ">=", "LIKE",
+    };
+
+    /// <summary>Words a condition follows: a parenthesis behind one groups.</summary>
+    private static readonly HashSet<string> BeforeCondition = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "WHERE", "AND", "OR", "ON", "NOT", "WHEN", "HAVING",
     };
 
     /// <summary>
@@ -268,7 +291,8 @@ public static class SqlAnalysis
             {
                 InlineViews = inlineViews,
                 Scopes = new SqlScopes(parents, ScopesAt(tokens, scopes, uses)),
-                DeclaresFunction = SqlClassifier.DeclaresFunction(tokens),
+                DeclaresFunction = SqlClassifier.DeclaresFunctionAnywhere(tokens),
+                HasUncertainText = SqlClassifier.HasUncertainText(tokens),
                 RunsIntoBlock = runsIntoBlock,
                 BlockProblem = kind == SqlStatementKind.PlSql ? SqlPlSql.ProblemOf(tokens) : null,
             };
@@ -469,7 +493,7 @@ public static class SqlAnalysis
 
     /// <summary>
     /// Tables after FROM (and the commas of its list), JOIN, INTO, USING and an UPDATE or DELETE that starts a statement – also one of a
-    /// block –, with their aliases. Subqueries
+    /// block, there also behind <c>FORALL i IN …</c> –, with their aliases. Subqueries
     /// in FROM are skipped as tables; their own FROM counts at a deeper level, their alias is an inline view. The FROM of
     /// <c>EXTRACT(YEAR FROM d)</c> and <c>TRIM(LEADING '0' FROM n)</c> names a value, not a table (review WP-108, 1).
     /// </summary>
@@ -482,6 +506,7 @@ public static class SqlAnalysis
         var fromListDepth = new HashSet<int>();
         var opened = new Stack<bool>(); // per open parenthesis: a subquery standing as a row source
         var valueFrom = new Stack<bool>(); // per open parenthesis: EXTRACT or TRIM, whose FROM takes a value
+        var forAll = false; // behind the bounds of a FORALL, up to its statement: noted here, a look back for each UPDATE would not be one pass
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
@@ -516,8 +541,19 @@ public static class SqlAnalysis
                 continue;
             }
 
+            var changesRows = token.IsWord("UPDATE") || token.IsWord("DELETE");
+            var startsChange = changesRows && (forAll || StartsStatement(tokens, i));
+            if (token.IsWord("FORALL"))
+            {
+                forAll = i + 2 < tokens.Count && tokens[i + 2].IsWord("IN") && StartsStatement(tokens, i); // else a column of that name
+            }
+            else if (changesRows || token.IsWord("INSERT") || token.IsWord("MERGE") || token.IsSymbol(";"))
+            {
+                forAll = false;
+            }
+
             var startsReference = token.IsWord("FROM") || token.IsWord("JOIN") || token.IsWord("INTO") || token.IsWord("USING")
-                                  || ((token.IsWord("UPDATE") || token.IsWord("DELETE")) && StartsStatement(tokens, i)
+                                  || (startsChange
                                       && !(i + 1 < tokens.Count && tokens[i + 1].IsWord("FROM"))) // DELETE t: Oracle takes it without FROM
                                   || (token.IsSymbol(",") && fromListDepth.Contains(depth));
             if (!startsReference)
@@ -542,33 +578,41 @@ public static class SqlAnalysis
         return (tables, inlineViews, uses);
     }
 
-    /// <summary>Per token the number of its query (<see cref="SqlScopes"/>), and per query the one around it.</summary>
+    /// <summary>
+    /// Per token the number of its query (<see cref="SqlScopes"/>), and per query the one around it. Every SELECT that does not begin
+    /// the statement begins one, also that of an INSERT and the later ones of a set operation: as one query, a column followed the
+    /// first table in the text (code review R17).
+    /// The branches of a set operation stand beside each other in the query around them, never one in the other: they do not see
+    /// each other's tables, and a chain of thousands would be walked for each bind.
+    /// </summary>
     private static (int[] Scopes, List<int> Parents) ScopesOf(List<SqlToken> tokens)
     {
         var scopes = new int[tokens.Count];
         var parents = new List<int> { -1 };
-        var around = new Stack<int>(); // per open parenthesis the query it stands in
+        var opened = new Stack<(int Scope, int Around)>(); // per open parenthesis what counts again behind it
         var scope = 0;
+        var around = 0; // the query the parenthesis stands in, or the statement
         for (var i = 0; i < tokens.Count; i++)
         {
             scopes[i] = scope;
             if (tokens[i].IsSymbol("("))
             {
-                around.Push(scope);
-                if (i + 1 < tokens.Count && (tokens[i + 1].IsWord("SELECT") || tokens[i + 1].IsWord("WITH")))
-                {
-                    parents.Add(scope);
-                    scope = parents.Count - 1;
-                }
+                opened.Push((scope, around));
+                around = scope;
             }
-            else if (tokens[i].IsSymbol(")") && around.TryPop(out var outer))
+            else if (tokens[i].IsSymbol(")") && opened.TryPop(out var outer))
             {
-                scope = outer;
+                (scope, around) = outer;
             }
-            else if (tokens[i].IsSymbol(";") && around.Count == 0)
+            else if (tokens[i].IsSymbol(";") && opened.Count == 0)
             {
                 parents.Add(-1);
-                scope = parents.Count - 1;
+                scope = around = parents.Count - 1;
+            }
+            else if (tokens[i].IsWord("SELECT") && i > 0 && !tokens[i - 1].IsSymbol(";")) // there it is the statement itself
+            {
+                parents.Add(around);
+                scopes[i] = scope = parents.Count - 1;
             }
         }
 
@@ -820,17 +864,37 @@ public static class SqlAnalysis
         return i >= 2 && tokens[i].IsSymbol("(") && tokens[i - 1].IsWord("IN") ? ColumnOfOperator(tokens, i - 1) : null;
     }
 
-    /// <summary>The tokens left and right of the bind at <paramref name="k"/> outside the text functions around it (<c>UPPER(:b)</c>).</summary>
+    /// <summary>
+    /// The tokens left and right of the bind at <paramref name="k"/> outside the text functions (<c>UPPER(:b)</c>) and the plain
+    /// parentheses around it (<c>col = (:b)</c>) – not those of a list or another function: <c>IN (:b)</c>, <c>VALUES (:b)</c>.
+    /// </summary>
     private static (int Left, int Right) Unwrapped(List<SqlToken> tokens, int k)
     {
         var (left, right) = (k - 1, k + 1);
-        while (left >= 1 && tokens[left].IsSymbol("(") && IsTextFunction(tokens[left - 1]) && right < tokens.Count && tokens[right].IsSymbol(")"))
+        while (left >= 1 && tokens[left].IsSymbol("(") && right < tokens.Count && tokens[right].IsSymbol(")"))
         {
-            (left, right) = (left - 2, right + 1);
+            if (IsTextFunction(tokens[left - 1]))
+            {
+                left -= 2;
+            }
+            else if (OpensCondition(tokens[left - 1]))
+            {
+                left--;
+            }
+            else
+            {
+                break;
+            }
+
+            right++;
         }
 
         return (left, right);
     }
+
+    /// <summary>A parenthesis behind <paramref name="before"/> only groups: it is none of a function, a list or a subquery.</summary>
+    private static bool OpensCondition(SqlToken before) =>
+        before.IsSymbol("(") || IsComparison(before) || (before.Kind == SqlTokenKind.Word && BeforeCondition.Contains(before.Value));
 
     private static bool IsTextFunction(SqlToken token) => token.Kind == SqlTokenKind.Word && TextFunctions.Contains(token.Value);
 

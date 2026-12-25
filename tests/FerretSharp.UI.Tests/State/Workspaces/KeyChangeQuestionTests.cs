@@ -178,6 +178,8 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
             AuftragKunde with { Name = "FK_VERTRAG_KUNDE", From = new TableRef("APP_USER", "VERTRAG") },
         ];
         var (workspace, tab, _) = await OpenAsync();
+        await ReadStructuresAsync(); // then a count runs to its end before its own limit of 5 s stands on the clock it moves by 6 s
+
         var stuck = new List<bool>();
         _app.CountRows = _ =>
         {
@@ -264,10 +266,21 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
         Assert.IsType<FkCount.TimedOut>(Assert.Single(_app.Editing.KeyQuestion!.References).Count);
     }
 
+    /// <summary>The structures behind the counts are read off the calling thread: read before, a count that moves the clock meets no limit of theirs.</summary>
+    private async Task ReadStructuresAsync()
+    {
+        var schema = _app.Hub.Open[0].Active.Schema!;
+        foreach (var name in new[] { "AUFTRAG", "RECHNUNG", "VERTRAG" })
+        {
+            await schema.GetDetailsAsync(new TableSummary("APP_USER", name, TableKind.Table), CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task Counting_longer_than_the_budget_and_5_s_counts_as_stuck()
     {
         var (workspace, tab, _) = await OpenAsync();
+        await ReadStructuresAsync();
         var stuck = false;
         _app.CountRows = _ =>
         {

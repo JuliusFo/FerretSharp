@@ -141,6 +141,51 @@ public sealed class TableDesignerDraft
     public IReadOnlyList<ColumnInfo> NewColumns() =>
         Columns.Where(c => c.IsNew && !c.Dropped && HasName(c)).Select(c => c.ToColumn().Column).OfType<ColumnInfo>().ToList();
 
+    /// <summary>The name the draft gives a column of the table.</summary>
+    private string Drafted(string column) => Columns.FirstOrDefault(c => c.Before?.Name == column)?.DictionaryName ?? column;
+
+    /// <summary>The row that has the name now, without dropped ones.</summary>
+    private DesignColumn? RowOf(string name) => Columns.FirstOrDefault(c => !c.Dropped && c.DictionaryName == name);
+
+    private void Add(DesignColumnNames columns, IEnumerable<string> names)
+    {
+        foreach (var name in names)
+        {
+            columns.Add(name, RowOf(name));
+        }
+    }
+
+    /// <summary>Referenced columns: rows of this table for a foreign key on itself, names of another one's.</summary>
+    private void AddReferenced(DesignConstraint constraint, IEnumerable<string> names)
+    {
+        if (constraint.References == Table.Table.Ref)
+        {
+            Add(constraint.ReferencedColumns, names);
+            return;
+        }
+
+        foreach (var name in names)
+        {
+            constraint.ReferencedColumns.Add(name);
+        }
+    }
+
+    /// <summary>The referenced column for the key column at <paramref name="at"/>, chosen in the foreign key's row.</summary>
+    public void SetReferenced(DesignConstraint constraint, int at, string? column)
+    {
+        ArgumentNullException.ThrowIfNull(constraint);
+        constraint.SetReferenced(at, column, constraint.References == Table.Table.Ref && column is not null ? RowOf(column) : null);
+    }
+
+    /// <summary>The name of <paramref name="column"/> was typed: new constraints on it hold the row and follow; their suggested names do here.</summary>
+    public void Renamed(DesignColumn column)
+    {
+        foreach (var constraint in AddedConstraints.Where(c => c.Columns.Holds(column)))
+        {
+            SuggestName(constraint);
+        }
+    }
+
     private static bool HasName(DesignColumn column) => !string.IsNullOrWhiteSpace(column.DictionaryName);
 
     /// <summary>A new column at the end (Oracle adds columns there), with the text semantics most columns of the table use.</summary>
@@ -197,8 +242,8 @@ public sealed class TableDesignerDraft
         }
 
         var constraint = new DesignConstraint { Type = ConstraintType.ForeignKey, References = relation.To, ReferenceChosen = true };
-        constraint.Columns.AddRange(relation.FromColumns);
-        constraint.ReferencedColumns.AddRange(relation.ToColumns);
+        Add(constraint.Columns, relation.FromColumns);
+        AddReferenced(constraint, relation.ToColumns);
         AddedConstraints.Add(constraint);
         SuggestName(constraint);
         return constraint;
@@ -283,7 +328,7 @@ public sealed class TableDesignerDraft
 
         constraint.References = target.Table;
         constraint.ReferencedColumns.Clear();
-        constraint.ReferencedColumns.AddRange(target.Key);
+        AddReferenced(constraint, target.Key);
     }
 
     /// <summary>
@@ -298,7 +343,7 @@ public sealed class TableDesignerDraft
             return;
         }
 
-        constraint.Columns.Add(column);
+        Add(constraint.Columns, [column]);
         FollowColumns(constraint);
         FillReferenced(constraint);
         SuggestName(constraint);
@@ -334,7 +379,7 @@ public sealed class TableDesignerDraft
         constraint.ReferenceChosen = table is not null;
         if (suggested is not null)
         {
-            constraint.ReferencedColumns.AddRange(suggested.Key);
+            AddReferenced(constraint, suggested.Key);
         }
 
         SuggestName(constraint);
@@ -377,18 +422,18 @@ public sealed class TableDesignerDraft
         {
             while (constraint.ReferencedColumns.Count < constraint.Columns.Count)
             {
-                constraint.ReferencedColumns.Add(NextKeyColumn(target, constraint.ReferencedColumns));
+                AddReferenced(constraint, [NextKeyColumn(target, constraint.ReferencedColumns)]);
             }
         }
     }
 
     /// <summary>
     /// The structure a foreign key's referenced columns come from: this table's own – never loaded as a referenced table
-    /// (code review: a foreign key on the own table got none) –, another one's once known; null while not.
+    /// (code review: a foreign key on the own table got none) – with its names as drafted, another one's once known; null while not.
     /// </summary>
     private TableDetails? TargetOf(DesignConstraint constraint) =>
         constraint.References is not { } references ? null
-        : references == Table.Table.Ref ? Table
+        : references == Table.Table.Ref ? Table with { PrimaryKey = [.. Table.PrimaryKey.Select(Drafted)], Columns = [.. Table.Columns.Select(c => c with { Name = Drafted(c.Name) })] }
         : Referenced.GetValueOrDefault(references);
 
     /// <summary>
@@ -411,8 +456,7 @@ public sealed class TableDesignerDraft
     {
         progress ??= DesignProgress.None;
         var next = new TableDesignerDraft(table, constraints);
-        LayColumns(next, progress);
-        LayConstraints(next, progress);
+        LayConstraints(next, progress, LayColumns(next, progress));
         foreach (var (reference, details) in Referenced)
         {
             next.Referenced[reference] = details;
@@ -424,8 +468,10 @@ public sealed class TableDesignerDraft
         return next;
     }
 
-    private void LayColumns(TableDesignerDraft next, DesignProgress progress)
+    /// <returns>The new row of each row that is still in the draft.</returns>
+    private Dictionary<DesignColumn, DesignColumn> LayColumns(TableDesignerDraft next, DesignProgress progress)
     {
+        var laid = new Dictionary<DesignColumn, DesignColumn>();
         var rows = next.Columns.ToDictionary(c => c.Before!.Name, StringComparer.Ordinal);
 
         // Where each existing row's column is now; the rows that found theirs first, so that a name taken is not found twice.
@@ -453,10 +499,11 @@ public sealed class TableDesignerDraft
                 if ((ran || !now.ContainsValue(row.DictionaryName)) && rows.TryGetValue(row.DictionaryName, out var there))
                 {
                     there.TakeAdded(row, ran);
+                    laid[row] = there;
                 }
                 else
                 {
-                    added.Add(row.AsNew());
+                    added.Add(laid[row] = row.AsNew());
                 }
 
                 continue;
@@ -465,6 +512,7 @@ public sealed class TableDesignerDraft
             if (now[row] is { } name)
             {
                 rows[name].TakeChanges(row);
+                laid[row] = rows[name];
                 rows[name].NotNull |= row.NotNull && LostNotNull(row, progress);
                 if (name != row.Before!.Name)
                 {
@@ -490,6 +538,7 @@ public sealed class TableDesignerDraft
         }
 
         next.Columns.AddRange(added);
+        return laid;
     }
 
     /// <summary>
@@ -501,7 +550,7 @@ public sealed class TableDesignerDraft
             || Existing.Any(c => progress.ConstraintNow(c.Before.Name) is null && (c.Before.NotNullColumn == before.Name
                 || (c.Before.Type == ConstraintType.PrimaryKey && c.Before.Columns.Contains(before.Name, StringComparer.Ordinal)))));
 
-    private void LayConstraints(TableDesignerDraft next, DesignProgress progress)
+    private void LayConstraints(TableDesignerDraft next, DesignProgress progress, Dictionary<DesignColumn, DesignColumn> laid)
     {
         var there = next.Existing.ToDictionary(c => c.Before.Name, StringComparer.Ordinal);
         foreach (var row in Existing)
@@ -533,6 +582,13 @@ public sealed class TableDesignerDraft
             var known = Existing.Any(c => c.Before.Name == name); // of before the run: the draft drops it to take its name
             if (!progress.HasAdded(i) && (name.Length == 0 || known || !there.ContainsKey(name)))
             {
+                DesignColumn? Row(DesignColumn? row, string column) => row is not null && laid.TryGetValue(row, out var now) ? now : next.RowOf(column);
+                added.Columns.Move(Row);
+                if (added.References == Table.Table.Ref)
+                {
+                    added.ReferencedColumns.Move(Row);
+                }
+
                 next.AddedConstraints.Add(added);
             }
         }
@@ -589,7 +645,6 @@ public sealed class TableDesignerDraft
 
         if (progress.ReplacementOf(row.Before.Name) is null && !there.ContainsKey(OracleIdentifier.Normalize(row.Name)))
         {
-            string Drafted(string column) => Columns.FirstOrDefault(c => c.Before?.Name == column)?.DictionaryName ?? column;
             var foreignKey = new DesignConstraint
             {
                 Type = ConstraintType.ForeignKey,
@@ -600,8 +655,8 @@ public sealed class TableDesignerDraft
                 WithIndex = false,
                 As = row.Before,
             };
-            foreignKey.Columns.AddRange(row.Before.Columns.Select(Drafted));
-            foreignKey.ReferencedColumns.AddRange(row.Before.References == Table.Table.Ref ? row.Before.ReferencedColumns.Select(Drafted) : row.Before.ReferencedColumns);
+            next.Add(foreignKey.Columns, row.Before.Columns.Select(Drafted));
+            next.AddReferenced(foreignKey, row.Before.References == Table.Table.Ref ? row.Before.ReferencedColumns.Select(Drafted) : row.Before.ReferencedColumns);
             next.AddedConstraints.Add(foreignKey);
         }
 

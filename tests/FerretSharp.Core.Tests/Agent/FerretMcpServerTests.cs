@@ -329,6 +329,7 @@ public sealed class FerretMcpServerTests
     [InlineData("network", "ORA-50201: the database could not be reached")]
     [InlineData("open timed out", "the database could not be reached")] // review WP-101, 12: no code, the driver's last error
     [InlineData("lost", "the database could not be reached")]
+    [InlineData("only its session lost", "the database could not be reached")]
     [InlineData("statement", "ORA-00942: table or view LINK_SECRET does not exist")]
     [InlineData("refused", "The connection is not open.")]
     [InlineData("bug", "an unexpected error (IOException).")]
@@ -340,6 +341,8 @@ public sealed class FerretMcpServerTests
             "open timed out" => new SessionOpenTimeoutException(SessionOpening.AttemptLimits, "Failed to connect to db-prod.example:1521"),
             "lost" => new DatabaseException("Failed to connect to db-prod.example:1521", null,
                 new SessionOpenTimeoutException(SessionOpening.AttemptLimits, "Failed to connect to db-prod.example:1521")) { IsConnectionLost = true },
+            "only its session lost" => new DatabaseException("closed db-prod.example:1521", null,
+                new DatabaseException("closed db-prod.example:1521") { IsConnectionLost = true }),
             "statement" => new DatabaseException("table or view LINK_SECRET does not exist", "ORA-00942"),
             "refused" => new RefusedException("The connection is not open."),
             _ => new IOException(@"C:\Users\someone\secret.sql is locked"),

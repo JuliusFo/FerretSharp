@@ -200,6 +200,10 @@
     <value>{0}: {1} ({2}) cannot reference {3} ({4}) – the types do not fit (ORA-02267).</value>
     <comment>{0}: constraint; {1}: own column; {2}: its type; {3}: referenced column; {4}: its type</comment>
   </data>
+  <data name="ForeignKeyMayLoseIndex" xml:space="preserve">
+    <value>{0} has only {1} as an index, the one of the dropped key. If it goes with the key (not created before it), deleting or changing a referenced key locks this whole table and scans it – then create an index afterwards.</value>
+    <comment>{0}: constraint, {1}: index name</comment>
+  </data>
   <data name="ForeignKeyWithoutIndex" xml:space="preserve">
     <value>{0} gets no index: deleting or changing a referenced key then locks this whole table and scans it.</value>
     <comment>{0}: constraint</comment>
@@ -283,6 +287,10 @@
   </data>
   <data name="TablespaceTemporaryTable" xml:space="preserve">
     <value>A temporary table keeps its indexes in the temporary tablespace – Oracle would ignore the choice.</value>
+  </data>
+  <data name="KeyOnBitmapIndex" xml:space="preserve">
+    <value>{0}: the bitmap index {1} is on exactly these columns. It cannot back the key, and Oracle refuses a second index (ORA-01408) – drop the bitmap index first.</value>
+    <comment>{0}: new key, {1}: index name</comment>
   </data>
   <data name="KeyMayUseDroppedIndex" xml:space="preserve">
     <value>{0} uses the index {1} if it stays when {2} is dropped (created before the key) – otherwise Oracle creates a new one in the default tablespace, not in the index tablespace.</value>

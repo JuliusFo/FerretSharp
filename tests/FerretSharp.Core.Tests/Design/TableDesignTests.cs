@@ -584,6 +584,46 @@ public class TableDesignTests
         }
     }
 
+    /// <summary>Code review of WP-67: the key failed on ORA-01408, with and without USING INDEX. In another order Oracle makes its own.</summary>
+    [Theory]
+    [InlineData("STATUS,NAME", true)]
+    [InlineData("NAME,STATUS", false)]
+    [InlineData("STATUS", false)]
+    public void A_new_key_on_exactly_the_columns_of_a_bitmap_index_is_a_problem(string columns, bool refused)
+    {
+        var bitmap = new IndexInfo("SHOP", "BX", "BITMAP", false, "VALID", [new IndexColumn("STATUS", false, false), new IndexColumn("NAME", false, false)], null, false, true);
+
+        var plan = PlanWith(Draft() with { AddedConstraints = [new ConstraintDraft("UK", ConstraintType.Unique, columns.Split(','))] }, Facts((Rows, 0)), indexes: [bitmap]);
+
+        Assert.Equal(refused ? ["UK: Auf genau diesen Spalten liegt der Bitmap-Index BX. Er kann den Schlüssel nicht stützen, und einen zweiten Index lehnt Oracle ab (ORA-01408) – vorher den Bitmap-Index löschen."] : [],
+            plan.Problems);
+        Assert.Equal(refused ? 0 : 1, plan.Statements.Count);
+    }
+
+    /// <summary>
+    /// Code review of WP-67: a foreign key on the columns of a UNIQUE dropped in the same draft got neither an index nor a word
+    /// about it. Whether the key's index stays is not in the dictionary.
+    /// </summary>
+    [Fact]
+    public void A_foreign_key_on_the_columns_of_a_dropped_key_warns_that_its_index_may_go()
+    {
+        static IndexInfo On(string name) => new("SHOP", name, "NORMAL", true, "VALID", [new IndexColumn("NAME", false, false)], null, false, true);
+        var uk = new ConstraintInfo("UK_NAME", ConstraintType.Unique, ["NAME"], null, null, [], null, true, true, false, false, false);
+        var draft = Draft() with { AddedConstraints = [new ConstraintDraft("FK", ConstraintType.ForeignKey, ["NAME"], References: Land.Table.Ref, ReferencedColumns: ["NAME"])] };
+        DesignPlan Plan(TableDraft of, params IndexInfo[] indexes) => TableDesign.Plan(
+            new DesignContext(Kunde, [uk], indexes, []) { Referenced = new Dictionary<TableRef, TableDetails> { [Land.Table.Ref] = Land } }, of, Facts((Rows, 0)));
+        const string Warning = "FK hat als Index nur UK_NAME, den Index des gelöschten Schlüssels.";
+
+        var dropped = Plan(draft with { DroppedConstraints = ["UK_NAME"] }, On("UK_NAME"));
+        Assert.Contains(dropped.Warnings, w => w.StartsWith(Warning, StringComparison.Ordinal));
+        Assert.DoesNotContain(dropped.Statements, s => s.StartsWith("CREATE INDEX", StringComparison.Ordinal)); // refused if it stays (ORA-01408)
+
+        // Nothing to say while the key stays, or another index is there for sure.
+        Assert.DoesNotContain(Plan(draft, On("UK_NAME")).Warnings, w => w.StartsWith(Warning, StringComparison.Ordinal));
+        Assert.DoesNotContain(Plan(draft with { DroppedConstraints = ["UK_NAME"] }, On("UK_NAME"), On("IX_NAME_STATUS") with { Columns = [new IndexColumn("NAME", false, false), new IndexColumn("STATUS", false, false)] }).Warnings,
+            w => w.StartsWith(Warning, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_temporary_table_s_indexes_get_no_tablespace_and_a_bad_name_is_a_problem()
     {
