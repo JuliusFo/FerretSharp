@@ -1298,7 +1298,16 @@ public sealed partial class ShellState
     /// that connection only, another connection's schema may well have the object. A unit of another schema stays like a
     /// table there: dropping its last synonym (WP-68) closed the very tab that had just dropped it (review of WP-68).
     /// </summary>
-    public void RemoveVanishedTabs(Guid connectionId, SchemaCache schema) => RemoveWhere(connectionId, tab => tab.IsVanished(schema));
+    public void RemoveVanishedTabs(Guid connectionId, SchemaCache schema)
+    {
+        // The tabs a preview jump replaced are in no bar: "Back" would bring them back only to say that the table is gone.
+        foreach (var tab in _workspaces.Where(w => w.ConnectionId == connectionId).SelectMany(w => w.TableTabs).SelectMany(t => t.Trail()).Distinct())
+        {
+            tab.TableGone = tab.IsVanished(schema);
+        }
+
+        RemoveWhere(connectionId, tab => tab.IsVanished(schema));
+    }
 
     /// <summary>A table of another schema that the cache does not know, as opened by name (an FK jump); null in the browsed schema.</summary>
     /// <remarks>

@@ -661,6 +661,12 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public TableTab? Forward { get; set; }
 
     /// <summary>
+    /// The last refresh of the schema did not find the tab's table (<see cref="IsVanished"/>). Matters out of the bar only, for the
+    /// chain of jumps: a tab in the bar closes then.
+    /// </summary>
+    public bool TableGone { get; set; }
+
+    /// <summary>
     /// Where "Back" leads: the origin tab if open or out of the bar on a place it comes back to (<see cref="PlaceOf"/>), or –
     /// if it was closed – the nearest open tab further back along the chain of jumps. Null if there is none.
     /// </summary>
@@ -669,10 +675,11 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
 
     /// <summary>
     /// <paramref name="other"/> is out of the tab bar because a preview jump replaced it on the place of this tab, directly or
-    /// over several jumps (WP-90): "Back"/"Forward" and the trail put it back there. The tabs in between are out too.
+    /// over several jumps (WP-90): "Back"/"Forward" and the trail put it back there. The tabs in between are out too. Not once its
+    /// table is gone (<see cref="TableGone"/>).
     /// </summary>
     private bool Restorable(TableTab? other, IReadOnlyCollection<WorkspaceTab> open) =>
-        other is not null && open.Contains(this) && !open.Contains(other) && (InLineage(this, other) || InLineage(other, this));
+        other is { TableGone: false } && open.Contains(this) && !open.Contains(other) && (InLineage(this, other) || InLineage(other, this));
 
     /// <summary>Walking back from <paramref name="from"/> over replaced origins only, all out of the bar, reaches <paramref name="to"/>.</summary>
     private static bool InLineage(TableTab from, TableTab to)
