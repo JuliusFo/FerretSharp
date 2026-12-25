@@ -101,6 +101,29 @@ public class ImportDeepReviewTests
         Assert.All([installed, exported], file => Assert.Equal("Alt", Assert.Single(file.Skipped!).Name));
     }
 
+    /// <summary>OI8: only the number of connections was limited – a name of megabytes went to the page and into every start.</summary>
+    [Theory]
+    [InlineData("name")]
+    [InlineData("user")]
+    [InlineData("group")]
+    [InlineData("alias")]
+    [InlineData("schema")]
+    public void A_value_longer_than_anyone_needs_is_refused_and_not_shown(string field)
+    {
+        var huge = new string('x', 100_000);
+        var row = Assert.Single(PlanOf(field switch
+        {
+            "name" => Saved with { Name = huge },
+            "user" => Saved with { User = huge },
+            "group" => Saved with { Group = huge },
+            "alias" => Saved with { Address = new TnsAliasAddress(huge, null) },
+            _ => Saved with { DefaultSchema = huge },
+        }).Rows);
+
+        Assert.False(row.CanImport);
+        Assert.InRange(row.Candidate.Name.Length + row.Candidate.Address.Length + row.User.Length + (row.Candidate.Profile?.Group?.Length ?? 0), 1, 2_000);
+    }
+
     /// <summary>OI9: the preview showed the credentials of a URL with a blank before it, and what stands behind the address.</summary>
     [Theory]
     [InlineData(" jdbc:oracle:thin:scott/tiger@REPDB", "jdbc:oracle:thin:@REPDB")]

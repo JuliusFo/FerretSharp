@@ -89,8 +89,26 @@ internal static class ImportLimits
     /// </summary>
     public const int MaxConnections = 2_000;
 
-    /// <summary>The longest text of a file the preview shows; a longer one is cut (deep review 3.84.0 outside-input, OI8).</summary>
-    public const int MaxShown = 200;
+    /// <summary>
+    /// The longest value of a connection (deep review 3.84.0 outside-input, OI8): a name of megabytes went to the page, as text,
+    /// tooltip and label, and with the import into every start. Two quoted names of 128 characters (a proxy user) fit.
+    /// </summary>
+    public const int MaxShown = 300;
+
+    /// <summary>The columns hidden from agents: a list, one per line.</summary>
+    public const int MaxHiddenColumns = 20_000;
+
+    /// <summary>Whether a value is longer than anyone needs (<see cref="MaxShown"/>); the paths only count when they are taken.</summary>
+    public static bool TooLong(ConnectionProfile profile) =>
+        new[] { profile.Name, profile.Kind.Id, profile.User, profile.DefaultSchema, profile.Group, profile.AppEnvironment }
+            .Concat(profile.Address switch
+            {
+                HostPortAddress hp => [hp.Host, hp.ServiceName, hp.Sid],
+                TnsAliasAddress tns => [tns.Alias],
+                _ => [],
+            })
+            .Any(text => text?.Length > MaxShown)
+        || profile.AgentHiddenColumns?.Length > MaxHiddenColumns;
 
     /// <summary>A text of the file as the preview shows it: without invisible characters, cut at <see cref="MaxShown"/>.</summary>
     public static string Shown(string? text)

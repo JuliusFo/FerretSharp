@@ -45,7 +45,7 @@ public sealed class ImportRow
         if (candidate.Profile is { } profile)
         {
             _invalid = Problem(profile.WithoutLocalPaths());
-            _invalidPaths = _invalid ?? Problem(profile);
+            _invalidPaths = _invalid ?? (profile.LocalPaths().Any(p => p.Length > ImportLimits.MaxShown) ? ConnectionText.ImportValueTooLong : Problem(profile));
         }
     }
 
@@ -86,7 +86,7 @@ public sealed class ImportRow
     }
 
     /// <summary>The paths of the source's computer in this connection; taken only when the plan says so (<see cref="ConnectionImportPlan.TakeLocalPaths"/>).</summary>
-    public IReadOnlyList<string> LocalPaths => Candidate.Profile?.LocalPaths() ?? [];
+    public IReadOnlyList<string> LocalPaths => Candidate.Profile?.LocalPaths().Select(ImportLimits.Shown).ToList() ?? [];
 
     /// <summary>
     /// <see cref="LocalPaths"/> as the preview shows them: the project with its build configuration – together they name the DLL
@@ -206,8 +206,11 @@ public sealed class ConnectionImportPlan
     public ConnectionImportPlan(ImportFile file, IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments? environments = null)
     {
         // Names as the lists, questions and window titles show them (review 3.83.0 windows, A31).
-        file = file with { Candidates = [.. file.Candidates.Select(c => c with { Name = VisibleText.Clean(c.Name), Profile = c.Profile?.WithVisibleNames() })] };
-        file = file with { Skipped = file.Skipped?.Select(s => s with { Name = ImportLimits.Shown(s.Name) }).ToList() };
+        file = file with
+        {
+            Candidates = [.. file.Candidates.Select(Visible)],
+            Skipped = file.Skipped?.Select(s => s with { Name = ImportLimits.Shown(s.Name) }).ToList(),
+        };
         File = file;
         _existing = existing;
         _local = environments ?? ConnectionEnvironments.Default;
@@ -230,6 +233,20 @@ public sealed class ConnectionImportPlan
             ConnectionImportSource.SqlDeveloper => "SQL Developer",
             _ => "",
         };
+    }
+
+    /// <summary>What the preview shows of a candidate: nothing invisible, nothing longer than anyone needs (OI8).</summary>
+    private static ImportCandidate Visible(ImportCandidate candidate)
+    {
+        var shown = candidate with
+        {
+            Name = ImportLimits.Shown(candidate.Name),
+            Address = ImportLimits.Shown(candidate.Address),
+            Unsupported = candidate.Unsupported is { } reason ? ImportLimits.Shown(reason) : null, // may name a role of the file
+        };
+        return candidate.Profile is not { } profile ? shown
+            : ImportLimits.TooLong(profile) ? shown with { Profile = null, Unsupported = ConnectionText.ImportValueTooLong }
+            : shown with { Profile = profile.WithVisibleNames() };
     }
 
     public ImportFile File { get; }
@@ -262,7 +279,7 @@ public sealed class ConnectionImportPlan
     {
         var names = _local.All.Where(e => e.Name is not null).Select(e => e.Name!).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         var added = new List<ConnectionEnvironment>();
-        foreach (var environment in fromFile.Where(e => !_local.Contains(e.Kind) && !e.Kind.IsBuiltIn))
+        foreach (var environment in fromFile.Where(e => !_local.Contains(e.Kind) && !e.Kind.IsBuiltIn && e.Kind.Id.Length <= ImportLimits.MaxShown))
         {
             var name = environment.Name?.Trim();
             var same = name is null ? null : _local.All.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.CurrentCultureIgnoreCase));

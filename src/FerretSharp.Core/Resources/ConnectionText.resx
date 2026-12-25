@@ -222,4 +222,8 @@
     <value>“{0}” and “{1}” have the same id</value>
     <comment>{0}, {1}: connection names; why connections.json cannot be read</comment>
   </data>
+  <data name="ImportValueTooLong" xml:space="preserve">
+    <value>A value of the connection is too long.</value>
+    <comment>Import preview: why a connection of a file cannot be imported</comment>
+  </data>
 </root>
