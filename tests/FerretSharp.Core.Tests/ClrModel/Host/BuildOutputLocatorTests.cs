@@ -160,6 +160,11 @@ public sealed class BuildOutputLocatorTests : IDisposable
         var output = BuildOutputLocator.Find(new ClrProjectLink(project));
 
         Assert.Equal(new Version(8, 0), output.TargetFramework);
+
+        // Code review of R21, 8: the file that says where the first build will go, too.
+        File.WriteAllText(_folder.Combine("Directory.Build.props"), "<Project><PropertyGroup><UseArtifactsOutput>true</UseArtifactsOutput></PropertyGroup></Project>");
+        using var props = new FileStream(_folder.Combine("Directory.Build.props"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        Assert.Equal(_folder.Path, BuildOutputLocator.WatchedFolder(new ClrProjectLink(project), null));
     }
 
     [Fact]

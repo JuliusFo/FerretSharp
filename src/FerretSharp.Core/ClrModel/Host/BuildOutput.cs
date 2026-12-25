@@ -126,7 +126,7 @@ public static partial class BuildOutputLocator
         var assembly = Path.Combine(Path.GetDirectoryName(deps)!, assemblyName + ".dll");
         Version framework;
         bool efCore;
-        using (var stream = OpenShared(deps))
+        using (var stream = SharedFile.OpenRead(deps))
         using (var json = JsonDocument.Parse(stream))
         {
             framework = RuntimeTarget(json.RootElement);
@@ -346,7 +346,7 @@ public static partial class BuildOutputLocator
             var file = Path.Combine(directory.FullName, "Directory.Build.props");
             try
             {
-                if (File.Exists(file) && XDocument.Load(file).Descendants()
+                if (File.Exists(file) && SharedFile.LoadXml(file).Descendants()
                         .Any(e => e.Name.LocalName == "UseArtifactsOutput" && e.Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase)))
                 {
                     return directory.FullName;
@@ -382,13 +382,6 @@ public static partial class BuildOutputLocator
         return new Version(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture));
     }
 
-    /// <summary>
-    /// Opens a file that a build or restore may be writing right now without getting in its way: <c>File.OpenRead</c> denies
-    /// writers while the file is open, so a <c>dotnet build</c> rewriting it at that moment would fail.
-    /// </summary>
-    private static FileStream OpenShared(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-
     /// <summary>From <c>obj/project.assets.json</c>; otherwise <c>NUGET_PACKAGES</c> or the user's default folder.</summary>
     private static IReadOnlyList<string> PackageFolders(string projectDirectory)
     {
@@ -397,7 +390,7 @@ public static partial class BuildOutputLocator
         {
             try
             {
-                using var stream = OpenShared(assets);
+                using var stream = SharedFile.OpenRead(assets);
                 using var json = JsonDocument.Parse(stream);
                 if (json.RootElement.TryGetProperty("packageFolders", out var folders))
                 {
