@@ -191,4 +191,20 @@ public class PropertyCodeTests
         Assert.Equal(configuration, suggestion.Configuration);
         Assert.DoesNotContain(suggestion.Notes, n => n.Contains("DB-Default", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD8: an enum stored as text by EF's own conversion (<c>HasConversion&lt;string&gt;()</c>) names
+    /// no converter in the export; without that line EF reads a number from the text column (measured: InvalidCastException).
+    /// </summary>
+    [Fact]
+    public void An_enum_stored_as_text_elsewhere_keeps_its_conversion()
+    {
+        var model = Model(Prop("Status", "AuftragStatus", "STATUS", provider: "string") with { Values = [new("Offen", "0", "Offen")] });
+        var byConverter = Model(Prop("Status", "AuftragStatus", "STATUS", "StatusConverter", "string") with { Values = [new("Offen", "0", "O")] });
+        var number = Model(Prop("Status", "AuftragStatus", "STATUS", provider: "int") with { Values = [new("Offen", "0", "0")] });
+
+        Assert.Equal("builder.Property(x => x.Status).HasConversion<string>();", PropertyCode.Suggest(model, Col("STATUS", "VARCHAR2", 20)).Configuration);
+        Assert.Equal("builder.Property(x => x.Status).HasConversion<StatusConverter>();", PropertyCode.Suggest(byConverter, Col("STATUS", "VARCHAR2", 20)).Configuration);
+        Assert.Equal("builder.Property(x => x.Status);", PropertyCode.Suggest(number, Col("STATUS", "NUMBER", precision: 3, scale: 0)).Configuration);
+    }
 }

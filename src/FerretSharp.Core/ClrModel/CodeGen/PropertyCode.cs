@@ -33,6 +33,7 @@ public static partial class PropertyCode
         string name;
         string type;
         string? converter;
+        var asText = false;
         IReadOnlyList<ValueMapping>? values;
         // The same column elsewhere counts only if its property can read this column: AKTIV as NUMBER(1) → bool says
         // nothing about a CHAR(1) AKTIV, which needs the project's yes/no converter (E2E of WP-23).
@@ -40,12 +41,12 @@ public static partial class PropertyCode
         var elsewhere = model.Entities
             .SelectMany(e => e.Properties.Where(p => !p.IsShadow && p.Column == column.Name)
                 .Where(p => !ColumnTypeCheck.Check(e, p, anyTable, column, readOnly: false).Any(m => m.Kind == ColumnMismatchKind.Type)))
-            .GroupBy(p => (p.Name, p.ClrType, p.Converter))
+            .GroupBy(p => (p.Name, p.ClrType, p.Converter, AsText: StoredAsTextByEf(p)))
             .OrderByDescending(g => g.Count())
             .FirstOrDefault();
         if (elsewhere is not null)
         {
-            (name, type, converter) = elsewhere.Key;
+            (name, type, converter, asText) = elsewhere.Key;
             values = elsewhere.First().Values;
             notes.Add(TextFormat.Plural(elsewhere.Count(), ClrModelText.PropertyLikeElsewhereOne, ClrModelText.PropertyLikeElsewhereOther, column.Name));
         }
@@ -80,6 +81,10 @@ public static partial class PropertyCode
         if (converter is not null)
         {
             configuration.Append($".HasConversion<{converter}>()");
+        }
+        else if (asText)
+        {
+            configuration.Append(".HasConversion<string>()");
         }
         else if (type == "string" && OracleTypes.HasLength(column.DataType) && column.Length is { } length)
         {
@@ -177,6 +182,12 @@ public static partial class PropertyCode
 
     // VARCHAR2 or CHAR; whether NCHAR(1) should count too is open (R6b protocol).
     private static bool IsOneCharacterText(ColumnInfo column) => OracleTypes.HasLengthSemantics(column.DataType) && column.Length == 1;
+
+    /// <summary>
+    /// An enum with EF's own conversion to text (<c>HasConversion&lt;string&gt;()</c>): the export names no converter, only what is
+    /// stored. Without it EF reads a number (deep review 3.84.0 code-write, GD8).
+    /// </summary>
+    private static bool StoredAsTextByEf(PropertyExport property) => property is { Converter: null, ProviderClrType: "string", Values: not null };
 
     /// <summary>
     /// The CLR default of a type where it is a value of its own (<c>false</c>, <c>0</c>) and what the database stores for it; null
