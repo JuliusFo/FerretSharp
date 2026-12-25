@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An app halted at a breakpoint when you attached to it answered no later attach until you restarted it or FerretSharp, and a trace begun right after detaching from a halted app stayed silent. (WP-45)
 - *Usage* and *Origin in code* named the wrong method for code in async lambdas and in lambdas of top-level statements. (WP-45)
 - In a narrow window, many workspaces ran over the buttons at the right of the top bar. The bar now scrolls with the mouse wheel, and the chip in view stays in sight. (WP-121)
+- Closing a connection, or FerretSharp, while the LINQ console was still sending a query left its helper process running, with its copy of your build output locked.
+- *Refresh* on the server load page right after it had stopped (missing rights, a refused login) could do nothing at all.
+- Connecting on a busy machine sometimes listed a step *Waiting for the previous attempt* although there was none.
 
 ### Internal
 - `samples/` is a whole solution now: services, an app to attach to, tests and a project left unbuilt around the sample model. `tools/e2e/New-LinkedSample.ps1` sets up a test instance with it – database, linked clone, work clone, connections –, and `tools/large-model` generates a model with 425 entities for run times. (WP-123)
