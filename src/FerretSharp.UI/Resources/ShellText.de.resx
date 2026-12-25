@@ -1467,6 +1467,9 @@
   <data name="Agent_OpenedSql" xml:space="preserve">
     <value>Ein Agent hat SQL in den neuen Tab „{1}“ in {0} gelegt – ausgeführt wurde nichts.</value>
   </data>
+  <data name="Agent_OpenedSqlStatements" xml:space="preserve">
+    <value>Ein Agent hat SQL in den neuen Tab „{1}“ in {0} gelegt – ausgeführt wurde nichts. Statements: {2}, davon keine reine Abfrage: {3}.</value>
+  </data>
   <data name="AgentProposal_Title" xml:space="preserve">
     <value>Von einem Agenten vorgeschlagene Änderungen</value>
   </data>

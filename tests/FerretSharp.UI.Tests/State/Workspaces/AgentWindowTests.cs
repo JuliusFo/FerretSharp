@@ -126,6 +126,20 @@ public sealed class AgentWindowTests : IAsyncDisposable
         Assert.Contains("5 tabs opened by agents", tooMany.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA12: the DELETE stands far to the right of the editor's first screen.</summary>
+    [Fact]
+    public async Task The_notice_of_an_agent_s_sql_counts_its_statements()
+    {
+        var test = await OpenAsync("ERP Test");
+
+        await Ask(new AgentSqlRequest(test.Id, $"SELECT * FROM kunden;{new string(' ', 400)}DELETE FROM kunden"));
+        var both = _app.Shell.Notice?.Text;
+        await Ask(new AgentSqlRequest(test.Id, "SELECT * FROM kunden"));
+
+        Assert.Contains(TextFormat.Format(ShellText.Agent_OpenedSqlStatements, "ERP Test", "Agent 1", 2, 1), both, StringComparison.Ordinal);
+        Assert.Contains(TextFormat.Format(ShellText.Agent_OpenedSql, "ERP Test", "Agent 2"), _app.Shell.Notice?.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task An_accepted_proposal_becomes_pending_changes_of_the_table_s_tab_and_a_rejected_one_nothing()
     {
