@@ -336,4 +336,77 @@ public class KeyChangeTests
         Assert.True(jump.IsAvailable, jump.Unavailable);
         Assert.Equal("KUNDE_ID = 9", jump.Condition);
     }
+
+    // Deep review 3.84.0 write path, A4: the LOB editor followed a key that had moved before it opened, or was another row's by then.
+
+    [Fact]
+    public void A_key_is_followed_only_through_what_was_written_since()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        Write(tracker, 1, "5");
+        tracker.Clear(); // committed
+
+        Assert.Equal(Key(5), tracker.KeySince(Key(1), opened));
+        Assert.Equal(Key(1), tracker.KeySince(Key(1), ChangeTracker.Now)); // another row has key 1 by now
+
+        Write(tracker, 5, "7"); // and moved on, in the next transaction
+        Assert.Equal(Key(7), tracker.KeySince(Key(1), opened));
+    }
+
+    [Fact]
+    public void After_a_rollback_a_row_is_found_under_the_key_it_was_loaded_with()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        Write(tracker, 1, "5");
+        tracker.Clear(rolledBack: true);
+
+        Assert.Equal(Key(1), tracker.KeySince(Key(1), opened));
+        Assert.Equal(Key(1), tracker.KeyNow(Key(1)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_key_another_row_took_over_leads_to_the_row_that_had_it(bool takenBack)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        tracker.SetValue(Row(1, "A"), 0, "9");
+        tracker.SetValue(Row(2, "B"), 0, "1");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>
+        {
+            [tracker.Find(Key(1))!.Id] = Key(9),
+            [tracker.Find(Key(2))!.Id] = Key(1),
+        });
+        if (takenBack)
+        {
+            tracker.UndoFlush(batch);
+        }
+
+        Assert.Equal(Key(takenBack ? 1 : 9), tracker.KeySince(Key(1), opened));
+        Assert.Equal(Key(takenBack ? 2 : 1), tracker.KeySince(Key(2), opened));
+    }
+
+    [Fact]
+    public void A_deleted_row_is_gone_also_when_another_took_its_key()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        tracker.Delete(Row(1, "A"));
+        tracker.SetValue(Row(2, "B"), 0, "1");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [tracker.Find(Key(2))!.Id] = Key(1) });
+        Assert.Null(tracker.KeySince(Key(1), opened));
+
+        tracker.UndoFlush(batch);
+        Assert.Equal(Key(1), tracker.KeySince(Key(1), opened));
+    }
+
+    private static void Write(ChangeTracker tracker, decimal id, string newId)
+    {
+        tracker.SetValue(Row(id, "Müller"), 0, newId);
+        var change = tracker.Find(Key(id))!;
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [change.Id] = Key(decimal.Parse(newId, System.Globalization.CultureInfo.InvariantCulture)) });
+    }
 }

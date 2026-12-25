@@ -406,4 +406,87 @@ public class UndoRedoTests
         Assert.Equal(new RowKey.PrimaryKey([1m]), Assert.Single(operations).Key);
         Assert.Equal(2, tracker.PendingOperations().Count);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, A1: a new row marked for deletion whose INSERT was taken back was shown as deleted, and the next write
+    /// inserted it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)] // the delete still pending
+    [InlineData(true)] // the delete written, both writes taken back
+    public void A_new_row_deleted_and_no_longer_inserted_is_not_written_again(bool deleteWritten)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var added = tracker.AddRow();
+        tracker.SetValue(added, 0, "7");
+        tracker.SetValue(added, 1, "Neu");
+        var row = Row(7, "Neu");
+        var insert = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [added.Id] = row.Key });
+        tracker.Delete(row);
+        var delete = deleteWritten ? tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>()) : null;
+        if (delete is not null)
+        {
+            tracker.UndoFlush(delete);
+        }
+
+        tracker.UndoFlush(insert);
+
+        Assert.Empty(tracker.PendingOperations());
+        Assert.Equal(0, tracker.PendingCount);
+        Assert.Empty(tracker.PendingRows());
+        Assert.Equal(0, tracker.PendingIn([0, 1]));
+        Assert.Empty(tracker.NewRows); // nowhere to be seen: neither in the database nor wanted there
+
+        // Both redos still go, one after the other.
+        Assert.True(tracker.IsPendingAsUndone(insert));
+        var again = tracker.PendingOperations(insert);
+        Assert.Equal(OperationKind.Insert, Assert.Single(again).Kind);
+        tracker.MarkFlushed(again, new Dictionary<Guid, RowKey> { [added.Id] = row.Key });
+        Assert.Equal(OperationKind.Delete, Assert.Single(tracker.PendingOperations()).Kind);
+        Assert.True(delete is null || tracker.IsPendingAsUndone(delete));
+    }
+
+    [Fact]
+    public void A_new_row_deleted_and_no_longer_inserted_goes_once_nothing_can_be_redone()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var added = tracker.AddRow();
+        var row = Row(7, "Neu");
+        var insert = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [added.Id] = row.Key });
+        tracker.Delete(row);
+        tracker.UndoFlush(insert);
+        tracker.KeepAsUndone([insert]);
+        Assert.True(tracker.HasChanges);
+
+        tracker.KeepAsUndone([]);
+
+        Assert.False(tracker.HasChanges);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, A8: taken back, new rows stood in reverse – written again, a row came before the one it points to
+    /// (ORA-02291).
+    /// </summary>
+    [Fact]
+    public void New_rows_taken_back_stand_in_the_order_they_were_added()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var added = Enumerable.Range(1, 3).Select(_ => tracker.AddRow()).ToList();
+        var first = Flush();
+        added.AddRange([tracker.AddRow(), tracker.AddRow()]);
+        var second = Flush();
+        var last = tracker.AddRow(); // not written yet
+
+        tracker.UndoFlush(second); // newest first, as the rollback goes
+        tracker.UndoFlush(first);
+
+        Assert.Equal([.. added, last], tracker.NewRows);
+        Assert.Equal([.. added, last], tracker.PendingOperations().Select(o => o.Change));
+
+        FlushBatch Flush()
+        {
+            var operations = tracker.PendingOperations();
+            return tracker.MarkFlushed(operations, operations.ToDictionary(o => o.Change.Id, _ => (RowKey)new RowKey.PrimaryKey([Guid.NewGuid()])));
+        }
+    }
 }

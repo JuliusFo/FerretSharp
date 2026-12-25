@@ -23,6 +23,17 @@ internal sealed class RowIndex
     /// <summary>Keys rows moved away from by a written change of their primary key, with the change that moved (<see cref="KeyNow"/>).</summary>
     private readonly Dictionary<RowKey, RowChange> _movedFrom = [];
 
+    /// <summary>
+    /// Where rows went with each write, undo and rollback, oldest first; no key: the row was not there (deleted, not inserted yet). What
+    /// one of them moved has one moment – two rows that swap their keys do so at once.
+    /// </summary>
+    private readonly List<(long Moment, RowChange Change, RowKey? From, RowKey? To)> _moves = [];
+
+    private static long _now;
+
+    /// <summary>A moment for <see cref="KeySince"/>; for all tables, so that one tab's never means another's.</summary>
+    public static long Now => Interlocked.Read(ref _now);
+
     /// <summary>Every change: loaded rows by key, those kept aside, new rows not inserted yet.</summary>
     public IEnumerable<RowChange> All => _byKey.Values.Concat(_displaced).Concat(_newRows.Where(r => !r.IsInserted));
 
@@ -48,6 +59,36 @@ internal sealed class RowIndex
     /// </summary>
     public RowKey KeyNow(RowKey key) =>
         !_byKey.ContainsKey(key) && _movedFrom.TryGetValue(key, out var change) ? change.Key : key;
+
+    /// <summary>The key a row has now that had <paramref name="key"/> at <paramref name="moment"/>; null if it was deleted since.</summary>
+    public RowKey? KeySince(RowKey key, long moment)
+    {
+        RowKey? now = key;
+        RowChange? gone = null;
+        foreach (var (at, change, from, to) in _moves)
+        {
+            if (at > moment && (now is null ? from is null && ReferenceEquals(change, gone) : now.Equals(from)))
+            {
+                (now, gone, moment) = (to, to is null ? change : null, at); // once per write: its moves happen together
+            }
+        }
+
+        return now;
+    }
+
+    /// <summary>A write, its undo or a rollback begins: what <see cref="NoteMove"/> takes until the next one happened together.</summary>
+    public void BeginMoves() => _moment = Interlocked.Increment(ref _now);
+
+    private long _moment;
+
+    /// <summary>The row of <paramref name="change"/> went from one key to another; null where it is not in the table.</summary>
+    public void NoteMove(RowChange change, RowKey? from, RowKey? to)
+    {
+        if (!Equals(from, to))
+        {
+            _moves.Add((_moment, change, from, to));
+        }
+    }
 
     public int NewRowIndex(RowChange change) => _newRows.IndexOf(change);
 

@@ -752,4 +752,80 @@ public class EditingTests
         Assert.Equal(4711m, Assert.Single(spec.Parameters).Value);
         Assert.True(OracleSession.IsReadOnlyStatement(spec.Sql));
     }
+
+    // ---------- a row read again while it is only edited (deep review 3.84.0 write path, A7) ----------
+
+    [Fact]
+    public void A_row_read_again_shows_what_others_changed_beside_the_edit()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier", 10m), I("NAME"), "Müller");
+        var change = tracker.Find(new RowKey.PrimaryKey([1m]))!;
+
+        tracker.Adopt([Row(1, "Lang", 20m)]); // F5: someone else changed both columns
+
+        Assert.Equal(20m, change.ValueOf(I("BETRAG")));
+        Assert.Equal("Müller", change.ValueOf(I("NAME")));
+        Assert.Equal("Meier", Assert.Single(tracker.PendingOperations()).Expected[I("NAME")]); // still a conflict
+
+        // The value of before is an edit now, not "unchanged"; the one shown is no edit.
+        tracker.SetValue(Row(1, "Lang", 20m), I("BETRAG"), "10");
+        Assert.Equal(10m, tracker.PendingOperations().Single().Values[I("BETRAG")]);
+        Assert.Equal(20m, tracker.PendingOperations().Single().Expected[I("BETRAG")]);
+        tracker.SetValue(Row(1, "Lang", 20m), I("BETRAG"), "20");
+        Assert.Equal([I("NAME")], change.PendingColumns);
+
+        // The edit back to what it was edited on would hide the other's value: it stays an edit, and a conflict.
+        tracker.SetValue(Row(1, "Lang", 20m), I("NAME"), "Meier");
+        Assert.Equal("Meier", tracker.PendingOperations().Single().Expected[I("NAME")]);
+
+        // Dropped, the column shows what the row holds; edited anew, it goes by that.
+        tracker.SetValue(Row(1, "Lang", 20m), I("BETRAG"), "30");
+        tracker.Revert(change, I("NAME"));
+        Assert.Equal("Lang", change.ValueOf(I("NAME")));
+        tracker.SetValue(Row(1, "Lang", 20m), I("NAME"), "Kurz");
+        Assert.Equal("Lang", tracker.PendingOperations().Single().Expected[I("NAME")]);
+    }
+
+    [Fact]
+    public void A_write_taken_back_keeps_the_reference_its_edit_had()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier"), I("NAME"), "Müller");
+        tracker.Adopt([Row(1, "Lang")]);
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>()); // "overwrite"
+        tracker.Adopt([Row(1, "Müller")]);
+        tracker.UndoFlush(batch);
+        tracker.Adopt([Row(1, "Lang")]);
+
+        Assert.Equal("Meier", Assert.Single(tracker.PendingOperations()).Expected[I("NAME")]);
+    }
+
+    [Fact]
+    public void A_delete_mark_and_a_row_by_rowid_keep_the_row_as_the_user_saw_it()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.Delete(Row(1, "Meier", 10m));
+        tracker.Adopt([Row(1, "Meier", 20m)]);
+        Assert.Equal(10m, Assert.Single(tracker.PendingOperations()).Expected[I("BETRAG")]);
+
+        var unkeyed = new ChangeTracker(Kunden with { PrimaryKey = [] });
+        var row = Row(1, "Meier", 10m) with { Key = new RowKey.RowId("AAA") };
+        unkeyed.SetValue(row, I("NAME"), "Müller");
+        unkeyed.Adopt([Row(2, "Meier", 20m) with { Key = new RowKey.RowId("AAA") }]); // another row took the ROWID over
+        Assert.Equal(1m, Assert.Single(unkeyed.PendingOperations()).Expected[I("ID")]);
+    }
+
+    /// <summary>A6: a value for a new row that was committed or removed meanwhile hung on nothing, and no one was told.</summary>
+    [Fact]
+    public void A_new_row_that_is_no_longer_there_takes_no_value()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var added = tracker.AddRow();
+        tracker.Clear();
+
+        Assert.False(tracker.SetValue(added, I("NAME"), "Neu").IsValid);
+        Assert.False(tracker.SetContent(added, I("NOTIZ"), "Text").IsValid);
+        Assert.False(tracker.CanUndoEdit);
+    }
 }
