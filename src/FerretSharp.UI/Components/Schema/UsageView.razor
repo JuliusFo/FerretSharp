@@ -484,9 +484,8 @@ else
         _disposed = true;
         Usage.Changed -= OnChanged;
         Models.Changed -= OnChanged;
-        // Not disposed: opening a place still waits on its token on another thread while Visual Studio is busy – disposed, it
-        // threw instead of ending (deep review 3.84.0 clr-model, MS19).
         await _lifetime.CancelAsync();
+        _lifetime.Dispose();
         if (_dom is not null)
         {
             await _dom.DisposeAsync();
