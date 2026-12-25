@@ -70,30 +70,15 @@ Ideen und Reste stehen im Backlog („R23“).
 
 ## E2E
 
-<!-- E2E -->
+Testinstanz mit eigener Datenbank (2026-12-25, zusammen mit R21 und R22 gebaut):
+- Link mit einem Füllzeichen im Tabellennamen: abgelehnt, mit Grund.
+- Link mit einem Filter über eine Beziehung, die nur das C#-Modell kennt, auf eine geschlossene Verbindung: Nach dem Verbinden ist der Filter an, das Grid zeigt nur passende Zeilen. Der Dialog nennt die FK-Spalte. Nennt der Link eine falsche Spalte, ist der Filter aus und der Hinweis sagt es.
+- Die Passwortabfrage zeigt User und Adresse getrennt.
 
-Vorgesehen; was oben nicht als geprüft steht, ist offen.
-
-**Agenten**
-1. `propose_changes` mit zusammengesetztem Schlüssel (ein Wert mit zwei Leerzeichen), einem Löschen und zwei Ändern: Der Dialog zeigt die Zählzeile und den Schlüssel untereinander.
-2. `put_sql_in_editor` mit zwei Statements, das zweite weit rechts: Der Hinweis nennt „Statements: 2, davon keine reine Abfrage: 1“.
-3. Relais über die echte Pipe: normale Sitzung, danach eine Zeile über 8 MB. Die Sitzung endet, eine neue geht.
-4. Langsames `run_select`, währenddessen Freigabe auf „Kein Zugriff“: Der Agent bekommt keine Zeilen, die Meldung sagt „while the call ran“.
-
-**Links**
-
-5. Verbindung mit C#-Projekt, Modell-Cache gelöscht, Verbindung zu; Start mit einem Link über eine Beziehung nur aus dem Modell: Wartehinweis, dann Grid mit Filter, keine Abfrage ohne Filter im Log. Noch einmal mit „Nicht warten“.
-6. Offene Arbeit, Fenster schließen, dann ein zweiter Start mit Link (`--data-dir`): Der Link-Dialog liegt oben, Fokus auf „Abbrechen“; Esc lässt die andere Frage stehen.
-7. 100 Zeilen mit GUID-Schlüssel markieren, Link kopieren: Hinweis lesbar; dazu mit nicht mehr geladenen Zeilen.
-8. `pages/open/index.html` mit kurzem und langem Link ansehen, Konsole ohne CSP-Fehler.
-9. Nur in einer VM oder auf einem Testrechner (schreibt in die Registry): Registrierung entfernen, Update, danach wieder registrieren.
-
-**Import**
-
-10. `--import-appdata=<scratch>` mit zwei DBeaver-Projekten, eines mit leerer Datei: Verbindungen des anderen, das ausgelassene wird genannt.
-11. Zwei Fenster: Vorschau mit „Überschreiben“ in A, dieselbe Verbindung in B auf schreibgeschützt, dann „Importieren“ in A: Hinweis im Fuß, Schloss in der Zeile, der zweite Klick speichert. Passt der lange Hinweis in den Fuß?
-12. Vorschau mit Schema, App-Umgebung und ausgeblendeten Spalten: Die Zeile unter der Adresse ist lesbar.
-13. Passwortabfrage mit einem User in Anführungszeichen, der ein `@` enthält.
+Nicht geprüft:
+- „Nicht warten“ beim Laden des Modells (es kam aus dem Cache), Link-Dialog über einer anderen offenen Frage, der Hinweis bei langen Links in der App, die Registrierung in Windows.
+- Import: beschädigtes DBeaver-Projekt, zwei Fenster während der Vorschau.
+- Agenten: Vorschlagsdialog, Hinweis im Editor, die Grenze von 8 MB über die echte Pipe, Entzug der Freigabe während eines Aufrufs.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 **Agenten**
