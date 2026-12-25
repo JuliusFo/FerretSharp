@@ -630,10 +630,13 @@ public sealed class SessionLifetimeTests : IDisposable
         var export = reads.ReadAsync((_, ct) => gate.RunAsync(() => release.Task, ct), Ct);
         await Wait.UntilAsync(() => gate.IsBusy, "the export");
         using var cancel = new CancellationTokenSource();
-        var behind = reads.ReadAsync((_, ct) => gate.RunAsync(() => Task.FromResult(2), ct), cancel.Token);
+        Task<int>? waiting = null;
+        var behind = reads.ReadAsync((_, ct) => waiting = gate.RunAsync(() => Task.FromResult(2), ct), cancel.Token);
+        await Wait.UntilAsync(() => Volatile.Read(ref waiting) is not null, "the read behind it");
 
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => behind.WaitAsync(Wait.Limit, Ct));
+        await Wait.UntilAsync(() => waiting!.IsCompleted, "the end of the wait at the gate"); // a few ms, on a busy machine more
         await Task.Delay(50, Ct); // had it left the gate wait behind, its grace would start here
         _time.Advance(SessionWaits.CancelGrace);
         release.SetResult(1);

@@ -14,6 +14,7 @@ Der Dialog speicherte die ganze Verbindung, wie sie beim Öffnen war. Machte ein
 
 ## Tests
 Die ersten Vorschläge der LINQ-Konsole brauchten in den Integrationstests unter Last manchmal mehr als 10 s. Die Tests geben jetzt eine eigene Grenze vor (`ModelHostRunner.CompleteTimeout`), die der App bleibt.
+Zwei Tests scheiterten unter Volllast je einmal in 113 Läufen (gefunden bei der Mutations-Stichprobe von R21) und warten jetzt auf das, was sie prüfen: `The_matrix_that_waited_for_a_run_…` und `A_cancelled_read_that_only_waited_…`.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - Kein Hinweis, wenn der andere etwas geändert hat; beide Änderungen gelten. Alternative: nicht speichern und die Verbindung neu zeigen, wie der Import es tut.

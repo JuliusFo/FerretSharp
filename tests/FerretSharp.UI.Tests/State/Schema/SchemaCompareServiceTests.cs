@@ -750,8 +750,7 @@ public sealed class SchemaCompareServiceTests : IDisposable
 
         service.SetRunning(false); // as the panel does after an unexpected exception
 
-        await Wait.UntilAsync(() => service.ResultSides is [1], "the new matrix");
-        Assert.Null(service.Ddl);
+        await Wait.UntilAsync(() => service is { ResultSides: [1], Ddl: null }, "the new matrix, without the script of the old one"); // set one after the other
     }
 
     [Fact]
