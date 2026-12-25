@@ -291,6 +291,36 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Null(_app.Shell.ActiveTab);
     }
 
+    /// <summary>
+    /// Code review R14: the question before that also named a draft in a window of its own, which stays – discarding it was agreed to for
+    /// nothing. Leaving the workspace names both.
+    /// </summary>
+    [Fact]
+    public async Task Closing_the_bar_after_its_error_asks_about_the_drafts_of_its_tabs_only()
+    {
+        var (scope, a, b, _) = await ThreeTabsAsync();
+        _app.Shell.ShowInOwnWindow(b);
+        WorkspaceTab[] typed = [b];
+        _app.Shell.TypedValuesOf += tab => typed.Contains(tab);
+        var workspace = _app.WorkspaceOf(scope);
+
+        typed = [a, b];
+        await _app.Lifecycle.DisconnectAsync(scope);
+        Assert.Equal([a, b], Assert.Single(_app.Lifecycle.ConfirmDrop!.Items).DraftTabs);
+        _app.Lifecycle.CancelConfirmation();
+
+        var recovered = 0;
+        await _app.Lifecycle.CloseBarAfterErrorAsync(workspace, () => recovered++);
+        Assert.Equal([a], Assert.Single(_app.Lifecycle.ConfirmDrop!.Items).DraftTabs);
+        _app.Lifecycle.CancelConfirmation();
+        Assert.Equal(0, recovered);
+
+        typed = [b];
+        await _app.Lifecycle.CloseBarAfterErrorAsync(workspace, () => recovered++);
+        Assert.Null(_app.Lifecycle.ConfirmDrop); // nothing of the bar is lost
+        Assert.Equal((1, 1), (recovered, workspace.Tabs.Count));
+    }
+
     [Fact]
     public async Task A_preview_tab_in_its_own_window_stays_open()
     {

@@ -538,6 +538,19 @@ public sealed partial class WorkspaceLifecycle(
     /// </summary>
     public Task GuardAsync(string what, IReadOnlyList<WorkspaceTabs> scope, Func<Task> then) => GuardAsync(new Leaving(what, () => scope, then));
 
+    /// <summary>
+    /// The tab bar itself keeps failing: its tabs close, after asking what would be lost with them. Tabs in windows of their own stay
+    /// (<see cref="ShellState.CloseAllTabs"/>), so a draft there is not named. <paramref name="workspace"/> is the one asked about:
+    /// another may be active by the answer (review 3.83.0 windows, A25).
+    /// </summary>
+    public Task CloseBarAfterErrorAsync(WorkspaceTabs workspace, Action then) =>
+        GuardAsync(new Leaving(ShellText.Shell_CloseTabs, () => [workspace], () =>
+        {
+            shell.CloseAllTabs(workspace, remember: false);
+            then();
+            return Task.CompletedTask;
+        }) { Closes = tab => tab.InBar });
+
     /// <summary>One way out of some workspaces, from the first question to <paramref name="Then"/>.</summary>
     /// <param name="Scope">
     /// The workspaces it leaves, asked for anew after each answer: a question locks only its own window, and what comes up in
@@ -546,6 +559,9 @@ public sealed partial class WorkspaceLifecycle(
     private sealed record Leaving(string What, Func<IReadOnlyList<WorkspaceTabs>> Scope, Func<Task> Then)
     {
         public string DropLabel { get; init; } = CommonText.Discard;
+
+        /// <summary>The tabs that close, if not all of the workspaces: only their drafts are lost.</summary>
+        public Func<WorkspaceTab, bool>? Closes { get; init; }
 
         /// <summary>Only what a lost connection drops: connecting it again leaves everything else as it is.</summary>
         public bool OnlyLost { get; init; }
@@ -608,7 +624,7 @@ public sealed partial class WorkspaceLifecycle(
 
         if (!leaving.OnlyUncommitted)
         {
-            var items = LostWork.Of(shell, editing, leaving.OnlyLost ? scope.Where(w => IsLost(w.WorkspaceId)) : scope, w => IsLost(w.WorkspaceId))
+            var items = LostWork.Of(shell, editing, leaving.OnlyLost ? scope.Where(w => IsLost(w.WorkspaceId)) : scope, w => IsLost(w.WorkspaceId), leaving.Closes)
                 .Where(item => !leaving.Agreed.Any(agreed => agreed.Covers(item))).ToList();
             if (items.Count > 0)
             {

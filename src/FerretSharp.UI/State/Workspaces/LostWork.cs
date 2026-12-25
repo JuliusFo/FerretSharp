@@ -41,7 +41,9 @@ public static class LostWork
 {
     /// <summary>The workspaces that would lose something nobody can write any more, each with what.</summary>
     /// <param name="isLost">Whether a workspace's connection is lost.</param>
-    public static IReadOnlyList<LostWorkItem> Of(ShellState shell, WorkspaceEditing editing, IEnumerable<WorkspaceTabs> workspaces, Func<WorkspaceTabs, bool> isLost)
+    /// <param name="closes">The tabs whose drafts are lost; null for all, also those in windows of their own (quitting, disconnecting).</param>
+    public static IReadOnlyList<LostWorkItem> Of(
+        ShellState shell, WorkspaceEditing editing, IEnumerable<WorkspaceTabs> workspaces, Func<WorkspaceTabs, bool> isLost, Func<WorkspaceTab, bool>? closes = null)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(editing);
@@ -49,8 +51,8 @@ public static class LostWork
         ArgumentNullException.ThrowIfNull(isLost);
         return [.. workspaces
             .Select(w => isLost(w)
-                ? new LostWorkItem(w, editing.SummaryOf(w), DraftsIn(shell, w), editing.IsCommitting(w.WorkspaceId)) { IsLost = true }
-                : new LostWorkItem(w, Nothing, DraftsIn(shell, w), Committing: false))
+                ? new LostWorkItem(w, editing.SummaryOf(w), DraftsIn(shell, w, closes), editing.IsCommitting(w.WorkspaceId)) { IsLost = true }
+                : new LostWorkItem(w, Nothing, DraftsIn(shell, w, closes), Committing: false))
             .Where(i => i.Summary.Pending > 0 || i.Summary.Flushed > 0 || i.Drafts > 0 || i.Committing)];
     }
 
@@ -68,11 +70,12 @@ public static class LostWork
     }
 
     /// <summary>The tabs closing would ask about for a draft or a typed value (<see cref="CloseTabQuestion.For"/>).</summary>
-    public static IReadOnlyList<WorkspaceTab> DraftsIn(ShellState shell, WorkspaceTabs workspace)
+    /// <param name="closes">Only these tabs close; null for all.</param>
+    public static IReadOnlyList<WorkspaceTab> DraftsIn(ShellState shell, WorkspaceTabs workspace, Func<WorkspaceTab, bool>? closes = null)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(workspace);
-        return [.. workspace.Tabs.Where(t => IsDraft(t) || shell.HasTypedValues(t))];
+        return [.. workspace.Tabs.Where(t => closes?.Invoke(t) != false && (IsDraft(t) || shell.HasTypedValues(t)))];
     }
 
     /// <summary>A table draft: also of a tab with pending changes, which closing names first.</summary>
