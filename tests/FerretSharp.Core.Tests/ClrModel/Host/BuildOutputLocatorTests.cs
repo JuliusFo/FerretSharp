@@ -126,13 +126,15 @@ public sealed class BuildOutputLocatorTests : IDisposable
         File.SetLastWriteTimeUtc(Built(project, "Shop.Data"), DateTime.UtcNow.AddMinutes(-10));
         File.WriteAllText(_folder.Combine("Shop.Entities", "Kunde.cs"), "class Kunde {}");
         Directory.CreateDirectory(_folder.Combine("Shop.Data", "obj"));
+        var local = Directory.CreateDirectory(_folder.Combine("offline")).FullName;
         File.WriteAllText(_folder.Combine("Shop.Data", "obj", "project.assets.json"),
-            $$"""{ "packageFolders": { {{System.Text.Json.JsonSerializer.Serialize(packages)}}: {} } }""");
+            $$"""{ "packageFolders": { {{System.Text.Json.JsonSerializer.Serialize(packages + '\\')}}: {}, {{System.Text.Json.JsonSerializer.Serialize(local)}}: {} } }""");
 
         var output = BuildOutputLocator.Find(new ClrProjectLink(project));
 
         Assert.Null(output.NewerSource);
-        Assert.DoesNotContain(packages, output.PackageFolders);
+        Assert.Equal([local], output.PackageFolders);
+        Assert.Equal([packages + '\\', local], BuildOutputLocator.PackageFolders(_folder.Combine("Shop.Data"), configured: packages)); // the user's own NUGET_PACKAGES
     }
 
     [Fact]

@@ -154,7 +154,7 @@ public static partial class BuildOutputLocator
             .Select(f => f.File)
             .FirstOrDefault();
 
-        return new BuildOutput(assembly, deps, framework, builtAt, PackageFolders(projectDirectory), project.SharedFrameworks, newer);
+        return new BuildOutput(assembly, deps, framework, builtAt, PackageFolders(projectDirectory, Environment.GetEnvironmentVariable("NUGET_PACKAGES")), project.SharedFrameworks, newer);
     }
 
     private sealed record ProjectInfo(string? AssemblyName, IReadOnlyList<string> SharedFrameworks, IReadOnlyList<string> ProjectReferences, bool IsTestProject);
@@ -383,10 +383,11 @@ public static partial class BuildOutputLocator
     }
 
     /// <summary>
-    /// From <c>obj/project.assets.json</c>, without those on a share the project is not on (<see cref="GitFolder.Followed"/>);
-    /// otherwise <c>NUGET_PACKAGES</c> – the user's own setting, also on a share – or the user's default folder.
+    /// From <c>obj/project.assets.json</c>, without those on a share the project is not on (<see cref="GitFolder.Followed"/>)
+    /// unless the user set it; otherwise what the user set or the default folder.
     /// </summary>
-    private static IReadOnlyList<string> PackageFolders(string projectDirectory)
+    /// <param name="configured"><c>NUGET_PACKAGES</c>: the user's own setting, also on a share.</param>
+    internal static IReadOnlyList<string> PackageFolders(string projectDirectory, string? configured)
     {
         var assets = Path.Combine(projectDirectory, "obj", "project.assets.json");
         if (File.Exists(assets))
@@ -397,7 +398,8 @@ public static partial class BuildOutputLocator
                 using var json = JsonDocument.Parse(stream);
                 if (json.RootElement.TryGetProperty("packageFolders", out var folders))
                 {
-                    var result = folders.EnumerateObject().Select(p => p.Name).Where(p => GitFolder.Followed(p, projectDirectory) && Directory.Exists(p)).ToList();
+                    var result = folders.EnumerateObject().Select(p => p.Name)
+                        .Where(p => (GitFolder.Followed(p, projectDirectory) || IsConfigured(p)) && Directory.Exists(p)).ToList();
                     if (result.Count > 0)
                     {
                         return result;
@@ -410,10 +412,14 @@ public static partial class BuildOutputLocator
             }
         }
 
-        var fallback = Environment.GetEnvironmentVariable("NUGET_PACKAGES") is { Length: > 0 } configured
+        var fallback = !string.IsNullOrEmpty(configured)
             ? configured
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
         return Directory.Exists(fallback) ? [fallback] : [];
+
+        // NuGet writes the folder with a separator at its end.
+        bool IsConfigured(string folder) => !string.IsNullOrEmpty(configured)
+            && string.Equals(Path.TrimEndingDirectorySeparator(folder), Path.TrimEndingDirectorySeparator(configured), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
