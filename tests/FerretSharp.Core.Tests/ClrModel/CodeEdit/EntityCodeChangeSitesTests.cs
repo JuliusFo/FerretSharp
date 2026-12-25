@@ -280,6 +280,17 @@ public sealed class EntityCodeChangeSitesTests
         Assert.Equal(Configuration(Length + "\n        b.Property(k => k.@event).HasColumnName(\"EREIGNIS\");"), TextOf(plan, "C.cs"));
     }
 
+    /// <summary>GG1: a copied navigation over such a foreign key property.</summary>
+    [Fact]
+    public async Task A_navigation_over_a_property_named_like_a_keyword_is_valid_code()
+    {
+        IReadOnlyList<ColumnInfo> columns = [.. Kunden.Columns, new("EVENT", "NUMBER", null, false, 9, 0, true, false, null, 13)];
+        var mapping = await MappingAsync(kunden: columns, kunde: e => e with { Properties = [.. e.Properties, new("event", "int", true, false, "EVENT", null, null, null, false, null)] });
+        var key = new ForeignKeyInfo("FK_KUNDEN_TERMIN", Kunden.Table.Ref, ["EVENT"], Termine.Table.Ref, ["TERMIN_ID"], FkSource.Declared);
+
+        Assert.Contains(".HasForeignKey(x => x.@event);", EntityCode.Navigation(mapping, key, [key]), StringComparison.Ordinal);
+    }
+
     /// <summary>GW-10: a partly qualified name fits every namespace with that end; C# takes the nearest one.</summary>
     [Fact]
     public void A_partly_qualified_entity_is_the_one_the_enclosing_namespaces_give()

@@ -346,7 +346,7 @@ public static class EntityCode
 
     /// <summary><c>x =&gt; x.Id</c> or <c>x =&gt; new { x.A, x.B }</c>.</summary>
     private static string Lambda(IReadOnlyList<string> properties) =>
-        properties.Count == 1 ? $"x => x.{properties[0]}" : $"x => new {{ {string.Join(", ", properties.Select(p => "x." + p))} }}";
+        properties.Count == 1 ? $"x => x.{CSharpCode.Identifier(properties[0])}" : $"x => new {{ {string.Join(", ", properties.Select(p => "x." + CSharpCode.Identifier(p)))} }}";
 
     /// <summary><c>RechnungsadresseId</c> → <c>Rechnungsadresse</c>.</summary>
     private static string NavigationName(string foreignKeyProperty) =>
