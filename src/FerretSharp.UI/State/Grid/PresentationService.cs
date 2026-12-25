@@ -159,6 +159,9 @@ public sealed class PresentationService : IDisposable
         _settings.Changed -= OnChanged;
     }
 
+    /// <summary>Tests: called on the reporting thread once a model has been compared, before it is taken (to hold it there).</summary>
+    internal Action? Compared { get; set; }
+
     /// <summary>On the thread that reported (a model load runs in the background): comparing costs nothing on the UI thread.</summary>
     private void OnChanged()
     {
@@ -175,6 +178,26 @@ public sealed class PresentationService : IDisposable
             HeaderChanged?.Invoke();
         }
 
+        bool? changed;
+        do
+        {
+            changed = TakeCurrent();
+        }
+        while (changed is null);
+
+        if (changed is true)
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Shows the model and the setting as they are now. Whether views have to render again; null if either changed while the
+    /// model was compared – to be asked again: the thread that reported the change may have seen nothing to do, and an older model
+    /// stayed over a newer one, or over none (deep review 3.84.0 clr-model, MS14).
+    /// </summary>
+    private bool? TakeCurrent()
+    {
         var mapping = _models.Mapping;
         var names = _settings.Current.ClrNames;
         ClrModelMapping? shown;
@@ -183,7 +206,7 @@ public sealed class PresentationService : IDisposable
         {
             if (ReferenceEquals(mapping, _mapping) && names == _names)
             {
-                return;
+                return false;
             }
 
             (shown, shownSignatures) = (_mapping, _signatures);
@@ -191,11 +214,17 @@ public sealed class PresentationService : IDisposable
 
         // Outside the lock: components ask ChangedSince on the UI thread meanwhile.
         var signatures = ReferenceEquals(mapping, shown) ? shownSignatures : ModelTableSignatures.Of(mapping);
+        Compared?.Invoke();
         lock (_lock)
         {
+            if (!ReferenceEquals(mapping, _models.Mapping) || names != _settings.Current.ClrNames)
+            {
+                return null;
+            }
+
             if (ReferenceEquals(mapping, _mapping) && names == _names)
             {
-                return; // another thread got there first
+                return false; // another thread got there first
             }
 
             var tables = names != _names ? null : _signatures.ChangedTables(signatures);
@@ -203,7 +232,7 @@ public sealed class PresentationService : IDisposable
             (_mapping, _names, _signatures) = (mapping, names, signatures);
             if (tables is { Count: 0 } && !namesChanged)
             {
-                return; // a new build that changed nothing a table shows: keep the views as they are
+                return false; // a new build that changed nothing a table shows: keep the views as they are
             }
 
             Version++;
@@ -214,6 +243,6 @@ public sealed class PresentationService : IDisposable
             }
         }
 
-        Changed?.Invoke();
+        return true;
     }
 }
