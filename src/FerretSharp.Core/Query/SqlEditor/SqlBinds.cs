@@ -261,7 +261,7 @@ public static class SqlBinds
             var key = (use.Qualifier, use.Column, use.Scope);
             if (!known.TryGetValue(key, out var found))
             {
-                known[key] = found = await LookUpAsync(info, use, schema, strict, cancellationToken);
+                known[key] = found = await LookUpAsync(info, use, schema, known, strict, cancellationToken);
             }
 
             first ??= found;
@@ -275,9 +275,12 @@ public static class SqlBinds
     }
 
     private static async Task<ColumnInfo?> LookUpAsync(
-        SqlStatementInfo info, SqlBindUse use, SchemaCache schema, bool strict, CancellationToken cancellationToken)
+        SqlStatementInfo info, SqlBindUse use, SchemaCache schema, Dictionary<(string?, string, int), ColumnInfo?> known, bool strict,
+        CancellationToken cancellationToken)
     {
-        foreach (var reference in Candidates(info, use))
+        // The rest of the statement is asked once for all its queries: a UNION of thousands of them would ask every table for each.
+        var statement = use.Qualifier is null ? info.Scopes.StatementOf(use.Scope) : use.Scope;
+        foreach (var reference in use.Scope == statement ? Candidates(info, use) : info.Scopes.TablesAround(use.Scope).Select(i => info.Tables[i]))
         {
             if (SqlCompletion.Resolve(schema, reference) is not { } table)
             {
@@ -298,7 +301,7 @@ public static class SqlBinds
             }
         }
 
-        return null;
+        return use.Scope == statement ? null : await ColumnOfAsync(info, [use with { Scope = statement }], schema, known, strict, national: false, cancellationToken);
     }
 
     /// <summary>A parameter of a generated statement as editor variable ("Open in SQL editor").</summary>

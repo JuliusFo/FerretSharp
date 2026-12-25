@@ -575,6 +575,8 @@ public sealed class SqlScriptTests
     [InlineData("DELETE FROM kunden WHERE id = 1", "KUNDEN", null)]
     [InlineData("SELECT * FROM kunden AS OF TIMESTAMP SYSDATE - 1", "KUNDEN", null)]
     [InlineData("SELECT * FROM (SELECT * FROM kunden) x", "KUNDEN", null)]
+    [InlineData("BEGIN FORALL i IN 1..3 UPDATE kunden k SET k.name = 'x'; END;", "KUNDEN", "K")]
+    [InlineData("SELECT * FROM kunden k WHERE k.id > forall FOR UPDATE OF k.name", "KUNDEN", "K")] // a column of that name
     public void Tables_of_dml_and_special_forms(string statement, string name, string? alias)
     {
         var table = Assert.Single(SqlScript.Analyze(statement).Tables);
