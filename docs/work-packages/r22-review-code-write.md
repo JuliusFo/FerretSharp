@@ -107,7 +107,7 @@ Vorgesehen; was oben nicht als geprüft steht, ist offen:
 **Schreiben ins Projekt**
 - **GW-3:** Schon geschriebene Dateien werden zurückgesetzt. Alternative: stehen lassen und nennen.
 - **GW-6:** Sind mehrere Konfigurationen nicht zu unterscheiden, wird die Klasse geschrieben und die Konfiguration nur genannt. Alternative: die ganze Änderung sperren.
-- **Einzelne Konfiguration (Code-Review, Befund 2):** Gehört sie nach Tabelle oder Registrierung zu einem anderen Kontext, wird sie nur genannt. Registriert der verknüpfte Kontext sie selbst, gilt sie immer; liest er die Konfigurationen aus dem Assembly, gilt sie, solange sie keine andere Tabelle nennt. Alternative: trotzdem schreiben, mit Hinweis.
+- **Einzelne Konfiguration (Code-Review, Befund 2):** Gehört sie nach Tabelle oder Registrierung zu einem anderen Kontext, wird sie nur genannt. Registriert der verknüpfte Kontext sie selbst, gilt sie immer; liest er sie aus einer Assembly, gelten nur Klassen aus deren Projekt, bei unbekannter Assembly jede, die keine andere Tabelle nennt. Alternative: trotzdem schreiben, mit Hinweis.
 - **GW-9:** Hat sich der Klon seit der Vorschau geändert, kommt eine neue Vorschau, und der zweite Klick schreibt. Alternative: eine Rückfrage im Dialog.
 - **GW-11:** Submodule gehören zum Arbeits-Klon. Alternative: wie eigene Klone überspringen.
 - **GG6:** Ein Ordner, der als Arbeits-Klon gewählt ist, gilt als vertraut: `filter.<x>.clean` in seiner `.git/config` kann bei `git status` ein Programm starten. Das war schon so und ist nicht geändert. Alternative: ohne `git status`, dann ohne Hinweis auf nicht committete Änderungen.
@@ -118,7 +118,7 @@ Review von `f580fe98..92eb5df1`: 1 S, 3 M, 5 K, alle bestätigt. Zu jedem Fix sc
 
 | Nr. | Schwere | Befund | Stand |
 |---|---|---|---|
-| 1 | S | Ohne `HasDefaultValueSql` speicherte EF Core bei einem Sequence-Default `0`, auch im `decimal`-Schlüssel | behoben: Nur bei einem Literal (Zahl, Text, `INTERVAL '…'`, `TRUE`/`FALSE`, `NULL`; auch in Klammern) entfällt die Zeile, Ausdrücke behalten sie mit eigenem Hinweis. Empfehlung oben, Review und CHANGELOG berichtigt |
+| 1 | S | Ohne `HasDefaultValueSql` speicherte EF Core bei einem Sequence-Default `0`, auch im `decimal`-Schlüssel | behoben: Nur bei einem Literal (Zahl, Text, `INTERVAL '…'`, `TRUE`/`FALSE`; auch in Klammern) entfällt die Zeile, Ausdrücke behalten sie mit eigenem Hinweis. Empfehlung oben, Review und CHANGELOG berichtigt |
 | 2 | M | Eine einzige Konfigurationsklasse oder eine Hilfsmethode eines anderen Kontexts bekam die neue Zeile ohne Hinweis | behoben: `ConfigurationSites` prüft auch die einzelne Klasse (nur von einem anderen Kontext registriert, andere Tabelle) und jede Methode eines anderen Kontexts; der Scan liest alle Kontexte |
 | 3 | M | `HasConversion<string>()` ging bei `Guid`, Zahlen und anderen Typen verloren, auch über den Fremdschlüssel | behoben für alle Typen außer `char` und `Uri`, die der Provider ohnehin als Text speichert (gemessen) |
 | 4 | M | Submodule eines Worktrees wurden nicht gelesen | behoben: Worktree ist nur `…/worktrees/<name>`. Ein übersprungener Klon wird auch genannt, wenn keine Konfiguration gefunden wurde |
@@ -128,5 +128,14 @@ Review von `f580fe98..92eb5df1`: 1 S, 3 M, 5 K, alle bestätigt. Zu jedem Fix sc
 | 8 | K | Weiches Trennzeichen, U+180E und Tag-Zeichen standen roh im Literal | behoben: jedes Zeichen der Kategorie `Format` als Escape, außer ZWJ und ZWNJ |
 | 9 | K | Der git-Schutz deckt `include.path` und `alternates` nicht | nicht behoben: Der CHANGELOG sagt jetzt, was geprüft wird; der Rest steht im Backlog |
 | – | – | Offen aus dem Review: `GitFolder.Branch` fing keine `ArgumentException` | behoben, ebenso in `Commit` |
+
+Zweiter Durchgang (`aff79179..3a91f326`): 2 M, 1 K, alle bestätigt, dazu ein Punkt aus der Umsetzung.
+
+| Nr. | Schwere | Befund | Stand |
+|---|---|---|---|
+| A | M | Mit `ApplyConfigurationsFromAssembly` im verknüpften Kontext galt jede Klasse des Klons als seine | behoben: `typeof(X).Assembly`, `GetType().Assembly` und `Assembly.GetExecutingAssembly()` werden dem Projekt zugeordnet. Eine Klasse aus einem anderen Projekt wird nur genannt; eine nicht erkannte Assembly bleibt „kann sie haben“ |
+| B | M | Ein Literal mit Kommentar (`'J' /* ja */`; `DATA_DEFAULT` behält ihn, gemessen gegen Oracle 23) galt als berechnet | behoben: gelesen mit `SqlTokenizer`, auch `q'[J]'`; Kommentare vor und hinter dem Default stehen nicht mehr im Code |
+| C | K | Hinweise bei Defaults, die nichts ändern | behoben: `NULL` gilt bei jedem Typ als kein Default (`MODIFY … DEFAULT NULL` liefert es, gemessen); Zahlen werden als Zahl verglichen, `FALSE`, `N'N'` und ein Intervall von null erkannt |
+| – | – | `TimeSpan` mit `HasConversion<long>()` und andere Zieltypen ohne eigenen Converter gingen verloren | nachgestellt und behoben: Jeder Zieltyp bleibt, außer der Provider speichert ihn ohnehin so (gemessen für Text-, Ganzzahl- und Listentypen) oder es ist ein Enum als Zahl |
 
 Zu Befund 6 bleibt: Kommt an die Stelle einer gelöschten Property in einer geteilten Zeile eine neue, stehen dort ein bis zwei Leerzeichen zu viel.
