@@ -22,7 +22,7 @@ Gewünscht (Issue #7): alle offenen Änderungen auf einen Blick mit vollem SQL, 
 
 ## Konsequenzen
 
-- Ein Grid-Redo, das an einem Konflikt scheitert, zeigt den Schreibproblem-Dialog; dessen Entscheidungen schreiben danach alles Ausstehende als neue Aktion – das beendet Redo.
+- Ein Grid-Redo, das an einem Konflikt scheitert, zeigt den Schreibproblem-Dialog; dessen Entscheidungen setzen genau dieses Redo fort (Review 3.31.0, A14).
 - Redo eines Grid-Schreibvorgangs ist nur möglich, solange sein Tab offen ist.
 - `WriteAction` hält die Bind-Werte (auch LOB-Werte) bis Commit oder Rollback im Speicher – wie schon die `FlushBatch` für das Undo.
 - Nach einem Redo einer Statement-Aktion steht sie mit neuer Id in `Actions`; wer eine Aktion über die Zeit verfolgt, vergleicht `Origin`.

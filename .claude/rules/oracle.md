@@ -23,6 +23,7 @@ Gilt für den Oracle-Layer und alles, was SQL, Typen und Werte anfasst. Domänen
 - ODP.NET sucht bei `BindByName` selbst nach Platzhaltern, sobald ein Parameter da ist, und hält `'id':name` in `JSON_OBJECT` für einen (ORA-50028): `SqlBinds.Bind` lehnt das ab, erzeugtes SQL nimmt `KEY … VALUE` (R17).
 - Text als SQL-Literal (Anzeige, Skripte, nie für ausgeführte Werte – die sind Binds) nur über `OracleLiteral` (`N'…'` für nationale Typen).
 - Regex auf Werte, die aus Links oder Filtervorlagen kommen können (Filtertext), nur mit Längengrenze oder ohne Backtracking: die Offset-Erkennung brauchte für 32 000 Leerzeichen 0,5 s je Prüfung (Review WP-85). Ziffern als `[0-9]`: `\d` nimmt die aller Schriften, `int.Parse` nicht (R16 A10).
+- Ein Zeichen außerhalb der BMP (Emoji) zählt in `VARCHAR2(n CHAR)`/`CHAR(n CHAR)` einmal, in `NVARCHAR2`/`NCHAR` zweimal (gemessen, Oracle 23): Längen nur über `OracleTypes.LengthOf`.
 - Leerer String == NULL. Die UI muss NULL explizit darstellen (kursives `NULL`), nicht als leeres Feld.
 
 ## Typen
