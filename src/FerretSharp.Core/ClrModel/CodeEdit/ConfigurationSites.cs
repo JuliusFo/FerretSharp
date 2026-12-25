@@ -12,15 +12,23 @@ namespace FerretSharp.Core.ClrModel;
 /// <param name="Others">Those of another context, or none of several that cannot be told apart: named, never changed.</param>
 internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadOnlyList<ConfigSite> Others)
 {
-    private const string OnModelCreating = "OnModelCreating";
+    /// <summary>What a context overrides to configure its model: how other contexts of the clone are known (syntax only).</summary>
+    internal const string OnModelCreating = "OnModelCreating";
 
     public static ConfigurationSites Of(CodeScan scan, EntityExport entity, string contextType)
     {
         // A configuration class before a lambda in OnModelCreating before chains there; of several classes the one with most properties.
         var sites = scan.ConfigurationsOf(entity.ClrType).OrderBy(s => s.Kind).ThenByDescending(PropertyLines).ToList();
         var context = ContextParts(scan, contextType);
-        var others = sites.Where(s => s.Kind != ConfigSiteKind.Class && InAnotherContext(s, context)).ToList();
-        var classes = sites.Where(s => s.Kind == ConfigSiteKind.Class).ToList();
+        var otherContexts = context.Count == 0 ? [] // which one is the linked one is not known
+            : scan.Types.Where(t => t.Declaration.Members.OfType<MethodDeclarationSyntax>().Any(m => m.Identifier.ValueText == OnModelCreating)).Select(t => t.FullName)
+                .Except(context.Select(p => p.FullName)).ToHashSet(StringComparer.Ordinal);
+
+        // Also a single class (code review of R22, finding 2): the new line went to the other context without a word.
+        var others = sites.Where(s => s.Kind == ConfigSiteKind.Class
+            ? !Registers(scan, context, s) && (OnlyRegisteredIn(scan, otherContexts, context, s) || NamesTable(s, entity) == false)
+            : TypeOf(s) is { } type && otherContexts.Contains(CodeScan.FullName(type))).ToList();
+        var classes = sites.Where(s => s.Kind == ConfigSiteKind.Class).Except(others).ToList();
         if (classes.Count > 1)
         {
             // Each step only if it leaves one: what the context registers, the table named, the context's project.
@@ -74,22 +82,29 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
         return parts;
     }
 
-    /// <summary>The site stands in <c>OnModelCreating</c> of a context that is not the linked one; unknown while that is not in the clone.</summary>
-    private static bool InAnotherContext(ConfigSite site, List<TypeSite> context) =>
-        context.Count > 0 && site.Block.Ancestors().OfType<MethodDeclarationSyntax>().Any(m => m.Identifier.ValueText == OnModelCreating)
-        && site.Block.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault() is { } type
-        && !context.Any(p => p.Declaration == type) && context.All(p => p.FullName != CodeScan.FullName(type));
+    private static TypeDeclarationSyntax? TypeOf(ConfigSite site) => site.Block.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
 
-    /// <summary>The context creates the configuration: <c>ApplyConfiguration(new KundeConfiguration())</c>.</summary>
-    private static bool Registers(CodeScan scan, List<TypeSite> context, ConfigSite site) =>
-        site.Block.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault() is { } type
-        && context.Any(part => part.Declaration.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
+    /// <summary>One of the types creates the configuration: <c>ApplyConfiguration(new KundeConfiguration())</c>.</summary>
+    private static bool Registers(CodeScan scan, IEnumerable<TypeSite> types, ConfigSite site) =>
+        TypeOf(site) is { } type
+        && types.Any(part => part.Declaration.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
             .Any(c => CodeScan.SimpleName(c.Type) == site.ClassName && scan.Names(c.Type, CodeScan.FullName(type), part.File)));
+
+    /// <summary>
+    /// Another context creates the configuration and nothing says the linked one has it too: that takes no configurations from the
+    /// assembly, and no other class (an extension method both may call) creates it.
+    /// </summary>
+    private static bool OnlyRegisteredIn(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site) =>
+        Registers(scan, scan.Types.Where(t => otherContexts.Contains(t.FullName)), site)
+        && !Registers(scan, scan.Types.Where(t => !otherContexts.Contains(t.FullName)), site)
+        && !context.Any(p => p.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(c => EntityCodeChanges.MethodName(c) == "ApplyConfigurationsFromAssembly"));
 
     /// <summary>Whether <c>ToTable</c>/<c>ToView</c> names the entity's table or view; null if it names none as text.</summary>
     private static bool? NamesTable(ConfigSite site, EntityExport entity)
     {
-        var names = site.Statements.SelectMany(s => EntityCodeChanges.Chain(s.Expression, site.Prefix))
+        // The table of an owned type or a join entity is not the entity's: b.OwnsOne(…).ToTable("ADRESSEN").
+        var names = site.Statements.SelectMany(s => EntityCodeChanges.Chain(s.Expression, site.Prefix)
+                .TakeWhile(c => EntityCodeChanges.MethodName(c) is not ("OwnsOne" or "OwnsMany" or "UsingEntity")))
             .Where(c => EntityCodeChanges.MethodName(c) is "ToTable" or "ToView")
             .Select(c => c.ArgumentList.Arguments.FirstOrDefault()?.Expression)
             .OfType<LiteralExpressionSyntax>().Where(l => l.IsKind(SyntaxKind.StringLiteralExpression)).Select(l => l.Token.ValueText)
