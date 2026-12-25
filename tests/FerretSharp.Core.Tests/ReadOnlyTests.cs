@@ -77,20 +77,32 @@ public class ReadOnlyTests
     [InlineData("(SELECT * FROM t)")]
     public void Everything_else_is_refused(string sql) => Assert.False(OracleSession.IsReadOnlyStatement(sql), sql);
 
-    /// <summary>For SQL of agents nothing hangs on where a literal ends: the words themselves are refused, wherever they stand.</summary>
+    /// <summary>For SQL of agents nothing hangs on where a literal or a comment ends.</summary>
     [Theory]
-    [InlineData("SELECT * FROM t WHERE a = 'start with functional units'", true)]
-    [InlineData("SELECT * FROM t WHERE a = 'withfunction'", true)]
-    [InlineData("SELECT * FROM t WHERE \u00FC = '\u4E2D\u6587 \u0444\u0443\u043D\u043A\u0446\u0438\u044F'", true)]
+    [InlineData("SELECT * FROM t WHERE name = 'M\u00FCller Stra\u00DFe' AND fk = 'withfunctional'", true)]
+    [InlineData("WITH x AS (SELECT procedure_id, function$ FROM t) SELECT * FROM x", true)]
+    [InlineData("SELECT with_x, function FROM t", true)]
     [InlineData("SELECT ' (WITH FUNCTION f ' FROM t", false)]
-    [InlineData("SELECT ' (with--x\n\0/* a */ /**/procedure ' FROM t", false)]
-    [InlineData("SELECT ' (\u0174ITH\u2217\u2215FU\u0143CTI\u00D8N ' FROM t", false)] // what WE8MSWIN1252 and others make ASCII of
-    [InlineData("SELECT ' (\uFF37\uFF29\uFF34\uFF28\u3000\u2131UNCTION ' FROM t", false)]
+    [InlineData("SELECT function FROM (WITH/**/x AS (SELECT 1 FROM t) SELECT * FROM x)", false)] // the price of the rule: no order, no comments
+    [InlineData("SELECT ' (WITH /* \u00D7/ b */ FUNCTION f ' FROM t", false)] // second pass of the review: a comment that seems to end
+    [InlineData("SELECT ' (WITH /* *\u2044 b */ procedure f ' FROM t", false)]
+    [InlineData("SELECT ' (\u0174ITH f\u00FC\u0143CTION ' FROM t", false)] // without accents: fuNCTION
+    [InlineData("SELECT ' (\u0174ITH FU\u0143CTI\u00D3N ' FROM t", false)]
+    [InlineData("SELECT 'x\uFF07' FROM t", false)] // may become a quote
+    [InlineData("SELECT 'a\u00B4b' FROM t", false)]
+    [InlineData("SELECT 'a\u2019b' FROM t", false)]
+    [InlineData("SELECT '\uFF37\uFF29\uFF34\uFF28' FROM t", false)]
     [InlineData("SELECT * FROM t FOR UPDATE", false)]
-    public void A_query_of_an_agent_names_no_function_clause_anywhere(string sql, bool allowed) => Assert.Equal(allowed, StatementGuard.IsAgentQuery(sql));
+    public void A_query_of_an_agent_holds_no_function_clause_and_nothing_that_may_be_read_otherwise(string sql, bool allowed) =>
+        Assert.Equal(allowed, StatementGuard.IsAgentQuery(sql));
 
     [Fact]
     public void A_query_of_an_agent_holds_no_half_character() => Assert.False(StatementGuard.IsAgentQuery($"SELECT * FROM t /* {'\uD83D'} */"));
+
+    /// <summary>The second pass of the review: an expression for the clause took 25 s for 240 KB of <c>with/*</c>.</summary>
+    [Fact]
+    public void A_long_query_of_an_agent_is_checked_in_one_pass() =>
+        Growth.AssertLinear(2_000, n => "SELECT 1 FROM t /*" + string.Concat(Enumerable.Repeat("with/*", n)) + "*/", sql => Assert.True(StatementGuard.IsAgentQuery(sql)));
 
     [Theory]
     [InlineData("INSERT INTO t (a) VALUES (:p0)")]

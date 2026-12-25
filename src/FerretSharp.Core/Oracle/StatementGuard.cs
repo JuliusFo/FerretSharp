@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using FerretSharp.Core.Query;
 
 namespace FerretSharp.Core.Oracle;
@@ -12,7 +11,7 @@ namespace FerretSharp.Core.Oracle;
 /// them (since WP-17 user SQL reaches the read path, a comment with a <c>;</c> must not make a query look like two
 /// statements).
 /// </summary>
-internal static partial class StatementGuard
+internal static class StatementGuard
 {
     /// <summary>
     /// A single plain query: starts with SELECT or WITH, no FOR UPDATE (row locks), no PL/SQL function of its own – one with an
@@ -22,26 +21,65 @@ internal static partial class StatementGuard
         Significant(sql) is { } tokens && StartsWithQuery(tokens) && !HasForUpdate(tokens) && !SqlClassifier.DeclaresFunctionAnywhere(tokens);
 
     /// <summary>
-    /// <see cref="IsQuery"/> for SQL of agents, which is foreign input: also without <c>WITH FUNCTION</c> or <c>WITH PROCEDURE</c>
-    /// anywhere in the text, be it in a literal, a name or a comment. That does not depend on where the tokenizer ends a literal –
-    /// each difference to Oracle hid a function with an autonomous transaction, which writes (deep review 3.84.0 outside input,
-    /// OA1) – nor on the database's character set: an 8-bit one makes ASCII of look-alikes (<c>ℚ</c> becomes <c>Q</c>, <c>′</c> becomes
-    /// <c>'</c>; measured with <c>CONVERT</c>, whether the driver's way does the same is not).
+    /// <see cref="IsQuery"/> for SQL of agents, which is foreign input. Two rules that do not depend on where the tokenizer or the
+    /// database ends a literal, a name or a comment – each difference hid a function with an autonomous transaction, which writes
+    /// (deep review 3.84.0 outside input, OA1; two attempts to recognize the clause itself were got round):
+    /// the words <c>WITH</c> and <c>FUNCTION</c> or <c>PROCEDURE</c> do not both stand in the text, wherever and in whatever order; and
+    /// it holds only ASCII and letters with accents, so that no character set makes a quote, a comment or a letter of anything else.
+    /// Other text goes into a bind.
     /// </summary>
-    public static bool IsAgentQuery(string sql) => IsQuery(sql) && !SqlClassifier.HasLoneSurrogate(sql) && !FunctionClause().IsMatch(Folded(sql));
+    public static bool IsAgentQuery(string sql) =>
+        sql.Length <= MaxAgentQuery && Unaccented(sql) is { } plain && !(HasWord(plain, "WITH") && (HasWord(plain, "FUNCTION") || HasWord(plain, "PROCEDURE"))) && IsQuery(sql);
 
-    /// <summary>Compatibility forms as their base letters, without accents: <c>Ｆ</c>, <c>ℱ</c> as F, <c>Ŵ</c> as W.</summary>
-    private static string Folded(string sql) =>
-        sql.All(char.IsAscii) ? sql : string.Concat(sql.Normalize(NormalizationForm.FormKD).Where(c => char.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark));
+    /// <summary>Longer SQL of an agent is refused before it is looked at.</summary>
+    internal const int MaxAgentQuery = 200_000;
 
-    // Per letter also what a character set in use converts to it. Between the words blanks, comments and anything else but words;
-    // atomic, as a comment ends at its first */.
-    [GeneratedRegex(
-        @"W[Iı\u0197\uF8F8\uF8FA][TÞŦƮΘƫτ\u252C\u2564-\u2566][HĦһ](?>(?:[/\u2044\u2215´][*×\u2217].*?[*×\u2217][/\u2044\u2215´]|[-\u00AD\u00AF\u2010-\u2015\u2212\u2500-\u25AC]{2}[^\n]*\n|\W)+)"
-        + @"(?:[FƑΦƒφ\uF8FD]U[N\u2229][C¢©][TÞŦƮΘƫτ\u252C\u2564-\u2566][Iı\u0197\uF8F8\uF8FA][OØŒƟΩ\u263A\u263B][N\u2229]"
-        + @"|[P₧℘π][R®][OØŒƟΩ\u263A\u263B][C¢©][Eℇðε℮][DÐĐƉðδ\u266A\u266B]U[R®][Eℇðε℮])(?![A-Za-z0-9_$#])",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
-    private static partial Regex FunctionClause();
+    /// <summary>The text with <c>ä</c> as <c>a</c>, as an ASCII database would read it; null if it holds anything but ASCII and such letters.</summary>
+    private static string? Unaccented(string sql)
+    {
+        if (sql.All(char.IsAscii))
+        {
+            return sql;
+        }
+
+        var plain = new StringBuilder(sql.Length);
+        foreach (var c in sql)
+        {
+            if (char.IsAscii(c))
+            {
+                plain.Append(c);
+            }
+            else if (!char.IsSurrogate(c) && c.ToString().Normalize(NormalizationForm.FormD) is [var letter, .. var marks] && char.IsAsciiLetter(letter)
+                     && marks.All(m => char.GetUnicodeCategory(m) == UnicodeCategory.NonSpacingMark))
+            {
+                plain.Append(letter);
+            }
+            else if (c == 'ß')
+            {
+                plain.Append("ss");
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return plain.ToString();
+    }
+
+    /// <summary>The word with no character of a name behind it; what stands before it does not matter (<c>1WITH</c>).</summary>
+    private static bool HasWord(string text, string word)
+    {
+        for (var i = text.IndexOf(word, StringComparison.OrdinalIgnoreCase); i >= 0; i = text.IndexOf(word, i + 1, StringComparison.OrdinalIgnoreCase))
+        {
+            if (i + word.Length == text.Length || !(char.IsAsciiLetterOrDigit(text[i + word.Length]) || text[i + word.Length] is '_' or '$' or '#'))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>A single INSERT, UPDATE, DELETE or MERGE. Never DDL: it would commit implicitly, also inside a read-only transaction.</summary>
     public static bool IsWrite(string sql) =>

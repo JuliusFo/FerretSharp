@@ -442,8 +442,10 @@ public sealed class SessionLifetimeTests : IDisposable
     /// Review of fix-backlog-core: a read waiting behind one that found the side session gone ended as "cancelled", and its block
     /// stayed empty without a word. It has not run yet, so it runs on the next session.
     /// </summary>
-    [Fact]
-    public async Task A_read_waiting_behind_one_that_lost_the_session_runs_on_the_next()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the keep-alive found out
+    public async Task A_read_waiting_behind_one_that_lost_the_session_runs_on_the_next(bool byPing)
     {
         var reads = new ReadSession(_connections, _connector, _time);
         reads.Attach(_profile);
@@ -466,7 +468,16 @@ public sealed class SessionLifetimeTests : IDisposable
         }, Ct);
         await waits.Task.WaitAsync(Wait.Limit, Ct);
 
-        await Assert.ThrowsAsync<DatabaseException>(() => reads.ReadAsync<int>((_, _) => throw new DatabaseException("gone", "ORA-03113"), Ct));
+        var gone = new DatabaseException("gone", "ORA-03113");
+        if (byPing)
+        {
+            first.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(Task.FromException<bool>(gone));
+            Assert.Same(gone, await reads.PingIfIdleAsync(default, Ct));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<DatabaseException>(() => reads.ReadAsync<int>((_, _) => throw gone, Ct));
+        }
 
         Assert.Equal(2, await behind.WaitAsync(Wait.Limit, Ct));
     }

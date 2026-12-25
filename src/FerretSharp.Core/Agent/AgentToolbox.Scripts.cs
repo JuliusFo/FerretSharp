@@ -108,7 +108,7 @@ public sealed partial class AgentToolbox
 
         if (!StatementGuard.IsAgentQuery(run.Text))
         {
-            throw new AgentException("The script is no plain query for every database: it holds a PL/SQL function (or the words WITH FUNCTION in a text) or unusual quote characters.");
+            throw new AgentException("The script does not run for agents: it holds the words WITH and FUNCTION or PROCEDURE, or characters other than ASCII and accented letters.");
         }
 
         var info = SqlScript.Analyze(run.Text);
