@@ -17,7 +17,7 @@ namespace FerretSharp.UI.State;
 /// Mapped tables the C# model differs from in a way it did not before (WP-104: a column without property, a property without
 /// column, facets, type) – old differences of the model report do not count (decision of the user).
 /// </param>
-/// <param name="StaleTabs">Table tabs whose structure changed but that keep the old one: they hold uncommitted changes.</param>
+/// <param name="StaleTabs">Table tabs whose structure changed but that keep the old one: they hold uncommitted changes, or a value is being typed in them.</param>
 /// <param name="ModelError">The C# model could not be matched again (it keeps the previous match).</param>
 public sealed record SchemaRefreshResult(
     DatabaseException? Error,
@@ -239,7 +239,7 @@ public sealed partial class WorkspaceLifecycle
     /// Table tabs of the connection that loaded their structure compare it with the new one; a changed one counts up its
     /// <see cref="TableTab.StructureVersion"/>, and its view starts over.
     /// </summary>
-    /// <returns>The tabs left with the old structure (uncommitted changes).</returns>
+    /// <returns>The tabs left with the old structure (uncommitted changes, a value being typed).</returns>
     private async Task<IReadOnlyList<string>> RebuildChangedTabsAsync(ConnectionScope scope, SchemaCache schema)
     {
         var stale = new List<string>();
@@ -254,16 +254,25 @@ public sealed partial class WorkspaceLifecycle
                 continue;
             }
 
+            // Built anew, the tab would drop the value without a word (deep review 3.84.0 write path, A16). Asked first: the answer
+            // takes a moment, and what is checked below may change meanwhile.
+            var typing = await IsTypedInAsync(scope, tab);
             if (shell.Work.DdlIn(tab.WorkspaceId) is { } running)
             {
                 running.Postponed = true; // StatementRunner.RunDdlAsync reads the schema again
                 continue;
             }
 
-            if (tab.Changes is { HasChanges: true })
+            if (typing || tab.Changes is { HasChanges: true })
             {
                 tab.StructureStale = true;
                 stale.Add(tab.Table.DisplayName);
+                if (typing && !tab.StructureHeld) // also with changes: discarding them would build the tab anew under the value
+                {
+                    tab.StructureHeld = true;
+                    _ = RebuildAfterTypingAsync(scope, tab);
+                }
+
                 continue;
             }
 
@@ -272,6 +281,37 @@ public sealed partial class WorkspaceLifecycle
         }
 
         return stale.Distinct().ToList();
+    }
+
+    /// <summary>Whether the tab holds a value that is no pending change yet: in a cell being edited, or typed in its form or LOB editor.</summary>
+    private async Task<bool> IsTypedInAsync(ConnectionScope scope, TableTab tab) =>
+        await TypingInAsync(PageOf(tab)) || ShellOf(scope).HasTypedValues(tab);
+
+    /// <summary>How often a tab that waits for a value being typed asks its page again.</summary>
+    internal static readonly TimeSpan TypingRecheck = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The tab takes the new structure once no value is being typed in it: Esc reports nothing, so its page is asked. A value that became
+    /// a pending change holds the old structure on, as any other does. Never throws: nobody waits for it.
+    /// </summary>
+    private async Task RebuildAfterTypingAsync(ConnectionScope scope, TableTab tab)
+    {
+        try
+        {
+            do
+            {
+                await Task.Delay(TypingRecheck, _time);
+            }
+            while (tab.StructureStale && ShellOf(scope).FindWorkspace(tab.WorkspaceId)?.TableTabs.Contains(tab) == true && await IsTypedInAsync(scope, tab));
+
+            tab.StructureHeld = false;
+            ShellOf(scope).NotifyChanged(); // the tab drops its old structure with it
+        }
+        catch (Exception ex)
+        {
+            tab.StructureHeld = false;
+            logger.LogError(ex, "A tab did not take its new structure after a value was typed in it");
+        }
     }
 
     /// <summary>

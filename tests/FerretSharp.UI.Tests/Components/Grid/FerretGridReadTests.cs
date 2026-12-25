@@ -1,4 +1,5 @@
 using Bunit;
+using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -587,6 +588,59 @@ public sealed class FerretGridReadTests : ComponentTest
 
         Assert.Null(await form.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId)));
         Assert.Equal(1, tracker.PendingCount);
+    }
+
+    /// <summary>
+    /// Code review fix-write-path-leftovers, 1: the C# model is matched again right after the schema was read. A column that lost its
+    /// property relabelled the columns, which ended the cell being edited although its tab waited for it.
+    /// </summary>
+    [Fact]
+    public async Task The_columns_are_not_relabelled_while_the_tab_waits_for_a_value_being_typed()
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var scope = await App.OpenWithProjectAsync(new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
+        [
+            new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+                [new("Id", "int", false, false, "ID", null, null, null, false, null), new("Name", "string", true, false, "NAME", null, null, null, false, null)], ["Id"], [], "Kunden"),
+        ]));
+        var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        js.Mode = JSRuntimeMode.Loose;
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+        tab.Details = App.KundenDetails;
+        var other = new TableTab(tab.WorkspaceId, TestApp.Kunden); // does not wait: what it does says that the change arrived
+        IRenderedComponent<FerretGrid> Grid(TableTab of) => Render<FerretGrid>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(g => g.Tab, of).Add(g => g.Details, App.KundenDetails));
+        var view = Grid(tab);
+        Grid(other);
+        await Wait.UntilAsync(() => js.Invocations["create"].Count == 2 && tab.Changes is not null, "the grids created");
+        var elements = js.Invocations["create"].Select(c => c.Arguments[0]).ToList();
+        List<JSRuntimeInvocation> Relabelled(int grid) => [.. js.Invocations["updateColumns"].Where(c => Equals(c.Arguments[0], elements[grid]))];
+        var typing = true;
+        App.Shell.TypedValuesOf += typed => typing && typed == tab;
+
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0]] };
+        await view.InvokeAsync(() => App.Lifecycle.RefreshSchemaAsync(scope));
+        Assert.True(tab.StructureHeld);
+        await Wait.UntilAsync(() => Relabelled(1).Count > 0, "the other grid relabelled");
+        Assert.Empty(Relabelled(0));
+        var reloads = js.Invocations["reload"].Count(c => Equals(c.Arguments[0], elements[0]));
+
+        tab.Changes!.AddRow(); // the value became a pending change: the tab stays, and its columns read as they do now
+        typing = false;
+        await Wait.UntilAsync(
+            () =>
+            {
+                App.Time.Advance(WorkspaceLifecycle.TypingRecheck);
+                return Relabelled(0).Count == 1;
+            },
+            "the columns relabelled");
+        await view.InvokeAsync(() => { });
+        Assert.Equal(true, Relabelled(0)[0].Arguments[3]); // an editor opened since stays
+        Assert.Equal(reloads, js.Invocations["reload"].Count(c => Equals(c.Arguments[0], elements[0]))); // the old columns are not read again
+        Assert.Equal((0, true), (tab.StructureVersion, tab.StructureStale));
     }
 
     /// <summary>C: a locked workspace edits nothing in the grid either, not only in the database.</summary>

@@ -734,6 +734,30 @@ public class EditingTests
         Assert.Empty(tracker.PendingOperations()); // back to what the database holds
     }
 
+    /// <summary>
+    /// Code review R24: opened again, the LOB editor shows the pending text but reads the value of now. Taken as the reference, it hid
+    /// what somebody else had written meanwhile, and the write replaced it without asking.
+    /// </summary>
+    [Theory]
+    [InlineData("theirs")] // another length than the grid's preview says
+    [InlineData("neu")]
+    public void A_pending_lob_edited_again_still_expects_what_it_was_first_edited_on(string theirs)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = Row(1, "Anna") with { Values = [1m, "Anna", null, null, null, null, null, new LobValue("alt", 3), 1m, "ANNA"] };
+        tracker.SetContent(row, I("NOTIZ"), loaded: "alt", value: "mine");
+
+        tracker.SetContent(row, I("NOTIZ"), loaded: theirs, value: "mine, longer");
+        Assert.Equal("alt", Assert.Single(tracker.PendingOperations()).Expected[I("NOTIZ")]);
+
+        tracker.UndoEdit();
+        tracker.RedoEdit();
+        Assert.Equal("alt", Assert.Single(tracker.PendingOperations()).Expected[I("NOTIZ")]);
+
+        tracker.SetContent(row, I("NOTIZ"), loaded: theirs, value: theirs);
+        Assert.Empty(tracker.PendingOperations()); // what the database holds now: nothing to write
+    }
+
     [Fact]
     public void New_rows_take_lob_values_and_empty_means_null()
     {

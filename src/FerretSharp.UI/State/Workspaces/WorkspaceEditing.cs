@@ -1079,6 +1079,9 @@ public sealed partial class WorkspaceEditing(
 
             tab.Changes!.Clear(rolledBack: !committed);
             reloaded.Add(tab);
+            // Written with the commit, a value no longer holds the tab: else the grid read with the old structure once more. A rollback
+            // takes none over – one still in the form or the LOB editor stays, and the tab waits on.
+            tab.StructureHeld = tab.StructureHeld && shell.HasTypedValues(tab);
             if (!tab.DropStaleStructure()) // DDL changed the table while the changes held the old structure: the grid rebuilds
             {
                 shell.RequestTabCommand(tab, TabCommand.Reload);

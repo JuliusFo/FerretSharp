@@ -267,6 +267,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-night-review-followup.md) | Nachprüfung des Nachtlaufs: letzte Korrekturen und App-Prüfungen; getippter Wert im anderen Fenster | Core `AgentSql`, `PropertyCode`, `ReadSession`; AppTrace `AppCommands`; UI `FerretGrid`, `LeaveDialog` | – | (0023, 0058) |
 | [Fix](fix-model-export-no-database.md) | Das Lesen des C#-Modells geht über EF Core nicht mehr an die Datenbank des Projekts (MG-2) | ModelHost `Program.ReadModel`, `ScriptGuard.Guard` | – | (0009, 0011) |
 | [Fixes](fix-backlog-input-selection.md) | Eingaben und Auswahl, die falsch enden; Abfrage eines Agenten endet mit ihm | Core `RowBlocks`, `AgentToolbox`; UI `WorkspaceLifecycle`, `LostWork`, `StatementRunner` | – | (0058, 0066, 0073) |
+| [Fixes](fix-write-path-leftovers.md) | Zwei Reste aus R24: LOB-Text über fremder Änderung, Eingabe beim Neuaufbau eines Tabs | Core `RowChange.SetLoaded`; UI `WorkspaceLifecycle.RebuildChangedTabsAsync`, `TableTab.StructureHeld` | – | (0007) |
 
 ## Neues Protokoll
 

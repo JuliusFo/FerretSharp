@@ -68,7 +68,7 @@ Orte ab `src/`: `Core` = `FerretSharp.Core`, `UI` = `FerretSharp.UI`, `WE` = `UI
 
 | # | Befund → Lösung | Beleg | Stand |
 |---|---|---|---|
-| A16 | Ein verknüpfter Tab in eigenem Fenster las neu und verwarf eine offene Zelle. → Der Wert wird zuerst übernommen; ausstehend oder abgelehnt bleibt der Tab bei seinen Zeilen. Beim Schreiben des Tests zeigte sich ein zweiter Weg daran vorbei (jedes Zeichnen der Shell), ebenfalls behoben. | nachgestellt | behoben; der Strukturwechsel eines fremden Workspaces im Backlog |
+| A16 | Ein verknüpfter Tab in eigenem Fenster las neu und verwarf eine offene Zelle. → Der Wert wird zuerst übernommen; ausstehend oder abgelehnt bleibt der Tab bei seinen Zeilen. Beim Schreiben des Tests zeigte sich ein zweiter Weg daran vorbei (jedes Zeichnen der Shell), ebenfalls behoben. | nachgestellt | behoben; der Strukturwechsel eines fremden Workspaces in `fix-write-path-leftovers.md` |
 | A17 | Während ein Workspace gesperrt wurde, nahm das Grid noch Eingaben an. → Es ist solange nicht bearbeitbar. | nachgestellt | behoben |
 | A18 | Scheiterte eine Kopie von Prod, standen Zeilenwerte im Meldungsverlauf der Zielverbindung. → Maskiert. | nachgestellt | behoben |
 | A19 | Der Vorschlag eines Agenten zeigte „= NULL“, geschrieben wurde der Default. → NULL wird geschrieben. | nachgestellt | behoben |

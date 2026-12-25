@@ -559,7 +559,7 @@
     <value>Geschrieben, nicht committet</value>
   </data>
   <data name="Schema_StaleTab" xml:space="preserve">
-    <value>„{0}“ behält die alte Struktur, solange der Tab nicht committete Änderungen hat – nach Commit oder Rollback zeigt er die neue.</value>
+    <value>„{0}“ behält die alte Struktur, solange der Tab nicht committete Änderungen hat oder darin ein Wert eingegeben wird – danach zeigt er die neue.</value>
   </data>
   <data name="Schema_ModelNotMatched" xml:space="preserve">
     <value>Das C#-Modell ließ sich nicht mit dem neuen Schema abgleichen: {0}</value>
