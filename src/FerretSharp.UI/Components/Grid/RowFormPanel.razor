@@ -354,7 +354,7 @@
             return null;
         }
 
-        if (_typedOver.TryGetValue(column, out var over) && over != now)
+        if (_typedOver.TryGetValue(column, out var over) && !TableCellEdits.SameValue(Details.Columns[column], over, now))
         {
             // Read again while the text stood in the field (F5): it would replace a value the user never saw, without a conflict (second code
             // review R24). As in the grid, the text goes and the field shows the value.

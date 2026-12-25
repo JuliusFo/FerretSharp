@@ -124,6 +124,7 @@
         }
 
         Workspaces.Changed += OnWorkspacesChanged;
+        Tab.Committing += OnCommitting;
         Shell.Changed += OnShellChanged; // a write starts or ends (A3), the schema was reloaded (A15)
         _schemaLoadedAt = Active.Schema?.LoadedAt;
         Presentations.Changed += OnPresentationChanged;
@@ -607,6 +608,21 @@
         }
     }
 
+    /// <summary>
+    /// The held rows take their written values before the tracker lets them go: until they are read again, an edit started on the values of
+    /// before, and what came then – one's own – counted as someone else's (third code review R24, P1).
+    /// </summary>
+    private void OnCommitting()
+    {
+        foreach (var (index, row) in Blocks.All())
+        {
+            if (Tab.Changes?.Find(row.Key) is { IsNew: false, Deleted: null } change)
+            {
+                Blocks.Replace(index, row with { Values = [.. row.Values.Select((_, column) => change.ValueOf(column))] });
+            }
+        }
+    }
+
     /// <summary>Unlocking or locking the workspace switches editing in the grid on or off without reloading it.</summary>
     private void OnWorkspacesChanged() => Fire(async () =>
     {
@@ -751,7 +767,7 @@
 
     private bool ValueChanged(int rowIndex, string? newId, int column, string? over)
     {
-        if (over is null || Edits.EditText(rowIndex, newId, column) is not { } now || now == over)
+        if (over is null || Edits.EditText(rowIndex, newId, column) is not { } now || TableCellEdits.SameValue(Details.Columns[column], now, over))
         {
             return false;
         }
@@ -1553,6 +1569,7 @@
         _watcher?.Dispose();
         ForgetFocus();
         Workspaces.Changed -= OnWorkspacesChanged;
+        Tab.Committing -= OnCommitting;
         Shell.Changed -= OnShellChanged;
         Presentations.Changed -= OnPresentationChanged;
         DisplayColumns.Changed -= OnDisplayColumnsChanged;

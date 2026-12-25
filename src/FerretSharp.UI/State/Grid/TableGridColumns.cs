@@ -109,6 +109,15 @@ public sealed class TableCellEdits(TableDetails details, TablePresentation prese
         return blocks.At(rowIndex) is null ? rowNotLoaded : OracleTypeMapper.Parse(info, text).Error;
     }
 
+    /// <summary>
+    /// Whether two edit texts of a column mean the same value: "1,50" as typed and written comes back as "1,5" (third code review R24, P1).
+    /// </summary>
+    public static bool SameValue(ColumnInfo column, string one, string other) =>
+        one == other || (Read(column, one) is { } a && Read(column, other) is { } b && OracleTypeMapper.ValuesEqual(a, b));
+
+    private static object? Read(ColumnInfo column, string text) =>
+        OracleTypeMapper.Parse(column, text) is { IsValid: true, Value: { } value } ? WrittenKey.AsStored(column, value) : null;
+
     /// <summary>The edit text; for enum and bool columns the member's database value as the member list has it.</summary>
     private string EditText(int column, object? value) =>
         presentation.ValuesOf(column)?.OptionOf(value) is { } option

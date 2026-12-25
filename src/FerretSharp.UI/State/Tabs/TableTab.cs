@@ -425,6 +425,11 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public TabLink? Link { get; private set; }
 
+    /// <summary>The changes are committed and go next: the grid takes the written values over into its rows.</summary>
+    public event Action? Committing;
+
+    internal void NoteCommitting() => Committing?.Invoke();
+
     /// <summary>The link's conditions or hold changed, or the link ended: the tab's view shows it and reads anew once shown.</summary>
     public event Action? LinkChanged;
 

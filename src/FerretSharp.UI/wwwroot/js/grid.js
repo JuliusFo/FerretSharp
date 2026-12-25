@@ -273,7 +273,7 @@ class FerretCellEditor {
     const colId = params.column.getColId();
     const retry = state.retry && state.retry.key === cellKey(params.node, colId) && (params.node.rowPinned || state.retry.moves === state.moves) ? state.retry : null;
     state.retry = null;
-    if (!retry) state.over = null;
+    state.over = retry?.over ?? null; // the editor of the next cell may have been open meanwhile (left with Tab)
     this.start = startKeyOf(params.eventKey);
     this.multiline = !!meta.multiline || !!params.data?.__ml?.includes(colId) || !!retry?.text.includes('\n');
 
@@ -1527,7 +1527,7 @@ export function create(elementId, dotnet, columns, options) {
           if (result.dropped) return false; // the row no longer stands there, .NET has said so: an editor opened again would be on another one
           if (result.error) {
             // Left with Tab or a click elsewhere: reopen the editor with the rejected text and the reason.
-            editState.retry = { key: cellKey(e.node, colId), text, error: result.error, moves };
+            editState.retry = { key: cellKey(e.node, colId), text, error: result.error, moves, over: over === null ? null : { key: cellKey(e.node, colId), text: over } };
             setTimeout(() => {
               if (!e.node.rowPinned && moves !== editState.moves) {
                 dotnet.invokeMethodAsync('OnEditMoved').catch(callFailed);

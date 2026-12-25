@@ -1072,6 +1072,11 @@ public sealed partial class WorkspaceEditing(
         var reloaded = new HashSet<TableTab>();
         foreach (var tab in workspace.TableTabs.Where(t => t.Changes is not null))
         {
+            if (committed)
+            {
+                tab.NoteCommitting();
+            }
+
             tab.Changes!.Clear(rolledBack: !committed);
             reloaded.Add(tab);
             if (!tab.DropStaleStructure()) // DDL changed the table while the changes held the old structure: the grid rebuilds

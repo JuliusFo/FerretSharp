@@ -56,7 +56,9 @@ Auto-Lauf, ein unabhängiger Prüfer über den ganzen Branch, danach über die K
 
 **Vorher schon da, mit behoben (M):** Das Formular hatte denselben Fehler wie die Zelle: Was über „Meier“ getippt war, überschrieb nach F5 ungefragt das „Lang“ eines Kollegen. `RowFormPanel` merkt sich je Feld, über welchem Wert getippt wurde.
 
-<!--PASS3-->
+**Dritter Durchgang** (`b06c3f53..18340cb6`): kein S, kein M, zwei K; damit endete die Schleife. Diese beiden letzten Korrekturen hat niemand mehr unabhängig geprüft:
+- **P1:** Wer nach dem eigenen Schreiben sofort weitertippte, bekam „anderer Wert“ zu lesen: „1,50“ kam als „1,5“ zurück, und nach einem Commit hielt das Grid bis zum Neulesen noch den alten Wert. Verglichen werden jetzt Werte (`TableCellEdits.SameValue`), und das Grid übernimmt beim Commit die geschriebenen (`TableTab.Committing`).
+- **P2:** Nach Tab aus einer Zelle mit ungültigem Wert war der gemerkte Ausgangswert weg.
 
 ## Fallen
 - **`Setup<bool>` in bUnit gilt nicht für einen Aufruf mit `bool?`:** Er läuft im lockeren Modus durch und liefert `null`. Der Test sah dann ein Neulesen, das es so nicht gab.

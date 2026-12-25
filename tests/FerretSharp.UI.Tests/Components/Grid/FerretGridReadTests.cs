@@ -535,6 +535,33 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.Equal("Lang", Assert.Single(tracker.PendingOperations()).Expected[1]);
     }
 
+    /// <summary>Third code review R24, P1: one's own value, just written or committed, is not somebody else's – typing on before the rows are read again.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Typing_on_over_a_value_just_written_is_taken(bool number)
+    {
+        var name = number ? new Core.Schema.ColumnInfo("NAME", "NUMBER", null, false, 6, 2, true, false, null, 2)
+            : new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Rows(object n) => new([new RowData(new RowKey.PrimaryKey([1m]), [1m, n])], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows(number ? 9m : "Meier"), Rows(number ? 1.5m : "Lang"));
+        var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var form = Form(grid, tab);
+        await NameField(form).InputAsync(number ? "1,50" : "Lang");
+        var workspace = App.Shell.FindWorkspace(tab.WorkspaceId)!;
+        Assert.True(await form.InvokeAsync(() => number ? App.Editing.FlushAsync(workspace) : App.Editing.CommitAsync(workspace)));
+
+        await NameField(form).InputAsync(number ? "2" : "Langer");
+        await view.InvokeAsync(grid.ReloadAsync);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+
+        Assert.Null(await form.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId)));
+        Assert.Equal(1, tracker.PendingCount);
+    }
+
     /// <summary>C: a locked workspace edits nothing in the grid either, not only in the database.</summary>
     [Fact]
     public async Task The_grid_of_a_locked_workspace_is_not_editable()
