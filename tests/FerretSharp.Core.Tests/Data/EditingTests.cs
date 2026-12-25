@@ -395,6 +395,23 @@ public class EditingTests
         Assert.Equal("Müller", update.Expected[I("NAME")]);
     }
 
+    /// <summary>Code review of the write path leftovers: by ROWID the LOB the user changed was the one column never compared.</summary>
+    [Fact]
+    public void An_update_by_rowid_expects_the_lob_it_changes_too()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = new RowData(new RowKey.RowId("AAAX"), Row(1, "Müller", 10m).Values);
+        tracker.SetContent(row, I("NOTIZ"), loaded: "alt", value: "neu");
+
+        var update = Assert.Single(tracker.PendingOperations());
+        Assert.Equal("alt", update.Expected[I("NOTIZ")]);
+        Assert.Equal("Müller", update.Expected[I("NAME")]); // and still the row around it
+
+        var batch = tracker.MarkFlushed([update], new Dictionary<Guid, RowKey>());
+        tracker.UndoFlush(batch);
+        Assert.Equal("alt", Assert.Single(tracker.PendingOperations(batch)).Expected[I("NOTIZ")]); // a redo asks as well
+    }
+
     [Fact]
     public void A_row_written_in_this_transaction_is_not_compared_whole_again()
     {
@@ -677,6 +694,58 @@ public class EditingTests
         tracker.UndoFlush(first);
 
         Assert.Equal("alt", Assert.Single(tracker.PendingOperations()).Expected[I("NOTIZ")]);
+    }
+
+    /// <summary>
+    /// Code review of fix-lob-conflict-without-key: a trigger filled the LOB while another column was written. Read then, its value goes
+    /// with that write – as the reference it outlived the undo, and the row conflicted with itself.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)] // the grid has not read the row again yet
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void A_lob_read_after_a_write_goes_with_that_write(bool byRowId, bool readAgain)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = WithLob(byRowId, new LobValue("alt", 3));
+        tracker.SetValue(row, I("NAME"), "Anne");
+        var write = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        if (readAgain)
+        {
+            tracker.Adopt([WithLob(byRowId, new LobValue("trigger", 7))]);
+        }
+
+        tracker.SetContent(row, I("NOTIZ"), loaded: "trigger", value: "mine");
+        Assert.Equal("trigger", Assert.Single(tracker.PendingOperations()).Expected[I("NOTIZ")]);
+
+        tracker.UndoFlush(write);
+
+        Assert.True(OracleTypeMapper.ValuesEqual(Assert.Single(tracker.PendingOperations()).Expected[I("NOTIZ")], "alt"));
+    }
+
+    /// <summary>The other side: the write left the LOB alone, so its whole value stays the reference – the preview misses a change behind it.</summary>
+    [Fact]
+    public void A_lob_a_write_left_alone_is_still_expected_as_a_whole_after_the_undo()
+    {
+        var text = new string('a', 300);
+        var tracker = new ChangeTracker(Kunden);
+        var row = WithLob(byRowId: true, LobValue.FromContent(text));
+        tracker.SetValue(row, I("NAME"), "Anne");
+        var write = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.Adopt([row]);
+        tracker.SetContent(row, I("NOTIZ"), loaded: text, value: "mine");
+
+        tracker.UndoFlush(write);
+
+        Assert.Equal(text, Assert.Single(tracker.PendingOperations()).Expected[I("NOTIZ")]);
+    }
+
+    private static RowData WithLob(bool byRowId, object? lob)
+    {
+        var values = Row(1, "Anna").Values.ToArray();
+        values[I("NOTIZ")] = lob;
+        return new RowData(byRowId ? new RowKey.RowId("AAAX") : new RowKey.PrimaryKey([1m]), values);
     }
 
     // ---------- LOB editor (WP-10) ----------

@@ -163,7 +163,8 @@ public sealed class RowChange
     /// <summary>The whole value of a column as read from the database in the workspace's transaction (LOB editor).</summary>
     /// <remarks>
     /// Written already, it is this transaction's value: it goes with the write (<see cref="Take"/>), else it stayed the reference
-    /// after two writes were taken back, and the row conflicted with itself (R15 review).
+    /// after two writes were taken back, and the row conflicted with itself (R15 review). So does one that differs from what the row
+    /// showed before the write of another column: a trigger filled it (code review of fix-lob-conflict-without-key).
     /// <para>
     /// Pending already, the column keeps what it was first edited on: the editor showed the pending text, not this value, so one somebody
     /// else wrote meanwhile stays a conflict (code review R24: it was replaced without asking).
@@ -176,14 +177,16 @@ public sealed class RowChange
             _editedOn.TryAdd(column, edited);
         }
 
-        if (!_flushed.ContainsKey(column))
+        var before = _loaded.TryGetValue(column, out var loaded) ? loaded : (_seen ?? Original)?[column];
+        var ofTheWrite = _flushed.ContainsKey(column) || (HasFlushed && !OracleTypeMapper.ValuesEqual(before, value));
+        if (!ofTheWrite)
         {
             _loaded[column] = value;
         }
 
-        if (_stored is not null)
+        if (ofTheWrite || _stored is not null)
         {
-            _stored[column] = value;
+            (_stored ??= [])[column] = value;
         }
     }
 
@@ -918,13 +921,20 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
 
     /// <summary>
     /// An update checks the columns it changes; by ROWID the whole row (R11 A2): a ROWID taken over by another row would
-    /// otherwise pass if only the changed columns happen to match.
+    /// otherwise pass if only the changed columns happen to match. The changed ones are part of it whatever their type:
+    /// <see cref="WholeRow"/> leaves LOBs out, and somebody else's text was replaced without asking.
     /// </summary>
     private PendingOperation UpdateOf(RowChange change, IReadOnlyDictionary<int, object?> values)
     {
-        var expected = change.IsNew ? new Dictionary<int, object?>()
-            : change.Key is RowKey.RowId && !change.HasFlushed ? WholeRow(change)
-            : values.Keys.ToDictionary(c => c, change.ExpectedOf);
+        var expected = change.IsNew ? [] : values.Keys.ToDictionary(c => c, change.ExpectedOf);
+        if (change.Key is RowKey.RowId)
+        {
+            foreach (var (column, value) in WholeRow(change))
+            {
+                expected[column] = value;
+            }
+        }
+
         return new PendingOperation(change, OperationKind.Update, change.Key, new Dictionary<int, object?>(values), expected);
     }
 

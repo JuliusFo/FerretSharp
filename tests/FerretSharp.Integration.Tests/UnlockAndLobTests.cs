@@ -29,6 +29,7 @@ public sealed class UnlockAndLobTests(OracleContainerFixture oracle) : IAsyncLif
 
             await ExecuteAsync("CREATE TABLE UL_ROWS (ID NUMBER(10) PRIMARY KEY, TXT VARCHAR2(20)) SEGMENT CREATION IMMEDIATE");
             await ExecuteAsync("CREATE TABLE UL_LOBS (ID NUMBER(10) PRIMARY KEY, NOTIZ CLOB, NNOTIZ NCLOB, BILD BLOB) SEGMENT CREATION IMMEDIATE");
+            await ExecuteAsync("CREATE TABLE UL_LOBS_NOKEY (ID NUMBER(10), TXT VARCHAR2(20), NOTIZ CLOB, BILD BLOB) SEGMENT CREATION IMMEDIATE");
             _created = true;
         }
         finally
@@ -158,6 +159,64 @@ public sealed class UnlockAndLobTests(OracleContainerFixture oracle) : IAsyncLif
         var difference = Assert.Single(conflict.Differences);
         Assert.Equal("Version 1", difference.Expected);
         Assert.Equal("Version 2", difference.Actual);
+        await session.Editor.RollbackAsync(Ct);
+    }
+
+    /// <summary>
+    /// Code review of the write path leftovers: a row found by its ROWID compared every column but its LOBs, also the one the user
+    /// changed – somebody else's text was replaced without asking.
+    /// </summary>
+    [Fact]
+    public async Task A_lob_of_a_row_without_a_key_changed_by_someone_else_is_a_conflict()
+    {
+        await using var session = await OpenAsync("LOB conflict by ROWID");
+        var table = await DetailsAsync(session, "UL_LOBS_NOKEY");
+        await ExecuteAsync("INSERT INTO UL_LOBS_NOKEY (ID, TXT, NOTIZ) VALUES (1, 'x', 'Version 1')");
+        var row = await RowAsync(session, table, 1);
+        Assert.IsType<RowKey.RowId>(row.Key);
+        var loaded = (await session.Data.ReadLobAsync(table, row.Key, I(table, "NOTIZ"), Ct)).Value;
+
+        await ExecuteAsync("UPDATE UL_LOBS_NOKEY SET NOTIZ = 'Version 2' WHERE ID = 1");
+        var tracker = new ChangeTracker(table);
+        tracker.SetContent(row, I(table, "NOTIZ"), loaded, "meine Version");
+
+        var conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => FlushAsync(session, tracker));
+
+        var difference = Assert.Single(conflict.Differences);
+        Assert.Equal((I(table, "NOTIZ"), "Version 1", "Version 2"), (difference.Column, difference.Expected, difference.Actual));
+        await session.Editor.RollbackAsync(Ct);
+    }
+
+    /// <summary>The other side of the comparison: nobody changed the LOBs, so nothing is asked – nor for a LOB the user left alone.</summary>
+    [Fact]
+    public async Task Lobs_of_a_row_without_a_key_are_written_when_nobody_changed_them()
+    {
+        await using var session = await OpenAsync("LOB by ROWID");
+        var table = await DetailsAsync(session, "UL_LOBS_NOKEY");
+        var text = string.Concat(Enumerable.Repeat("Zeile\r\n", 6000)); // beyond the preview and 32 KB
+        var bytes = new byte[50_000];
+        new Random(42).NextBytes(bytes);
+        var tracker = new ChangeTracker(table);
+        var added = tracker.AddRow();
+        tracker.SetValue(added, I(table, "ID"), "2");
+        tracker.SetContent(added, I(table, "NOTIZ"), text);
+        tracker.SetContent(added, I(table, "BILD"), bytes);
+        await FlushAsync(session, tracker);
+        await session.Editor.CommitAsync(Ct);
+
+        var row = await RowAsync(session, table, 2);
+        var update = new ChangeTracker(table);
+        update.SetContent(row, I(table, "NOTIZ"), (await session.Data.ReadLobAsync(table, row.Key, I(table, "NOTIZ"), Ct)).Value, "kurz");
+        update.SetContent(row, I(table, "BILD"), (await session.Data.ReadLobAsync(table, row.Key, I(table, "BILD"), Ct)).Value, null);
+        await FlushAsync(session, update);
+        await session.Editor.CommitAsync(Ct);
+        Assert.Equal(new LobRead(true, "kurz"), await session.Data.ReadLobAsync(table, row.Key, I(table, "NOTIZ"), Ct));
+        Assert.Equal(new LobRead(true, null), await session.Data.ReadLobAsync(table, row.Key, I(table, "BILD"), Ct));
+
+        var other = new ChangeTracker(table);
+        other.SetValue(await RowAsync(session, table, 2), I(table, "TXT"), "neu");
+        await ExecuteAsync("UPDATE UL_LOBS_NOKEY SET NOTIZ = 'fremd' WHERE ID = 2");
+        await FlushAsync(session, other); // the LOB is not part of this change
         await session.Editor.RollbackAsync(Ct);
     }
 }
