@@ -147,7 +147,7 @@ public static class CSharpCode
             "double" => Floating(raw, "double", ""),
             "float" => Floating(raw, "float", "f"),
             "DateTime" => raw is DateTime dt ? DateTimeLiteral(dt) : null,
-            "DateOnly" => raw is DateTime date ? $"new DateOnly({date.Year}, {date.Month}, {date.Day})" : null,
+            "DateOnly" => raw is DateTime date && date.TimeOfDay == TimeSpan.Zero ? $"new DateOnly({date.Year}, {date.Month}, {date.Day})" : null,
             "TimeOnly" => raw is DateTime time ? TimeOnlyLiteral(time.TimeOfDay) : raw is TimeSpan ts ? TimeOnlyLiteral(ts) : null,
             "DateTimeOffset" => raw switch
             {

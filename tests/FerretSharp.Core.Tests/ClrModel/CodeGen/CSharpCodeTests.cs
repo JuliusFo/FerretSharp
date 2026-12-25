@@ -136,4 +136,14 @@ public sealed class CSharpCodeTests
         Assert.Equal("1.2345678901234568E+37", Code("double", Number, new BigNumber("12345678901234567890123456789012345678")));
         Assert.Equal("0.5m", Code("decimal", Number, new BigNumber("0.5")));
     }
+
+    /// <summary>Deep review 3.84.0 code-write, GD15: a DateOnly dropped the time of day without a word – "&gt; 1.10. 14:00" became "&gt; 1.10.".</summary>
+    [Fact]
+    public void A_time_of_day_does_not_fit_a_date_only()
+    {
+        var value = CSharpCode.Value(Of("DateOnly"), null, Date, new DateTime(2026, 10, 5, 14, 0, 0));
+
+        Assert.Null(value.Code);
+        Assert.Contains("DateOnly", value.Problem, StringComparison.Ordinal);
+    }
 }
