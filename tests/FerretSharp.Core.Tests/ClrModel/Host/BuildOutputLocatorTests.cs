@@ -111,6 +111,30 @@ public sealed class BuildOutputLocatorTests : IDisposable
         Assert.Equal(changed, output.NewerSource);
     }
 
+    /// <summary>
+    /// Code review of R21, 9: folders on another machine were looked up at every load, which signs in there. A local folder
+    /// written like a share (<c>\\?\C:\…</c>) stands for one: it is there, so only leaving it alone keeps it out.
+    /// </summary>
+    [Fact]
+    public void Source_and_package_folders_on_a_share_are_left_alone()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "UNC paths are Windows paths.");
+        var entities = @"\\?\" + Project("Shop.Entities");
+        var packages = @"\\?\" + Directory.CreateDirectory(_folder.Combine("packages")).FullName;
+        Assert.True(File.Exists(entities) && Directory.Exists(packages));
+        var project = Project("Shop.Data", $"<ItemGroup><ProjectReference Include=\"{entities}\" /></ItemGroup>");
+        File.SetLastWriteTimeUtc(Built(project, "Shop.Data"), DateTime.UtcNow.AddMinutes(-10));
+        File.WriteAllText(_folder.Combine("Shop.Entities", "Kunde.cs"), "class Kunde {}");
+        Directory.CreateDirectory(_folder.Combine("Shop.Data", "obj"));
+        File.WriteAllText(_folder.Combine("Shop.Data", "obj", "project.assets.json"),
+            $$"""{ "packageFolders": { {{System.Text.Json.JsonSerializer.Serialize(packages)}}: {} } }""");
+
+        var output = BuildOutputLocator.Find(new ClrProjectLink(project));
+
+        Assert.Null(output.NewerSource);
+        Assert.DoesNotContain(packages, output.PackageFolders);
+    }
+
     [Fact]
     public void Assembly_name_and_web_sdk_come_from_the_project_file()
     {

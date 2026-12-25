@@ -382,7 +382,10 @@ public static partial class BuildOutputLocator
         return new Version(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture));
     }
 
-    /// <summary>From <c>obj/project.assets.json</c>; otherwise <c>NUGET_PACKAGES</c> or the user's default folder.</summary>
+    /// <summary>
+    /// From <c>obj/project.assets.json</c>, without those on a share the project is not on (<see cref="GitFolder.Followed"/>);
+    /// otherwise <c>NUGET_PACKAGES</c> – the user's own setting, also on a share – or the user's default folder.
+    /// </summary>
     private static IReadOnlyList<string> PackageFolders(string projectDirectory)
     {
         var assets = Path.Combine(projectDirectory, "obj", "project.assets.json");
@@ -394,7 +397,7 @@ public static partial class BuildOutputLocator
                 using var json = JsonDocument.Parse(stream);
                 if (json.RootElement.TryGetProperty("packageFolders", out var folders))
                 {
-                    var result = folders.EnumerateObject().Select(p => p.Name).Where(Directory.Exists).ToList();
+                    var result = folders.EnumerateObject().Select(p => p.Name).Where(p => GitFolder.Followed(p, projectDirectory) && Directory.Exists(p)).ToList();
                     if (result.Count > 0)
                     {
                         return result;
@@ -413,14 +416,17 @@ public static partial class BuildOutputLocator
         return Directory.Exists(fallback) ? [fallback] : [];
     }
 
-    /// <summary>The project and the projects it references (entities often live in another project).</summary>
+    /// <summary>
+    /// The project and the projects it references (entities often live in another project). Not one on a share the project is
+    /// not on: every load signed in there (code review of R21, 9).
+    /// </summary>
     private static IEnumerable<string> SourceDirectories(string projectDirectory, ProjectInfo project)
     {
         yield return projectDirectory;
         foreach (var reference in project.ProjectReferences)
         {
             var path = Path.GetFullPath(Path.Combine(projectDirectory, reference.Replace('\\', Path.DirectorySeparatorChar)));
-            if (Path.GetDirectoryName(path) is { } directory && Directory.Exists(directory))
+            if (GitFolder.Followed(path, projectDirectory) && Path.GetDirectoryName(path) is { } directory && Directory.Exists(directory))
             {
                 yield return directory;
             }
