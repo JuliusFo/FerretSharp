@@ -150,6 +150,24 @@ public sealed class WorkCloneTests : IDisposable
     }
 
     /// <summary>
+    /// Deep review 3.84.0 clr-model, MD19: a build names a file of a submodule <c>/_1/…</c> and one behind an own <c>PathMap</c>
+    /// as that says. Without a work clone such a file "no longer existed"; it is found by its type, with the line only if its
+    /// whole path fits.
+    /// </summary>
+    [Fact]
+    public void A_file_behind_another_path_map_is_found_by_its_type()
+    {
+        var linkedRoot = Clone("dev-db", "dev");
+        var linked = Path.Combine(linkedRoot, "src", "Shop.Data", "Shop.Data.csproj");
+        var common = Write("dev-db/libs/common/Text/Trimmer.cs", "namespace Common.Text; public static class Trimmer { }");
+        SourceLocation? Resolve(string document) => WorkCloneMapping.Resolve(document, linked, null, "Common.Text.Trimmer", TestContext.Current.CancellationToken);
+
+        Assert.Equal(new SourceLocation(common, false), Resolve("/_1/Text/Trimmer.cs"));
+        Assert.Equal(new SourceLocation(common, false, ByType: true), Resolve("/build/Trimmer.cs"));
+        Assert.Null(WorkCloneMapping.Resolve("/_1/Text/Trimmer.cs", linked, null, "Common.Text.Nowhere", TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
     /// Review 3.54.0, A9: an absolute path from the PDB outside the repository was opened as it was – a
     /// <c>#line 1 "\\host\share\x.cs"</c> signed in on that host (not tried here: the test would do just that).
     /// </summary>

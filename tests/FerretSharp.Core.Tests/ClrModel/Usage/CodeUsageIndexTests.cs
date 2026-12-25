@@ -151,6 +151,22 @@ public sealed class CodeUsageIndexTests
         Assert.All(index.ForEntity(Entity(index, "Customer")), u => Assert.Null(u.Navigation));
     }
 
+    /// <summary>Deep review 3.84.0 clr-model, MD16: a many-to-many navigation loads its target and the rows of the join table.</summary>
+    [Fact]
+    public void A_many_to_many_navigation_leads_to_the_target_and_the_join_table()
+    {
+        EntityExport Entity(string name, params string[] properties) =>
+            new(name, "Shop." + name, false, null, name.ToUpperInvariant(), null, null, null, [.. properties.Select(p => Property(p, p.ToUpperInvariant()))], [], []);
+        var article = Entity("Article", "Id") with { SkipNavigations = [new SkipNavigationExport("Tags", "Tag", "ArticleTag")] };
+        var join = Entity("ArticleTag", "ArticleId") with { ForeignKeys = [new ForeignKeyExport(["ArticleId"], "Article", ["Id"], null, null, false)] };
+        var tag = Entity("Tag", "Id");
+        var use = new CodeUse("Shop.Article", "Tags", CodeUseKind.Expression, "Shop.Catalog", "WithTags", "Catalog.cs", 4);
+        var index = CodeUsageIndex.Build(Model() with { Entities = [article, join, tag] }, [Scanned.Value with { IsTest = false, Uses = [use] }]);
+
+        Assert.Equal([["Article.Tags"], ["Article.Tags"], []], new[] { tag, join, article }.Select(e => index.NavigationsTo(e).Select(u => u.Navigation)));
+        Assert.Equal("Article.Tags", Assert.Single(index.ForColumn(join, "ArticleId")).Navigation);
+    }
+
     [Fact]
     public void Keys_are_never_unused()
     {

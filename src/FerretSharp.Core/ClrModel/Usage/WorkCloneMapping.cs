@@ -49,8 +49,10 @@ public static partial class WorkCloneMapping
 
     /// <summary>
     /// The file to open for a source file named in the linked clone's PDB: the same relative path in the work clone if it
-    /// fits; else the file declaring <paramref name="typeName"/> in the work clone; else the file in the linked clone. Null
-    /// if none exists. A deterministic build's path (<c>/_/src/…</c>, PathMap) is relative to the repository root.
+    /// fits; else the file declaring <paramref name="typeName"/> in the work clone; else the file in the linked clone, there
+    /// too by its type if it is not where the PDB names it. Null if none exists. A deterministic build's path
+    /// (<c>/_/src/…</c>, PathMap) is relative to the repository root, <c>/_1/…</c> to that of a submodule, whose place the
+    /// path does not say: found by type (deep review 3.84.0 clr-model, MD19).
     /// </summary>
     /// <param name="typeName">The type the use is written in (<c>Shop.Services.CustomerService</c>), for the fallback search.</param>
     public static SourceLocation? Resolve(string document, string linkedProjectFile, string? workClone, string? typeName, CancellationToken cancellationToken)
@@ -73,14 +75,23 @@ public static partial class WorkCloneMapping
                 return new SourceLocation(mapped, true);
             }
 
-            if (typeName is not null && FindTypeFile(workClone, typeName, cancellationToken) is { } declared)
+            if (ByType(workClone) is { } declared)
             {
-                return new SourceLocation(declared, true, ByType: true);
+                return new SourceLocation(declared, true, ByType: !IsInSubmodule(document, declared));
             }
         }
 
-        return linkedFile is not null && File.Exists(linkedFile) ? new SourceLocation(linkedFile, false) : null;
+        return linkedFile is not null && File.Exists(linkedFile) ? new SourceLocation(linkedFile, false)
+            : linkedRoot is not null && ByType(linkedRoot) is { } moved ? new SourceLocation(moved, false, ByType: !IsInSubmodule(document, moved))
+            : null;
+
+        string? ByType(string root) => typeName is null ? null : FindTypeFile(root, typeName, cancellationToken);
     }
+
+    /// <summary>The file has the whole path the build names within a submodule: it is that file, its lines hold.</summary>
+    private static bool IsInSubmodule(string document, string file) =>
+        SubmodulePath().Match(document) is { Success: true } match
+        && file.Replace('\\', '/').EndsWith("/" + match.Groups[1].Value, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// <paramref name="solution"/> (in the linked clone) at the same relative path in the work clone if it is there;
@@ -158,4 +169,7 @@ public static partial class WorkCloneMapping
 
     [GeneratedRegex("^/_/(.+)$")]
     private static partial Regex DeterministicPath();
+
+    [GeneratedRegex("^/_[0-9]+/(.+)$")]
+    private static partial Regex SubmodulePath();
 }

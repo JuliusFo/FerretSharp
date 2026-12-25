@@ -53,7 +53,7 @@ public sealed record ModelExport(
     string? Culture = null)
 {
     /// <summary>2: column facets of properties (3.10) – a cached model of version 1 is read again from the project.</summary>
-    // 3: without ClrTypeFull (review 3.44.0, B6); 4: Culture (WP-64); 5: other columns, split tables, set type, NeededByEf (deep review 3.84.0)
+    // 3: without ClrTypeFull (review 3.44.0, B6); 4: Culture (WP-64); 5: other columns, split tables, set type, NeededByEf, SkipNavigations (deep review 3.84.0)
     public const int CurrentFormatVersion = 5;
 }
 
@@ -71,6 +71,7 @@ public sealed record ModelExport(
 /// <c>Dictionary&lt;string, object&gt;</c>); null otherwise (optional).
 /// </param>
 /// <param name="IsSharedType">Several entities may have the type: <c>db.Set&lt;…&gt;("Name")</c> asks for this one by its name (optional).</param>
+/// <param name="SkipNavigations">Its many-to-many navigations (<c>artikel.Tags</c>); null in a model file from before 3.85.</param>
 public sealed record EntityExport(
     string Name,
     string ClrType,
@@ -87,7 +88,12 @@ public sealed record EntityExport(
     IReadOnlyList<OtherColumnExport>? OtherColumns = null,
     IReadOnlyList<SplitTableExport>? SplitTables = null,
     string? SetType = null,
-    bool IsSharedType = false);
+    bool IsSharedType = false,
+    IReadOnlyList<SkipNavigationExport>? SkipNavigations = null);
+
+/// <summary>A many-to-many navigation: it leads past the join table, whose entity has the foreign keys.</summary>
+/// <param name="JoinEntity">The entity of the join table; null if EF names none.</param>
+public sealed record SkipNavigationExport(string Name, string TargetEntity, string? JoinEntity);
 
 /// <param name="Path">What it holds: a property of a complex type (<c>Adresse.Strasse</c>), the navigation to an owned type stored as JSON.</param>
 /// <param name="Column">Column in the entity's table, as <see cref="PropertyExport.Column"/>.</param>

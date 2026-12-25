@@ -89,7 +89,8 @@ internal static class ModelReader
             OtherColumns: OtherColumns(entity, store, viewStore) is { Count: > 0 } others ? others : null,
             SplitTables: SplitTables(entity) is { Count: > 0 } split ? split : null,
             SetType: queriedByName || entity.ClrType.IsGenericType ? TypeName(entity.ClrType) : null,
-            IsSharedType: queriedByName);
+            IsSharedType: queriedByName,
+            SkipNavigations: entity.GetSkipNavigations().Select(n => new SkipNavigationExport(n.Name, n.TargetEntityType.Name, n.JoinEntityType?.Name)).ToList());
     }
 
     /// <summary>

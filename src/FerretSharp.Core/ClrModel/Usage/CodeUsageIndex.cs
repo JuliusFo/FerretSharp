@@ -139,6 +139,14 @@ public sealed class CodeUsageIndex
             {
                 yield return (principal, inverse);
             }
+
+            foreach (var other in Model.Entities)
+            {
+                foreach (var skip in (other.SkipNavigations ?? []).Where(n => n.JoinEntity == entity.Name))
+                {
+                    yield return (other, skip.Name);
+                }
+            }
         }
     }
 
@@ -173,29 +181,27 @@ public sealed class CodeUsageIndex
             : states.Contains(CodeUseState.TypeNotRead) ? CodeUseState.TypeNotRead
             : states.Contains(CodeUseState.NoGetter) ? CodeUseState.NoGetter
             : CodeUseState.Unused;
-        return new ColumnUse(mapped[0].Entity, mapped[0].Property, Merged(mapped.Select(m => ForColumn(m.Entity, m.Property.Name))), state);
+        return new ColumnUse(mapped[0].Entity, mapped[0].Property, EachOnce(mapped.SelectMany(m => ForColumn(m.Entity, m.Property.Name))), state);
     }
 
     /// <summary>Queries of the table (<see cref="ForEntity(EntityExport)"/>), of every entity on it: derived ones and those sharing it.</summary>
     public IReadOnlyList<CodeUsage> QueriesOf(ClrModelMapping mapping, TableRef table) =>
-        Merged(mapping.EntitiesOf(table).Where(e => !e.Entity.IsOwned).Select(e => ForEntity(e.Entity)));
+        EachOnce(mapping.EntitiesOf(table).Where(e => !e.Entity.IsOwned).SelectMany(e => ForEntity(e.Entity)));
 
     /// <summary>Navigations loading the table's rows (<see cref="NavigationsTo(EntityExport)"/>), to every entity on it.</summary>
     public IReadOnlyList<CodeUsage> NavigationsTo(ClrModelMapping mapping, TableRef table) =>
-        Merged(mapping.EntitiesOf(table).Where(e => !e.Entity.IsOwned).Select(e => NavigationsTo(e.Entity)));
+        EachOnce(mapping.EntitiesOf(table).Where(e => !e.Entity.IsOwned).SelectMany(e => NavigationsTo(e.Entity)));
 
     /// <summary>
     /// The uses of several entities, each place once: a property of the base class is found through every derived type; the
     /// entity the code names is kept.
     /// </summary>
-    private static IReadOnlyList<CodeUsage> Merged(IEnumerable<IReadOnlyList<CodeUsage>> perEntity) =>
-        perEntity.ToList() is var all && all is [var only]
-            ? only
-            : all.SelectMany(u => u)
-                .GroupBy(u => (u.Use, u.Assembly, Through: u.Navigation is not null))
-                .Select(g => g.FirstOrDefault(u => u.Via is null) ?? g.First())
-                .OrderBy(u => u, Order)
-                .ToList();
+    private static List<CodeUsage> EachOnce(IEnumerable<CodeUsage> ofSeveral) =>
+        ofSeveral
+            .GroupBy(u => (u.Use, u.Assembly, Through: u.Navigation is not null))
+            .Select(g => g.FirstOrDefault(u => u.Via is null) ?? g.First())
+            .OrderBy(u => u, Order)
+            .ToList();
 
     /// <summary>
     /// Navigations that load the entity's rows (<c>order.Customer</c>, <c>Include(o => o.Customer)</c>; the inverse side
@@ -218,9 +224,15 @@ public sealed class CodeUsageIndex
                     uses = uses.Concat(ThroughNavigation(principal, inverse));
                 }
             }
+
+            // article.Tags loads the tags and the rows of the join table (deep review 3.84.0 clr-model, MD16).
+            foreach (var skip in (dependent.SkipNavigations ?? []).Where(n => n.TargetEntity == entity.Name || n.JoinEntity == entity.Name))
+            {
+                uses = uses.Concat(ThroughNavigation(dependent, skip.Name));
+            }
         }
 
-        return uses.OrderBy(u => u, Order).ToList();
+        return EachOnce(uses);
     }
 
     /// <summary>

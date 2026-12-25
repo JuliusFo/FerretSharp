@@ -349,7 +349,7 @@
     <value>No running Visual Studio has the solution open: the file opened in the last active instance or a new one.</value>
   </data>
   <data name="Usage_OpenedByType" xml:space="preserve">
-    <value>The file is not at the same place in the work clone: opened the file declaring the type, without the line.</value>
+    <value>The file is not where the build names it: opened the file declaring the type, without the line.</value>
   </data>
   <data name="Usage_NoModel" xml:space="preserve">
     <value>No C# model loaded</value>

@@ -176,6 +176,9 @@ public sealed class ModelHostTests
         Assert.Equal(["Kind", "OwnerId", "Site", "Tenant", "Version"], Needed("Vehicle"));
         Assert.Equal(["Kind", "OwnerId", "Site", "Tenant", "Version"], Needed("Truck"));
         Assert.Equal(["Name"], Needed("Thing"));
+        // MD16: the many-to-many navigation, with the entity of its join table.
+        var extras = Assert.Single(result.Model!.Entities.Single(e => e.Name.EndsWith(".Vehicle", StringComparison.Ordinal)).SkipNavigations!);
+        Assert.Equal(("Extras", "FerretSharp.FakeEfModel.Thing", "VehicleExtra"), (extras.Name, extras.TargetEntity, extras.JoinEntity));
     }
 
     [Fact]

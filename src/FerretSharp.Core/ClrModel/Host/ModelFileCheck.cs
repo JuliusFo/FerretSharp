@@ -80,6 +80,13 @@ internal static class ModelFileCheck
                   ?? Text(key.PrincipalEntity, at) ?? Identifier(key.Navigation, at) ?? Identifier(key.InverseNavigation, at);
         }
 
+        foreach (var skip in entity.SkipNavigations ?? [])
+        {
+            problem ??= skip is not { Name: not null, TargetEntity: not null }
+                ? ClrModelText.ModelFileIncomplete
+                : Identifier(skip.Name, at) ?? Text(skip.TargetEntity, at) ?? Text(skip.JoinEntity, at);
+        }
+
         return problem;
     }
 

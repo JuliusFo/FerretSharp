@@ -198,14 +198,20 @@ public sealed class ModelReport
 
     /// <summary>
     /// The mapped properties no code uses outside tests and mapping (<see cref="CodeUsageIndex.Unused"/>), sorted by entity and
-    /// property, with where each entity was found and whether tests use it.
+    /// property, with where each entity was found and whether tests use it. Not one whose column another entity on the table
+    /// uses (table splitting, a read type): the column is in use, as every other view says (deep review 3.84.0 clr-model, MD2).
     /// </summary>
     public static IReadOnlyList<UnusedProperty> Unused(ClrModelMapping mapping, CodeUsageIndex index)
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(index);
         var located = mapping.Entities.GroupBy(m => m.Entity).ToDictionary(g => g.Key, g => g.First());
+        bool ColumnIsUsed(EntityExport entity, PropertyExport property) =>
+            located.GetValueOrDefault(entity) is { } at
+            && at.Properties.FirstOrDefault(p => p.Value == property).Key is { } column
+            && index.ForColumn(mapping, at.Table.Ref, column) is { State: not CodeUseState.Unused };
         return [.. index.Unused()
+            .Where(u => !ColumnIsUsed(u.Entity, u.Property))
             .Select(u => new UnusedProperty(u.Entity, u.Property, located.GetValueOrDefault(u.Entity), index.IsUsedInTests(u.Entity, u.Property)))
             .OrderBy(u => ClrModelMapping.ShortName(u.Entity.ClrType), StringComparer.Ordinal)
             .ThenBy(u => u.Property.Name, StringComparer.Ordinal)];

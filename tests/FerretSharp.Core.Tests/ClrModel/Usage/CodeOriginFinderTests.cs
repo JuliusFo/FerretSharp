@@ -53,6 +53,25 @@ public sealed class CodeOriginFinderTests
 
     private static List<string> Methods(CodeOriginResult result) => result.Candidates.Select(c => c.CallerMethod).ToList();
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD13: an entity on a table and a view whose columns differ – queries read the view, so its
+    /// column counts there; the table's made the matching filter one the statement does not have.
+    /// </summary>
+    [Fact]
+    public void A_statement_on_the_view_of_an_entity_is_matched_by_the_view_s_columns()
+    {
+        var article = new EntityExport("Article", Ns + "Article", false, null, "ARTICLE", null, "V_ARTICLE", null,
+            [Property("Id", "ID"), Property("Number", "ARTNR") with { ViewColumn = "ART_NR" }], ["Id"], []);
+        var model = Model() with { Entities = [article] };
+        var uses = new AssemblyUses(AssemblyUses.CurrentFormatVersion, Guid.NewGuid(), "Shop", ["Shop"], false, true, [],
+            [Use("Article", "Number", CodeUseKind.Filter, "ByNumber", 5)]);
+
+        var candidate = Assert.Single(CodeOriginFinder.Find("""SELECT "a"."ID" FROM "V_ARTICLE" "a" WHERE "a"."ART_NR" = :n""", "SHOP", CodeUsageIndex.Build(model, [uses])).Candidates);
+
+        Assert.Equal(["ART_NR"], Assert.Single(candidate.Reasons).Columns);
+        Assert.Empty(candidate.Fit.Extra);
+    }
+
     [Fact]
     public void The_method_filtering_by_the_same_columns_comes_first_others_on_the_table_follow()
     {

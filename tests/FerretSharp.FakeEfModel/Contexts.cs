@@ -162,6 +162,8 @@ public class Vehicle
     public Thing? Owner { get; set; }
 
     public string Colour { get; set; } = "";
+
+    public List<Thing> Extras { get; set; } = [];
 }
 
 public class Truck : Vehicle
@@ -182,6 +184,7 @@ public class FilteredContext(DbContextOptions<FilteredContext> options) : DbCont
         {
             e.HasDiscriminator(v => v.Kind).HasValue<Vehicle>("V").HasValue<Truck>("T");
             e.Property(v => v.Version).IsConcurrencyToken();
+            e.HasMany(v => v.Extras).WithMany().UsingEntity("VehicleExtra");
             e.HasQueryFilter(v => v.Tenant == _tenant && EF.Property<string>(v, "Site") != "" && v.Owner!.Name != "");
         });
     }

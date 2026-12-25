@@ -161,6 +161,21 @@ public sealed class CodeUsageRowsTests : IDisposable
         }
     }
 
+    /// <summary>MD2 for the report: a second entity on the table reads the column, so it is not offered as an unused one.</summary>
+    [Fact]
+    public async Task The_report_lists_no_column_another_entity_on_the_table_uses()
+    {
+        var model = Model with
+        {
+            Entities = [.. Model.Entities, new EntityExport("Adresse", "Shop.Adresse", false, null, "KUNDEN", null, null, null, [Property("Ort", "NAME")], [], [])],
+        };
+        var mapping = await MappingAsync(model, Kunden);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false, Use("Ort", "Etikett", 3, type: "Shop.Adresse"))]);
+
+        Assert.Equal(["Email", "Name"], index.Unused().Select(u => u.Property.Name).Order());
+        Assert.Equal(["Email"], ModelReport.Unused(mapping, index).Select(u => u.Property.Name));
+    }
+
     /// <summary>
     /// Deep review 3.84.0 clr-model, MS5: after a build the new model is there before the index is read again (or for good, if
     /// reading fails): a property the old index does not know was "unused".

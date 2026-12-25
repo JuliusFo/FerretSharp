@@ -295,7 +295,7 @@
     <value>Kein laufendes Visual Studio hat die Solution offen: Die Datei ging in der zuletzt aktiven Instanz oder einer neuen auf.</value>
   </data>
   <data name="Usage_OpenedByType" xml:space="preserve">
-    <value>Die Datei liegt im Arbeits-Klon nicht an derselben Stelle: Geöffnet ist die Datei mit dem Typ, ohne Zeile.</value>
+    <value>Die Datei liegt nicht dort, wo der Build sie nennt: Geöffnet ist die Datei mit dem Typ, ohne Zeile.</value>
   </data>
   <data name="Usage_NoModel" xml:space="preserve">
     <value>Kein C#-Modell geladen</value>
