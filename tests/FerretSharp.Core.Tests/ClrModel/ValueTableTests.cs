@@ -1,6 +1,7 @@
 using FerretSharp.Core.Query;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
@@ -191,6 +192,31 @@ public sealed class ValueTableTests
         Assert.Null(ValueTable.For(Rechte, Status)!.Flags);
         Assert.Null(ValueTable.For(Kundenart, Number2)!.Flags);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD7: the padding was cut from the option's value too, so <c>false</c> stored as a blank had the
+    /// text of NULL – picking it, or only opening such a cell, wrote NULL.
+    /// </summary>
+    [Theory]
+    [InlineData("CHAR", 1, " ")]
+    [InlineData("CHAR", 3, "   ")]
+    [InlineData("VARCHAR2", 1, " ")]
+    public void A_member_stored_as_a_blank_keeps_it_as_its_value(string type, int length, string stored)
+    {
+        var column = new ColumnInfo("GESPERRT", type, length, false, null, null, true, false, null, 1);
+        var table = ValueTable.For(Gesperrt with { Values = [new("false", "False", " "), new("true", "True", "X")] }, column)!;
+
+        Assert.Equal([new ValueOption("false", " ", "false"), new ValueOption("true", "X", "true")], table.Options);
+        Assert.Equal(" ", table.OptionOf(stored)!.Value);
+        Assert.Equal("false", table.FindOption(stored)!.Name);
+        Assert.Null(table.FindOption("")); // an empty text is NULL, no member
+        Assert.Equal(" ", OracleTypeMapper.Parse(column, table.Options[0].Value).Value);
+    }
+
+    /// <summary>An empty text is NULL in Oracle: a member stored as one can no more be picked than one stored as NULL (MD7).</summary>
+    [Fact]
+    public void A_member_stored_as_an_empty_text_is_not_offered() =>
+        Assert.Equal(["true"], ValueTable.For(Gesperrt with { Values = [new("false", "False", ""), new("true", "True", "X")] }, JaNein)!.Options.Select(o => o.Name));
 
     [Fact]
     public void Properties_without_values_have_no_table()

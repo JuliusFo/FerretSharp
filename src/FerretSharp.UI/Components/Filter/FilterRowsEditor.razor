@@ -118,8 +118,8 @@
                 }
                 else if (values is not null && r.Op is FilterOperator.Equals or FilterOperator.NotEquals or FilterOperator.In)
                 {
-                    <ValuePicker Values="values" Value="@r.Value" Multiple="r.Op == FilterOperator.In"
-                                 OnChange="v => { r.Value = v; r.Error = null; return Changed(); }" />
+                    <ValuePicker Values="values" Chosen="r.ToCondition().Values" Multiple="r.Op == FilterOperator.In"
+                                 OnChange="v => { r.Pick(v); return Changed(); }" />
                 }
                 else if (valueCount == 2)
                 {

@@ -35,6 +35,15 @@ public sealed class FilterRow
     /// </summary>
     private (FilterOperator Op, string Value, string Value2, IReadOnlyList<string> Exact)? _origin;
 
+    /// <summary>Takes the values picked in a list as they are: a member can be stored as a blank (deep review 3.84.0 clr-model, MD7).</summary>
+    public void Pick(IReadOnlyList<string> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        Value = string.Join(ListSeparator + " ", values);
+        _origin = values.Count > 0 ? (Op, Value, Value2, values) : null;
+        Error = null;
+    }
+
     public FilterCondition ToCondition() => Relation is { } relation ? FilterCondition.Over(relation.ToFilter(), Enabled) : new(Column, Op, _origin is { } origin && (origin.Op, origin.Value, origin.Value2) == (Op, Value, Value2)
         ? origin.Exact
         : TypedValues(), Enabled) { Group = Group?.ToGroup() };

@@ -23,10 +23,10 @@ public sealed class ValuePickerTests : ComponentTest
     [InlineData(true, 0)]
     public async Task Enter_picks_the_highlighted_value_the_apply_shortcut_does_not(bool ctrl, int picks)
     {
-        var changes = new List<string>();
+        var changes = new List<IReadOnlyList<string>>();
         var picker = Render<ValuePicker>(p => p
             .Add(c => c.Values, ValueTable.For(KundenartEnum, Kundenart)!)
-            .Add(c => c.Value, "1")
+            .Add(c => c.Chosen, ["1"])
             .Add(c => c.Multiple, true)
             .Add(c => c.OnChange, v => changes.Add(v)));
         await picker.Find(".valpick-field").ClickAsync(new MouseEventArgs());
@@ -34,5 +34,25 @@ public sealed class ValuePickerTests : ComponentTest
         await picker.Find(".valpick-pop").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = ctrl });
 
         Assert.Equal(picks, changes.Count);
+    }
+
+    /// <summary>A member stored as a blank (deep review 3.84.0 clr-model, MD7): shown as chosen, and picking another keeps it.</summary>
+    [Fact]
+    public async Task A_member_stored_as_a_blank_can_be_chosen()
+    {
+        var changes = new List<IReadOnlyList<string>>();
+        var picker = Render<ValuePicker>(p => p
+            .Add(c => c.Values, ValueTable.For(
+                new("Gesperrt", "bool", false, false, "GESPERRT", null, "KreuzConverter", "string", false, [new("false", "False", " "), new("true", "True", "X")]),
+                new("GESPERRT", "CHAR", 1, false, null, null, false, false, null, 1))!)
+            .Add(c => c.Chosen, [" "])
+            .Add(c => c.Multiple, true)
+            .Add(c => c.OnChange, v => changes.Add(v)));
+        Assert.Equal("false", picker.Find(".valpick-text").TextContent);
+        await picker.Find(".valpick-field").ClickAsync(new MouseEventArgs());
+
+        await picker.FindAll(".valpick-item")[1].MouseDownAsync(new MouseEventArgs());
+
+        Assert.Equal([" ", "X"], Assert.Single(changes));
     }
 }

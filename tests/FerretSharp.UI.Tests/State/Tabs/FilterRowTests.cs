@@ -32,6 +32,22 @@ public sealed class FilterRowTests
         Assert.Equal(["A", "B"], row.ToCondition().Values);
     }
 
+    /// <summary>
+    /// A member stored as a blank picked in the list (deep review 3.84.0 clr-model, MD7): trimmed like typed text it was no value.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.Equals, " ")]
+    [InlineData(FilterOperator.In, " ", "X")]
+    public void A_picked_blank_is_a_value(FilterOperator op, params string[] values)
+    {
+        var row = new FilterRow { Column = "GESPERRT", Op = op };
+        row.Pick(values);
+        Assert.Equal(values, row.ToCondition().Values);
+
+        row.Pick([]);
+        Assert.All(row.ToCondition().Values, Assert.Empty);
+    }
+
     /// <summary>A missing upper bound stays missing – the row says so – and is not the lower one again (C9).</summary>
     [Fact]
     public void Between_without_an_upper_bound_is_refused()

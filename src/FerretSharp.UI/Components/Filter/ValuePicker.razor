@@ -60,20 +60,20 @@
     [Parameter, EditorRequired]
     public ValueTable Values { get; set; } = null!;
 
-    /// <summary>The filter text: one database value, or several separated by <see cref="FilterRow.ListSeparator"/>.</summary>
+    /// <summary>The filter's database values (<see cref="FilterCondition.Values"/>); an empty one is none.</summary>
     [Parameter, EditorRequired]
-    public string Value { get; set; } = "";
+    public IReadOnlyList<string> Chosen { get; set; } = [];
 
     /// <summary>"in": several values.</summary>
     [Parameter]
     public bool Multiple { get; set; }
 
     [Parameter]
-    public EventCallback<string> OnChange { get; set; }
+    public EventCallback<IReadOnlyList<string>> OnChange { get; set; }
 
     /// <summary>The selected values as option values (normalized: "2,0" becomes "2").</summary>
-    private List<string> Selected => Value
-        .Split(FilterRow.ListSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+    private List<string> Selected => Chosen
+        .Where(v => v.Length > 0)
         .Select(v => Values.FindOption(v)?.Value ?? v)
         .Distinct(StringComparer.Ordinal)
         .Take(Multiple ? int.MaxValue : 1)
@@ -164,7 +164,7 @@
             CloseToButton();
         }
 
-        await OnChange.InvokeAsync(string.Join(FilterRow.ListSeparator + " ", values));
+        await OnChange.InvokeAsync(values);
     }
 
     private async Task OnKeyDown(KeyboardEventArgs e)
