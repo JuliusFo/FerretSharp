@@ -48,9 +48,7 @@ public sealed class AgentDataTests(OracleContainerFixture oracle) : IAsyncLifeti
         _box = Box("*.EMAIL");
         _open = Box(null); // run_select only where no column is hidden (review WP-99 M2)
 
-        // The test user may read V$SESSION (SELECT_CATALOG_ROLE, also granted by ServerLoadTests).
-        var system = new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = "system" }.ConnectionString;
-        await RunOnAsync(system, $"GRANT SELECT_CATALOG_ROLE TO {OracleIdentifier.Quote(profile.EffectiveSchema)}");
+        await oracle.GrantCatalogRoleAsync(); // V$SESSION
     }
 
     public async ValueTask DisposeAsync()

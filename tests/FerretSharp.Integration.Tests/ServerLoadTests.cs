@@ -37,8 +37,8 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
                 return;
             }
 
+            await oracle.GrantCatalogRoleAsync();
             await ExecuteAsync(System(),
-                $"GRANT SELECT_CATALOG_ROLE TO {OracleIdentifier.Quote(Owner)}",
                 $"CREATE USER {NoRightsUser} IDENTIFIED BY {NoRightsPassword}",
                 $"GRANT CREATE SESSION TO {NoRightsUser}",
                 $"CREATE USER {ExternalNamedUser} IDENTIFIED BY {NoRightsPassword}",
