@@ -283,6 +283,22 @@ public sealed class ConnectionTemplatesTests : IDisposable
         Assert.Empty(manager.Profiles);
     }
 
+    /// <summary>Protection a template gains goes to the connections made from it: not from an edit that was refused.</summary>
+    [Fact]
+    public async Task A_template_two_windows_protect_differently_changes_nothing()
+    {
+        var (manager, _) = await ManagerAsync();
+        var template = Template() with { ReadOnly = false };
+        await manager.SaveTemplateAsync(template, Ct);
+        var derived = (await manager.DeriveAsync(template.Id, "app_a", Ct))!;
+        await manager.SaveTemplateAsync(template with { DefaultSchema = null, Address = new TnsAliasAddress("OTHER", null) }, Ct);
+
+        await Assert.ThrowsAsync<ConnectionChangedException>(() => manager.SaveTemplateAsync(template with { ReadOnly = true }, Ct, new ConnectionEdit(template, template)));
+
+        Assert.Equal((false, new TnsAliasAddress("OTHER", null)), (manager.Templates.Single().ReadOnly, manager.Templates.Single().Address));
+        Assert.Equal(derived.ReadOnly, manager.Profiles.Single().ReadOnly);
+    }
+
     [Fact]
     public async Task An_environment_a_template_uses_cannot_be_removed()
     {

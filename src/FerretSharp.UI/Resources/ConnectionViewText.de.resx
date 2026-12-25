@@ -798,4 +798,7 @@
   <data name="Import_ChangedMeanwhile" xml:space="preserve">
     <value>Nichts importiert: Deine Verbindungen haben sich inzwischen geändert. Sieh dir die Vorschau noch einmal an und importiere dann erneut.</value>
   </data>
+  <data name="ConnectionDialog_PasswordDropped" xml:space="preserve">
+    <value>Das getippte Passwort galt für eine andere Anmeldung und wurde nicht behalten.</value>
+  </data>
 </root>

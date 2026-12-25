@@ -8,6 +8,7 @@
 @{
     var problems = _draft.Problems;
     var losing = _draft.LoseProtection;
+    _named = [.. losing.Select(p => p.Id)];
 }
 <ModalFrame Label="@ConnectionViewText.Environments_Title" Class="environments-dialog" OnCancel="OnClose">
     <header>
@@ -126,12 +127,15 @@
 
     private IReadOnlyList<ConnectionEnvironment> _opened = [];
 
+    /// <summary>The connections the dialog says lose their protection, as last drawn.</summary>
+    private HashSet<Guid> _named = [];
+
     protected override void OnInitialized() => Start();
 
     private void Start()
     {
         _opened = Connections.Environments.All;
-        _draft = new EnvironmentsDraft(Connections.Environments, [.. Connections.Profiles, .. Connections.Templates]); // templates use environments too (WP-116)
+        _draft = new EnvironmentsDraft(Connections.Environments, () => [.. Connections.Profiles, .. Connections.Templates]); // templates use environments too (WP-116)
     }
 
     /// <summary>The line as it would look: its color, red with the flag.</summary>
@@ -141,6 +145,11 @@
 
     private async Task SaveAsync()
     {
+        if (_draft.LoseProtection.Any(p => !_named.Contains(p.Id)))
+        {
+            return; // another window moved one there just now: drawn again with its name, the button asks for it too
+        }
+
         _saving = true;
         _error = null;
         try

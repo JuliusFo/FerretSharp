@@ -57,5 +57,26 @@ public sealed class EnvironmentsDialogTests : ComponentTest
         Assert.True(App.Connections.Environments.All[^1].IsProduction);
         Assert.Contains("Ein anderes Fenster", dialog.Find(".settings-note.error").TextContent, StringComparison.Ordinal);
         Assert.True(dialog.FindAll("tbody tr")[4].QuerySelector("input[type=checkbox]")!.HasAttribute("checked"));
+
+        await dialog.FindAll("tbody tr")[4].QuerySelector("input.field")!.InputAsync(new ChangeEventArgs { Value = "Abnahme" });
+        await dialog.Find("footer button:last-child").ClickAsync(new MouseEventArgs()); // on the list shown now
+        Assert.Equal(("Abnahme", true), (App.Connections.Environments.All[^1].Name, App.Connections.Environments.All[^1].IsProduction));
+    }
+
+    /// <summary>The connections were counted when the dialog opened: one moved there since lost its protection without being named.</summary>
+    [Fact]
+    public async Task A_connection_moved_to_the_environment_meanwhile_is_named_before_it_loses_its_protection()
+    {
+        await App.Connections.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, Staging], Ct);
+        var dialog = Render<EnvironmentsDialog>();
+        await dialog.FindAll("tbody tr")[4].QuerySelector("input[type=checkbox]")!.ChangeAsync(new ChangeEventArgs { Value = false });
+        await App.Connections.SaveAsync(TestApp.Profile("ERP Staging", Staging.Kind), null, Ct);
+
+        await dialog.Find("footer button:last-child").ClickAsync(new MouseEventArgs());
+
+        Assert.Contains("ERP Staging", dialog.Find(".settings-note.warn").TextContent, StringComparison.Ordinal);
+        Assert.True(App.Connections.Profiles.Single().IsProduction);
+        await dialog.Find("footer button:last-child").ClickAsync(new MouseEventArgs()); // named: on purpose now
+        Assert.False(App.Connections.Profiles.Single().IsProduction);
     }
 }

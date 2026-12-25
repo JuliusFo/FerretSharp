@@ -35,3 +35,7 @@ Eigener Reviewer-Agent: 4× M, 4× K, alle behoben.
 - **M:** Mit dem Profil einer offenen Session geöffnet, zeigte der Dialog alte Einstellungen, und Speichern ließ andere stehen.
 - **M:** „Umgebungen verwalten“ schrieb die Liste vom Öffnen zurück (vorher schon so).
 - K: Passwort bei fremdem Benutzer; `AgentUi` ohne Freigabe; `"app"/"geheim"` als Benutzer; Testlücken.
+
+Zweiter Durchgang, nur die Korrektur: 1× M, 3× K, alle behoben.
+- **M:** „Umgebungen verwalten“ zählte die Verbindungen vom Öffnen: Eine, die ein anderes Fenster inzwischen dorthin gestellt hatte, verlor ihren Schutz, ohne genannt zu werden. Gezählt wird jetzt bei jedem Zeichnen, und der Klick prüft noch einmal.
+- K: Ein getipptes Passwort bleibt nach einem Konflikt stehen, wenn die Anmeldung dieselbe ist; sonst sagt der Hinweis, dass es weg ist. Duplikat und neue Vorlage gehen vom gespeicherten Stand aus. Fehlende Tests für Passwort, Vorlagen und Umgebungen.

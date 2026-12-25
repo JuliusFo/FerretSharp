@@ -16,7 +16,7 @@ public sealed class EnvironmentsDraftTests
     [Fact]
     public void Only_an_unused_environment_other_than_Other_can_be_deleted()
     {
-        var draft = new EnvironmentsDraft(List, [TestApp.Profile("A", ConnectionKind.Test), TestApp.Profile("B", Staging.Kind), TestApp.Profile("C", Staging.Kind)]);
+        var draft = new EnvironmentsDraft(List, () => [TestApp.Profile("A", ConnectionKind.Test), TestApp.Profile("B", Staging.Kind), TestApp.Profile("C", Staging.Kind)]);
 
         Assert.Equal(2, draft.CountOf(RowOf(draft, Staging.Kind)));
         Assert.False(draft.CanDelete(RowOf(draft, ConnectionKind.Test)));
@@ -34,7 +34,7 @@ public sealed class EnvironmentsDraftTests
     [Fact]
     public void A_new_environment_takes_a_free_color_needs_a_name_and_moves_in_the_list()
     {
-        var draft = new EnvironmentsDraft(List, []);
+        var draft = new EnvironmentsDraft(List, () => []);
 
         var added = draft.Add();
 
@@ -56,7 +56,7 @@ public sealed class EnvironmentsDraftTests
     [Fact]
     public void A_built_in_environment_keeps_its_flag_and_its_default_names_stay_empty()
     {
-        var draft = new EnvironmentsDraft(ConnectionEnvironments.Default, []);
+        var draft = new EnvironmentsDraft(ConnectionEnvironments.Default, () => []);
         var prod = RowOf(draft, ConnectionKind.Prod);
 
         Assert.False(prod.CanChangeProduction);
@@ -77,7 +77,7 @@ public sealed class EnvironmentsDraftTests
     {
         var withoutTest = ConnectionEnvironments.From(ConnectionEnvironments.Default.All.Where(e => e.Kind != ConnectionKind.Test));
         var gone = ConnectionKind.FromId("env-gone");
-        var draft = new EnvironmentsDraft(withoutTest, [TestApp.Profile("A", ConnectionKind.Test), TestApp.Profile("B", gone), TestApp.Profile("C", gone)]);
+        var draft = new EnvironmentsDraft(withoutTest, () => [TestApp.Profile("A", ConnectionKind.Test), TestApp.Profile("B", gone), TestApp.Profile("C", gone)]);
 
         Assert.Equal([ConnectionKind.Test, gone], draft.Rows.Skip(withoutTest.All.Count).Select(r => r.Kind));
         Assert.Equal((true, 3), (RowOf(draft, gone).IsProduction, RowOf(draft, gone).Color)); // 1, 2 and 8 are taken (E2E WP-103)
@@ -93,7 +93,7 @@ public sealed class EnvironmentsDraftTests
     public void Taking_the_flag_away_names_the_connections_before_saving()
     {
         var erp = TestApp.Profile("ERP Staging", Staging.Kind).In(List);
-        var draft = new EnvironmentsDraft(List, [erp, TestApp.Profile("ERP Prod", ConnectionKind.Prod)]);
+        var draft = new EnvironmentsDraft(List, () => [erp, TestApp.Profile("ERP Prod", ConnectionKind.Prod)]);
 
         RowOf(draft, Staging.Kind).IsProduction = false;
 
