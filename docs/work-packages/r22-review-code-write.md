@@ -1,11 +1,14 @@
 # R22 Fehler, Tests und Doku nach dem Tiefen-Review „C#-Code erzeugen und ins Projekt schreiben“
 Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-code-write.md`) in **einem** Paket. Fünfter Teil des Nachtlaufs vom 2026-12-25 (Auftrag: `fix-flaky-tests.md`); der Nutzer hat vorab freigegeben, alle Befunde ohne Rückfragen zu beheben. Branch `wp/r22-review-code-write`, setzt auf `wp/r21-review-clr-model` auf. Umgesetzt von zwei Agenten in getrennten Arbeitsbäumen (erzeugtes C#, Schreiben ins Projekt), danach zusammengeführt.
 
-> **Bitte im eigenen Projekt nachsehen (GD1):** Konfigurationen, die FerretSharp früher erzeugt hat, können `HasDefaultValueSql` auf Pflicht-Spalten mit `bool`, Zahl, Enum oder `TimeSpan` enthalten. EF Core speichert dort statt `false` oder `0` den Default der Datenbank. Im Projekt nach `HasDefaultValueSql` suchen; bei diesen Typen die Zeile entfernen und den Default, falls gewünscht, als Initialisierer an die Property schreiben. Bei `DateTime` mit `SYSDATE`, Text und `Guid` ist sie richtig.
+> **Bitte im eigenen Projekt nachsehen (GD1):** Konfigurationen, die FerretSharp früher erzeugt hat, können `HasDefaultValueSql` auf Pflicht-Spalten mit `bool`, Zahl, Enum oder `TimeSpan` enthalten. EF Core speichert dort statt `false` oder `0` den Default der Datenbank. Im Projekt nach `HasDefaultValueSql` suchen und nach dem Default entscheiden:
+> - **Fester Wert** (`5`, `'J'`): bei diesen Typen die Zeile entfernen und den Default, falls gewünscht, als Initialisierer an die Property schreiben.
+> - **Sequence (`….NEXTVAL`) oder anderer Ausdruck: die Zeile stehen lassen.** Ohne sie schreibt EF Core `0` in die Spalte, bei `decimal` auch in den Schlüssel (gemessen, Code-Review Befund 1).
+> - Bei `DateTime` mit `SYSDATE`, Text und `Guid` ist sie richtig.
 
 ## Erzeugtes C#
 **Entity und Property (GD1, GD8–GD10, GD13, GD14, GD19, GD20, GG3)**
-- `PropertyCode`: kein `HasDefaultValueSql` mehr auf Pflicht-Typen, deren C#-Default ein echter Wert ist; ein Hinweis nennt den Default. `HasConversion<string>()` bleibt erhalten.
+- `PropertyCode`: kein `HasDefaultValueSql` mehr auf Pflicht-Typen, deren C#-Default ein echter Wert ist, wenn der Default der Spalte ein Literal ist; ein Hinweis nennt ihn. Was die Datenbank berechnet (Sequence, Funktion), behält die Zeile, mit eigenem Hinweis. `HasConversion<string>()` bleibt erhalten.
 - `EntityCode`: Eine FK-Property hat den Typ des Schlüssels, auf den sie zeigt, sonst entfällt die Navigation mit Grund. Gilt auch für „Property kopieren“ und „Navigation kopieren“ in Spaltenansicht und Bericht. Tabellen anderer Schemas bekommen ihr Schema (`ClrModelMapping.DefaultOwner`).
 - `ModelExport` nennt `RequiredMembers` und Enums mit ihrer Klasse.
 - Namen neuer Entities: nur Buchstaben, Ziffern und `_`, keine Gerätenamen.
@@ -41,6 +44,8 @@ EF Core 8.0.34 mit `Oracle.EntityFrameworkCore` 8.23 gegen Oracle Free 23 in ein
 | Frage | Ergebnis |
 |---|---|
 | Insert mit `false`, `0`, Enum 0, `0m`, `TimeSpan.Zero` und `HasDefaultValueSql` (GD1) | gespeichert wird jedes Mal der Default der Datenbank; nullbar wird aus `null` der Default |
+| Sequence-Default ohne Zeile (Code-Review Befund 1; `ValueGenerated` im Modell und Text des INSERT, ohne Datenbank) | Schlüssel `int`/`long` `OnAdd` (Konvention), `decimal` `Never`; normale Spalte bei allen drei `Never`. Bei `Never` steht `0` im INSERT |
+| Sequence-Default mit `HasDefaultValueSql` (ebenso) | überall `OnAdd`: `0` bleibt aus dem INSERT und kommt per `RETURNING` zurück, ein gesetzter Wert wird geschrieben |
 | Pflicht-Navigation (GD3) | `INNER JOIN`, die verwaiste Zeile fehlt; hinter einem optionalen Elternteil `LEFT JOIN` |
 | `!x` über eine optionale Navigation (GD4) | mit Converter kommt die Zeile ohne Elternteil mit, bei `NUMBER(1)` nicht; `== false` und `!= true` sind immer richtig |
 | `== null` auf eine nicht nullbare Property (GD5) | wird `0 = 1`, `!= null` entfällt; auch ein Cast auf `decimal?` und `EF.Property<decimal?>` helfen nicht |
@@ -95,7 +100,7 @@ Vorgesehen; was oben nicht als geprüft steht, ist offen:
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 **Erzeugtes C#**
-- **GD1:** Ein Hinweis nennt den Default. Alternative: `= true` oder `= 5` gleich an die Property schreiben (geht nur bei einfachen Literalen).
+- **GD1:** Bei einem festen Default nennt ein Hinweis ihn; ein berechneter (Sequence, Funktion) bleibt als `HasDefaultValueSql`, dann speichert EF Core für `0` und `false` den Wert der Datenbank. Alternative für feste: `= true` oder `= 5` gleich an die Property schreiben (geht nur bei einfachen Literalen).
 - **GD3:** Ein Hinweis nennt die fehlenden Zeilen. Alternative: ohne garantierten Constraint über den Context lesen (`db.Kunden.Where(…).FirstOrDefault()`); gleiche Zeilen wie das SQL, längerer Code.
 - **GD5:** „≠“ bleibt mit Kommentar stehen. Alternative: die Bedingung ganz auslassen.
 

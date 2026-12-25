@@ -164,6 +164,9 @@ public class PropertyCodeTests
     [InlineData("FAKTOR", "BINARY_DOUBLE", null, null, null, "1", "builder.Property(x => x.Faktor);", "0")]
     [InlineData("DAUER", "INTERVAL DAY(2) TO SECOND(6)", null, null, null, "INTERVAL '1' DAY", "builder.Property(x => x.Dauer);", "TimeSpan.Zero")]
     [InlineData("ART", "NUMBER", null, 3, 0, "2", "builder.Property(x => x.Art);", "0")]
+    [InlineData("AKTIV", "CHAR", 1, null, null, "('J') \n", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false")] // as DATA_DEFAULT has it
+    [InlineData("PRIO", "NUMBER", null, 3, 0, "(( -1.5e2 ))", "builder.Property(x => x.Prio);", "0")]
+    [InlineData("AKTIV", "BOOLEAN", null, null, null, "TRUE", "builder.Property(x => x.Aktiv);", "false")]
     public void A_default_the_database_would_store_for_false_or_zero_too_is_only_named(
         string column, string type, int? length, int? precision, int? scale, string @default, string configuration, string clrDefault)
     {
@@ -171,6 +174,27 @@ public class PropertyCodeTests
 
         Assert.Equal(configuration, suggestion.Configuration);
         Assert.Contains(suggestion.Notes, n => n.Contains($"DB-Default {@default.Trim()} ", StringComparison.Ordinal) && n.Contains($"statt {clrDefault} ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Code review of R22, finding 1 (measured with EF Core 8.0.34 and the Oracle provider 8.23): without
+    /// <c>HasDefaultValueSql</c> EF writes 0 into a column a sequence fills – also into a <c>decimal</c> key, which no convention
+    /// generates. What the database computes stays in the configuration; the note asks for no initializer.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, "\"APP\".\"ISEQ\".\"NEXTVAL\"", "decimal")]
+    [InlineData(18, 0, "\"APP\".\"ISEQ\".\"NEXTVAL\" \n", "long")]
+    [InlineData(9, 0, "SEQ_LAUF.NEXTVAL", "int")]
+    [InlineData(9, 0, "(seq_lauf.nextval)", "int")]
+    [InlineData(9, 0, "TO_NUMBER('5')", "int")]
+    [InlineData(9, 0, "(1)+(2)", "int")]
+    public void A_default_the_database_computes_stays_in_the_configuration(int? precision, int? scale, string @default, string type)
+    {
+        var suggestion = PropertyCode.Suggest(Defaults, Col("LAUF_NR", "NUMBER", precision: precision, scale: scale, nullable: false) with { Default = @default });
+
+        Assert.Equal($"public {type} LaufNr {{ get; set; }}", suggestion.Declaration);
+        Assert.Equal($"builder.Property(x => x.LaufNr).HasDefaultValueSql({CSharpCode.String(@default.Trim())});", suggestion.Configuration);
+        Assert.Equal([$"Die Datenbank berechnet den Default ({@default.Trim()}), deshalb bleibt er in der Konfiguration: Bei 0 überlässt EF Core ihr den Wert, jeder andere wird gespeichert wie gesetzt."], suggestion.Notes);
     }
 
     private static readonly ModelExport Defaults = Model(
@@ -182,6 +206,7 @@ public class PropertyCodeTests
     [Theory]
     [InlineData("AKTIV", "CHAR", 1, "'N'", false, "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();")]
     [InlineData("PRIO", "NUMBER", null, "0", false, "builder.Property(x => x.Prio);")]
+    [InlineData("PRIO", "NUMBER", null, "(0)", false, "builder.Property(x => x.Prio);")]
     [InlineData("PRIO", "NUMBER", null, "5", true, "builder.Property(x => x.Prio).HasDefaultValueSql(\"5\");")]
     [InlineData("SEIT", "DATE", null, "SYSDATE", false, "builder.Property(x => x.Seit).HasDefaultValueSql(\"SYSDATE\");")]
     public void A_default_that_loses_no_value_needs_no_note(string column, string type, int? length, string @default, bool nullable, string configuration)

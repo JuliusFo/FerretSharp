@@ -19,7 +19,7 @@ Tests bewertet die Mutations-Stichprobe unten. Gelesen wurde `3bd7d945`, umgeset
 
 **Ergebnis:** 1× S, 17× M, 27× K, dazu zwei Verdachtsfälle, von denen sich einer bestätigte. Umgesetzt als R22 (Branch `wp/r22-review-code-write`, Protokoll `docs/work-packages/r22-review-code-write.md`). Von einigen Befunden bleibt ein Rest, siehe „Verworfen und nicht behoben“.
 
-> **Zu GD1 selbst nachsehen:** Früher erzeugte Konfigurationen können den Fehler enthalten. Im eigenen Projekt nach `HasDefaultValueSql` auf Pflicht-Spalten mit `bool`, Zahl, Enum oder `TimeSpan` suchen.
+> **Zu GD1 selbst nachsehen:** Früher erzeugte Konfigurationen können den Fehler enthalten. Im eigenen Projekt nach `HasDefaultValueSql` auf Pflicht-Spalten mit `bool`, Zahl, Enum oder `TimeSpan` suchen. Nur bei einem festen Default (`5`, `'J'`) entfernen: Bei einer Sequence (`….NEXTVAL`) oder einem anderen Ausdruck muss die Zeile bleiben, sonst speichert EF Core `0` (Code-Review R22, Befund 1).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
@@ -47,7 +47,7 @@ Orte ab `src/`: `CG` = `FerretSharp.Core/ClrModel/CodeGen`, `CE` = `FerretSharp.
 
 | # | Ort | Befund → Lösung | Beleg | Stand |
 |---|---|---|---|---|
-| GD1 | `CG/PropertyCode` | **`HasDefaultValueSql` auf einer Pflicht-Spalte: Aus `false` oder `0` wird beim Speichern der Default der Datenbank.** Bei `AKTIV CHAR(1) DEFAULT 'J' NOT NULL` lässt EF Core die Spalte im INSERT weg, sobald die Property ihren C#-Default hat; gespeichert wird `J`, also `true`. Ebenso Zahlen, Enums und `TimeSpan`. Die App des Nutzers schreibt damit still falsche Daten.<br>→ Die Zeile entfällt bei NOT NULL und `bool`, Zahl, Enum oder `TimeSpan`; ein Hinweis nennt den Default. Kein Hinweis, wenn beide Defaults gleich sind (`'N'`, `0`). `DateTime`, Text, `Guid` und nullbare Typen bleiben. | nachgestellt, gemessen | behoben; **früher erzeugten Code prüfen** |
+| GD1 | `CG/PropertyCode` | **`HasDefaultValueSql` auf einer Pflicht-Spalte: Aus `false` oder `0` wird beim Speichern der Default der Datenbank.** Bei `AKTIV CHAR(1) DEFAULT 'J' NOT NULL` lässt EF Core die Spalte im INSERT weg, sobald die Property ihren C#-Default hat; gespeichert wird `J`, also `true`. Ebenso Zahlen, Enums und `TimeSpan`. Die App des Nutzers schreibt damit still falsche Daten.<br>→ Die Zeile entfällt bei NOT NULL und `bool`, Zahl, Enum oder `TimeSpan`, wenn der Default ein Literal ist; ein Hinweis nennt ihn. Sequence und andere Ausdrücke behalten sie (Code-Review R22). Kein Hinweis, wenn beide Defaults gleich sind (`'N'`, `0`). `DateTime`, Text, `Guid` und nullbare Typen bleiben. | nachgestellt, gemessen | behoben; **früher erzeugten Code prüfen** |
 
 ### Mittel
 

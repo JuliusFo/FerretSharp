@@ -121,15 +121,22 @@ public static partial class PropertyCode
         else if (!string.IsNullOrWhiteSpace(column.Default))
         {
             // With it EF leaves a property at its CLR default out of the INSERT: false was stored as 'J', a 0 as 5 (deep review
-            // 3.84.0 code-write, GD1; measured with EF Core 8).
+            // 3.84.0 code-write, GD1; measured with EF Core 8). What the database computes stays: without the line EF writes 0
+            // where a sequence gives the number, also into a decimal key (code review of R22, finding 1; measured).
             var @default = column.Default.Trim();
-            if (column.Nullable || OwnDefault(type, values) is not { } own)
+            var own = column.Nullable ? null : OwnDefault(type, values);
+            var literal = own is null ? null : LiteralDefault(@default);
+            if (own is null || literal is null)
             {
                 configuration.Append($".HasDefaultValueSql({CSharpCode.String(@default)})");
+                if (own is not null)
+                {
+                    notes.Add(TextFormat.Format(ClrModelText.PropertyDefaultComputed, @default, own.Value.Code));
+                }
             }
-            else if (@default.Trim('\'').TrimEnd() != own.Stored)
+            else if (literal.Trim('\'').TrimEnd() != own.Value.Stored)
             {
-                notes.Add(TextFormat.Format(ClrModelText.PropertyDefaultLeftOut, @default, own.Code));
+                notes.Add(TextFormat.Format(ClrModelText.PropertyDefaultLeftOut, @default, own.Value.Code));
             }
         }
 
@@ -214,6 +221,25 @@ public static partial class PropertyCode
         _ when values is not null => ("0", values.FirstOrDefault(v => v.ClrValue == "0")?.ProviderValue), // an enum
         _ => null,
     };
+
+    /// <summary>
+    /// The default without the parentheses around it if it is a literal (<c>5</c>, <c>'J'</c>, <c>INTERVAL '1' DAY</c>); null for
+    /// what the database computes (<c>"APP"."SEQ"."NEXTVAL"</c>, a function).
+    /// </summary>
+    private static string? LiteralDefault(string @default)
+    {
+        var text = @default.Trim();
+        while (text is ['(', .., ')'])
+        {
+            text = text[1..^1].Trim();
+        }
+
+        return Literal().IsMatch(text) ? text : null;
+    }
+
+    [GeneratedRegex(@"^(?:N?'(?:[^']|'')*'|[+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?[DF]?|NULL|TRUE|FALSE|INTERVAL\s*'[^']*'[\w\s(),]+)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Literal();
 
     /// <summary>The converter the project uses most for bools stored as text (<c>J</c>/<c>N</c>), and how often.</summary>
     private static (string Converter, int Count)? YesNoConverter(IEnumerable<PropertyExport> properties) =>
