@@ -238,6 +238,18 @@ public class TableLinkTests
         Assert.Contains("ROWID", disabledKey.Unavailable);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OL9: the grid's menu hands over the row as shown; a link with a key changed but not committed
+    /// points at no row for the receiver.
+    /// </summary>
+    [Fact]
+    public void A_link_to_a_row_names_its_key_in_the_database_not_a_changed_one()
+    {
+        var link = TableLink.ForRows(ErpTest, Auftrag, [new(new RowKey.PrimaryKey([4711]), [9999, "OFFEN"])]).Link!;
+
+        Assert.Equal(["4711"], Assert.Single(link.Filters).Values);
+    }
+
     [Fact]
     public void The_connection_is_found_by_name_and_address_then_by_address_then_by_name()
     {

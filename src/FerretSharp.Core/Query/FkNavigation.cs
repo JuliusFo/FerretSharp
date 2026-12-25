@@ -181,9 +181,21 @@ public static class FkNavigation
     /// <summary>
     /// Filters on <paramref name="targetColumns"/> for the values of <paramref name="rowColumns"/> in <paramref name="rows"/>:
     /// equality per column if all rows share one key, otherwise one IN list (single-column keys only). Rows with a NULL in
-    /// the key are skipped. Also the key of a link to selected rows (WP-37), with the table's own key on both sides.
+    /// the key are skipped.
     /// </summary>
-    public static KeyFilter KeyFilters(TableDetails table, IReadOnlyList<RowData> rows, IReadOnlyList<string> rowColumns, IReadOnlyList<string> targetColumns)
+    public static KeyFilter KeyFilters(TableDetails table, IReadOnlyList<RowData> rows, IReadOnlyList<string> rowColumns, IReadOnlyList<string> targetColumns) =>
+        KeyFilters(table, rows, rowColumns, targetColumns, ownKey: false);
+
+    /// <summary>The filters that find <paramref name="rows"/> themselves, by the primary key they were read with (a link to selected rows, WP-37).</summary>
+    public static KeyFilter OwnKeyFilters(TableDetails table, IReadOnlyList<RowData> rows)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return KeyFilters(table, rows, table.PrimaryKey, table.PrimaryKey, ownKey: true);
+    }
+
+    /// <param name="ownKey">The columns are the table's primary key: its values as the row was read, not as changed since.</param>
+    private static KeyFilter KeyFilters(
+        TableDetails table, IReadOnlyList<RowData> rows, IReadOnlyList<string> rowColumns, IReadOnlyList<string> targetColumns, bool ownKey)
     {
         var skipped = 0;
         KeyFilter Unavailable(string reason) => new([], reason, skipped);
@@ -202,11 +214,12 @@ public static class FkNavigation
         string? nullColumn = null;
         foreach (var row in rows)
         {
+            var read = ownKey && row.Key is RowKey.PrimaryKey own && own.Values.Count == indexes.Length ? own.Values : null;
             string[]? key = new string[indexes.Length];
             for (var i = 0; i < indexes.Length && key is not null; i++)
             {
                 var index = indexes[i];
-                if (row.Values[index] is not { } value)
+                if ((read is null ? row.Values[index] : read[i]) is not { } value)
                 {
                     nullColumn ??= rowColumns[i];
                     key = null;

@@ -86,7 +86,8 @@ public sealed record TableLink(
     /// <summary>
     /// The link to <paramref name="rows"/> of <paramref name="table"/>: a filter on the primary key – equality for one row,
     /// an IN list for several (single-column keys), with the rules of the FK jump of several rows. ROWIDs are no key for a
-    /// link: they change with a move or an export/import, and another database has others.
+    /// link: they change with a move or an export/import, and another database has others. The key is the row's in the database, not
+    /// one changed in the grid and not committed, which the receiver has no row for (deep review 3.84.0 outside-input, OL9).
     /// </summary>
     public static (TableLink? Link, string? Unavailable) ForRows(ConnectionProfile profile, TableDetails table, IReadOnlyList<RowData> rows)
     {
@@ -95,7 +96,7 @@ public sealed record TableLink(
             return (null, QueryText.LinkRowsNeedPrimaryKey);
         }
 
-        var key = FkNavigation.KeyFilters(table, rows, table.PrimaryKey, table.PrimaryKey);
+        var key = FkNavigation.OwnKeyFilters(table, rows);
         return key.Unavailable is { } reason
             ? (null, reason)
             : (new TableLink(profile.Name, profile.Address, table.Table.Owner, table.Table.Name, key.Filters, []), null);
