@@ -1,4 +1,5 @@
 using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.Tests.ClrModel;
 
@@ -169,5 +170,31 @@ public sealed class BuildOutputLocatorTests : IDisposable
         Assert.Equal(
             """{"runtimeOptions":{"tfm":"net9.0","rollForward":"Major","frameworks":[{"name":"Microsoft.NETCore.App","version":"9.0.0"}]}}""",
             ModelHostRunner.RuntimeConfig(output));
+    }
+
+    /// <summary>Deep review 3.84.0 clr-model, MG-3: every caller knows <see cref="ClrModelException"/>, none the exceptions of XML, JSON and numbers.</summary>
+    [Theory]
+    [InlineData("<<<<<<< HEAD", null)]
+    [InlineData("", null)]
+    [InlineData(null, "[]")]
+    [InlineData(null, "{ \"runtimeTarget\": \"net8.0\" }")]
+    [InlineData(null, "{ \"runtimeTarget\": { \"name\": \".NETCoreApp,Version=v99999999999.0\" } }")]
+    public void A_project_or_deps_json_that_cannot_be_understood_says_so(string? projectText, string? depsText)
+    {
+        var project = Project("Shop.Data");
+        var dll = Built(project, "Shop.Data");
+        if (projectText is not null)
+        {
+            File.WriteAllText(project, projectText);
+        }
+
+        if (depsText is not null)
+        {
+            File.WriteAllText(Path.ChangeExtension(dll, ".deps.json"), depsText);
+        }
+
+        var error = Assert.Throws<ClrModelException>(() => BuildOutputLocator.Find(new ClrProjectLink(project)));
+
+        Assert.StartsWith(TextFormat.Format(ClrModelText.ProjectNotReadable, ""), error.Message, StringComparison.Ordinal);
     }
 }

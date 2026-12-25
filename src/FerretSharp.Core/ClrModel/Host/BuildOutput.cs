@@ -74,13 +74,31 @@ public static partial class BuildOutputLocator
         {
             return ex.Message;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return TextFormat.Format(ClrModelText.ProjectNotReadable, ex.Message);
         }
     }
 
+    /// <exception cref="ClrModelException">No build, or one that cannot be used; also a project file or deps.json that cannot be understood.</exception>
+    /// <exception cref="IOException">A file is being written right now, or the folder cannot be reached.</exception>
+    /// <exception cref="UnauthorizedAccessException">A file or folder may not be read.</exception>
     public static BuildOutput Find(ClrProjectLink link, bool checkSources = true)
+    {
+        try
+        {
+            return Read(link, checkSources);
+        }
+        catch (Exception ex) when (ex is not (ClrModelException or IOException or UnauthorizedAccessException))
+        {
+            // Conflict marks in the project file, a deps.json of another shape: whatever XML, JSON or number did not fit. One
+            // place, so that every caller has the reason instead of an exception it does not know (deep review 3.84.0 clr-model,
+            // MG-3: the LINQ console stayed at "starting" and its tab broke).
+            throw new ClrModelException(ClrModelErrorKind.HostFailed, TextFormat.Format(ClrModelText.ProjectNotReadable, ex.Message));
+        }
+    }
+
+    private static BuildOutput Read(ClrProjectLink link, bool checkSources)
     {
         if (!File.Exists(link.ProjectFile))
         {

@@ -1,5 +1,6 @@
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Tests.Connections;
 using FerretSharp.Testing;
@@ -792,5 +793,30 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         await Wait.UntilAsync(() => old.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(ILinqConsole.DisposeAsync)), "the console on the old build is replaced");
         Assert.Equal("neu", (await consoles.RunAsync("x", "", Ct)).ResultType);
         Assert.Equal(2, starts);
+    }
+
+    /// <summary>
+    /// MG-3: a project file with conflict marks is no XML. The exception left the console at "starting" for every LINQ tab and
+    /// brought down the one that asked.
+    /// </summary>
+    [Fact]
+    public async Task A_project_file_that_is_no_xml_right_now_fails_the_console_with_the_reason()
+    {
+        CustomersOf(() => ["KUNDE_ID"]);
+        await LoadedAsync();
+        await using var consoles = new LinqConsoleService(_runner, _models);
+        var project = _profile.ClrProject!.ProjectFile;
+        var text = await File.ReadAllTextAsync(project, Ct);
+        await File.WriteAllTextAsync(project, "<<<<<<< HEAD\n" + text, Ct);
+
+        await consoles.WarmUpAsync();
+        Assert.Equal(LinqConsolePhase.Failed, consoles.State.Phase);
+        Assert.StartsWith(TextFormat.Format(ClrModelText.ProjectNotReadable, ""), consoles.State.Error!.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<ClrModelException>(() => consoles.RunAsync("x", "", Ct));
+
+        await File.WriteAllTextAsync(project, text, Ct);
+        var console = Console("wieder da");
+        _runner.StartConsoleAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>()).Returns(console);
+        Assert.Equal("wieder da", (await consoles.RunAsync("x", "", Ct)).ResultType);
     }
 }
