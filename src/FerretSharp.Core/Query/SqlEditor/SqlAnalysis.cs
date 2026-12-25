@@ -122,6 +122,9 @@ public sealed record SqlStatementInfo(
     /// <summary>A query with a PL/SQL function in it (<c>WITH FUNCTION …</c>): kept whole up to the <c>/</c> line and refused (review 3.83.0 SQL run, A32).</summary>
     public bool DeclaresFunction { get; init; }
 
+    /// <summary>A literal the server may read otherwise (<see cref="SqlClassifier.HasUncertainText"/>): the session's guard refuses it.</summary>
+    public bool HasUncertainText { get; init; }
+
     /// <summary>
     /// A PL/SQL block: the first statement in it that would end the workspace's transaction (WP-94, <see cref="SqlPlSql"/>);
     /// null if there is none.
@@ -151,6 +154,7 @@ public sealed record SqlStatementInfo(
     public string? Rejection => Kind switch
     {
         _ when DeclaresFunction => QueryText.SqlRejectWithFunction,
+        _ when HasUncertainText && !IsDdl => QueryText.SqlRejectUncertainText,
         _ when RunsIntoBlock => QueryText.SqlRejectRunsIntoBlock,
         SqlStatementKind.Query when ForUpdate => QueryText.SqlRejectForUpdate,
         SqlStatementKind.Query or SqlStatementKind.Insert or SqlStatementKind.Update or SqlStatementKind.Delete or SqlStatementKind.Merge => null,
@@ -287,7 +291,8 @@ public static class SqlAnalysis
             {
                 InlineViews = inlineViews,
                 Scopes = new SqlScopes(parents, ScopesAt(tokens, scopes, uses)),
-                DeclaresFunction = SqlClassifier.DeclaresFunction(tokens),
+                DeclaresFunction = SqlClassifier.DeclaresFunctionAnywhere(tokens),
+                HasUncertainText = SqlClassifier.HasUncertainText(tokens),
                 RunsIntoBlock = runsIntoBlock,
                 BlockProblem = kind == SqlStatementKind.PlSql ? SqlPlSql.ProblemOf(tokens) : null,
             };

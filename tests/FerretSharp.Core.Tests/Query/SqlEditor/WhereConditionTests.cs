@@ -55,6 +55,9 @@ public class WhereConditionTests
         // Inside parentheses too: the read-only tripwire refuses both at any depth (review of WP-79).
         { "ID IN (SELECT ID FROM B FOR UPDATE)", TextFormat.Format(QueryText.ConditionTopLevel, "FOR UPDATE") },
         { "ID IN (SELECT ID FROM B;)", TextFormat.Format(QueryText.ConditionTopLevel, ";") },
+        // What the tripwire refuses since OA1 (deep review 3.84.0 outside input) is said here, not thrown at the read.
+        { "NAME = q'\u00A0a'b\u00A0'", QueryText.SqlRejectUncertainText },
+        { "ID IN (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1 END SELECT f FROM dual)", QueryText.SqlRejectWithFunction },
         { "A = 1 group by A", TextFormat.Format(QueryText.ConditionTopLevel, "GROUP") },
         { "A = 1 CONNECT BY PRIOR ID = PARENT", TextFormat.Format(QueryText.ConditionTopLevel, "CONNECT") },
         { "A = 1 FETCH FIRST 5 ROWS ONLY", TextFormat.Format(QueryText.ConditionTopLevel, "FETCH") },

@@ -55,6 +55,13 @@ public class ReadOnlyTests
     [InlineData("-- only a comment")]
     [InlineData("SELECT * FROM t /* ; */ ; DELETE FROM t")]
     [InlineData("SELECT q'[x]' FROM t; DELETE FROM t")]
+    // Deep review 3.84.0 outside input, OA1: Oracle ended these literals (measured), the tokenizer did not – and a function wrote.
+    [InlineData("WITH FUNCTION f(p VARCHAR2 DEFAULT q'\U0001F600a\U0001F600') RETURN NUMBER IS PRAGMA AUTONOMOUS_TRANSACTION; BEGIN RETURN 1; END; SELECT f FROM dual")]
+    [InlineData("WITH FUNCTION f(p VARCHAR2 DEFAULT q'\u00A0a'b\u00A0') RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual")]
+    [InlineData("WITH FUNCTION f(p VARCHAR2 DEFAULT q'\u3000a'b\u3000') RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual")]
+    [InlineData("SELECT /*+ WITH_PLSQL */ * FROM (WITH FUNCTION f(p VARCHAR2 DEFAULT q'\ra'b\r') RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1 END SELECT f FROM dual")] // whatever may hide the ";"
+    [InlineData("SELECT q'\u03A9a\u2603' FROM t WHERE x = '\u03A9'")] // the same replacement character in an 8-bit database
     [InlineData("SELECT * FROM t FOR /* lock */ UPDATE")]
     [InlineData("(SELECT * FROM t)")]
     public void Everything_else_is_refused(string sql) => Assert.False(OracleSession.IsReadOnlyStatement(sql), sql);

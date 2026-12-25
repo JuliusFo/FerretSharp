@@ -29,6 +29,8 @@ public sealed class SqlScriptTests
         Assert.Equal([(SqlTokenKind.Word, "x"), (SqlTokenKind.Symbol, ":="), (SqlTokenKind.Number, "1")], Tokens("x := 1"));
         Assert.Equal([(SqlTokenKind.Word, "WHEN"), (SqlTokenKind.Text, "'a'")], Tokens("WHEN'a'"));
         Assert.Equal([(SqlTokenKind.Text, "nq'{x}'")], Tokens("nq'{x}'"));
+        Assert.Equal([(SqlTokenKind.Text, "q'\U0001F600a'b\U0001F600'"), (SqlTokenKind.Word, "x")], Tokens("q'\U0001F600a'b\U0001F600' x"));
+        Assert.Equal([(SqlTokenKind.Text, "q'\u00A0a'b\u00A0'"), (SqlTokenKind.Word, "x")], Tokens("q'\u00A0a'b\u00A0' x"));
         // Review 3.83.0 SQL run, A34: a key of JSON_OBJECT and its value, as Oracle reads it; the bind of "'id'::name" stays one.
         Assert.Equal([(SqlTokenKind.Text, "'id'"), (SqlTokenKind.Symbol, ":"), (SqlTokenKind.Word, "name")], Tokens("'id':name"));
         Assert.Equal([(SqlTokenKind.Text, "'id'"), (SqlTokenKind.Symbol, ":"), (SqlTokenKind.Bind, "name")], Tokens("'id'::name"));

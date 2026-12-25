@@ -1,4 +1,5 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Scripts;
 
@@ -103,6 +104,11 @@ public sealed partial class AgentToolbox
         if (run.Missing.Count > 0)
         {
             throw new AgentException($"Give a value for the parameter \"{run.Missing[0].Name}\" (null for NULL).");
+        }
+
+        if (!StatementGuard.IsQueryInAnyCharacterSet(run.Text))
+        {
+            throw new AgentException("The script is no plain query for every database: it holds a PL/SQL function or unusual quote characters.");
         }
 
         var info = SqlScript.Analyze(run.Text);

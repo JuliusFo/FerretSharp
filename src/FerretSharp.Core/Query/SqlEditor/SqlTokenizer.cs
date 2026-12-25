@@ -183,7 +183,7 @@ public static class SqlTokenizer
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '$' or '#';
 
     /// <summary>Where a string literal starts: <c>'</c>, <c>N'</c>, <c>q'X</c>, <c>nq'X</c>; null if none starts here.</summary>
-    private static (int Content, char Close, bool Alternative)? QuoteStart(string text, int i)
+    private static (int Content, string Close, bool Alternative)? QuoteStart(string text, int i)
     {
         if (text[i] != '\'' && i > 0 && IsWordChar(text[i - 1]))
         {
@@ -209,24 +209,34 @@ public static class SqlTokenizer
 
         if (!alternative)
         {
-            return (j + 1, '\'', false);
+            return (j + 1, "'", false);
         }
 
-        if (At(text, j + 1) is not { } open || char.IsWhiteSpace(open))
+        // Any character but these three, as Oracle does (measured): also a no-break space or one of two UTF-16 units. Read
+        // otherwise, the literal ran on here where it had ended for Oracle, and hid what follows from the read guard.
+        if (At(text, j + 1) is not { } open || open is ' ' or '\t' or '\n')
         {
             return null;
         }
 
-        var close = open switch { '[' => ']', '{' => '}', '(' => ')', '<' => '>', _ => open };
-        return (j + 2, close, true);
+        var close = open switch
+        {
+            '[' => "]",
+            '{' => "}",
+            '(' => ")",
+            '<' => ">",
+            _ when j + 2 < text.Length && char.IsSurrogatePair(open, text[j + 2]) => text.Substring(j + 1, 2),
+            _ => open.ToString(),
+        };
+        return (j + 1 + close.Length, close, true);
     }
 
-    private static int StringEnd(string text, (int Content, char Close, bool Alternative) quote)
+    private static int StringEnd(string text, (int Content, string Close, bool Alternative) quote)
     {
         if (quote.Alternative)
         {
             var end = text.IndexOf(quote.Close + "'", quote.Content, StringComparison.Ordinal);
-            return end < 0 ? text.Length : end + 2;
+            return end < 0 ? text.Length : end + quote.Close.Length + 1;
         }
 
         var i = quote.Content;

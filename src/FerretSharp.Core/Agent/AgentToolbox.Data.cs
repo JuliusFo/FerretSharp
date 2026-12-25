@@ -405,9 +405,9 @@ public sealed partial class AgentToolbox
         }
 
         var text = sql.Trim().TrimEnd(';').TrimEnd();
-        return StatementGuard.IsQuery(text)
+        return StatementGuard.IsQueryInAnyCharacterSet(text)
             ? text
-            : throw new AgentException("Only a single plain query runs here: SELECT or WITH, one statement, no FOR UPDATE.");
+            : throw new AgentException("Only a single plain query runs here: SELECT or WITH, one statement, no FOR UPDATE, no PL/SQL function in it, no unusual quote characters.");
     }
 
     private static string? CutOrNull(string? text) => text is null ? null : Cut(text, MaxCellText);

@@ -61,6 +61,16 @@ public static class WhereCondition
             return QueryText.ConditionEmpty;
         }
 
+        if (SqlClassifier.HasUncertainText(significant))
+        {
+            return QueryText.SqlRejectUncertainText;
+        }
+
+        if (SqlClassifier.DeclaresFunctionAnywhere(significant))
+        {
+            return QueryText.SqlRejectWithFunction;
+        }
+
         var depth = 0;
         for (var i = 0; i < significant.Count; i++)
         {

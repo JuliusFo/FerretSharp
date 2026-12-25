@@ -12,9 +12,30 @@ namespace FerretSharp.Core.Oracle;
 /// </summary>
 internal static class StatementGuard
 {
-    /// <summary>A single plain query: starts with SELECT or WITH, no FOR UPDATE (row locks).</summary>
+    /// <summary>
+    /// A single plain query: starts with SELECT or WITH, no FOR UPDATE (row locks), no PL/SQL function of its own – one with an
+    /// autonomous transaction writes, also from a read-only snapshot.
+    /// </summary>
     public static bool IsQuery(string sql) =>
-        Significant(sql) is { } tokens && StartsWithQuery(tokens) && !HasForUpdate(tokens);
+        Significant(sql) is { } tokens && StartsWithQuery(tokens) && !HasForUpdate(tokens) && !SqlClassifier.DeclaresFunctionAnywhere(tokens);
+
+    /// <summary>
+    /// <see cref="IsQuery"/>, also as a database of another character set may read the text – for SQL of agents. Oracle's
+    /// conversion makes ASCII of look-alikes (measured with <c>CONVERT</c>: in WE8MSWIN1252 <c>＇</c> becomes <c>'</c> and
+    /// <c>；</c> becomes <c>;</c>), so a literal could end earlier there. Whether the driver's way does the same is not measured.
+    /// </summary>
+    public static bool IsQueryInAnyCharacterSet(string sql) => IsQuery(sql) && (sql.All(char.IsAscii) || IsQuery(string.Concat(sql.Select(LookAlike))));
+
+    private static char LookAlike(char c) => c switch
+    {
+        '\u00B4' or '\u02B9' or '\u02BC' or '\u02C8' or '\u2032' or '\uFF07' => '\'',
+        '\u02BA' or '\u030E' or '\uFF02' => '"',
+        '\u037E' or '\uFF1B' => ';',
+        '\u2044' or '\u2215' or '\uFF0F' => '/',
+        '\u2217' or '\uFF0A' => '*',
+        '\u00AD' or '\u2010' or '\u2011' or '\u2015' or '\u2212' or '\u2500' or '\u252C' or '\u2534' or '\u2550' or (>= '\u2564' and <= '\u2569') or '\uFF0D' => '-',
+        _ => c,
+    };
 
     /// <summary>A single INSERT, UPDATE, DELETE or MERGE. Never DDL: it would commit implicitly, also inside a read-only transaction.</summary>
     public static bool IsWrite(string sql) =>
@@ -47,7 +68,7 @@ internal static class StatementGuard
     public static bool IsPlSql(string sql)
     {
         var tokens = SqlTokenizer.Significant(sql);
-        return tokens.Count > 0 && SqlClassifier.KindOf(tokens) switch
+        return tokens.Count > 0 && !SqlClassifier.HasUncertainText(tokens) && SqlClassifier.KindOf(tokens) switch
         {
             SqlStatementKind.PlSql => SqlPlSql.ProblemOf(tokens) is null,
             // Oracle refuses CALL with a ";" (ORA-00911) – the editor hands statements without it.
@@ -65,11 +86,14 @@ internal static class StatementGuard
             _ => false,
         };
 
-    /// <summary>The tokens without spaces and comments, without trailing <c>;</c>; null if that is no single statement.</summary>
+    /// <summary>
+    /// The tokens without spaces and comments, without trailing <c>;</c>; null if that is no single statement, or cannot be told
+    /// for sure (<see cref="SqlClassifier.HasUncertainText"/>).
+    /// </summary>
     private static List<SqlToken>? Significant(string sql)
     {
         var tokens = WithoutTerminator(SqlTokenizer.Significant(sql));
-        return tokens.Count == 0 || tokens.Any(t => t.IsSymbol(";")) ? null : tokens;
+        return tokens.Count == 0 || tokens.Any(t => t.IsSymbol(";")) || SqlClassifier.HasUncertainText(tokens) ? null : tokens;
     }
 
     private static List<SqlToken> WithoutTerminator(List<SqlToken> tokens)
