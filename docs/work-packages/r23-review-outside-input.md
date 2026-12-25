@@ -74,11 +74,13 @@ Testinstanz mit eigener Datenbank (2026-12-25, zusammen mit R21 und R22 gebaut):
 - Link mit einem Füllzeichen im Tabellennamen: abgelehnt, mit Grund.
 - Link mit einem Filter über eine Beziehung, die nur das C#-Modell kennt, auf eine geschlossene Verbindung: Nach dem Verbinden ist der Filter an, das Grid zeigt nur passende Zeilen. Der Dialog nennt die FK-Spalte. Nennt der Link eine falsche Spalte, ist der Filter aus und der Hinweis sagt es.
 - Die Passwortabfrage zeigt User und Adresse getrennt.
+- Agent über das echte Relais: Eine Abfrage mit Umlaut-fremden Zeichen nur im Kommentar läuft; Funktion, `DBMS_XMLGEN`, External Table, `FOR UPDATE` und typografische Anführungszeichen im Literal werden mit eigenem Grund abgelehnt. `column_usage` nennt relative Pfade, „1.500“ in einer ganzzahligen Spalte wird abgelehnt.
+- Vorschlagsdialog: Zählzeile, Löschen hervorgehoben, Leerzeichen am Rand sichtbar. Eine Nachricht über 8 MB beendet die Sitzung.
 
 Nicht geprüft:
 - „Nicht warten“ beim Laden des Modells (es kam aus dem Cache), Link-Dialog über einer anderen offenen Frage, der Hinweis bei langen Links in der App, die Registrierung in Windows.
 - Import: beschädigtes DBeaver-Projekt, zwei Fenster während der Vorschau.
-- Agenten: Vorschlagsdialog, Hinweis im Editor, die Grenze von 8 MB über die echte Pipe, Entzug der Freigabe während eines Aufrufs.
+- Agenten: Hinweis im Editor, Entzug der Freigabe während eines Aufrufs.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 **Agenten**
