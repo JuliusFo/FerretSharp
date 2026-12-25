@@ -1,10 +1,16 @@
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 using FerretSharp.Core.Resources;
+using FerretSharp.Core.Scripts;
 
 namespace FerretSharp.Core.Connections.Transfer;
 
-/// <summary>Reading foreign JSON leniently: missing or oddly typed values are null, never an exception.</summary>
+/// <summary>
+/// Reading foreign JSON leniently: missing or oddly typed values are null, never an exception – also a text that is none (a
+/// lone surrogate, deep review 3.84.0 outside-input, OI6).
+/// </summary>
 internal static class ImportJson
 {
     private static ReadOnlySpan<byte> Utf8Bom => [0xef, 0xbb, 0xbf];
@@ -19,6 +25,12 @@ internal static class ImportJson
     {
         try
         {
+            // Saved as ANSI by an editor or a tool: the first umlaut threw once it was read (OI6). Decoded like a script.
+            if (!Utf8.IsValid(json))
+            {
+                json = Encoding.UTF8.GetBytes(ScriptFiles.Decode(json).Text);
+            }
+
             // JsonDocument does not skip a UTF-8 byte order mark (PowerShell 5.1 "Out-File -Encoding utf8", some editors).
             var memory = json.AsMemory();
             return JsonDocument.Parse(memory.Span.StartsWith(Utf8Bom) ? memory[Utf8Bom.Length..] : memory, Options);
@@ -39,11 +51,26 @@ internal static class ImportJson
 
         var text = value.ValueKind switch
         {
-            JsonValueKind.String => value.GetString(),
+            JsonValueKind.String => Decoded(value.GetString),
             JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => value.GetRawText(),
             _ => null,
         };
         return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    /// <summary>The name of a property; null if it is no text.</summary>
+    public static string? Name(JsonProperty property) => Decoded(() => property.Name);
+
+    private static string? Decoded(Func<string?> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 }
 
@@ -61,6 +88,21 @@ internal static class ImportLimits
     /// draws a row for each; 20,000 (2 MB) held all windows for 14 seconds (review 3.83.0, A14).
     /// </summary>
     public const int MaxConnections = 2_000;
+
+    /// <summary>The longest text of a file the preview shows; a longer one is cut (deep review 3.84.0 outside-input, OI8).</summary>
+    public const int MaxShown = 200;
+
+    /// <summary>A text of the file as the preview shows it: without invisible characters, cut at <see cref="MaxShown"/>.</summary>
+    public static string Shown(string? text)
+    {
+        if (text?.Length > MaxShown * 4)
+        {
+            text = text[..(MaxShown * 4)]; // megabytes are not cleaned just to be cut
+        }
+
+        var visible = VisibleText.Clean(text);
+        return visible.Length <= MaxShown ? visible : visible[..(char.IsHighSurrogate(visible[MaxShown - 1]) ? MaxShown - 1 : MaxShown)] + "…";
+    }
 
     /// <summary>All entries of a zip together (a zip bomb could otherwise unpack 10,000 × 16 MB).</summary>
     public const long MaxZipBytes = 64 * 1024 * 1024;

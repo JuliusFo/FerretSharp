@@ -48,6 +48,13 @@
                 {
                     <span class="hint"> @TextFormat.Plural(plan.File.OtherDatabases, ConnectionViewText.Import_OtherDatabasesOne, ConnectionViewText.Import_OtherDatabasesOther)</span>
                 }
+                @if (plan.File.Skipped is { Count: > 0 } skipped)
+                {
+                    <span class="field-error import-skipped" title="@string.Join(Environment.NewLine, skipped.Take(MaxNamed).Select(s => $"{s.Name}: {s.Reason}"))">
+                        @TextFormat.Plural(skipped.Count, ConnectionViewText.Import_SkippedOne, ConnectionViewText.Import_SkippedOther,
+                            string.Join(", ", skipped.Take(MaxNamed).Select(s => s.Name)) + (skipped.Count > MaxNamed ? " …" : ""))
+                    </span>
+                }
             </div>
             @if (plan.Rows.Count > 0)
             {
@@ -202,6 +209,9 @@
 </ModalFrame>
 
 @code {
+    /// <summary>The projects that could not be read which are named; the others are only counted.</summary>
+    private const int MaxNamed = 5;
+
     private readonly CancellationTokenSource _cts = new();
     private IReadOnlyList<FoundInstallation> _installations = [];
     private FoundInstallation? _chosen;

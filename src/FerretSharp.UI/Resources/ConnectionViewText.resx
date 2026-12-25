@@ -926,4 +926,12 @@
   <data name="ConnectionMenu_OpenInNewWindowTitle" xml:space="preserve">
     <value>Opens the connection in a window of its own; an open one moves with its workspaces, tabs and transactions, nothing connects anew.</value>
   </data>
+  <data name="Import_SkippedOne" xml:space="preserve">
+    <value>{0} project could not be read: {1}</value>
+    <comment>Import of a DBeaver installation; {0} = 1, {1} = name of the project</comment>
+  </data>
+  <data name="Import_SkippedOther" xml:space="preserve">
+    <value>{0} projects could not be read: {1}</value>
+    <comment>{0} = number of projects; {1} = their names, comma-separated</comment>
+  </data>
 </root>

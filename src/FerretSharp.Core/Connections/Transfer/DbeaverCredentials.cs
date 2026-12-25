@@ -37,8 +37,9 @@ public static class DbeaverCredentials
             plain = aes.DecryptCbc(encrypted.AsSpan(IvLength), encrypted.AsSpan(0, IvLength));
             ReadUsers(plain, users);
         }
-        catch (Exception ex) when (ex is CryptographicException or JsonException)
+        catch (Exception ex) when (ex is CryptographicException or JsonException or InvalidOperationException)
         {
+            // InvalidOperationException: a user that is no text (deep review 3.84.0 outside-input, OI6).
             users.Clear();
         }
         finally

@@ -198,6 +198,7 @@ public sealed class ConnectionImportPlan
     {
         // Names as the lists, questions and window titles show them (review 3.83.0 windows, A31).
         file = file with { Candidates = [.. file.Candidates.Select(c => c with { Name = VisibleText.Clean(c.Name), Profile = c.Profile?.WithVisibleNames() })] };
+        file = file with { Skipped = file.Skipped?.Select(s => s with { Name = ImportLimits.Shown(s.Name) }).ToList() };
         File = file;
         _existing = existing;
         _local = environments ?? ConnectionEnvironments.Default;

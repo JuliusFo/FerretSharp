@@ -1,0 +1,91 @@
+using System.IO.Compression;
+using System.Text;
+using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Connections.Transfer;
+using static FerretSharp.Core.Tests.Connections.Transfer.ImportSamples;
+
+namespace FerretSharp.Core.Tests.Connections.Transfer;
+
+/// <summary>The findings of the deep review 3.84.0 outside-input (OI), each pinned by a test.</summary>
+public class ImportDeepReviewTests
+{
+    private static readonly ConnectionProfile Saved = new(
+        Guid.NewGuid(), "ERP", ConnectionKind.Test, new HostPortAddress("db01", 1521, "ERP", null), "erp_app", "ERP", ReadOnly: false);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static ConnectionImportPlan PlanOf(ConnectionProfile colleague, params ConnectionProfile[] existing) =>
+        new(ConnectionImportReader.Read(Utf8(FerretSharpConnections.Export([colleague with { Id = Guid.NewGuid() }], includeLocalPaths: true)), Ct), existing);
+
+    /// <summary>OI6: one value that is no text (a lone surrogate) cost the whole file.</summary>
+    [Fact]
+    public void A_value_that_is_no_text_costs_only_itself()
+    {
+        const string File = """
+            { "connections": [
+              { "info": { "OracleConnectionType": "BASIC", "hostname": "db01", "serviceName": "S", "user": "\ud800" }, "name": "A" },
+              { "info": { "OracleConnectionType": "BASIC", "hostname": "db02", "serviceName": "S", "user": "b" }, "name": "B" } ] }
+            """;
+
+        var file = ConnectionImportReader.Read(Utf8(File), Ct);
+
+        Assert.Equal(["", "b"], file.Candidates.Select(c => c.Profile!.User));
+    }
+
+    /// <summary>OI6: a file saved as ANSI (Windows-1252) was refused as a whole for one umlaut.</summary>
+    [Fact]
+    public void A_file_saved_as_ANSI_is_read()
+    {
+        var ansi = Encoding.Latin1.GetBytes("""{ "connections": [ { "info": { "hostname": "db01", "serviceName": "S", "user": "u" }, "name": "Kasse Süd" } ] }""");
+
+        Assert.Equal("Kasse Süd", Assert.Single(ConnectionImportReader.Read(ansi, Ct).Candidates).Name);
+    }
+
+    /// <summary>OI6: a user that is no text threw instead of leaving the users empty.</summary>
+    [Fact]
+    public void Credentials_with_a_user_that_is_no_text_leave_the_users_empty() =>
+        Assert.Empty(DbeaverCredentials.ReadUsers(DbeaverCredentialsFile("""{"a":{"#connection":{"user":"\ud800"}}}""")));
+
+    /// <summary>OI6: the version as text threw an InvalidOperationException; it is read, and a newer one still refused.</summary>
+    [Fact]
+    public void A_version_that_is_text_is_read_like_the_number()
+    {
+        static ImportFile Read(string version) => ConnectionImportReader.Read(
+            Utf8($$"""{ "format": "ferretsharp-connections", "version": {{version}}, "connections": [] }"""), Ct);
+
+        Assert.Empty(Read("\"1\"").Candidates);
+        Assert.Contains("Format 99", Assert.Throws<ConnectionImportException>(() => Read("\"99\"")).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>OI6: one damaged project of an installation kept the connections of all others out.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("{ broken")]
+    [InlineData("{}")]
+    public async Task A_damaged_project_does_not_keep_the_others_out(string damaged)
+    {
+        using var folder = new TestFolder();
+        foreach (var (project, content) in new[] { ("General", DbeaverDataSources), ("Alt", damaged) })
+        {
+            var dbeaver = Directory.CreateDirectory(folder.Combine(ConnectionInstallations.DbeaverWorkspace, project, ".dbeaver")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(dbeaver, "data-sources.json"), content, Ct);
+        }
+
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (project, content) in new[] { ("Alt", damaged), ("General", DbeaverDataSources) })
+            {
+                using var stream = zip.CreateEntry($"projects/{project}/.dbeaver/data-sources.json").Open();
+                stream.Write(Utf8(content));
+            }
+        }
+
+        var installed = await ConnectionInstallations.ReadAsync(Assert.Single(ConnectionInstallations.Find(folder.Path)), Ct);
+        var exported = ConnectionImportReader.Read(buffer.ToArray(), Ct);
+
+        Assert.Equal((4, 4), (installed.Candidates.Count, exported.Candidates.Count));
+        Assert.All([installed, exported], file => Assert.Equal("Alt", Assert.Single(file.Skipped!).Name));
+    }
+}
