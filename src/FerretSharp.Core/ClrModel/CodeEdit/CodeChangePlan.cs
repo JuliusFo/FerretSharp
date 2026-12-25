@@ -193,34 +193,38 @@ internal sealed class FileEdits(string root)
     {
         bool InsertedIn(int from, int to) => others.Any(o => o.Span.Length == 0 && o.Span.Start >= from && o.Span.Start <= to);
 
-        var blocks = new List<TextSpan>();
+        var blocks = new List<(int Start, int End, TextSpan Blank)>(); // Blank: the last blank lines inside it
         foreach (var span in lines.OrderBy(l => l.Start))
         {
             if (blocks is [.., var last] && (span.Start < last.End
                                              || text[last.End..span.Start].Trim().Length == 0 && !InsertedIn(last.End, span.Start)))
             {
-                blocks[^1] = TextSpan.FromBounds(last.Start, Math.Max(last.End, span.End));
+                blocks[^1] = (last.Start, Math.Max(last.End, span.End), span.Start > last.End ? TextSpan.FromBounds(last.End, span.Start) : last.Blank);
             }
             else
             {
-                blocks.Add(span);
+                blocks.Add((span.Start, span.End, default));
             }
         }
 
-        foreach (var block in blocks)
+        foreach (var (first, last, blank) in blocks)
         {
-            var (start, end) = (block.Start, block.End);
-            if (start > 0 && text[LineStart(text, start - 1)..start].Trim().Length == 0 && !InsertedIn(end, end))
+            var (start, end) = (first, last);
+            var above = start > 0 ? text[LineStart(text, start - 1)..start].Trim() : "{";
+            var below = InsertedIn(end, end) ? "a new line" : end < text.Length ? text[end..LineEnd(text, end)].Trim() : "}";
+            if (above.Length == 0 && below.Length == 0)
             {
-                var below = end < text.Length ? text[end..LineEnd(text, end)].Trim() : "}";
-                if (below.Length == 0)
-                {
-                    end = LineEnd(text, end); // a blank line below as well as above: take one of them
-                }
-                else if (below.StartsWith('}'))
-                {
-                    start = LineStart(text, start - 1); // no blank line before the closing brace
-                }
+                end = LineEnd(text, end); // a blank line below as well as above: take one of them
+            }
+            else if (above.Length == 0 && below.StartsWith('}'))
+            {
+                start = LineStart(text, start - 1); // no blank line before the closing brace
+            }
+            else if (blank.Length > 0 && above.Length > 0 && !above.EndsWith('{') && below.Length > 0 && !below.StartsWith('}'))
+            {
+                // The removed lines ended one group and began the next: what is left of the two stays apart.
+                yield return new TextChange(TextSpan.FromBounds(start, blank.Start), "");
+                start = blank.End;
             }
 
             yield return new TextChange(TextSpan.FromBounds(start, end), "");

@@ -45,6 +45,10 @@ public sealed class CodeChangePlacementTests
         "    public int KundeId { get; set; }\n\n    public decimal? Rabatt { get; set; }\n", "NOTIZ")]
     [InlineData("    public int KundeId { get; set; }\n\n    public string Name { get; set; }\n\n    public string Notiz { get; set; }\n\n    public List<Auftrag> Auftraege { get; set; }\n", true,
         "    public int KundeId { get; set; }\n\n    public decimal? Rabatt { get; set; }\n\n    public List<Auftrag> Auftraege { get; set; }\n", "NAME", "NOTIZ")]
+    [InlineData("    public int KundeId { get; set; }\n    public string Name { get; set; }\n\n    public string Notiz { get; set; }\n    public List<Auftrag> Auftraege { get; set; }\n", false,
+        "    public int KundeId { get; set; }\n\n    public List<Auftrag> Auftraege { get; set; }\n", "NAME", "NOTIZ")] // the groups stay apart
+    [InlineData("    public string Name { get; set; }\n\n    public string Notiz { get; set; }\n    public List<Auftrag> Auftraege { get; set; }\n", false,
+        "    public List<Auftrag> Auftraege { get; set; }\n", "NAME", "NOTIZ")]
     public async Task Neighbouring_removals_and_a_new_property_share_the_blank_lines_between_them(string members, bool add, string expected, params string[] dropped)
     {
         string Class(string body) => $"namespace Shop;\n\npublic class Kunde\n{{\n{body}}}\n";
