@@ -242,10 +242,17 @@
 
     /// <summary>
     /// Relabels the columns in place (C# names, badges) and fetches the rows again – only if the grid would show anything
-    /// different.
+    /// different. Not while the tab waits with a new structure for a value being typed: relabelling ends the editor, and the rows would be
+    /// read with the old columns (code review fix-write-path-leftovers, 1).
     /// </summary>
     private async Task UpdateColumnsAsync()
     {
+        _columnsWait = Tab.StructureHeld;
+        if (_columnsWait)
+        {
+            return;
+        }
+
         var columns = Columns.All();
         // A new build reloads the whole model; most tables read exactly as before – their rows are not fetched again.
         var shown = ShownColumns(columns);
@@ -589,6 +596,9 @@
     /// <summary>When the connection's schema was loaded last (<see cref="OnShellChanged"/>).</summary>
     private DateTimeOffset? _schemaLoadedAt;
 
+    /// <summary>The columns are to be relabelled once the value being typed is finished (<see cref="UpdateColumnsAsync"/>).</summary>
+    private bool _columnsWait;
+
     /// <summary>
     /// A write started or ended (editing on or off), or the schema was reloaded (review 3.31.0, A15): a tab whose own
     /// structure stayed is not rebuilt, but its foreign keys or their targets may have changed – a renamed display column
@@ -605,6 +615,12 @@
                 await DisplayNamesOf.PlanAsync(force: true);
                 await UpdateColumnsAsync();
             });
+        }
+        else if (_columnsWait && Tab is { StructureHeld: false, StructureStale: true })
+        {
+            // The value became a pending change, the tab stays with its old structure; else it is built anew, and this grid goes.
+            _columnsWait = false;
+            Fire(UpdateColumnsAsync);
         }
     }
 

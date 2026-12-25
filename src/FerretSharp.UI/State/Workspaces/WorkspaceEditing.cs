@@ -1079,6 +1079,7 @@ public sealed partial class WorkspaceEditing(
 
             tab.Changes!.Clear(rolledBack: !committed);
             reloaded.Add(tab);
+            tab.StructureHeld = false; // what was typed is written or gone; else the grid read with the old structure once more
             if (!tab.DropStaleStructure()) // DDL changed the table while the changes held the old structure: the grid rebuilds
             {
                 shell.RequestTabCommand(tab, TabCommand.Reload);

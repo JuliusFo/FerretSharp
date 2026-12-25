@@ -263,18 +263,11 @@ public sealed partial class WorkspaceLifecycle
                 continue;
             }
 
-            if (tab.Changes is { HasChanges: true })
+            if (typing || tab.Changes is { HasChanges: true })
             {
                 tab.StructureStale = true;
                 stale.Add(tab.Table.DisplayName);
-                continue;
-            }
-
-            if (typing)
-            {
-                tab.StructureStale = true;
-                stale.Add(tab.Table.DisplayName);
-                if (!tab.StructureHeld)
+                if (typing && !tab.StructureHeld) // also with changes: discarding them would build the tab anew under the value
                 {
                     tab.StructureHeld = true;
                     _ = RebuildAfterTypingAsync(scope, tab);

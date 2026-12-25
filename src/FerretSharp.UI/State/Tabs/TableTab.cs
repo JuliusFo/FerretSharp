@@ -882,8 +882,8 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public int StructureVersion { get; set; }
 
     /// <summary>
-    /// The structure changed in the database while uncommitted changes held the tab to the old one: commit or rollback
-    /// rebuilds it (<see cref="WorkspaceEditing"/>). Not saved.
+    /// The structure changed in the database while uncommitted changes, or a value being typed (<see cref="StructureHeld"/>), held the
+    /// tab to the old one: commit or rollback rebuilds it (<see cref="WorkspaceEditing"/>), or the end of the typing. Not saved.
     /// </summary>
     public bool StructureStale { get; set; }
 
