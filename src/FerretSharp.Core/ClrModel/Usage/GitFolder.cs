@@ -165,7 +165,7 @@ public static class GitFolder
             }
 
             var common = Path.Combine(git, "commondir");
-            return File.Exists(common) && !Followed(Path.GetFullPath(Path.Combine(git, File.ReadAllText(common).Trim())), root);
+            return File.Exists(common) && !Followed(Path.GetFullPath(Path.Combine(git, SharedFile.ReadAllText(common).Trim())), root);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
