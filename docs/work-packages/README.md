@@ -259,6 +259,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-flaky-tests.md) | Wacklige Tests und rote CI; drei Fehler dahinter | `OracleContainerFixture`, `tests/Shared/Growth`; `LinqConsoleHost`, `ServerLoadService`, `ActiveConnection` | – | – |
 | [Fixes](fix-backlog-ui.md) | Bekannte Fehler der Oberfläche aus dem Backlog: Commit auf Prod, Auswahl, Tippen, Tabs | UI State (`WorkspaceEditing`, `WorkspaceLifecycle`, `FormCursor`, `RowBlocks`), `grid.js`, `ClipboardText` | – | – |
 | [Fixes](fix-backlog-core.md) | Bekannte Fehler in Core und Oracle; Lücke in der Lesesperre | `StatementGuard`, `SqlTokenizer`, `SqlAnalysis`, `ExplorerSession`, `ReadSession`, `DdlWriter`, `TableDesign`; `tools/sample-db` | – | (0058) |
+| [R22](r22-review-code-write.md) | Fehler, Tests, Doku nach dem Tiefen-Review „C#-Code erzeugen und ins Projekt schreiben“ | Core `PropertyCode`, `EntityCode`, `LinqFilter`, `CSharpCode`, `ConfigurationSites`, `CodeChangeWriter`; UI `ProjectCodeChange` | – | (0040, 0050) |
 
 ## Neues Protokoll
 

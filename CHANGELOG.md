@@ -13,6 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Security
 - A free query of an agent could write outside production: a PL/SQL function hidden behind an unusual quote character (`q'…'` with, say, an emoji as its delimiter) got past the check for plain queries. Such delimiters and queries that declare a function are refused now, in the SQL editor with a message. For agents, `WITH` together with `FUNCTION` or `PROCEDURE` anywhere in the text and characters other than ASCII and accented letters are refused as well; other text goes into a bind.
+- Characters that are invisible or turn the writing direction are written as escapes in generated C#; the preview could show something else than the code said.
+- *Into project*: the linked clone of a connection is recognized through a junction or symbolic link, too, and never written into. Git is not started in a work clone whose `.git` leads to a foreign network share, and project files that are links are not read.
 - Credentials a trigger hands over (`utl_http.set_authentication('user', '…')`) no longer appear in the SQL history or the log.
 
 ### Fixed
@@ -48,6 +50,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Table designer: a new constraint follows a column renamed after it, also in the columns a foreign key to the same table references; it kept the old name, and the draft was refused.
 - Table designer: a new key on exactly the columns of a bitmap index is reported before the run instead of failing with ORA-01408, and a new foreign key on the columns of a key dropped in the same draft warns that its index may go with the key.
 - Table designer: a foreign key to a table outside the list (a view, another schema) shows its name instead of the placeholder.
+- Generated configuration no longer contains `HasDefaultValueSql` for required yes/no, number, enum and time span columns: EF Core stored the database's default instead of `false` or `0`. A note names the default. **Please check configuration generated earlier for this line.**
+- Generated C#: a foreign key property has the type of the key it references – EF Core refused the whole model otherwise. Where that is impossible, or the referenced column has no property, a note says why there is no navigation.
+- Generated C#: an entity for a table of another schema is mapped with that schema, an enum stored as text elsewhere in the project keeps its `HasConversion<string>()`, and a new entity gets the `using` of its enums. Its name can no longer be that of a Windows device or contain invisible characters.
+- Filters as LINQ and the C# of a diagram query find the same rows as the SQL in more cases: combinations of flags compile, conditions over an optional parent mind rows without one, and a condition on a `CHAR` column also works as a parameter. Parameter names and C# keywords no longer break the code.
+- Generated C# says what it cannot do like the grid instead of finding other rows without a word: a column that allows NULL behind a property that does not, a required parent without a constraint, whose missing rows EF Core leaves out, and a sort column without property.
+- Rows as C#: `HasData` with shadow properties builds, numbers beyond `decimal` and times of day in a `DateOnly` become comments instead of being cut, `required` members are set or named, and enums inside a class are written with it.
+- *Into project*: deleting two neighbouring columns, or deleting the last one and adding another, no longer blocks the whole change with "touch the same text".
+- *Into project*: a new property or configuration line stays inside its class or lambda when the closing brace is on the same line, and does not end up in a comment.
+- *Into project*: if one file cannot be written, the files written before it are put back; one that cannot be is named. Nothing is written if the work clone changed its branch or was linked by a connection since the preview, and the preview is planned again if the C# model changes meanwhile.
+- *Into project*: with several configurations of an entity in the work clone, only the one of the linked context is changed, and an old copy of the class in another project or in a Git clone below is left alone. A column your code already maps under another property name gets no second property.
+- *Into project*: configuration in a form FerretSharp does not change (a base class, a lambda without block, an extension method, code under `#if`) is named with file and line instead of "configures no length". Files that could not be read are named, too.
+- *Into project*: a difference changes only what it names – a length no longer takes the `?` of a string along, a NULL change no longer changes the length. A property whose new type allows NULL loses `[Required]` or `IsRequired()`, and a renamed column keeps its property when a new column took its old name and was renamed too.
+- C# model: `INTERVAL YEAR TO MONTH`, `BOOLEAN` and `TIMESTAMP WITH LOCAL TIME ZONE` columns no longer show a difference that cannot be resolved.
 - When only a session beside the workspaces dies (watched tab, data diff, time travel, agent), the connection is no longer reported as lost: its next read opens a new session, and open transactions stay.
 - Disconnecting over a VPN that went silent takes at most 10 seconds per session, not up to 20.
 - Server load, *Since loading*: a statement with several execution plans shows their number; before, it was always one.
