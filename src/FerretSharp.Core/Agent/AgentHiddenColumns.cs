@@ -49,6 +49,10 @@ public sealed class AgentHiddenColumns
         return lines.Count == 0 ? null : string.Join(Environment.NewLine, lines);
     }
 
+    /// <summary>Whether <paramref name="text"/> has a pattern that <paramref name="before"/> has not.</summary>
+    public static bool Adds(string? text, string? before) =>
+        Lines(text ?? "").Except(Lines(before ?? ""), StringComparer.OrdinalIgnoreCase).Any();
+
     /// <summary>Whether a pattern hides <paramref name="column"/> of <paramref name="table"/> (also reached by a synonym).</summary>
     public bool Hides(TableSummary table, string column) =>
         _patterns.Any(p => p.Matches(table.Owner, table.Name, column)

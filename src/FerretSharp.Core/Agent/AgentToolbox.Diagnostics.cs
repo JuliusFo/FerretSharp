@@ -83,6 +83,7 @@ public sealed partial class AgentToolbox
             var rows = await diagnostics.ReadTopStatementsAsync(order, new StatementFilter(schema, module) { AsAgentsSee = true }, count, ct);
             return (rows, await diagnostics.ReadActiveSessionsAsync(ct));
         }, cancellationToken);
+        StillReleased(c);
         return new AgentServerLoad(
             c.Profile.Name,
             LoadSorts.First(s => s.Value == order).Key,
@@ -102,6 +103,7 @@ public sealed partial class AgentToolbox
             IReadOnlyList<AgentSession> held = [.. active.Where(s => s.BlockedBy is not null)];
             return (held, held.Count == 0 ? [] : await diagnostics.ReadBlockingSessionsAsync(ct));
         }, cancellationToken);
+        StillReleased(c);
         return new AgentLockWaits(c.Profile.Name, [.. waiting.Take(MaxSessions)], [.. blockers.Take(MaxSessions)],
             waiting.Count > MaxSessions || blockers.Count > MaxSessions, LockNote);
     }

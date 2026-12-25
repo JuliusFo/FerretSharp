@@ -127,7 +127,9 @@ public sealed partial class AgentToolbox
 
         limit = Math.Clamp(limit, 1, MaxRows);
         await RefuseWhereLinksAsync(schema, rows, c.Profile, "run_script", cancellationToken);
+        StillReleased(c);
         var page = await rows.ReadSqlAsync(query, limit + 1, cancellationToken);
+        StillReleased(c);
         return SqlRows(IdOf(entry.Root, entry.Path), page, limit);
     }
 

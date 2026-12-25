@@ -131,6 +131,7 @@ public sealed partial class AgentToolbox(
         var details = await schema.GetDetailsAsync(summary, cancellationToken);
         var info = await schema.GetObjectInfoAsync(summary, cancellationToken);
         var indexes = await schema.GetIndexesAsync(summary.Ref, cancellationToken);
+        StillReleased(c);
         var entity = c.Mapping?.EntityOf(summary.Ref);
         var hidden = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
         var columns = details.Columns.Select(column => Column(c.Mapping, summary.Ref, column) with { HiddenFromAgents = hidden.Hides(summary, column.Name) ? true : null }).ToList();
@@ -176,13 +177,14 @@ public sealed partial class AgentToolbox(
         }
 
         var ddl = await schema.GetDdlAsync(summary, cancellationToken);
+        StillReleased(c);
         return Text(Name(summary.Ref), ddl, null);
     }
 
     /// <summary>The source of a package (specification or body), procedure, function or trigger.</summary>
     public async Task<AgentText> PlSqlSourceAsync(string? connection, string? name, string? kind, bool body, CancellationToken cancellationToken)
     {
-        var (_, schema) = Resolve(connection);
+        var (c, schema) = Resolve(connection);
         var unit = FindPlSql(schema, name, kind) ?? throw NotFound(name);
         if (body && unit.Kind != PlSqlKind.Package)
         {
@@ -191,6 +193,7 @@ public sealed partial class AgentToolbox(
 
         var part = body ? PlSqlPart.Body : PlSqlPart.Spec;
         var source = await schema.GetSourceAsync(unit, part, cancellationToken);
+        StillReleased(c);
         var note = source.IsEmpty ? "No source: the part does not exist or this user may not see it."
             : source.IsWrapped ? "The source is wrapped (obfuscated) and cannot be read."
             : null;
@@ -200,7 +203,7 @@ public sealed partial class AgentToolbox(
     /// <summary>Lines of the schema's own PL/SQL that contain <paramref name="text"/> (case ignored).</summary>
     public async Task<AgentSourceHits> SearchPlSqlAsync(string? connection, string? text, int limit, CancellationToken cancellationToken)
     {
-        var (_, schema) = Resolve(connection);
+        var (c, schema) = Resolve(connection);
         if (text is null || text.Trim().Length < MinSearchText)
         {
             throw new AgentException($"Search for at least {MinSearchText} characters.");
@@ -208,6 +211,7 @@ public sealed partial class AgentToolbox(
 
         limit = Math.Clamp(limit, 1, MaxSourceHits);
         var hits = await schema.SearchSourceAsync(text.Trim(), limit, cancellationToken);
+        StillReleased(c);
         return new AgentSourceHits(
             [.. hits.Select(h => new AgentSourceHit(Name(h.Object.Owner, h.Object.Name), KindOf(h.Object.Kind), h.Part == PlSqlPart.Body ? "body" : "spec", h.Line, Cut(h.Text, 500)))],
             hits.Count);
@@ -261,6 +265,7 @@ public sealed partial class AgentToolbox(
 
         var usage = await c.CodeUsage(cancellationToken)
                     ?? throw new AgentException("The code use could not be read (no solution found for the project, or it is not built).");
+        StillReleased(c);
         var use = usage.Index.ForColumn(mapping, summary.Ref, columnName)!;
         return new AgentColumnUsage(
             $"{Name(summary.Ref)}.{columnName}", ClrModelMapping.ShortName(use.Entity.ClrType), use.Property.Name,
@@ -308,6 +313,22 @@ public sealed partial class AgentToolbox(
 
         var relative = Path.GetRelativePath(Path.GetDirectoryName(root)!, document);
         return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? name : relative.Replace('\\', '/');
+    }
+
+    /// <summary>
+    /// Refuses the answer of a call if the user tightened the connection's release while it ran (deep review 3.84.0 outside
+    /// input, OA3): "applies at once" also for the call that is reading – over a VPN, or behind another agent's, up to its time
+    /// limit. Called after each read, and before a statement that waited for another read.
+    /// </summary>
+    private void StillReleased(AgentConnection used)
+    {
+        var before = used.Profile;
+        var now = connections.Open.FirstOrDefault(c => c.Profile.Id == before.Id)?.Profile;
+        if (now is null || now.AgentAccess < before.AgentAccess || (now.IsProduction && !before.IsProduction)
+            || AgentHiddenColumns.Adds(now.AgentHiddenColumns, before.AgentHiddenColumns))
+        {
+            throw new AgentException("The user closed this connection or changed what agents may do on it while the call ran: nothing is returned. See list_connections.");
+        }
     }
 
     private IReadOnlyList<AgentConnection> Released() =>
