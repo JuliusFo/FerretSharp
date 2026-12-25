@@ -93,11 +93,12 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
     /// <summary>
     /// The linked context, which does not create the configuration itself, does not have it: it takes its configurations from the
     /// assembly of another project, or takes none while another context has this one. Not known if some other class (an extension
-    /// method both may call) creates it, or an assembly is written in a form not read here.
+    /// method both may call) creates it or takes the assembly it lies in, or an assembly is written in a form not read here.
     /// </summary>
     private static bool NotRegistered(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site)
     {
-        if (Registers(scan, scan.Types.Where(t => !otherContexts.Contains(t.FullName)), site))
+        var shared = scan.Types.Where(t => !otherContexts.Contains(t.FullName)).ToList();
+        if (Registers(scan, shared, site) || shared.Except(context).Any(t => FromAssembly(scan, [t], site, t) is AssemblyUse.Holds or AssemblyUse.Unknown))
         {
             return false;
         }
