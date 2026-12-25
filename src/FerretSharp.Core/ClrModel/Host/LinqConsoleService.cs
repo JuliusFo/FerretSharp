@@ -161,7 +161,8 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
             var console = await EnsureAsync(cancellationToken);
             try
             {
-                return await console.RunAsync(code, variables, cancellationToken);
+                // Off the caller's thread, as everything of the host: a cancelled run ends the process and waits for that.
+                return await Task.Run(() => console.RunAsync(code, variables, cancellationToken));
             }
             finally
             {
@@ -198,7 +199,7 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
 
             try
             {
-                return await console.CompleteAsync(code, variables, section, offset, CancellationToken.None);
+                return await Task.Run(() => console.CompleteAsync(code, variables, section, offset, CancellationToken.None));
             }
             catch (ClrModelException)
             {
@@ -224,7 +225,7 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
             ClrModelText.NoProjectLinked);
         if (_console is { IsAlive: true } running && _consoleLink == link)
         {
-            if (IsNewerBuild(running))
+            if (await IsNewerBuildAsync(running))
             {
                 // The watcher missed the build (or could not watch): load it in the background, this run takes the old one.
                 _restart.StartIfIdle();
@@ -250,7 +251,7 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
             {
                 // Ready just as the connection closed (R4a): kept, the host ran on until FerretSharp ended, holding its copy
                 // of the build output.
-                await console.DisposeAsync();
+                await EndAsync(console);
                 throw new OperationCanceledException();
             }
 
@@ -300,6 +301,12 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
     internal static ClrModelException StartError(Exception ex) =>
         ex as ClrModelException ?? new ClrModelException(ClrModelErrorKind.HostFailed, TextFormat.Format(ClrModelText.ConsoleNotStarted, ex.Message));
 
+    /// <summary>
+    /// <see cref="IsNewerBuild"/> on the pool: it lists the output folder, and opening a LINQ tab asks it on the UI thread – on a
+    /// share that does not answer until its timeout (deep review 3.84.0 clr-model, MS8).
+    /// </summary>
+    private Task<bool> IsNewerBuildAsync(ILinqConsole console) => Task.Run(() => IsNewerBuild(console));
+
     /// <summary>The build output differs from the one the host was started from (and from one that failed to load).</summary>
     private bool IsNewerBuild(ILinqConsole console)
     {
@@ -338,9 +345,12 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
         _consoleFiles = null;
         if (console is not null)
         {
-            await console.DisposeAsync();
+            await EndAsync(console);
         }
     }
+
+    /// <summary>Ends a host on the pool: it waits for the process, up to two seconds in one go – disconnecting does this on the UI thread (MS9).</summary>
+    private static Task EndAsync(ILinqConsole console) => Task.Run(async () => await console.DisposeAsync());
 
     /// <summary>
     /// The model manager reports every loading step. A load after a build that has ended starts the waiting restart; a

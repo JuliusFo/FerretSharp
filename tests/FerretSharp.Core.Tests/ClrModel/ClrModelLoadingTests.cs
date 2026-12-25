@@ -690,4 +690,74 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         await Wait.UntilAsync(() => consoles.State is { Phase: LinqConsolePhase.Ready, Step: null });
         Assert.Equal("neu", (await consoles.RunAsync("x", "", Ct)).ResultType);
     }
+
+    /// <summary>The model of one entity on KUNDEN; the table's columns are what <paramref name="columns"/> says at the time of the read.</summary>
+    private void CustomersOf(Func<IReadOnlyList<string>> columns)
+    {
+        _reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<TableSummary>)[new TableSummary(call.ArgAt<string>(0), "KUNDEN", TableKind.Table)]);
+        _reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Customers(columns()));
+        var kunde = new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+            [new PropertyExport("KundeId", "int", false, false, "KUNDE_ID", null, null, null, false, null)], [], []);
+        _runner.ReadModelAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
+            .Returns(_ => new ModelHostResult(new ModelExport(ModelExport.CurrentFormatVersion, "8.0.0", "Shop.Ctx", "options", null, [kunde]), null));
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>> Customers(IReadOnlyList<string> columns) =>
+        new Dictionary<string, IReadOnlyList<ColumnInfo>>
+        {
+            ["KUNDEN"] = columns.Select((c, i) => new ColumnInfo(c, "NUMBER", null, false, 10, 0, false, false, null, i + 1)).ToList(),
+        };
+
+    private bool ReportsFax => _models.Mapping!.Issues.Any(i => i is { Kind: MappingIssueKind.ColumnWithoutProperty, Column: "FAX" });
+
+    private async Task LoadedAsync()
+    {
+        await _active.ConnectAsync(_profile, Ct);
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the model is loaded");
+    }
+
+    /// <summary>
+    /// MS8, MS9: looking whether the build changed lists its folder, and ending the host waits for the process – neither may happen on
+    /// the thread that opens a LINQ tab, runs a query or disconnects.
+    /// </summary>
+    [Fact]
+    public async Task Nothing_of_the_console_s_host_runs_on_the_caller_s_thread()
+    {
+        CustomersOf(() => ["KUNDE_ID"]);
+        await LoadedAsync();
+        using var ui = new UiThread();
+        var calls = new System.Collections.Concurrent.ConcurrentQueue<(string Call, bool OnUi)>();
+        var output = BuildOutputLocator.Find(_profile.ClrProject!);
+        var console = Substitute.For<ILinqConsole>();
+        console.IsAlive.Returns(true);
+        console.Output.Returns(_ =>
+        {
+            calls.Enqueue(("newer build?", ui.IsCurrent));
+            return output;
+        });
+        console.RunAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            calls.Enqueue(("run", ui.IsCurrent));
+            return new LinqRunResult([], [], [], "x", null, TimeSpan.Zero);
+        });
+        console.DisposeAsync().Returns(_ =>
+        {
+            calls.Enqueue(("end", ui.IsCurrent));
+            return ValueTask.CompletedTask;
+        });
+        _runner.StartConsoleAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>()).Returns(console);
+        var consoles = new LinqConsoleService(_runner, _models);
+
+        await ui.RunAsync(async () =>
+        {
+            await consoles.WarmUpAsync();
+            await consoles.WarmUpAsync();
+            await consoles.RunAsync("x", "", Ct);
+            await consoles.DisposeAsync();
+        });
+
+        Assert.Equal(["end", "newer build?", "run"], calls.Select(c => c.Call).Distinct().Order());
+        Assert.Empty(calls.Where(c => c.OnUi).Select(c => c.Call));
+    }
 }
