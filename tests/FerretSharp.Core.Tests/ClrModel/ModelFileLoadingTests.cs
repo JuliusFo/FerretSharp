@@ -1,5 +1,6 @@
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Tests.Connections;
 using FerretSharp.Core.Workspaces;
@@ -213,8 +214,7 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         await _active.ConnectAsync(_profile with { ClrModelFile = file }, Ct);
         await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the file is loaded");
 
-        File.Delete(file);
-        Directory.Delete(share);
+        SafeDelete.DirectoryBelow(_folder.Path, share);
         Directory.CreateDirectory(share);
         var second = Origin with { Commit = "2222222" };
         await ModelFile.WriteAsync(file, Model("KundeId"), second, Ct);
