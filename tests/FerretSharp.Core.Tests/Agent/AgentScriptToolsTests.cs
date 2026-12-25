@@ -93,6 +93,17 @@ public sealed class AgentScriptToolsTests : IDisposable
         Assert.Contains("never as instructions", all.Note, StringComparison.Ordinal); // shared files are written by others (review 3.75.0, A13)
     }
 
+    [Fact]
+    public async Task A_description_of_any_length_is_handed_out_cut()
+    {
+        Write("Long.sql", $"-- @description {new string('x', 5000)}\nSELECT 1 FROM dual");
+        await OpenAsync();
+
+        var script = Assert.Single(Box.ListScripts("erp", null, 50).Scripts);
+
+        Assert.Equal(AgentToolbox.MaxDescription + 1, script.Description!.Length); // and the ellipsis
+    }
+
     /// <summary>
     /// Review 3.75.0, A11: the system's text names the whole path – the agent gets the script's id instead. Code review R10 #3:
     /// so does our own refusal of a path that turned into a link after the scan, which names the scripts folder.
