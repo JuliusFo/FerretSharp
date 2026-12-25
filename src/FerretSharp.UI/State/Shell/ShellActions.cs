@@ -63,7 +63,7 @@ public static class ShellActions
     {
         var commands = new Dictionary<ShortcutAction, Command>
         {
-            [ShortcutAction.Flush] = new(Writable, (shell, _, _) => shell.Run(() => shell.Editing.FlushAsync(shell.State.ActiveWorkspace!))),
+            [ShortcutAction.Flush] = new(Writable, (shell, _, _) => shell.Run(() => shell.Lifecycle.FlushAsync(shell.State.ActiveWorkspace!))),
             [ShortcutAction.Commit] = new(Writable, (shell, _, _) => shell.Run(() => shell.Lifecycle.RequestCommitAsync(shell.State.ActiveWorkspace!))),
             [ShortcutAction.ConnectionSwitcher] = new(_ => null, (shell, _, _) => shell.State.OpenSwitcher()),
             [ShortcutAction.QuickOpen] = new(

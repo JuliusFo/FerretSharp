@@ -53,7 +53,7 @@ public static class SatelliteActions
                     return false;
                 }
 
-                shell.Run(() => shell.Editing.FlushAsync(workspace));
+                shell.Run(() => shell.Lifecycle.FlushAsync(workspace, satellite));
                 return true;
             case ShortcutAction.CloseTab:
                 if (shell.Lifecycle.SatelliteCloseRefused(satellite, cellEditing))

@@ -328,11 +328,17 @@ public sealed partial class WorkspaceLifecycle(
         }) { OnlyUncommitted = true });
 
     /// <summary>Commits right away, on Prod only after a confirmation.</summary>
-    public Task RequestCommitAsync(WorkspaceTabs workspace)
+    public async Task RequestCommitAsync(WorkspaceTabs workspace)
     {
+        if (await TypedElsewhereAsync(workspace.WorkspaceId))
+        {
+            return;
+        }
+
         if (ScopeOf(workspace.WorkspaceId).Profile?.IsProduction != true)
         {
-            return editing.CommitAsync(workspace);
+            await editing.CommitAsync(workspace);
+            return;
         }
 
         // Values typed in a form belong to what the confirmation shows; an invalid one is named instead of asking.
@@ -340,8 +346,6 @@ public sealed partial class WorkspaceLifecycle(
         {
             AskToCommit(workspace, asked: 1);
         }
-
-        return Task.CompletedTask;
     }
 
     private void AskToCommit(WorkspaceTabs workspace, int asked)
@@ -357,7 +361,7 @@ public sealed partial class WorkspaceLifecycle(
     public async Task CommitAsync(WorkspaceTabs workspace, EditSummary shown)
     {
         ConfirmCommit = null;
-        if (editing.StoppedByForm(workspace)) // typed in a form since: counts as a pending change
+        if (await TypedElsewhereAsync(workspace.WorkspaceId) || editing.StoppedByForm(workspace)) // typed in a form since: counts as a pending change
         {
             return;
         }
@@ -381,7 +385,10 @@ public sealed partial class WorkspaceLifecycle(
     public async Task RollbackAsync(WorkspaceTabs workspace)
     {
         ConfirmRollback = null;
-        await editing.RollbackAsync(workspace);
+        if (!await TypedElsewhereAsync(workspace.WorkspaceId))
+        {
+            await editing.RollbackAsync(workspace);
+        }
     }
 
     /// <summary>"Cancel" in any of the confirmations.</summary>
@@ -455,22 +462,27 @@ public sealed partial class WorkspaceLifecycle(
     /// check protect it); a statement only after the user confirmed. What blocks a redo (a PL/SQL block, WP-94) is said at
     /// once instead of asking (WP-100: the buttons check it only when they are drawn).
     /// </summary>
-    public Task RequestRedo(WorkspaceTabs workspace, WriteAction action)
+    public async Task RequestRedo(WorkspaceTabs workspace, WriteAction action)
     {
+        if (await TypedElsewhereAsync(workspace.WorkspaceId))
+        {
+            return;
+        }
+
         if (action.Kind == WriteActionKind.Grid)
         {
-            return editing.RedoGridAsync(workspace, action.Id);
+            await editing.RedoGridAsync(workspace, action.Id);
+            return;
         }
 
         if (editing.RedoBlocker(workspace) is { } blocker)
         {
             shell.Notify(blocker, on: shell.SourceOf(workspace.WorkspaceId));
-            return Task.CompletedTask;
+            return;
         }
 
         ConfirmRedo = (workspace, action);
         shell.NotifyChanged();
-        return Task.CompletedTask;
     }
 
     /// <summary>The user confirmed: the statement runs again; another row count than the first time is asked about.</summary>

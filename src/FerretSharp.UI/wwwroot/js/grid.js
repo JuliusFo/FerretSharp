@@ -761,8 +761,7 @@ export function create(elementId, dotnet, columns, options) {
     cellClass: () => meta.numeric ? 'fs-num' : meta.category === 'Date' || meta.category.startsWith('Timestamp') ? 'fs-date' : undefined,
     cellRenderer: p => renderCell(p, texts),
     // Editing (v2): new rows (pinned at the top); loaded rows not deleted and not too large a number.
-    // While the workspace writes, only the editor of a value refused for that opens again (setEditable).
-    editable: p => !editState.enabled && editState.retry?.key !== cellKey(p.node, meta.id) ? false : p.node.rowPinned === 'top'
+    editable: p => !editState.enabled ? false : p.node.rowPinned === 'top'
       ? meta.editable
       : meta.editable && !!p.data && !p.data.__d && !(p.data.__ro ?? []).includes(meta.id),
     // Enum and bool columns of a C# model pick from their members, flags enums tick theirs (the model may arrive after
@@ -1658,29 +1657,6 @@ export function focusRow(elementId, rowIndex, colId, pinned, keepFocus, select) 
 }
 
 /**
- * Resolves once no cell of the grid is edited – at once if none is – and .NET has the value. Fetching the rows again draws the
- * cells anew: a write, commit or rollback from another window took away what was being typed here.
- */
-export function editEnded(elementId) {
-  const api = grids.get(elementId);
-  if (!api || api.getEditingCells().length === 0) return Promise.resolve();
-  return new Promise(resolve => {
-    const check = async () => {
-      await Promise.all([...pendingEdits]);
-      await new Promise(next => setTimeout(next)); // a refused value opens the editor again
-      if (!api.isDestroyed()) {
-        if (api.getEditingCells().length > 0) return; // the next end asks again
-        api.removeEventListener('cellEditingStopped', stopped);
-      }
-      resolve();
-    };
-    const stopped = () => setTimeout(check); // the edit request may follow the stop
-    api.addEventListener('cellEditingStopped', stopped);
-    api.addEventListener('gridPreDestroyed', resolve);
-  });
-}
-
-/**
  * Fetches the cached blocks again without moving (after writing): the rows show what the transaction holds. Selected rows and
  * marked cells stay unless their rows moved (liftMoved).
  */
@@ -1779,14 +1755,11 @@ export function setRowCount(elementId, count) {
   grids.get(elementId)?.setRowCount(count, true);
 }
 
-/**
- * The workspace was unlocked or locked again: editing on or off, without reloading the grid. writing: only off while it writes –
- * an open editor stays then, with what is being typed; .NET refuses the value until the write is over.
- */
-export function setEditable(elementId, enabled, writing) {
+/** The workspace was unlocked or locked again: editing on or off, without reloading the grid. */
+export function setEditable(elementId, enabled) {
   const state = editStates.get(elementId);
   if (state) state.enabled = enabled;
-  if (!enabled && !writing) grids.get(elementId)?.stopEditing(true);
+  if (!enabled) grids.get(elementId)?.stopEditing(true);
 }
 
 export function destroy(elementId) {

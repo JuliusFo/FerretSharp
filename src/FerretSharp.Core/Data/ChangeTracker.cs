@@ -60,50 +60,6 @@ public sealed class RowChange
 
     public bool IsNew => Original is null;
 
-    /// <summary>
-    /// Made on a row shown as it was before a write, commit or rollback: the next read lays it over the row as it is
-    /// (<see cref="ChangeTracker.Adopt"/>).
-    /// </summary>
-    internal bool OnOutdatedRow { get; private set; }
-
-    /// <summary>Its columns that got their pending value on the outdated row.</summary>
-    private HashSet<int> _setOnOutdatedRow = [];
-
-    internal void NoteOutdatedRow() => OnOutdatedRow = true;
-
-    /// <summary>
-    /// A value set on an outdated row: pending in any case, as what stands there is not known. A column that was pending before keeps
-    /// what it is compared with – somebody else's value there is a conflict, not something to write over.
-    /// </summary>
-    internal void SetOnOutdatedRow(int column, object? value, bool equalsExpected)
-    {
-        if (_pending.ContainsKey(column) && !_setOnOutdatedRow.Contains(column))
-        {
-            Set(column, value, equalsExpected);
-        }
-        else
-        {
-            _setOnOutdatedRow.Add(column);
-            _pending[column] = value;
-        }
-
-        OnOutdatedRow = true;
-    }
-
-    /// <summary>The outdated row as read now, below what is pending (<see cref="SetOnOutdatedRow"/>).</summary>
-    internal void LayOver(IReadOnlyList<object?> values)
-    {
-        var before = HasFlushed ? [] : _pending.Keys.Where(c => !_setOnOutdatedRow.Contains(c)).Select(c => (Column: c, Expected: ExpectedOf(c))).ToList();
-        Store(values);
-        foreach (var (column, expected) in before)
-        {
-            _stored![column] = expected;
-        }
-
-        OnOutdatedRow = false;
-        _setOnOutdatedRow = [];
-    }
-
     /// <summary>A new row that has been inserted (flushed) in the workspace's transaction.</summary>
     public bool IsInserted { get; internal set; }
 
@@ -195,8 +151,6 @@ public sealed class RowChange
     private bool _rolledBack;
 
     internal void NoteRolledBack() => _rolledBack = true;
-
-    internal bool IsRolledBack => _rolledBack;
 
     // Columns whose NULL an INSERT writes, instead of leaving them out for the default (R11 A5): a deleted row set back to its
     // start point. A new row of the grid leaves NULLs out (decision of the user).
@@ -297,8 +251,7 @@ public sealed class RowChange
     internal IReadOnlyDictionary<int, object?> PendingValues => _pending;
 
     internal Snapshot Take() =>
-        new(new Dictionary<int, object?>(_flushed), Deleted, IsInserted, Key, _stored is null ? null : new Dictionary<int, object?>(_stored),
-            OnOutdatedRow, [.. _setOnOutdatedRow]);
+        new(new Dictionary<int, object?>(_flushed), Deleted, IsInserted, Key, _stored is null ? null : new Dictionary<int, object?>(_stored));
 
     /// <summary>
     /// Undo of a flush: back to the state before it, with the flushed values pending again – unless the cell was
@@ -322,13 +275,10 @@ public sealed class RowChange
         IsInserted = before.IsInserted;
         Key = before.Key;
         _stored = before.Stored is null ? null : new Dictionary<int, object?>(before.Stored);
-        OnOutdatedRow = before.OnOutdatedRow; // written before its row was read again: the next read lays it over
-        _setOnOutdatedRow = [.. before.SetOnOutdatedRow];
     }
 
     internal sealed record Snapshot(
-        IReadOnlyDictionary<int, object?> Flushed, ChangeStage? Deleted, bool IsInserted, RowKey Key, IReadOnlyDictionary<int, object?>? Stored,
-        bool OnOutdatedRow, IReadOnlyCollection<int> SetOnOutdatedRow);
+        IReadOnlyDictionary<int, object?> Flushed, ChangeStage? Deleted, bool IsInserted, RowKey Key, IReadOnlyDictionary<int, object?>? Stored);
 }
 
 /// <summary>What one flush changed in a tracker; <see cref="ChangeTracker.UndoFlush"/> turns it back into pending changes.</summary>
@@ -447,16 +397,11 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     public RowKey KeyNow(RowKey key) => _rows.KeyNow(key);
 
     /// <summary>Edit a cell of a loaded row.</summary>
-    /// <param name="outdated">
-    /// The row is shown as it was before a write, commit or rollback, its reload is on its way. The value is pending in any case then:
-    /// what stood there before is no longer what the database holds, so whether it changes anything only the next read tells.
-    /// </param>
-    public EditResult SetValue(RowData row, int column, string text, bool outdated = false)
+    public EditResult SetValue(RowData row, int column, string text)
     {
         Gate.ThrowIfHeld();
         var info = Table.Columns[column];
-        var key = KeyOf(row, outdated);
-        var existing = _rows.Find(key);
+        var existing = _rows.Find(row.Key);
         if (OracleTypeMapper.NotEditableReason(Table, info) is { } reason)
         {
             return new EditResult(null, reason);
@@ -484,27 +429,11 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
         }
 
         var before = existing is null ? null : State(existing);
-        var change = existing ?? new RowChange(key, row.Values);
-        Set(change, column, parsed.Value, outdated);
+        var change = existing ?? new RowChange(row.Key, row.Values);
+        change.Set(column, parsed.Value, EqualsExpected(change, column, parsed.Value));
         _rows.Keep(change);
         Remember([before ?? RowState.Untouched(change)]);
         return new EditResult(change, null);
-    }
-
-    /// <summary>The key a row is tracked under: one shown from before a write may have another by now.</summary>
-    private RowKey KeyOf(RowData row, bool outdated) => outdated ? _rows.KeyOnReload(row.Key) : row.Key;
-
-    private void Set(RowChange change, int column, object? value, bool outdated)
-    {
-        var equalsExpected = EqualsExpected(change, column, value);
-        if (outdated)
-        {
-            change.SetOnOutdatedRow(column, value, equalsExpected);
-        }
-        else
-        {
-            change.Set(column, value, equalsExpected);
-        }
     }
 
     /// <summary>Edit a cell of a new row that is not inserted yet.</summary>
@@ -534,11 +463,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// Sets the whole value of a LOB column of a loaded row (LOB editor, WP-10). <paramref name="loaded"/> is the whole
     /// value the editor read from the database: the concurrency check compares against it, not against the preview.
     /// </summary>
-    /// <param name="outdated">
-    /// The other values of the row are of before a write, commit or rollback (<see cref="SetValue(RowData, int, string, bool)"/>);
-    /// <paramref name="loaded"/> is what the database holds all the same.
-    /// </param>
-    public EditResult SetContent(RowData row, int column, object? loaded, object? value, bool outdated = false)
+    public EditResult SetContent(RowData row, int column, object? loaded, object? value)
     {
         Gate.ThrowIfHeld();
         var info = Table.Columns[column];
@@ -568,11 +493,6 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
         var change = existing ?? new RowChange(row.Key, row.Values);
         change.SetLoaded(column, loaded);
         change.Set(column, checkedValue.Value, EqualsExpected(change, column, checkedValue.Value));
-        if (outdated)
-        {
-            change.NoteOutdatedRow();
-        }
-
         _rows.Keep(change);
         Remember([before ?? RowState.Untouched(change)]);
         return new EditResult(change, null);
@@ -627,25 +547,17 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     public void Delete(RowData row) => Delete([row]);
 
     /// <summary>Marks loaded rows for deletion (Del on several rows): one step in the edit history (WP-59).</summary>
-    /// <param name="outdated">Which rows are outdated, as in <see cref="SetValue(RowData, int, string, bool)"/>; null: none.</param>
-    public void Delete(IReadOnlyList<RowData> rows, Func<RowKey, bool>? outdated = null)
+    public void Delete(IReadOnlyList<RowData> rows)
     {
         Gate.ThrowIfHeld();
         var before = new List<RowState>(rows.Count);
         foreach (var row in rows.DistinctBy(r => r.Key))
         {
-            var isOutdated = outdated?.Invoke(row.Key) == true;
-            var key = KeyOf(row, isOutdated);
-            var existing = _rows.Find(key);
-            var change = existing ?? new RowChange(key, row.Values);
+            var existing = _rows.Find(row.Key);
+            var change = existing ?? new RowChange(row.Key, row.Values);
             before.Add(existing is null ? RowState.Untouched(change) : State(existing));
             change.DiscardPending();
             change.Deleted ??= ChangeStage.Pending;
-            if (isOutdated)
-            {
-                change.NoteOutdatedRow();
-            }
-
             _rows.Keep(change);
         }
 
@@ -661,8 +573,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// named, so are rows marked for deletion and numbers too precise to edit here. One step in the edit history.
     /// </summary>
     /// <param name="rows">The rows top to bottom, as loaded (a fill down takes the first one's values, as shown).</param>
-    /// <param name="outdated">Which rows are outdated, as in <see cref="SetValue(RowData, int, string, bool)"/>; null: none.</param>
-    public CellFillResult SetCells(IReadOnlyList<RowData> rows, IReadOnlyList<int> columns, CellFill fill, Func<RowKey, bool>? outdated = null)
+    public CellFillResult SetCells(IReadOnlyList<RowData> rows, IReadOnlyList<int> columns, CellFill fill)
     {
         Gate.ThrowIfHeld();
         if (FillRefusal(rows.Count, fill) is { } refusal)
@@ -707,16 +618,14 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
                 continue;
             }
 
-            var isOutdated = outdated?.Invoke(row.Key) == true;
-            var key = KeyOf(row, isOutdated);
-            var existing = _rows.Find(key);
+            var existing = _rows.Find(row.Key);
             if (existing?.Deleted is not null)
             {
                 deleted++;
                 continue;
             }
 
-            var change = existing ?? new RowChange(key, row.Values);
+            var change = existing ?? new RowChange(row.Key, row.Values);
             var state = existing is null ? RowState.Untouched(change) : State(existing);
             var touched = false;
             foreach (var (column, value) in values)
@@ -727,7 +636,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
                     continue;
                 }
 
-                Set(change, column, value, isOutdated);
+                change.Set(column, value, EqualsExpected(change, column, value));
                 cells++;
                 touched = true;
             }
@@ -1018,40 +927,18 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// as its values and as the reference for the next write (review 3.75.0 write path, A1) – an inserted row showed NULL where
     /// a default, an identity or a trigger had filled it, and an edit back to NULL was taken for "unchanged". Only rows with
     /// written changes: their rows are locked by this transaction, so nobody else changed them since. A row only edited keeps
-    /// comparing with the values it was edited on – unless those were outdated already then: the change is laid over the row as it is
-    /// now, and what it does not change any more is none. (Kept on the row of before, a commit from another window stayed hidden
-    /// behind it, and the value of before typed again counted as no change.) What was pending on the row before keeps its reference.
+    /// comparing with the values it was edited on.
     /// </summary>
-    /// <returns>Whether changes made on outdated rows were laid over the ones read.</returns>
-    public bool Adopt(IEnumerable<RowData> rows)
+    public void Adopt(IEnumerable<RowData> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var laidOver = false;
         foreach (var row in rows)
         {
-            if (_rows.Find(row.Key) is not { Deleted: null or ChangeStage.Pending } change || !(change.HasFlushed || change.OnOutdatedRow))
-            {
-                continue;
-            }
-
-            if (!change.OnOutdatedRow)
+            if (_rows.Find(row.Key) is { HasFlushed: true, Deleted: null or ChangeStage.Pending } change)
             {
                 change.Store(row.Values);
-                continue;
             }
-
-            laidOver = true;
-            change.LayOver(row.Values);
-            foreach (var column in change.PendingColumns.Where(c => EqualsExpected(change, c, change.ValueOf(c))).ToList())
-            {
-                change.DiscardPending(column);
-            }
-
-            _rows.Keep(change);
         }
-
-        _rows.ForgetRolledBackKeys(); // the rows are shown under their own keys again
-        return laidOver;
     }
 
     /// <summary>A value as the database stores it in <paramref name="column"/> (CHAR padded, DATE without fractions).</summary>

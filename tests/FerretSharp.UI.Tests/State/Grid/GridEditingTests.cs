@@ -57,9 +57,7 @@ public sealed class GridEditingTests
         _grid.WriteRunning = true;
         Assert.Equal("Änderungen dieses Workspaces werden gerade geschrieben oder committet – versuch es noch einmal, sobald das fertig ist.", Editing.Edit(0, null, 2, "x").Error);
 
-        _grid.Changes = null; // an empty tracker goes when a write begins: the reason stays the write
-        Assert.StartsWith("Änderungen dieses Workspaces werden gerade", Editing.Edit(0, null, 2, "x").Error, StringComparison.Ordinal);
-        _grid.WriteRunning = false;
+        _grid.Changes = null;
         Assert.Equal("Diese Tabelle lässt sich hier nicht bearbeiten.", Editing.Edit(0, null, 2, "x").Error);
         Assert.Equal(0, _grid.ChangesMadeCount);
     }
@@ -471,11 +469,6 @@ public sealed class GridEditingTests
         public ChangeTracker? Changes { get; set; } = new(Kunden);
 
         public bool WriteRunning { get; set; }
-
-        /// <summary>By default none.</summary>
-        public Func<RowKey, bool> Outdated { get; set; } = _ => false;
-
-        public bool IsOutdated(RowKey key) => Outdated(key);
 
         public Dictionary<int, RowData> Rows { get; } = [];
 

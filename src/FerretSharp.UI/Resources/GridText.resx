@@ -2517,8 +2517,4 @@
   <data name="Inspector_NeededByEf" xml:space="preserve">
     <value>No code uses the property itself, but EF Core needs the column (key, concurrency token, discriminator or query filter).</value>
   </data>
-  <data name="Grid_NewRowGone" xml:space="preserve">
-    <value>The new row was written or discarded meanwhile. Esc closes the editor.</value>
-    <comment>Below the cell editor: the row was written or rolled back from another window</comment>
-  </data>
 </root>

@@ -19,12 +19,6 @@ public interface IEditableGrid
     /// </summary>
     bool WriteRunning { get; }
 
-    /// <summary>
-    /// The row is shown as it was before a write, commit or rollback – its reload is on its way, or failed: a change made on it is laid
-    /// over the row read then.
-    /// </summary>
-    bool IsOutdated(RowKey key);
-
     /// <summary>A loaded row by its grid index; null if its block is not (or no longer) loaded.</summary>
     RowData? RowAt(int rowIndex);
 
@@ -106,14 +100,14 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
     /// <summary>A typed value for a cell of a loaded or new row: checked and kept as a pending change.</summary>
     public GridEdit Edit(int rowIndex, string? newId, int column, string text)
     {
-        if (grid.WriteRunning) // first: an empty tracker is dropped when a write begins
-        {
-            return new GridEdit(null, DataText.WorkspaceWriting);
-        }
-
         if (grid.Changes is not { } changes)
         {
             return new GridEdit(null, GridText.Grid_TableNotEditable);
+        }
+
+        if (grid.WriteRunning)
+        {
+            return new GridEdit(null, DataText.WorkspaceWriting);
         }
 
         EditResult result;
@@ -131,10 +125,10 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
 
         if (newId is not null || grid.RowAt(rowIndex) is not { } row)
         {
-            return new GridEdit(null, newId is not null ? GridText.Grid_NewRowGone : grid.RowNotLoaded); // written from another window
+            return new GridEdit(null, grid.RowNotLoaded);
         }
 
-        result = changes.SetValue(row, column, text, grid.IsOutdated(row.Key));
+        result = changes.SetValue(row, column, text);
         grid.ChangesMade();
         if (result.IsValid)
         {
@@ -172,9 +166,8 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         {
             // Its primary key may have been written while the editor was open: the row is found under the new one, as in the form.
             var key = changes.KeyNow(row!.Key);
-            // The other values may be of before a commit, too – an editor stays open for long: the row as it is held now.
-            var held = grid.IndexOf(key) is { } at ? grid.RowAt(at) : null;
-            result = changes.SetContent(held ?? row with { Key = key }, column, loaded, value, held is null || grid.IsOutdated(key));
+            var target = key.Equals(row.Key) ? row : grid.IndexOf(key) is { } at && grid.RowAt(at) is { } moved ? moved : row with { Key = key };
+            result = changes.SetContent(target, column, loaded, value);
             if (result.IsValid && grid.IndexOf(key) is { } index && grid.RowAt(index) is { } shown) // read again meanwhile: it may stand elsewhere (A3)
             {
                 await grid.UpdateRowsAsync([new(index, Draw(changes, shown))]);
@@ -213,7 +206,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
 
         var rows = Loaded(rowIndexes);
-        changes.Delete([.. rows.Select(r => r.Row)], grid.IsOutdated);
+        changes.Delete([.. rows.Select(r => r.Row)]);
         grid.ChangesMade();
         return [.. rows.Select(r => new GridRowUpdate(r.Index, Draw(changes, r.Row)))];
     }
@@ -229,7 +222,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         var rows = Loaded(rowIndexes);
         if (delete)
         {
-            changes.Delete([.. rows.Select(r => r.Row)], grid.IsOutdated);
+            changes.Delete([.. rows.Select(r => r.Row)]);
         }
         else
         {
@@ -381,7 +374,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
     private GridFill Fill(IReadOnlyList<(int Index, RowData Row)> rows, IReadOnlyList<int> columns, CellFill fill)
     {
         var changes = grid.Changes!;
-        var result = changes.SetCells([.. rows.Select(r => r.Row)], columns, fill, grid.IsOutdated);
+        var result = changes.SetCells([.. rows.Select(r => r.Row)], columns, fill);
         if (result.Error is not null)
         {
             return GridFill.RefusedValue(result.Error); // Refusal said everything else before

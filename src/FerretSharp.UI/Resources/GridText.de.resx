@@ -1983,7 +1983,4 @@
   <data name="Inspector_NeededByEf" xml:space="preserve">
     <value>Kein Code nutzt die Property selbst, aber EF Core braucht die Spalte (Schlüssel, Concurrency-Token, Diskriminator oder Abfragefilter).</value>
   </data>
-  <data name="Grid_NewRowGone" xml:space="preserve">
-    <value>Die neue Zeile wurde inzwischen geschrieben oder verworfen. Esc schließt die Eingabe.</value>
-  </data>
 </root>

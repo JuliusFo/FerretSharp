@@ -131,6 +131,49 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>
+    /// Whether a value is being typed in another window of the workspace: what writes, commits or takes back ends with every grid of it
+    /// read anew, and the value was gone without a word (found in the app, fix-night-review-followup). The window that asks ends its
+    /// own editor first. Kept open over the reload, the value would lie on a row nobody has seen.
+    /// </summary>
+    /// <param name="from">The tab's own window that asks; null for the window of the connection.</param>
+    private Task<bool> TypedElsewhereAsync(Guid workspaceId, TabSatellite? from = null)
+    {
+        var satellites = shell.Work.Satellites.Open.Where(s => s != from && s.Tab is TableTab && s.Tab.WorkspaceId == workspaceId).ToList();
+        var scope = ScopeOf(workspaceId);
+        var home = hub.WindowOf(scope);
+        ShellWindow[] windows = from is not null && home.Current == scope && scope.Workspaces.Active?.Id == workspaceId ? [home] : [];
+        return windows.Length + satellites.Count == 0 ? Task.FromResult(false) : RefusedByTypingAsync(windows, satellites);
+    }
+
+    /// <summary>Writes the pending changes, unless a value is being typed in another window of the workspace.</summary>
+    /// <param name="from">As in <see cref="TypedElsewhereAsync"/>.</param>
+    public async Task FlushAsync(WorkspaceTabs workspace, TabSatellite? from = null)
+    {
+        if (!await TypedElsewhereAsync(workspace.WorkspaceId, from))
+        {
+            await editing.FlushAsync(workspace);
+        }
+    }
+
+    /// <summary>↶, unless a value is being typed in another window of the workspace.</summary>
+    public async Task UndoLastAsync(WorkspaceTabs workspace, Guid? shown)
+    {
+        if (!await TypedElsewhereAsync(workspace.WorkspaceId))
+        {
+            await editing.UndoLastAsync(workspace, shown);
+        }
+    }
+
+    /// <summary>Undo up to a write, unless a value is being typed in another window of the workspace.</summary>
+    public async Task UndoToAsync(WorkspaceTabs workspace, Guid action, Guid newest)
+    {
+        if (!await TypedElsewhereAsync(workspace.WorkspaceId))
+        {
+            await editing.UndoToAsync(workspace, action, newest);
+        }
+    }
+
+    /// <summary>
     /// Whether a value of the connection is being typed – in its window, showing it, or in a window of one of its tabs: before
     /// it reconnects by itself, which builds the tabs anew (review 3.83.0 windows, A7).
     /// </summary>

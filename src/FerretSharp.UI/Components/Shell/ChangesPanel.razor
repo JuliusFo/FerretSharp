@@ -212,7 +212,7 @@
     private async Task UndoToAsync(WorkspaceTabs workspace, WriteAction action, WriteAction newest)
     {
         _undoFrom = null;
-        await Editing.UndoToAsync(workspace, action.Id, newest.Id);
+        await Lifecycle.UndoToAsync(workspace, action.Id, newest.Id);
     }
 
     /// <summary>Discards pending changes of a tab; its grid fetches the loaded rows again and redraws.</summary>

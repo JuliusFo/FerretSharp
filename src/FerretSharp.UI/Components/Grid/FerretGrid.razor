@@ -487,32 +487,9 @@
 
     private string ShownColumns(IReadOnlyList<GridColumn> columns) => System.Text.Json.JsonSerializer.Serialize(new { columns, HeaderHeight });
 
-    /// <summary>
-    /// Fetches the loaded rows again where they are (after writing, commit, rollback) and redraws the new rows – once no value is
-    /// being typed in a cell any more.
-    /// </summary>
+    /// <summary>Fetches the loaded rows again where they are (after writing, commit, rollback) and redraws the new rows.</summary>
     public async Task ReloadAsync()
     {
-        if (_reloadWaits)
-        {
-            return; // the one that waits reads the same rows
-        }
-
-        _reloadWaits = true;
-        try
-        {
-            await Bridge.EditEndedAsync();
-        }
-        finally
-        {
-            _reloadWaits = false;
-        }
-
-        if (!Bridge.IsCreated)
-        {
-            return; // gone meanwhile; the tab may have another grid by now
-        }
-
         // Names may read differently after writing, commit or rollback – also when the first block is no longer held and
         // GetRows never starts at row 0.
         DisplayNamesOf.Clear();
@@ -563,19 +540,17 @@
     /// Editing is possible in workspaces that may write – connections without the read-only lock, or a workspace the
     /// user unlocked (WP-10) – for tables with a row key (v2, WP-09), and not while the workspace writes or commits.
     /// </summary>
-    public bool CanEdit => MayEdit && !WriteRunning;
-
-    private bool MayEdit => Tab.TimeTravel is null // a time travel tab only shows (WP-78)
+    public bool CanEdit => Tab.TimeTravel is null // a time travel tab only shows (WP-78)
                            && Tab.Watch is null // and so does a watched tab (WP-109, decision of the user)
                            && !Tab.IsDetail // and so does a detail pane (WP-114, decision of the user)
                            && Workspaces.IsWritable(Tab.WorkspaceId)
                            && Details.Table.Kind == TableKind.Table
-                           && QueryBuilder.RowKeyOf(Details) != RowKeyKind.None;
+                           && QueryBuilder.RowKeyOf(Details) != RowKeyKind.None
+                           && !WriteRunning;
 
     /// <summary>
     /// The workspace writes or commits: an edit now could be marked written without being sent, or be cleared by the
-    /// commit (review 3.31.0, A3). No editor opens meanwhile, one already open in another window stays; edits that still arrive
-    /// are refused.
+    /// commit (review 3.31.0, A3). The grid stops editing meanwhile; edits that still arrive are refused.
     /// </summary>
     private bool WriteRunning => Lifecycle.Editing.GateOf(Tab.WorkspaceId).IsHeld;
 
@@ -650,7 +625,7 @@
             Tab.DropEmptyTracker(); // locked again (after commit or rollback): nothing to keep
         }
 
-        if (await Bridge.CallAsync("setEditable", _editable, !_editable && MayEdit))
+        if (await Bridge.CallAsync("setEditable", _editable))
         {
             await OnEditableChanged.InvokeAsync();
         }
@@ -731,13 +706,6 @@
     [JSInvokable]
     public GridEdit OnCellEdit(int rowIndex, string? newId, string colId, string text) =>
         Guard(() => Edit(rowIndex, newId, ColumnIndex(colId), text), new GridEdit(null, CommonText.UnexpectedError));
-
-    /// <summary>A reload waits for the open cell editor (<see cref="ReloadAsync"/>).</summary>
-    private bool _reloadWaits;
-
-    /// <summary>From a reload on until its block was read, which may fail or be dropped by a scroll.</summary>
-    bool IEditableGrid.IsOutdated(RowKey key) =>
-        _reloadWaits || Blocks.IndexOf(key) is { } index && !Tab.Loaded.IsCurrent(Blocks.Starts.Where(s => s <= index).DefaultIfEmpty(0).Max());
 
     /// <summary>
     /// A value typed in the form (WP-21): checked and kept like a cell edit, the grid redraws the row. Returns the
@@ -1175,12 +1143,7 @@
         }
 
         var page = block.Page;
-        var laidOver = Tab.Changes?.Adopt(page.Rows) == true; // written rows show what the database holds (review 3.75.0 write path, A1)
-        if (laidOver)
-        {
-            ChangesMade(); // one of them may have turned out to be no change
-        }
-
+        Tab.Changes?.Adopt(page.Rows); // written rows show what the database holds (review 3.75.0 write path, A1)
         Tab.Watch?.Rows.Saw(page.Rows); // not new when a watch round reads them (WP-109)
         var rows = page.Rows.Select(GridRow).ToList();
         var lastRow = loaded.Page(startRow, asked, page, block.Counted, first: fresh);
