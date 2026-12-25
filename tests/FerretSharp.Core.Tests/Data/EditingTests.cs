@@ -395,6 +395,23 @@ public class EditingTests
         Assert.Equal("Müller", update.Expected[I("NAME")]);
     }
 
+    /// <summary>Code review of the write path leftovers: by ROWID the LOB the user changed was the one column never compared.</summary>
+    [Fact]
+    public void An_update_by_rowid_expects_the_lob_it_changes_too()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = new RowData(new RowKey.RowId("AAAX"), Row(1, "Müller", 10m).Values);
+        tracker.SetContent(row, I("NOTIZ"), loaded: "alt", value: "neu");
+
+        var update = Assert.Single(tracker.PendingOperations());
+        Assert.Equal("alt", update.Expected[I("NOTIZ")]);
+        Assert.Equal("Müller", update.Expected[I("NAME")]); // and still the row around it
+
+        var batch = tracker.MarkFlushed([update], new Dictionary<Guid, RowKey>());
+        tracker.UndoFlush(batch);
+        Assert.Equal("alt", Assert.Single(tracker.PendingOperations(batch)).Expected[I("NOTIZ")]); // a redo asks as well
+    }
+
     [Fact]
     public void A_row_written_in_this_transaction_is_not_compared_whole_again()
     {

@@ -918,13 +918,20 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
 
     /// <summary>
     /// An update checks the columns it changes; by ROWID the whole row (R11 A2): a ROWID taken over by another row would
-    /// otherwise pass if only the changed columns happen to match.
+    /// otherwise pass if only the changed columns happen to match. The changed ones are part of it whatever their type:
+    /// <see cref="WholeRow"/> leaves LOBs out, and somebody else's text was replaced without asking.
     /// </summary>
     private PendingOperation UpdateOf(RowChange change, IReadOnlyDictionary<int, object?> values)
     {
-        var expected = change.IsNew ? new Dictionary<int, object?>()
-            : change.Key is RowKey.RowId && !change.HasFlushed ? WholeRow(change)
-            : values.Keys.ToDictionary(c => c, change.ExpectedOf);
+        var expected = change.IsNew ? [] : values.Keys.ToDictionary(c => c, change.ExpectedOf);
+        if (change.Key is RowKey.RowId)
+        {
+            foreach (var (column, value) in WholeRow(change))
+            {
+                expected[column] = value;
+            }
+        }
+
         return new PendingOperation(change, OperationKind.Update, change.Key, new Dictionary<int, object?>(values), expected);
     }
 

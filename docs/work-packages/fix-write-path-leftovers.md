@@ -27,7 +27,7 @@ Auftrag des Nutzers: `/branch-code-review auto`. Eigener Reviewer-Agent, nur gel
 - **3, 6 (K):** Architektur-Doku, ADR 0019 und das Protokoll von R24 nachgezogen.
 - **4, 5 (K):** Backlog: Zuordnung als Vorschlag gekennzeichnet; „binden geht seit R16“ gilt nur für lange NUMBER.
 - **Älterer Verdacht, bestätigt und behoben:** Hatte der Tab schon ausstehende Änderungen, wartete er nicht auf eine Eingabe; verwarf man die Änderungen, war sie weg.
-- **Vorher schon da, im Backlog:** LOB-Änderungen an Tabellen ohne Primärschlüssel werden nie auf Konflikt geprüft; Neubeschriften der Spalten beendet eine Eingabe auch ohne neue Struktur.
+- **Vorher schon da, im Backlog:** LOB-Änderungen an Tabellen ohne Primärschlüssel werden nie auf Konflikt geprüft (behoben: `fix-lob-conflict-without-key.md`); Neubeschriften der Spalten beendet eine Eingabe auch ohne neue Struktur.
 
 **Zweiter Durchgang** (`b0339d81..f94aa0d8`): kein S, kein M, 4× K, alle behoben. Diese letzten Korrekturen hat niemand unabhängig geprüft.
 - **1:** Die Korrektur zu Punkt 2 war zu weit: Auch ein Rollback beendete das Warten, ein noch offener Text im LOB-Editor oder ein ungültiger Wert im Formular war weg. `Finish` lässt den Tab jetzt weiter warten, solange `HasTypedValues` gilt.
