@@ -544,17 +544,19 @@
     /// Editing is possible in workspaces that may write – connections without the read-only lock, or a workspace the
     /// user unlocked (WP-10) – for tables with a row key (v2, WP-09), and not while the workspace writes or commits.
     /// </summary>
-    public bool CanEdit => Tab.TimeTravel is null // a time travel tab only shows (WP-78)
+    public bool CanEdit => MayEdit && !WriteRunning;
+
+    private bool MayEdit => Tab.TimeTravel is null // a time travel tab only shows (WP-78)
                            && Tab.Watch is null // and so does a watched tab (WP-109, decision of the user)
                            && !Tab.IsDetail // and so does a detail pane (WP-114, decision of the user)
                            && Workspaces.IsWritable(Tab.WorkspaceId)
                            && Details.Table.Kind == TableKind.Table
-                           && QueryBuilder.RowKeyOf(Details) != RowKeyKind.None
-                           && !WriteRunning;
+                           && QueryBuilder.RowKeyOf(Details) != RowKeyKind.None;
 
     /// <summary>
     /// The workspace writes or commits: an edit now could be marked written without being sent, or be cleared by the
-    /// commit (review 3.31.0, A3). The grid stops editing meanwhile; edits that still arrive are refused.
+    /// commit (review 3.31.0, A3). No editor opens meanwhile, one already open in another window stays; edits that still arrive
+    /// are refused.
     /// </summary>
     private bool WriteRunning => Lifecycle.Editing.GateOf(Tab.WorkspaceId).IsHeld;
 
@@ -629,7 +631,7 @@
             Tab.DropEmptyTracker(); // locked again (after commit or rollback): nothing to keep
         }
 
-        if (await Bridge.CallAsync("setEditable", _editable))
+        if (await Bridge.CallAsync("setEditable", _editable, !_editable && MayEdit))
         {
             await OnEditableChanged.InvokeAsync();
         }

@@ -282,7 +282,7 @@ public sealed class GridBridge(IJSRuntime js, string elementId, IDisposable self
 
     /// <summary>
     /// Waits while a value is being typed in a cell: reading the rows again would take it away. In the window that writes, the
-    /// shortcuts and buttons end the editor first; this one may show in another window, or be watched.
+    /// shortcuts and buttons end the editor first; this one may show in another window.
     /// </summary>
     public Task EditEndedAsync() => InvokeAsync("editEnded");
 

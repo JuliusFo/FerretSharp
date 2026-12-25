@@ -398,11 +398,16 @@ public sealed class FerretGridReadTests : ComponentTest
         var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
         js.Mode = JSRuntimeMode.Loose;
         var ended = js.SetupVoid("editEnded", _ => true);
-        var (grid, _, _, view) = await OpenAsync();
+        var (grid, tab, _, view) = await OpenAsync();
 
         var reload = view.InvokeAsync(grid.ReloadAsync);
         Assert.False(reload.IsCompleted);
         Assert.Empty(js.Invocations["reload"]);
+        using (App.Editing.TryBegin(tab.WorkspaceId, WorkKind.Write).Run!)
+        {
+            await Wait.UntilAsync(() => js.Invocations["setEditable"].Count == 1, "the grid closed for the write");
+            Assert.Equal([false, true], js.Invocations["setEditable"][0].Arguments.Skip(1)); // the open editor stays
+        }
 
         ended.SetVoidResult();
         await reload.WaitAsync(Wait.Limit, Ct);
