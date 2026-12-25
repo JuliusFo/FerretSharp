@@ -25,6 +25,15 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     /// <summary>How long one call may take; a data dictionary query over a silent VPN must not hold the agent forever.</summary>
     public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// The longest message taken from an agent; a longer one ends the session (deep review 3.84.0 outside input, OA10). Holds the
+    /// longest SQL for the editor (1 MB) also where a client escapes it. Proposal (not confirmed).
+    /// </summary>
+    public const int MaxMessageBytes = 8 * 1024 * 1024;
+
+    /// <summary>How many calls of an agent may wait behind the one that runs (OA10). Proposal (not confirmed).</summary>
+    public const int MaxWaiting = 16;
+
     /// <summary>What the agent learns about the server at the handshake.</summary>
     public const string Instructions =
         "FerretSharp is an Oracle explorer with a bridge to the user's EF Core model. These tools read the schema, the C# model and " +
@@ -60,6 +69,9 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     /// </summary>
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
 
+    /// <summary>The calls that run or wait.</summary>
+    private int _calls;
+
     /// <summary>Serves one agent until it closes the streams or <paramref name="cancellationToken"/> ends the session.</summary>
     public async Task RunAsync(Stream input, Stream output, CancellationToken cancellationToken)
     {
@@ -77,7 +89,9 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
             },
         };
 
-        await using var transport = new StreamServerTransport(input, output, AgentSetup.ServerName, loggers);
+        await using var limited = new MessageLimitStream(
+            input, MaxMessageBytes, () => _logger.LogWarning("An agent sent a message of more than {Bytes} bytes; its session ends", MaxMessageBytes));
+        await using var transport = new StreamServerTransport(limited, output, AgentSetup.ServerName, loggers);
         await using var server = McpServer.Create(transport, options, loggers);
         using var session = log.SessionStarted();
         _logger.LogInformation("Agent connected over MCP");
@@ -121,8 +135,14 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
             using var timeout = new CancellationTokenSource(CallTimeout, _time);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             var running = false;
+            var ahead = Interlocked.Increment(ref _calls) - 1;
             try
             {
+                if (ahead > MaxWaiting)
+                {
+                    throw new AgentException($"{MaxWaiting} calls of yours are waiting already; send this one again once they are answered.");
+                }
+
                 await _oneAtATime.WaitAsync(limit.Token);
                 running = true;
                 try
@@ -148,6 +168,10 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
                 throw new AgentException(running
                     ? $"No answer within {CallTimeout.TotalSeconds:0} seconds (the database may be slow to reach)."
                     : $"No answer within {CallTimeout.TotalSeconds:0} seconds: an earlier call of yours is still running (the database may be slow to reach).");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _calls);
             }
         }
         catch (AgentException ex)

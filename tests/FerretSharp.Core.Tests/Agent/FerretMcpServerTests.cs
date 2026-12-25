@@ -318,6 +318,61 @@ public sealed class FerretMcpServerTests
         }
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 outside input, OA10: the SDK reads a message of any size into the memory of the app, where the user's
+    /// open transactions live (measured: 64 MB without a line end, all of it read).
+    /// </summary>
+    [Fact]
+    public async Task A_message_without_end_ends_the_session()
+    {
+        var endless = new EndlessStream(64 * 1024 * 1024);
+
+        await new FerretMcpServer(await ToolboxAsync(), _log).RunAsync(endless, Stream.Null, Ct).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+
+        Assert.InRange(endless.Taken, FerretMcpServer.MaxMessageBytes, FerretMcpServer.MaxMessageBytes + 1024 * 1024);
+        Assert.Equal(0, _log.Sessions);
+    }
+
+    /// <summary>OA10: a client in a loop does not queue calls without end behind one that hangs.</summary>
+    [Fact]
+    public async Task Calls_beyond_the_most_that_may_wait_are_refused_at_once()
+    {
+        var gate = new TaskCompletionSource<IReadOnlyList<SourceHit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(_ => gate.Task);
+        var server = new FerretMcpServer(await ToolboxAsync(), _log);
+        Task<CallToolResult> Call() => server.CallAsync(new CallToolRequestParams
+        {
+            Name = "search_plsql",
+            Arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("{\"connection\":\"erp-dev\",\"text\":\"KUNDEN\"}"),
+        }, Ct);
+        var calls = Enumerable.Range(0, FerretMcpServer.MaxWaiting + 1).Select(_ => Call()).ToList(); // one runs, the others wait
+
+        var refused = await Call();
+        gate.SetResult([]);
+
+        Assert.True(refused.IsError);
+        Assert.Contains("calls of yours are waiting", Assert.IsType<TextContentBlock>(Assert.Single(refused.Content)).Text, StringComparison.Ordinal);
+        Assert.All(await Task.WhenAll(calls), r => Assert.NotEqual(true, r.IsError));
+        Assert.NotEqual(true, (await Call()).IsError); // counted down again
+    }
+
+    /// <summary>One line without an end, up to <paramref name="length"/> bytes.</summary>
+    private sealed class EndlessStream(long length) : MemoryStream
+    {
+        public long Taken { get; private set; }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var count = (int)Math.Min(buffer.Length, length - Taken);
+            buffer.Span[..count].Fill((byte)'a');
+            Taken += count;
+            return ValueTask.FromResult(count);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int seen;
