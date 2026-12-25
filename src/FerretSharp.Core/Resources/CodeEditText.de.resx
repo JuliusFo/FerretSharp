@@ -138,4 +138,7 @@
   <data name="Problem_DeviceName" xml:space="preserve">
     <value>{0} ist unter Windows der Name eines Geräts – keine Datei kann so heißen. Bitte einen anderen Entity-Namen wählen.</value>
   </data>
+  <data name="Problem_NoBody" xml:space="preserve">
+    <value>{0} hat keinen Rumpf in geschweiften Klammern – nichts wird geschrieben. Bitte zuerst ergänzen.</value>
+  </data>
 </root>

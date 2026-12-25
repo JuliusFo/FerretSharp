@@ -276,7 +276,7 @@ public static class NewEntityCode
 
         var oldType = ((GenericNameSyntax)last.Type).TypeArgumentList.Arguments[0].ToString();
         var text = part.File.File.Text;
-        var start = FileEdits.LineStart(text, last.SpanStart);
+        var start = last.SpanStart; // not the start of its line: another DbSet may stand before it there (GW-2)
         // The last DbSet's text with the name and the entity exchanged – also in its body (=> Set<Kunde>()), but only where a
         // type is written, not in a string of an attribute (review WP-41): modifiers, accessors, initializer stay as they are.
         var types = last.DescendantNodes().OfType<TypeSyntax>().Where(t => t.ToString() == oldType).ToList();
@@ -291,7 +291,7 @@ public static class NewEntityCode
             copy = copy[..(span.Start - start)] + replacement + copy[(span.End - start)..];
         }
 
-        edits.Insert(part.File, FileEdits.LineEnd(text, last.Span.End), copy + part.File.File.Format.NewLine);
+        edits.InsertAfter(part.File, last, copy);
         AddUsing(scan, edits, part.File, last, entityNamespace);
     }
 
@@ -341,9 +341,7 @@ public static class NewEntityCode
         }
 
         var file = onModelCreating.c.File;
-        var text = file.File.Text;
-        var line = $"{FileEdits.IndentAt(text, registered.SpanStart)}{access.Expression}.ApplyConfiguration(new {configName}());{file.File.Format.NewLine}";
-        edits.Insert(file, FileEdits.LineEnd(text, registered.Span.End), line);
+        edits.InsertAfter(file, registered, $"{access.Expression}.ApplyConfiguration(new {configName}());");
         AddUsing(scan, edits, file, method, configNamespace);
     }
 
@@ -359,11 +357,11 @@ public static class NewEntityCode
         var line = $"using {ns};{file.File.Format.NewLine}";
         if (file.Root.Usings.LastOrDefault() is { } last)
         {
-            edits.Insert(file, FileEdits.LineEnd(text, last.Span.End), line);
+            edits.InsertOnce(file, FileEdits.LineEnd(text, last.Span.End), line); // entity and configuration may need the same one (GW-15)
         }
         else
         {
-            edits.Insert(file, 0, line + file.File.Format.NewLine);
+            edits.InsertOnce(file, 0, line + file.File.Format.NewLine);
         }
     }
 

@@ -139,9 +139,16 @@ public sealed class CodeScan
     /// <summary>Text parsed as these files are, for checking a change (<see cref="SyntaxErrors"/>).</summary>
     internal static CompilationUnitSyntax Parse(string text) => (CompilationUnitSyntax)CSharpSyntaxTree.ParseText(text, Options).GetRoot();
 
-    /// <summary>The syntax errors of a text, as messages with their line.</summary>
+    /// <summary>
+    /// The syntax errors of a text, as messages with their line – with the properties outside any type, which Roslyn's parser lets
+    /// pass before a class (CS0116 comes with binding; deep review 3.84.0 code-write, GW-2).
+    /// </summary>
     internal static IReadOnlyList<string> SyntaxErrors(CompilationUnitSyntax root) =>
-        [.. root.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => $"{d.Location.GetLineSpan().StartLinePosition.Line + 1}: {d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}")];
+    [
+        .. root.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => $"{d.Location.GetLineSpan().StartLinePosition.Line + 1}: {d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}"),
+        .. root.DescendantNodes(n => n is not TypeDeclarationSyntax).OfType<PropertyDeclarationSyntax>()
+            .Select(p => $"{p.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: A property outside of a type"),
+    ];
 
     /// <summary>
     /// The problem with declarations of one full name that are not all <c>partial</c>: the same class in several projects of

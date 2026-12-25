@@ -172,4 +172,8 @@
     <value>{0} is the name of a device on Windows – no file can be named after it. Choose another entity name.</value>
     <comment>{0}: the entity name as typed, e.g. Aux</comment>
   </data>
+  <data name="Problem_NoBody" xml:space="preserve">
+    <value>{0} has no body in braces – nothing is written. Add one first.</value>
+    <comment>{0}: full type name</comment>
+  </data>
 </root>

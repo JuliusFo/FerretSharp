@@ -45,13 +45,86 @@ public sealed record NewEntityPlaces(IReadOnlyList<string> EntityFolders, string
 internal sealed class FileEdits(string root)
 {
     private readonly Dictionary<ScannedFile, List<TextChange>> _changes = [];
+
+    /// <summary>Whole lines that go (<see cref="RemoveLines"/>); the blank lines around them are settled when all changes are known.</summary>
+    private readonly Dictionary<ScannedFile, List<TextSpan>> _lines = [];
     private readonly List<FileChange> _created = [];
 
     public string Root => root;
 
-    public bool IsEmpty => _changes.Values.All(c => c.Count == 0) && _created.Count == 0;
-
     public void Insert(ScannedFile file, int position, string text) => Add(file, new TextChange(new TextSpan(position, 0), text));
+
+    /// <summary>As <see cref="Insert"/>, but the same text at the same place only once (a <c>using</c> two changes need).</summary>
+    public void InsertOnce(ScannedFile file, int position, string text)
+    {
+        if (!_changes.TryGetValue(file, out var changes) || !changes.Contains(new TextChange(new TextSpan(position, 0), text)))
+        {
+            Insert(file, position, text);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="line"/> on a line of its own below <paramref name="node"/>, indented like it – or right behind it where more
+    /// follows on its line: "after the line" was outside the class or lambda whose brace closes there (deep review 3.84.0
+    /// code-write, GW-2).
+    /// </summary>
+    public void InsertAfter(ScannedFile file, SyntaxNode node, string line)
+    {
+        var text = file.File.Text;
+        InsertLine(file, node.Span.End, IndentAt(text, node.SpanStart), line);
+    }
+
+    /// <summary><paramref name="line"/> as the first one behind an opening brace, one level deeper than <paramref name="owner"/>.</summary>
+    public void InsertInto(ScannedFile file, SyntaxToken openBrace, SyntaxNode owner, string line) =>
+        InsertLine(file, openBrace.Span.End, IndentAt(file.File.Text, owner.SpanStart) + file.File.Format.Indent, line);
+
+    private void InsertLine(ScannedFile file, int behind, string indent, string line)
+    {
+        if (NextLine(file.File.Text, behind) is { } next)
+        {
+            Insert(file, next, indent + line + file.File.Format.NewLine);
+        }
+        else
+        {
+            Insert(file, behind, " " + line);
+        }
+    }
+
+    /// <summary>
+    /// Where the next line starts if only blanks and comments follow <paramref name="position"/> – past the end of a comment over
+    /// several lines, which would take a new line in; null if code follows, or the text ends.
+    /// </summary>
+    private static int? NextLine(string text, int position)
+    {
+        for (var at = position; at < text.Length;)
+        {
+            if (text[at] == '\n')
+            {
+                return at + 1;
+            }
+
+            if (string.CompareOrdinal(text, at, "//", 0, 2) == 0)
+            {
+                var end = text.IndexOf('\n', at);
+                return end < 0 ? null : end + 1;
+            }
+
+            if (string.CompareOrdinal(text, at, "/*", 0, 2) == 0 && text.IndexOf("*/", at + 2, StringComparison.Ordinal) is >= 0 and var close)
+            {
+                at = close + 2;
+            }
+            else if (char.IsWhiteSpace(text[at]))
+            {
+                at++;
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
 
     public void Replace(ScannedFile file, TextSpan span, string text) => Add(file, new TextChange(span, text));
 
@@ -59,7 +132,7 @@ internal sealed class FileEdits(string root)
 
     /// <summary>
     /// Removes the lines of a node: from the start of its first line – with comments right above it – to the end of its last
-    /// line. A blank line left on both sides goes with it, so no double blank line stays.
+    /// line. A blank line left on both sides goes with it, so no double blank line stays (<see cref="LineRemovals"/>).
     /// </summary>
     public void RemoveLines(ScannedFile file, SyntaxNode node)
     {
@@ -103,20 +176,67 @@ internal sealed class FileEdits(string root)
             start = above;
         }
 
-        var end = LineEnd(text, node.Span.End);
-        var below = end < text.Length ? text[end..LineEnd(text, end)].Trim() : "}";
-        var blankAbove = start > 0 && text[LineStart(text, start - 1)..start].Trim().Length == 0;
-        if (blankAbove && below.Length == 0)
+        if (!_lines.TryGetValue(file, out var lines))
         {
-            end = LineEnd(text, end); // a blank line below as well as above: take one of them
-        }
-        else if (blankAbove && below.StartsWith('}'))
-        {
-            start = LineStart(text, start - 1); // no blank line before the closing brace
+            _lines[file] = lines = [];
         }
 
-        Remove(file, TextSpan.FromBounds(start, end));
+        lines.Add(TextSpan.FromBounds(start, lineEnd));
     }
+
+    /// <summary>
+    /// The removed lines of a file with the blank line each leaves too many. Neighbours with only blank lines between them go as
+    /// one block: each took the same blank line with it, which overlapped, and nothing of the plan could be written. A new line
+    /// that takes the place of a removed one keeps the blank lines around it (deep review 3.84.0 code-write, GW-1).
+    /// </summary>
+    private static IEnumerable<TextChange> LineRemovals(string text, List<TextSpan> lines, IReadOnlyList<TextChange> others)
+    {
+        bool InsertedIn(int from, int to) => others.Any(o => o.Span.Length == 0 && o.Span.Start >= from && o.Span.Start <= to);
+
+        var blocks = new List<TextSpan>();
+        foreach (var span in lines.OrderBy(l => l.Start))
+        {
+            if (blocks is [.., var last] && (span.Start < last.End
+                                             || text[last.End..span.Start].Trim().Length == 0 && !InsertedIn(last.End, span.Start)))
+            {
+                blocks[^1] = TextSpan.FromBounds(last.Start, Math.Max(last.End, span.End));
+            }
+            else
+            {
+                blocks.Add(span);
+            }
+        }
+
+        foreach (var block in blocks)
+        {
+            var (start, end) = (block.Start, block.End);
+            if (start > 0 && text[LineStart(text, start - 1)..start].Trim().Length == 0 && !InsertedIn(end, end))
+            {
+                var below = end < text.Length ? text[end..LineEnd(text, end)].Trim() : "}";
+                if (below.Length == 0)
+                {
+                    end = LineEnd(text, end); // a blank line below as well as above: take one of them
+                }
+                else if (below.StartsWith('}'))
+                {
+                    start = LineStart(text, start - 1); // no blank line before the closing brace
+                }
+            }
+
+            yield return new TextChange(TextSpan.FromBounds(start, end), "");
+        }
+    }
+
+    /// <summary>
+    /// A removed member that shares its line takes the spaces behind it with it – not where a new one goes right there: the
+    /// insertion would lie inside the removal (GW-1).
+    /// </summary>
+    private static TextChange Shortened(string text, TextChange change, IReadOnlyList<TextChange> others) =>
+        change is { Span.Length: > 0, NewText: "" }
+        && others.FirstOrDefault(o => o.Span.Length == 0 && o.Span.Start > change.Span.Start && o.Span.Start < change.Span.End
+                                      && text[o.Span.Start..change.Span.End].Trim().Length == 0) is { NewText: not null } inserted
+            ? new TextChange(TextSpan.FromBounds(change.Span.Start, inserted.Span.Start), "")
+            : change;
 
     /// <summary>The indentation of the line a position is on.</summary>
     public static string IndentAt(string text, int position)
@@ -169,15 +289,13 @@ internal sealed class FileEdits(string root)
     {
         var files = new List<FileChange>();
         var problems = new List<string>();
-        foreach (var (file, changes) in _changes.OrderBy(c => c.Key.Relative, StringComparer.Ordinal))
+        foreach (var file in _changes.Keys.Union(_lines.Keys).OrderBy(f => f.Relative, StringComparer.Ordinal))
         {
-            if (changes.Count == 0)
-            {
-                continue;
-            }
+            var made = _changes.GetValueOrDefault(file) ?? [];
+            var changes = made.Select(c => Shortened(file.File.Text, c, made)).Concat(LineRemovals(file.File.Text, _lines.GetValueOrDefault(file) ?? [], made));
 
-            // Stable: insertions at the same place keep the order they were made in.
-            var ordered = changes.Select((c, i) => (Change: c, Index: i)).OrderBy(c => c.Change.Span.Start).ThenBy(c => c.Index).Select(c => c.Change).ToList();
+            // An insertion before what goes or changes at the same place; insertions there in the order they were made in.
+            var ordered = changes.OrderBy(c => c.Span.Start).ThenBy(c => c.Span.Length > 0).ToList();
             if (ordered.Zip(ordered.Skip(1)).Any(p => p.First.Span.End > p.Second.Span.Start))
             {
                 problems.Add(TextFormat.Format(CodeEditText.Problem_Overlap, file.Relative));
@@ -190,9 +308,11 @@ internal sealed class FileEdits(string root)
                 continue;
             }
 
-            if (CodeScan.SyntaxErrors(CodeScan.Parse(text)).Count > CodeScan.SyntaxErrors(file.Root).Count)
+            var before = CodeScan.SyntaxErrors(file.Root);
+            var errors = CodeScan.SyntaxErrors(CodeScan.Parse(text));
+            if (errors.Count > before.Count)
             {
-                problems.Add(TextFormat.Format(CodeEditText.Problem_InvalidResult, file.Relative, CodeScan.SyntaxErrors(CodeScan.Parse(text)).FirstOrDefault()));
+                problems.Add(TextFormat.Format(CodeEditText.Problem_InvalidResult, file.Relative, errors.FirstOrDefault(e => !before.Contains(e)) ?? errors[0]));
                 continue;
             }
 

@@ -56,7 +56,7 @@ public static partial class EntityCodeChanges
             .OrderBy(s => s.Kind) // a configuration class before a lambda in OnModelCreating before chains there
             .ToList();
         var style = ProjectStyle.Of(scan, mapping.Model, Path.GetDirectoryName(types[0].File.Path)!) with { ColumnAttributes = NamesColumnsByAttribute(types, sites) };
-        var context = new Context(scan, entityMapping, types, sites, new FileEdits(scan.Root), notes, style);
+        var context = new Context(scan, entityMapping, types, sites, new FileEdits(scan.Root), notes, problems, style);
         var added = new List<string>();
         foreach (var change in changes)
         {
@@ -101,7 +101,8 @@ public static partial class EntityCodeChanges
 
     /// <summary>What the steps of a plan share.</summary>
     private sealed record Context(
-        CodeScan Scan, EntityMapping Entity, IReadOnlyList<TypeSite> Types, IReadOnlyList<ConfigSite> Sites, FileEdits Edits, List<string> Notes, ProjectStyle Style)
+        CodeScan Scan, EntityMapping Entity, IReadOnlyList<TypeSite> Types, IReadOnlyList<ConfigSite> Sites, FileEdits Edits, List<string> Notes, List<string> Problems,
+        ProjectStyle Style)
     {
         public string Name => ClrModelMapping.ShortName(Entity.Entity.ClrType);
 
@@ -131,6 +132,19 @@ public static partial class EntityCodeChanges
             return;
         }
 
+        // The part with most properties – the class itself, not a partial part with methods.
+        var target = context.Types.OrderByDescending(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>().Count()).First();
+        if (!target.Declaration.OpenBraceToken.IsKind(SyntaxKind.OpenBraceToken) || target.Declaration.OpenBraceToken.IsMissing)
+        {
+            if (added.Count == 0)
+            {
+                context.Problems.Add(TextFormat.Format(CodeEditText.Problem_NoBody, target.FullName)); // "class Kunde : Basis;"
+            }
+
+            added.Add(suggestion.Name);
+            return;
+        }
+
         added.Add(suggestion.Name);
         foreach (var note in suggestion.Notes)
         {
@@ -143,24 +157,18 @@ public static partial class EntityCodeChanges
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_ConverterNamespace, suggestion.Type));
         }
 
-        // The part with most properties – the class itself, not a partial part with methods.
-        var target = context.Types.OrderByDescending(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>().Count()).First();
         var file = target.File;
         var scalar = context.Entity.Entity.Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var properties = target.Declaration.Members.OfType<PropertyDeclarationSyntax>().ToList();
         var after = properties.LastOrDefault(p => scalar.Contains(p.Identifier.ValueText)) ?? properties.LastOrDefault();
         var declaration = context.Style.References(suggestion.Declaration);
-        var format = file.File.Format;
         if (after is not null)
         {
-            var indent = FileEdits.IndentAt(file.File.Text, after.SpanStart);
-            context.Edits.Insert(file, FileEdits.LineEnd(file.File.Text, after.Span.End), indent + declaration + format.NewLine);
+            context.Edits.InsertAfter(file, after, declaration);
         }
         else
         {
-            var open = target.Declaration.OpenBraceToken;
-            var indent = FileEdits.IndentAt(file.File.Text, target.Declaration.SpanStart) + format.Indent;
-            context.Edits.Insert(file, FileEdits.LineEnd(file.File.Text, open.Span.End), indent + declaration + format.NewLine);
+            context.Edits.InsertInto(file, target.Declaration.OpenBraceToken, target.Declaration, declaration);
         }
 
         if (EntityCode.IsBare(suggestion.Configuration))
@@ -187,15 +195,13 @@ public static partial class EntityCodeChanges
         var parameter = site.Statements.Select(s => Chain(s.Expression, site.Prefix)).Where(c => c is [_, ..]).Select(c => LambdaParameter(c[0], site.Prefix)).FirstOrDefault(p => p is not null) ?? "x";
         var line = $"{site.Prefix}.Property({parameter} => {parameter}.{property}){tail}";
         var anchor = site.Statements.LastOrDefault(s => Chain(s.Expression, site.Prefix) is [var first, ..] && IsProperty(first, site.Prefix)) ?? site.Statements.LastOrDefault();
-        var siteText = site.File.File.Text;
         if (anchor is not null)
         {
-            context.Edits.Insert(site.File, FileEdits.LineEnd(siteText, anchor.Span.End), FileEdits.IndentAt(siteText, anchor.SpanStart) + line + site.File.File.Format.NewLine);
+            context.Edits.InsertAfter(site.File, anchor, line);
         }
         else
         {
-            var indent = FileEdits.IndentAt(siteText, site.Block.SpanStart) + site.File.File.Format.Indent;
-            context.Edits.Insert(site.File, FileEdits.LineEnd(siteText, site.Block.OpenBraceToken.Span.End), indent + line + site.File.File.Format.NewLine);
+            context.Edits.InsertInto(site.File, site.Block.OpenBraceToken, site.Block, line);
         }
     }
 
