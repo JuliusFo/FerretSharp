@@ -73,7 +73,11 @@ public sealed partial class AgentToolbox
             throw new AgentException($"The SQL is longer than {MaxEditorSql} characters.");
         }
 
-        return new AgentDone(await bridge.OpenSqlAsync(new AgentSqlRequest(c.Profile.Id, sql.Trim()), cancellationToken));
+        // Counted here, on the pool: in the window, a long text held its thread (code review R23, 1).
+        sql = sql.Trim();
+        var statements = SqlScript.Statements(sql);
+        var request = new AgentSqlRequest(c.Profile.Id, sql, statements.Count, statements.Count(s => !StatementGuard.IsQuery(s.Text)));
+        return new AgentDone(await bridge.OpenSqlAsync(request, cancellationToken));
     }
 
     /// <summary>
