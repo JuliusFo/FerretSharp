@@ -566,8 +566,14 @@
             Begin(RunPhase.Writing);
 
             // Asked with the tab taken: before, a second click wrote twice. Closed or cancelled meanwhile, nothing is written.
-            if (await Lifecycle.TypedElsewhereAsync(Tab) || token.IsCancellationRequested)
+            if (await Lifecycle.TypedElsewhereAsync(Tab))
             {
+                return;
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                _error = SqlEditorText.Run_Canceled;
                 return;
             }
 

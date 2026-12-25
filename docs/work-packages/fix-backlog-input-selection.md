@@ -34,3 +34,4 @@ Eigener Reviewer-Agent, nur gelesen: kein S, 4× M, 6× K, alle behoben.
 - **M3:** „Schema neu laden“ aus der Palette ließ das ↻ gesperrt und einen Fehler ungezeigt.
 - **M4:** Ein angenommener Vorschlag eines Agenten ging bei der Ablehnung verloren; jetzt bleibt der Dialog offen.
 - K: Hashes von vor einer Verschiebung heben keine spätere Auswahl mehr auf (`RowBlocks.ForgetMoved`); bei verlorener Verbindung nennt „Tabs schließen“ auch Geschriebenes; auch `explain_plan`, `describe_table`, `get_ddl` und `plsql_source` enden mit der Freigabe; Meldung bei laufendem Statement; fehlende Tests; Doku.
+- Zweiter Durchgang über die Korrekturen: kein S, kein M, 1× K, behoben (die LINQ-Konsole sagte nichts, wenn man während der Frage abbrach).
