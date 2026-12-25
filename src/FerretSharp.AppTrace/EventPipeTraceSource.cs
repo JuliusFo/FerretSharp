@@ -96,7 +96,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
                 await ending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing); // however it ended, it is over
             }
 
-            return Open(processId);
+            return await BlockingWork.Run(() => Open(processId)).ConfigureAwait(false);
         }, CancellationToken.None);
         (EventPipeSession Session, TraceLogEventSource Source) opened;
         try
@@ -105,18 +105,18 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
         {
-            _givenUp[processId] = opening.ContinueWith(t =>
-            {
-                if (t.IsCompletedSuccessfully)
+            _givenUp[processId] = opening.ContinueWith(t => t.IsCompletedSuccessfully
+                ? BlockingWork.Run(() =>
                 {
-                    // The stream first: nobody reads it, so the app would wait to write into it, answer neither the stop nor
-                    // any later attach (found in the code review of WP-45, reproduced).
-                    CloseStream(t.Result.Session, processId);
+                    // Its stream is read meanwhile: left unread, the app waits to write into it and answers neither the stop nor
+                    // any later attach (found in the code review of WP-45, reproduced). Not closed, see CleanUpAsync.
+                    var draining = BlockingWork.Run(() => Drain(t.Result.Session));
                     Stop(t.Result.Session, processId);
+                    draining.Wait(StopAfter); // ends with the session
                     DisposeQuietly(t.Result.Source, processId);
                     DisposeQuietly(t.Result.Session, processId);
-                }
-            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                })
+                : Task.CompletedTask, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
             if (ex is OperationCanceledException)
             {
                 throw;
@@ -126,6 +126,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }
 
         var (session, source) = opened;
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var events = Channel.CreateUnbounded<EfEvent>(new UnboundedChannelOptions { SingleReader = true });
 
         var resolver = new StackResolver(ex => logger.LogWarning(ex, "Resolving a call stack failed"));
@@ -133,7 +134,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         stacks.Follow(source);
         source.AllEvents += e =>
         {
-            if (e.ProviderGuid == ProviderId && BridgePayload.Read(e.EventData(), new DateTimeOffset(e.TimeStamp), name => HasCaller(name) ? stacks.StackOf(e, source.TraceLog) : null) is { } efEvent)
+            if (!ending.IsCancellationRequested && e.ProviderGuid == ProviderId && BridgePayload.Read(e.EventData(), new DateTimeOffset(e.TimeStamp), name => HasCaller(name) ? stacks.StackOf(e, source.TraceLog) : null) is { } efEvent)
             {
                 events.Writer.TryWrite(efEvent);
             }
@@ -141,7 +142,6 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
 
         // In the background: statements show at once, their places as soon as the app has listed its methods (decided with
         // the user). Started after the trace, so no method compiled in between is missed.
-        using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var methods = Task.Run(async () =>
         {
             AskingForMethods?.Invoke();
@@ -151,7 +151,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }, CancellationToken.None);
 
         // TraceEvent reads on its own thread until the stream ends: the app ended, or the session was stopped.
-        var reading = Task.Run(() =>
+        var reading = BlockingWork.Run(() =>
         {
             try
             {
@@ -177,7 +177,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
                 methods.Wait(StopAfter);
                 events.Writer.TryComplete(error);
             }
-        }, CancellationToken.None);
+        });
         // Stopping is a command to the app's diagnostics server: started once, on the cancellation or in the cleanup below.
         Task? stopping = null;
         var stopLock = new Lock();
@@ -185,7 +185,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         {
             lock (stopLock)
             {
-                return stopping ??= Task.Run(() => Stop(session, processId));
+                return stopping ??= BlockingWork.Run(() => Stop(session, processId));
             }
         }
 
@@ -224,24 +224,36 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
 
     /// <summary>
     /// Ends a trace whatever happens: waits a moment for the stop; if it does not come back (an app halted at a breakpoint
-    /// does not answer until it runs again), closes the stream itself, so the reading thread ends and no events pile up.
-    /// The session is disposed once the stop has come back – in the background, nothing waits for it.
+    /// does not answer until it runs again), the rest goes on in the background and nothing waits for it. The stream stays open and is
+    /// read to its end, the events thrown away: closed, the app's runtime ended the session by itself some time after answering the
+    /// stop, and took the choice of events of the next trace with it – that one stayed silent for good (now and then under Linux).
     /// </summary>
     private async Task CleanUpAsync(Task stopping, Task reading, TraceLogEventSource source, EventPipeSession session, int processId)
     {
-        if (await Task.WhenAny(stopping, Task.Delay(StopAfter)) != stopping)
+        var ended = Task.WhenAll(stopping, reading); // neither fails
+        if (await Task.WhenAny(ended, Task.Delay(StopAfter)) != ended)
         {
-            logger.LogInformation("Stopping the trace of process {ProcessId} takes long (halted?); closing the stream", processId);
-            CloseStream(session, processId);
+            logger.LogInformation("Stopping the trace of process {ProcessId} takes long (halted?); it ends once the process runs again", processId);
         }
 
-        if (await Task.WhenAny(reading, Task.Delay(StopAfter)) != reading)
+        _givenUp[processId] = ended.ContinueWith(_ =>
         {
-            logger.LogWarning("The trace of process {ProcessId} did not end its reading", processId);
-        }
+            DisposeQuietly(source, processId);
+            DisposeQuietly(session, processId);
+        }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
 
-        DisposeQuietly(source, processId);
-        _givenUp[processId] = stopping.ContinueWith(_ => DisposeQuietly(session, processId), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    /// <summary>Reads the stream of a session nobody follows to its end.</summary>
+    private static void Drain(EventPipeSession session)
+    {
+        try
+        {
+            session.EventStream.CopyTo(Stream.Null);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // the app ended
+        }
     }
 
     private void CloseStream(EventPipeSession session, int processId)

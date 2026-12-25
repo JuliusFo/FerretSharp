@@ -135,3 +135,6 @@ Letzter Durchgang, nur die Korrekturen: 1× M, 2× K.
 - **M, behoben:** Ein Muster für ausgeblendete Spalten mit unsichtbarem Zeichen traf keine Spalte. Beim Speichern wird es jetzt abgelehnt; ein schon gespeichertes verbirgt die gemeinte Spalte, statt verworfen zu werden (sonst wären freie Abfragen von selbst wieder offen).
 - K: „Umgebung der App merken“ scheitert an einer solchen alten Verbindung; behoben in `fix-connection-edits-two-windows.md`. Die Meldung beim Umbenennen einer Gruppe nennt die Verbindung schon.
 - K, Backlog: Editor-Markierungen für tausende unbekannte Direktiven und eine sehr lange Beschreibung im Tooltip eines Skripts; ZWJ in Emoji-Namen.
+
+## Nachtrag: Hänger in der CI (2026-12-25)
+Gehört nicht zum Thema, fiel aber am PR dieses Pakets auf: `Detaching_from_a_halted_app_does_not_hang` stand unter Linux still. Dahinter steckt ein seltener Fehler von „Statements der App“ (WP-33, WP-45): Nach dem Trennen von einer angehaltenen App blieb der nächste Mitschnitt manchmal stumm. Ursache und Lösung stehen in ADR 0023; der Test hat jetzt eine Grenze und nennt den Fehler, statt zu hängen.
