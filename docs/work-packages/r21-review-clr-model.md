@@ -1,0 +1,109 @@
+# R21 Fehler, Tests und Doku nach dem Tiefen-Review von C#-Modell und Verwendung im Code
+Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-clr-model.md`) in **einem** Paket. Vierter Teil des Nachtlaufs vom 2026-12-25 (Auftrag: `fix-flaky-tests.md`); der Nutzer hat vorab freigegeben, alle Befunde ohne Rückfragen zu beheben. Branch `wp/r21-review-clr-model`, setzt auf `fix/backlog-core` auf. Die Befunde wurden von drei Agenten in getrennten Arbeitsbäumen umgesetzt (Zuordnung, Zustand, Verwendung) und danach zusammengeführt.
+
+## Zuordnung und Werte
+**Mehrere Entities je Tabelle (MD1, MD10, MD11)**
+- `ClrModelMapping.Rank` entscheidet, welche Entity für die Tabelle steht; `EntitiesOf` ist danach sortiert.
+- `ModelExport` nennt, was EF ohne eigene Property abbildet: `OtherColumns` (Complex Types, JSON), `SplitTables`, dazu `SetType` und `IsSharedType` für Entities ohne eigene Klasse.
+- Die Spalten-Ansicht zeigt für solche Spalten den Pfad (`Adresse.Strasse`) statt „–“; die Werte bleiben roh.
+
+**Was es gibt, wie Oracle es auflöst (MD8, MD9, MD12, MD14, MG-7)**
+- `SchemaCache.GetExistingAsync` schlägt Namen nach, die nicht in der Liste stehen. Das kostet je Schema und 500 Namen eine Abfrage, und nur, wenn Namen fehlen.
+- Die Zuordnung ist linear und abbrechbar.
+
+**Werte (MD7, MD15)**
+- `ValueTable` trennt den Schlüssel (abgeschnitten) vom Wert (wie gespeichert). `ValuePicker` arbeitet mit einer Liste der gewählten Werte statt mit einem Text.
+
+## Zustand, Watcher, Konsole
+**Neuer Build und Modelldatei (MS1, MS2, MS7, MS17)**
+- `BuildOutputWatcher.NeedsReplacing`; Ordner und Watcher werden vor `ClrModelManager._lock` angefasst, unter ihr nur noch getauscht.
+- Das Log eines gescheiterten Builds hängt an den Dateien, die er hinterließ, nicht an der Uhr: MSBuild kopiert mit alter Schreibzeit.
+- **Unterwegs gefunden:** Nach der Wahl eines anderen DbContext desselben Projekts wurde kein Build mehr bemerkt.
+
+**Schema und Modell gleichzeitig (MS4, MS12–MS14)**
+- `RemapAsync` nimmt auch ein behaltenes Modell und lässt ein laufendes Laden in Ruhe. Ein Laden ordnet am Ende noch einmal zu, wenn sich das Schema währenddessen änderte.
+
+**LINQ-Konsole und Schattenkopie (MS3, MS8–MS11, MS16, MG-3)**
+- Prozess und Ordner werden nur noch im Pool angefasst; die Schattenkopie sperrt je Ausgabeordner.
+- `BuildOutputLocator` macht aus jeder unlesbaren Projekt- oder `deps.json`-Datei eine Meldung mit Grund.
+
+**Build-Konfiguration (MG-1)**
+- `ClrProjectLink.IsPlainConfiguration`, geprüft bei Import, Speichern, Suche und Bauen.
+
+## Verwendung im Code
+**„Ungenutzt“ nur, wenn es sicher ist (MD2–MD5, MD17, MD18, MS5)**
+- `CodeUsageIndex.ForColumn(mapping, table, column)` ist die eine Antwort für Ansichten, Designer, Bericht und Agenten. `CodeUseState` kennt neben „genutzt“ und „ungenutzt“ drei Gründe für „nicht geprüft“.
+- Der Export nennt, was EF selbst braucht (`PropertyExport.NeededByEf`), und Many-to-many-Navigationen (`SkipNavigations`).
+
+**Mehr Stellen (MD6, MD13, MD16, MD19)**, **nach einem Build (MS6, MS7, MS15, MS18)**: siehe Review.
+
+**Dateien anderer (MG-3 bis MG-6)**
+- `Core/IO/SharedFile` liest Projekt, Solution, Klone und `HEAD`, ohne anderen das Schreiben zu verwehren.
+- Zerstörte Assemblies kosten nur ihr Projekt.
+
+**Agenten (OA9 des Reviews `outside-input`)**
+- `column_usage` gibt Pfade relativ zur Solution aus und nennt in `note`, was nicht gelesen werden konnte.
+
+## Folgen nach dem Update
+- `ModelExport.CurrentFormatVersion` 5 und `AssemblyUses.CurrentFormatVersion` 6: Modell und Verwendung werden je Projekt einmal neu gelesen. Modelldateien bleiben bei Version 1, die neuen Felder sind optional.
+- Einträge im Bericht können beim ersten Besuch als neu erscheinen (fehlende Views, nicht aufgeführte Tabellen).
+- Wo ein Owned Type und die führende Entity dieselbe Spalte abbilden, kommt die Beschriftung jetzt von der führenden.
+
+## Nicht nachgestellt
+- **Ohne Test:** MS18 (Branch im Bericht) und MS19 (Visual Studio über COM).
+- **Nur am Code:** MD5, MD9, MD16 und MD3 außer Nr. 4 (Tests erst mit dem Fix), dazu der Wettlauf in MS15.
+- **Nicht gemessen:** ob `;` in der Konfiguration weitere MSBuild-Eigenschaften setzt (MG-1, mit abgewiesen); dass eine fremde Freigabe wirklich nicht angefragt wird (MG-4, der Test prüft nur, dass das Projekt als fehlend zählt).
+- Der Filter „= Leerzeichen“ auf einer `CHAR`-Spalte (MD7) lief nicht gegen Oracle.
+
+## Offen
+- **MG-2, braucht die Entscheidung des Nutzers:** Der Modell-Export lässt Code des Projekts gegen dessen echte Datenbank laufen, wenn Konstruktor, Factory oder `OnModelCreating` auf sie zugreift. Vorschlag: dieselbe Wache wie in der LINQ-Konsole. Folge: Ein Projekt, das für sein Modell eine Datenbank braucht, lädt nicht mehr und nennt den Grund.
+- MG-4, Rest: Quell- und Paketordner, die das verknüpfte Projekt selbst nennt, werden auch auf einer fremden Freigabe gesucht.
+- MS1: Ist die Freigabe 1,5 s nach dem Ausfall noch weg, steht „fehlgeschlagen“ da, und erst „Neu laden“ oder ein neues Verbinden beobachtet wieder. Das war vorher schon so.
+- MS2: Ob das Entsorgen eines Watchers auf einer stillen Freigabe den UI-Thread aufhält, ist nicht messbar ohne eine solche Freigabe.
+- MS17: Im `artifacts`-Layout wird ein *zusätzliches* Target Framework weiter nicht bemerkt.
+
+Ideen und Reste stehen in `docs/backlog/clr-model.md` („R21“).
+
+## E2E
+
+<!-- E2E -->
+
+Vorgesehen; was oben nicht als geprüft steht, ist offen:
+1. `CHAR(1)`, nullable, `true → "X"`, `false → " "`: Zelle öffnen und Enter, `false` in Zelle und Formular wählen, `DUMP` prüfen; im Filter „= false“ und „in“ mit beiden Werten, danach Tab schließen und wieder öffnen.
+2. Nur-Lese-User mit Grant ohne Synonym: Der Bericht zeigt die eigene Gruppe.
+3. Modell mit Many-to-many ohne Join-Klasse: als Datei exportieren, „In LINQ öffnen“ auf der Join-Tabelle. Spalten-Ansicht einer Tabelle mit Complex Type.
+4. Modelldatei auf einer Netzfreigabe, VPN trennen, sofort „Trennen“: Das Fenster bleibt bedienbar.
+5. LINQ-Tab offen, in Visual Studio bauen, sofort ausführen: genau ein Neustart der Konsole.
+6. „Neu bauen“ mit Compile-Fehler, in Visual Studio beheben und bauen: Das Log verschwindet.
+7. Verbindungsdatei mit Projektpfad importieren: Die Vorschau zeigt die Konfiguration.
+8. Verwendung an der Beispiel-Solution: „ungenutzt“, „nicht geprüft“, Hinweis „veraltet“ nach einer Quelltextänderung ohne Build.
+9. Bericht und Designer offen, dann bauen: Der Bericht warnt, der Designer nennt die neue Verwendung beim Löschen der Spalte.
+10. Eine Stelle anklicken und den Tab sofort schließen, während Visual Studio lädt: kein Fehlerdialog.
+11. `column_usage` über einen Agenten: relative Pfade, Feld `note`.
+
+## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+**Zuordnung und Werte**
+- **MD1:** Rangfolge Wurzel der Hierarchie, eigener Schlüssel, geteilte Tabelle, schlüssellos, abgeleitet, owned. Alternative: nur die Basisklasse vorziehen; geteilte Tabellen und schlüssellose Typen blieben falsch.
+- **MD7:** Ein Member, der als leerer Text gespeichert wird, steht nicht mehr zur Wahl. Alternative: anbieten und NULL schreiben wie bisher.
+- **MD9:** Eigene Gruppe im Bericht, ohne Kachel und ohne Rot; die Tabelle wird nicht geöffnet und nicht abgeglichen. Alternative: solche Tabellen in die Liste aufnehmen (Backlog).
+- **MD10:** Pfad gedämpft und Werte roh; eine fehlende Spalte eines Complex Type zählt als „Property ohne Spalte“. Alternative: wie Properties behandeln (Backlog).
+- **MG-7:** keine Obergrenze für Entities. Alternative: 20.000 in `ModelFileCheck`.
+
+**Zustand**
+- **MS1:** Ein Watcher, der ohne vorheriges Ereignis in den ersten 10 s ausfällt, wird nicht ersetzt; eine Freigabe, die Überwachung ablehnt, gäbe sonst alle 1,5 s ein neues Laden. Alternative: immer ersetzen, mit wachsendem Abstand.
+- **MS1:** Bei unverändertem Build lädt die App dann aus dem Cache, ohne die Konsole neu zu starten. Alternative: wie ein neuer Build.
+- **MS4:** Nach DDL auf einem behaltenen Modell bleiben Phase, Fehler und „Stand“. Alternative: „Stand“ mitziehen.
+- **MS7:** Das Log bleibt, solange die Build-Ausgabe leer oder gleich ist. Alternative: nach der Uhr.
+- **MG-1:** Erlaubt sind Buchstaben, Ziffern, Leerzeichen und `_ - . + ( )`, am Anfang Buchstabe oder Ziffer, höchstens 100 Zeichen. Eine andere, schon gespeicherte Konfiguration lädt nicht mehr und nennt den Grund; eine Import-Zeile damit ist „nicht unterstützt“, auch ohne den Haken für Pfade. Alternative: nur die Verknüpfung fallen lassen.
+- **MG-1:** Die Vorschau zeigt die Konfiguration immer, auch „Debug“. Alternative: nur eine abweichende.
+
+**Verwendung**
+- **OA9:** relative Pfade für Agenten. Alternative: volle Pfade wie bisher.
+- **MS6:** Nach einem neuen Build verschwindet die Liste „ungenutzt“ im Bericht bis zum Einlesen. Alternative: alte Liste mit Warnung.
+- **MD4:** Ohne Solution steht der Hinweis dauerhaft, auch bei einem Projekt, das wirklich allein ist. Alternative: nur im Tooltip.
+- **MG-4:** Projekte einer Solution auf einer fremden Freigabe werden nicht gelesen, sondern als fehlend genannt. Alternative: lesen wie bisher.
+- **MD17:** Von den erzeugten Methoden eines `record` fällt nur `PrintMembers` weg. Alternative: auch `Deconstruct`; Spalten positionaler Records hießen dann fälschlich „ungenutzt“.
+
+## Nachtrag: Code-Review
+
+<!-- REVIEW -->
