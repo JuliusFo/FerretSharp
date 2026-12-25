@@ -40,6 +40,14 @@ if (scenario == "start-error")
     return 1;
 }
 
+if (scenario == "never-ready")
+{
+    Console.WriteLine(ModelHostResult.ProgressPrefix + "Fake host connected");
+    await reader.ReadLineAsync();
+    Console.WriteLine(ModelHostResult.ProgressPrefix + "Fake host asked to end");
+    return 0;
+}
+
 await SendAsync(new LinqResponse(0));
 if (scenario == "never-reads")
 {
