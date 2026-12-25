@@ -15,6 +15,20 @@ public sealed class LinkOpenDialogTests : ComponentTest
 
     private static IEnumerable<string> Filters(IRenderedComponent<LinkOpenDialog> dialog) => dialog.FindAll(".link-facts dd:nth-of-type(2) code").Select(c => c.TextContent);
 
+    /// <summary>OL4: a link that comes while another question is open lay under it and took its focus – Enter answered what nobody saw.</summary>
+    [Fact]
+    public void A_link_lies_above_a_question_already_open()
+    {
+        App.Shell.ShowError(new DatabaseException("the other question"), maskValues: false);
+        App.Shell.ShowIncomingLink(IncomingLink.Read("ferretsharp://open?v=1&s=APP_USER&t=KUNDEN", []));
+
+        var host = Render<DialogHost>(p => p.AddCascadingValue(App.Shell).AddCascadingValue(App.Editing).Add(h => h.Lifecycle, App.Lifecycle));
+
+        var dialogs = host.FindAll(".modal.dialog");
+        Assert.Equal(2, dialogs.Count);
+        Assert.Contains("link-dialog", dialogs[^1].ClassList);
+    }
+
     /// <summary>OL5: OF(U+200B)FEN read like OFFEN and finds nothing; so do a line break and a blank at the end.</summary>
     [Theory]
     [InlineData("OF%E2%80%8BFEN", "STATUS = OF[U+200B]FEN")]
