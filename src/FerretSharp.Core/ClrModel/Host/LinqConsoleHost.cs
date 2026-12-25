@@ -290,7 +290,11 @@ public sealed class LinqConsoleHost : ILinqConsole
             return; // a second call found the process disposed: HasExited threw
         }
 
-        if (IsAlive)
+        // Asked to end only between two requests. During one the writer may still be busy: it refused the shutdown with an
+        // InvalidOperationException, which escaped before the kill, and the process ran on (flaky test, 2026-12-25). A host at
+        // work would not read it anyway.
+        var idle = _gate.Wait(0);
+        if (idle && IsAlive)
         {
             try
             {
@@ -305,6 +309,11 @@ public sealed class LinqConsoleHost : ILinqConsole
         }
 
         Kill();
+        if (idle)
+        {
+            _gate.Release(); // whoever waits hears that the console is gone
+        }
+
         try
         {
             // The copy of the build output is reused for a later build: the host must have let go of its files first.

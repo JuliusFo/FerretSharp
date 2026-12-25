@@ -211,6 +211,35 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// "Refresh" right as the loop gave up, before it had returned: it was taken for a running one, and nothing looked any more (the
+    /// test above failed once in many runs, deep review 3.83.0 table design, DT17).
+    /// </summary>
+    [Fact]
+    public async Task Refresh_while_the_stopped_loop_still_returns_starts_a_new_one()
+    {
+        _reader.ReadEnvironmentAsync(Arg.Any<CancellationToken>())
+            .Returns(_ => throw new ServerLoadUnavailableException("no rights"), _ => new ServerEnvironment(0, 1, 4));
+        var view = _service.For(_profile.Id);
+        using var release = new ManualResetEventSlim();
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _service.Changed += () =>
+        {
+            if (view.Stopped && held.TrySetResult())
+            {
+                release.Wait(Wait.Limit, TestContext.Current.CancellationToken); // the loop is still here
+            }
+        };
+        await _service.ShowAsync(_profile);
+        await held.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+
+        var refresh = _service.RefreshAsync(_profile);
+        release.Set();
+        await refresh.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+
+        await Wait.UntilAsync(() => view.Status == ServerLoadStatus.Watching, "the new loop to look");
+    }
+
+    /// <summary>
     /// Review 3.70.0, C5: the list since loading had no test at all – it needs the page's session, reads with the view's
     /// sort and filter, and a read past its limit says so instead of spinning.
     /// </summary>

@@ -302,6 +302,11 @@ public sealed class ServerLoadService(
         var view = For(profile.Id);
         if (view.Stopped)
         {
+            if (_running is { } ending && ending.View == view)
+            {
+                await ending.Loop; // it stopped, but may not have returned: taken for one that runs, nothing would look any more
+            }
+
             (view.Stopped, view.Status, view.Error) = (false, ServerLoadStatus.Idle, null);
             await ShowAsync(profile);
             return;

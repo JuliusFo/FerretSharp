@@ -41,6 +41,11 @@ if (scenario == "start-error")
 }
 
 await SendAsync(new LinqResponse(0));
+if (scenario == "never-reads")
+{
+    await Task.Delay(Timeout.Infinite);
+}
+
 while (await reader.ReadLineAsync() is { } line)
 {
     var request = JsonSerializer.Deserialize<LinqRequest>(line, LinqProtocol.JsonOptions)!;

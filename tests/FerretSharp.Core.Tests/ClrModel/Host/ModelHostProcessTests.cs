@@ -156,6 +156,22 @@ public sealed class ModelHostProcessTests : IDisposable
         Assert.False(host.IsAlive);
     }
 
+    /// <summary>
+    /// The same while the request is still being written: the writer refused the shutdown, closing the connection threw, and the
+    /// helper process ran on. Seen as this test's neighbour failing under load.
+    /// </summary>
+    [Fact]
+    public async Task Disposing_the_console_while_a_request_is_written_ends_the_process()
+    {
+        await using var host = await StartAsync("never-reads");
+        var run = host.RunAsync(new string('x', 8_000_000), "", Ct); // more than the pipe takes: written until somebody reads
+
+        await host.DisposeAsync();
+
+        await Assert.ThrowsAsync<ClrModelException>(() => run.WaitAsync(Wait.Limit, Ct));
+        Assert.False(host.IsAlive);
+    }
+
     // ---- the model export ----
 
     private static Task<ModelHostResult> ExportAsync(string scenario, string? host = null) =>
