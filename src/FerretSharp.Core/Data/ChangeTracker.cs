@@ -163,7 +163,8 @@ public sealed class RowChange
     /// <summary>The whole value of a column as read from the database in the workspace's transaction (LOB editor).</summary>
     /// <remarks>
     /// Written already, it is this transaction's value: it goes with the write (<see cref="Take"/>), else it stayed the reference
-    /// after two writes were taken back, and the row conflicted with itself (R15 review).
+    /// after two writes were taken back, and the row conflicted with itself (R15 review). So does one that differs from what the row
+    /// showed before the write of another column: a trigger filled it (code review of fix-lob-conflict-without-key).
     /// <para>
     /// Pending already, the column keeps what it was first edited on: the editor showed the pending text, not this value, so one somebody
     /// else wrote meanwhile stays a conflict (code review R24: it was replaced without asking).
@@ -176,14 +177,16 @@ public sealed class RowChange
             _editedOn.TryAdd(column, edited);
         }
 
-        if (!_flushed.ContainsKey(column))
+        var before = _loaded.TryGetValue(column, out var loaded) ? loaded : (_seen ?? Original)?[column];
+        var ofTheWrite = _flushed.ContainsKey(column) || (HasFlushed && !OracleTypeMapper.ValuesEqual(before, value));
+        if (!ofTheWrite)
         {
             _loaded[column] = value;
         }
 
-        if (_stored is not null)
+        if (ofTheWrite || _stored is not null)
         {
-            _stored[column] = value;
+            (_stored ??= [])[column] = value;
         }
     }
 
