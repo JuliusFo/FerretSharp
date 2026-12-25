@@ -73,11 +73,20 @@ public sealed class ReadGuardTests(OracleContainerFixture oracle)
     [InlineData("1=1 FOR\u3000UPDATE")]
     public async Task A_lock_glued_to_what_stands_before_is_seen_by_the_guard(string condition)
     {
-        // DUAL cannot be locked by the user: Oracle's refusal says it read FOR UPDATE.
-        var error = await Record.ExceptionAsync(() => ScalarAsync($"SELECT * FROM ALL_USERS WHERE {condition}"));
+        // The view cannot be locked: the same refusal as for a lock written plainly says that Oracle read FOR UPDATE.
+        async Task<int> NumberAsync(string where) => (await Assert.ThrowsAsync<OracleException>(() => ScalarAsync($"SELECT * FROM ALL_USERS WHERE {where}"))).Number;
 
-        Assert.IsType<OracleException>(error);
+        Assert.Equal(await NumberAsync("1=1 FOR UPDATE"), await NumberAsync(condition));
         Assert.False(OracleSession.IsReadOnlyStatement($"SELECT * FROM ALL_USERS WHERE {condition}"));
+    }
+
+    /// <summary><c>1FOR UPDATE</c> is no lock: Oracle reads <c>1F OR</c> as the tokenizer does, and misses an expression (ORA-00936).</summary>
+    [Fact]
+    public async Task A_float_suffix_takes_the_f_of_for()
+    {
+        var error = await Assert.ThrowsAsync<OracleException>(() => ScalarAsync("SELECT 1 FROM dual WHERE 1=1FOR UPDATE"));
+
+        Assert.Equal(936, error.Number);
     }
 
     /// <summary>

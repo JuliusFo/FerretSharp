@@ -616,6 +616,17 @@ public class SchemaDdlTests
         Assert.Equal("Löscht den Index. Stützt er einen Schlüssel, lehnt Oracle das ab (ORA-02429).", proposal.Steps[2].Warning);
     }
 
+    /// <summary>Review of fix-backlog-core: the hint named the schema of the reference, where the target's index is not.</summary>
+    [Fact]
+    public void The_hint_to_rename_an_index_built_in_the_same_script_names_the_targets_schema()
+    {
+        var proposal = Align(
+            Orders([], Index(Ref, "IX_A", On("STATUS")), Index(Ref, "IX_HIDDEN", On("STATUS")) with { IndexType = "BITMAP", Visible = false }),
+            Orders([], Index(Tgt, "IX_A", On("KUNDE_ID"))));
+
+        Assert.Contains("-- ALTER INDEX \"TEST\".\"IX_A\" RENAME TO \"IX_HIDDEN\"", proposal.Steps.Select(DdlScript.Text));
+    }
+
     [Fact]
     public void A_missing_index_on_the_columns_a_rebuilt_one_gives_up_is_created_with_it()
     {
