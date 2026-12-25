@@ -456,4 +456,13 @@
   <data name="EntityKeyNoProperty" xml:space="preserve">
     <value>{0} verweist auf {1}, die keine Property hat: keine Navigation.</value>
   </data>
+  <data name="FilterPropertyNeverNull" xml:space="preserve">
+    <value>{0} ist im C#-Modell nicht nullbar, EF fragt die Spalte nicht nach NULL</value>
+  </data>
+  <data name="FilterNullRowsMissing" xml:space="preserve">
+    <value>{0}: {1} ist im C#-Modell nicht nullbar – die Zeilen mit NULL, die das Grid zeigt, fehlen.</value>
+  </data>
+  <data name="NullNotNullable" xml:space="preserve">
+    <value>NULL, die Property ist aber nicht nullbar</value>
+  </data>
 </root>

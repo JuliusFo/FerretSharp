@@ -309,4 +309,65 @@ public sealed class LinqFilterTests
 
         Assert.Equal("(a.Kunde!.ErstelltAm < tag.Date || a.Kunde!.ErstelltAm >= tag.Date.AddDays(1) || a.Kunde == null)", Assert.Single(terms.Conditions));
     }
+
+    /// <summary>KUNDEN as the database has it, with a property that is not nullable on the nullable UMSATZ.</summary>
+    private static async Task<ExportText> DriftedAsync(params FilterCondition[] filters)
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "Umsatz" ? p : p with { Nullable = false })],
+        });
+        return LinqFilter.Build(TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside), filters);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD5: the column allows NULL, the property does not. EF Core 8 takes the model's word for it
+    /// (measured): <c>== null</c> becomes <c>0 = 1</c>, <c>!= null</c> disappears – both stay out, visibly.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.IsNull, "UMSATZ ist NULL")]
+    [InlineData(FilterOperator.IsNotNull, "UMSATZ ist nicht NULL")]
+    public async Task Is_null_on_a_property_that_is_not_nullable_stays_out(FilterOperator op, string row)
+    {
+        var result = await DriftedAsync(new FilterCondition("UMSATZ", op, []), FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "1"));
+
+        Assert.Equal(
+            $"// Nicht übernommen: {row}: Umsatz ist im C#-Modell nicht nullbar, EF fragt die Spalte nicht nach NULL\r\n.Where(x => x.KundeId == 1)", result.Text);
+        Assert.Single(result.Warnings);
+    }
+
+    /// <summary>GD5: "≠" and a NOT group keep the condition, but say that the rows with NULL are missing; other conditions lose none.</summary>
+    [Theory]
+    [InlineData(FilterOperator.NotEquals, null, true)]
+    [InlineData(FilterOperator.Gt, null, false)]
+    [InlineData(FilterOperator.NotEquals, FilterGroupKind.Any, true)]
+    [InlineData(FilterOperator.Gt, FilterGroupKind.None, true)]
+    [InlineData(FilterOperator.NotEquals, FilterGroupKind.None, false)]
+    public async Task Rows_with_null_that_ef_leaves_out_are_named(FilterOperator op, FilterGroupKind? group, bool named)
+    {
+        var filter = FilterCondition.Of("UMSATZ", op, "5") with { Group = group is { } kind ? new FilterGroup(1, kind) : null };
+
+        var result = await DriftedAsync(filter);
+
+        Assert.Contains(".Where(x => ", result.Text, StringComparison.Ordinal);
+        Assert.Equal(1, result.Rows);
+        Assert.Equal(named, result.Text.StartsWith("// UMSATZ ", StringComparison.Ordinal));
+        Assert.Equal(named, result.Warnings.SingleOrDefault()?.Contains("die Zeilen mit NULL", StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>GD5: EF knows that a derived type's column in a shared table, or one behind an optional parent, may be NULL.</summary>
+    [Fact]
+    public async Task What_ef_takes_for_nullable_is_asked_for_null()
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "Umsatz" ? p : p with { Nullable = false, ColumnNullable = true })],
+        });
+        var isNull = new FilterCondition("UMSATZ", FilterOperator.IsNull, []);
+
+        Assert.Equal(".Where(x => x.Umsatz == null)",
+            LinqFilter.Build(TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside), [isNull]).Text);
+        Assert.Equal("a.Kunde!.ErstelltAm == null", Assert.Single(LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(),
+            [isNull with { Column = "ERSTELLT_AM" }], p => LinqFilter.Member("a.Kunde!", p), "a.Kunde", null).Conditions));
+    }
 }

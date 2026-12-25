@@ -718,6 +718,11 @@ public static class QueryCodeBuilder
                 Note(TextFormat.Format(QueryText.DesignNodeProblem, QueryDesign.Label(node), TextFormat.Format(ClrModelText.FilterSkipped, skipped)));
             }
 
+            foreach (var note in terms.Notes)
+            {
+                Note(TextFormat.Format(QueryText.DesignNodeProblem, QueryDesign.Label(node), note));
+            }
+
             if (terms.Conditions.Count == 0)
             {
                 _written.Clear();

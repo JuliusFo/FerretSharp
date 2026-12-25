@@ -168,4 +168,25 @@ public sealed class CSharpRowsTests
         Assert.Equal("null", CSharpRows.Cell(presentation, CodeGenerationModel.Index("UMSATZ"), null).Code);
         Assert.Equal("LEGACY_CODE hat keine Property im C#-Modell.", CSharpRows.Cell(presentation, CodeGenerationModel.Index("LEGACY_CODE"), "X").Problem);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD5: a NULL is left out of the object – where the property is not nullable, the object holds 0
+    /// or an empty text then, and a seed writes that. The row says so.
+    /// </summary>
+    [Fact]
+    public async Task Null_in_a_property_that_is_not_nullable_is_named()
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "Umsatz" ? p : p with { Nullable = false })],
+        });
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside);
+
+        var objects = CSharpRows.Initializers(presentation, [Row(1, "A")]);
+        var seed = CSharpRows.HasData(presentation, [Row(1, "A")]);
+
+        Assert.Contains("    // Umsatz: NULL, die Property ist aber nicht nullbar\r\n", objects.Text, StringComparison.Ordinal);
+        Assert.Contains("        // Umsatz: NULL, die Property ist aber nicht nullbar\r\n", seed.Text, StringComparison.Ordinal);
+        Assert.Equal(["Umsatz: NULL, die Property ist aber nicht nullbar – als Kommentar."], objects.Warnings);
+    }
 }

@@ -584,4 +584,16 @@
     <value>{0} references {1}, which has no property: no navigation.</value>
     <comment>Note on generated C#. {0}: foreign key name; {1}: table and column it references</comment>
   </data>
+  <data name="FilterPropertyNeverNull" xml:space="preserve">
+    <value>{0} is not nullable in the C# model, EF does not ask the column for NULL</value>
+    <comment>Reason a filter "is NULL" is left out of generated LINQ code. {0}: property</comment>
+  </data>
+  <data name="FilterNullRowsMissing" xml:space="preserve">
+    <value>{0}: {1} is not nullable in the C# model – the rows with NULL, which the grid shows, are missing.</value>
+    <comment>Comment in generated LINQ code and warning. {0}: the filter, e.g. UMSATZ ≠ 5; {1}: property</comment>
+  </data>
+  <data name="NullNotNullable" xml:space="preserve">
+    <value>NULL, but the property is not nullable</value>
+    <comment>Comment in generated C# objects behind the property name, and reason in the warning</comment>
+  </data>
 </root>

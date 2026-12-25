@@ -11,7 +11,8 @@ namespace FerretSharp.Core.ClrModel;
 /// <summary>A C# expression for a value, or why there is none.</summary>
 /// <param name="Code">The expression (<c>Kundenart.Gewerbe</c>, <c>1234.5m</c>); null if the value has none.</param>
 /// <param name="Problem">Why there is no expression, for a comment in the generated code.</param>
-public sealed record CSharpValue(string? Code, string? Problem = null)
+/// <param name="Note">What an expression there is does not cover (a filter's rows with NULL), for a comment too.</param>
+public sealed record CSharpValue(string? Code, string? Problem = null, string? Note = null)
 {
     public static CSharpValue Fails(string problem) => new(null, problem);
 }

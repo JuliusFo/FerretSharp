@@ -49,11 +49,13 @@ public static partial class LinqFilter
         }
 
         var none = relation.Match == RelationMatch.HasNone;
-        var match = new RelationWriter(relation, steps, relations.Mapping).Match(Parameter, 0, none);
-        return match.Problem is not null || !none ? match
+        var writer = new RelationWriter(relation, steps, relations.Mapping);
+        var match = writer.Match(Parameter, 0, none);
+        var result = match.Problem is not null || !none ? match
             : steps.Any(s => s.Collection) ? new CSharpValue($"!{match.Code}") // one call: x.Auftraege.Any(…)
             : relation.ActiveConditions.Any() ? new CSharpValue($"!({match.Code})")
             : new CSharpValue($"{match.Code![..^NotNull.Length]} == null");
+        return result.Code is not null && writer.Notes.Count > 0 ? result with { Note = string.Join(" ", writer.Notes) } : result;
     }
 
     private const string NotNull = " != null";
@@ -91,6 +93,9 @@ public static partial class LinqFilter
     {
         private readonly HashSet<string> _lambdas = [Parameter];
 
+        /// <summary>Which rows the conditions at the end of the path do not find (<see cref="LinqTerms.Notes"/>).</summary>
+        public IReadOnlyList<string> Notes { get; private set; } = [];
+
         /// <summary>
         /// Whether the path goes on from <paramref name="target"/> to a row that meets the conditions; an empty code if every row does
         /// (the end of the path without conditions, right behind an <c>Any</c>).
@@ -124,7 +129,8 @@ public static partial class LinqFilter
 
             var end = steps[^1];
             var presentation = TablePresentation.Of(end.Details, mapping, end.To, Settings.ClrNameDisplay.Front);
-            var terms = Terms(presentation, relation.Conditions, property => Member(asked, property), optionalGuard: null, parameters: null, negated: negated);
+            var terms = Terms(presentation, relation.Conditions, property => Member(asked, property), optionalGuard: null, parameters: null, negated: negated, joinedLeft: optional);
+            Notes = terms.Notes;
             if (terms.Skipped.Count > 0)
             {
                 return CSharpValue.Fails(string.Join("; ", terms.Skipped));

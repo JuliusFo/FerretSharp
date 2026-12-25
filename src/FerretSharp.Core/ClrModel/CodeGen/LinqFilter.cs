@@ -48,12 +48,17 @@ public static partial class LinqFilter
         }
 
         var list = filters as IReadOnlyList<FilterCondition> ?? filters.ToList();
-        var (conditions, skipped, taken, _) = Terms(presentation, list, property => Member(Parameter, property), optionalGuard: null, parameters: null, relations: relations);
+        var (conditions, skipped, taken, _, notes) = Terms(presentation, list, property => Member(Parameter, property), optionalGuard: null, parameters: null, relations: relations);
 
         var text = new System.Text.StringBuilder();
         foreach (var line in skipped)
         {
             text.Append(CSharpCode.Comment(TextFormat.Format(ClrModelText.FilterSkippedComment, line))).Append("\r\n");
+        }
+
+        foreach (var note in notes)
+        {
+            text.Append(CSharpCode.Comment(note)).Append("\r\n");
         }
 
         var indent = source is null ? "" : "    ";
@@ -75,7 +80,7 @@ public static partial class LinqFilter
         }
 
         return new ExportText(text.ToString().TrimEnd(), taken,
-            skipped.Select(s => TextFormat.Format(ClrModelText.FilterSkipped, s)).ToList());
+            [.. skipped.Select(s => TextFormat.Format(ClrModelText.FilterSkipped, s)), .. notes]);
     }
 
     /// <summary>
@@ -95,13 +100,15 @@ public static partial class LinqFilter
     /// </param>
     /// <param name="relations">For relation filters (WP-80), which start at the entity <see cref="Parameter"/>.</param>
     /// <param name="negated">The caller negates the conditions: each is guarded against NULL like in a NOT group.</param>
+    /// <param name="joinedLeft">The members hang on a navigation that may be null: EF takes every column for nullable, whatever its property says.</param>
     internal static LinqTerms Terms(
         TablePresentation presentation, IReadOnlyList<FilterCondition> filters, Func<PropertyExport, string> memberOf, string? optionalGuard,
-        IReadOnlyList<string?>? parameters, Func<string, string>? unique = null, LinqRelations? relations = null, bool negated = false)
+        IReadOnlyList<string?>? parameters, Func<string, string>? unique = null, LinqRelations? relations = null, bool negated = false, bool joinedLeft = false)
     {
         var conditions = new List<string>();
         var skipped = new List<string>();
         var declared = new List<LinqParameter>();
+        var notes = new List<string>();
         var taken = 0;
         foreach (var term in FilterGroups.Terms(filters))
         {
@@ -112,9 +119,14 @@ public static partial class LinqFilter
                 var own = new List<LinqParameter>();
                 var result = filters[i].Relation is { } relation
                     ? RelationCode(presentation, relation, relations)
-                    : Condition(presentation, filters[i], memberOf, optionalGuard, guarded, parameters?[i], own, unique);
+                    : Condition(presentation, filters[i], memberOf, optionalGuard, guarded, parameters?[i], own, unique, joinedLeft || optionalGuard is not null);
                 return (Filter: filters[i], Result: result, Parameters: own);
             }).ToList();
+            if (results.All(r => r.Result.Code is not null))
+            {
+                notes.AddRange(results.Select(r => r.Result.Note).OfType<string>());
+            }
+
             if (term.Group is not { } group)
             {
                 var (filter, result, own) = results[0];
@@ -144,7 +156,7 @@ public static partial class LinqFilter
             }
         }
 
-        return new LinqTerms(conditions, skipped, taken, declared);
+        return new LinqTerms(conditions, skipped, taken, declared, notes);
     }
 
     /// <summary><c>x.Name</c>, or <c>EF.Property&lt;T&gt;(x, "Name")</c> for a shadow property, on <paramref name="target"/>.</summary>
@@ -223,7 +235,7 @@ public static partial class LinqFilter
     /// <param name="declared">Receives the parameters the condition uses.</param>
     private static CSharpValue Condition(
         TablePresentation presentation, FilterCondition filter, Func<PropertyExport, string> memberOf, string? optionalGuard, bool inNotGroup,
-        string? parameter, List<LinqParameter> declared, Func<string, string>? unique)
+        string? parameter, List<LinqParameter> declared, Func<string, string>? unique, bool joinedLeft)
     {
         var index = presentation.Details.IndexOf(filter.Column);
         if (index < 0)
@@ -243,8 +255,20 @@ public static partial class LinqFilter
 
         var column = presentation.Details.Columns[index];
         var values = presentation.ValuesOf(index);
+
+        // The column holds NULL, the model says it never does – and EF believes the model: "== null" becomes 0 = 1, "!= null" goes, "!="
+        // and a NOT lose the rows with NULL (deep review 3.84.0 code-write, GD5; measured with EF Core 8).
+        var hidesNull = column.Nullable && !(property.ColumnNullable ?? property.Nullable) && !joinedLeft;
+        if (hidesNull && filter.Op is FilterOperator.IsNull or FilterOperator.IsNotNull)
+        {
+            return CSharpValue.Fails(TextFormat.Format(ClrModelText.FilterPropertyNeverNull, property.Name));
+        }
+
         var builder = new ConditionBuilder(property, values, column, memberOf(property), optionalGuard, parameter, declared, unique);
-        return builder.Build(filter, inNotGroup);
+        var result = builder.Build(filter, inNotGroup);
+        return hidesNull && result.Code is not null && filter.Op == FilterOperator.NotEquals != inNotGroup
+            ? result with { Note = TextFormat.Format(ClrModelText.FilterNullRowsMissing, FilterText.Row(filter), property.Name) }
+            : result;
     }
 
     /// <param name="optionalGuard">The optional navigation the member hangs on; it guards a property that is not nullable itself.</param>
@@ -536,4 +560,6 @@ public sealed record LinqParameter(string Name, string Type, string Value);
 /// <summary>Filters as C# conditions (<see cref="LinqFilter.Terms"/>).</summary>
 /// <param name="Skipped">The filters without a C# form, with the reason.</param>
 /// <param name="Taken">How many filter rows the conditions hold.</param>
-internal sealed record LinqTerms(IReadOnlyList<string> Conditions, IReadOnlyList<string> Skipped, int Taken, IReadOnlyList<LinqParameter> Parameters);
+/// <param name="Notes">Which rows of the grid the conditions do not find, one sentence each.</param>
+internal sealed record LinqTerms(
+    IReadOnlyList<string> Conditions, IReadOnlyList<string> Skipped, int Taken, IReadOnlyList<LinqParameter> Parameters, IReadOnlyList<string> Notes);
