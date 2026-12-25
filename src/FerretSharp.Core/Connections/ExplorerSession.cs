@@ -80,17 +80,10 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
                 }
             }
 
-            Task<T> running;
-            try
-            {
-                running = call(held.Session.Schema, both.Token);
-            }
-            catch
-            {
-                Uncount();
-                throw;
-            }
-
+            // On the thread pool: ODP.NET may block in the call itself on a silent line – then neither the limit nor the cancel was
+            // looked at, and the session never given up.
+            var token = both.Token;
+            var running = Task.Run(() => call(held.Session.Schema, token), CancellationToken.None);
             _ = running.ContinueWith(_ => Uncount(), TaskScheduler.Default);
             try
             {

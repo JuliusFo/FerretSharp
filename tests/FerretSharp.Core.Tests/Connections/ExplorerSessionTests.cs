@@ -82,6 +82,42 @@ public sealed class ExplorerSessionTests
     }
 
     /// <summary>
+    /// Seen in <c>SilentPathExplorerTests</c>, three runs of four: on a silent line ODP.NET now and then blocks in the call
+    /// itself, before it returns a task – then the cancel ended nothing and the session was never given up.
+    /// </summary>
+    [Fact]
+    public async Task A_cancel_ends_also_a_call_that_blocks_its_thread()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource();
+        var reader = Substitute.For<ISchemaReader>();
+        reader.GetTablesAsync(default!, Ct).ReturnsForAnyArgs(_ =>
+        {
+            entered.TrySetResult();
+            release.Wait(Wait.Limit);
+            return Task.FromResult<IReadOnlyList<TableSummary>>([]);
+        });
+        await using var explorer = new ExplorerSession(FakeDatabase.Connection(reader), _ => throw new InvalidOperationException("not opened again"), _time);
+        using var cancel = new CancellationTokenSource();
+        var reading = Task.Run(() => explorer.Schema.GetTablesAsync("APP_USER", cancel.Token), Ct);
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+
+        await cancel.CancelAsync();
+        try
+        {
+            await Wait.UntilAsync(() => _time.Timers == 1, "the grace after the cancel");
+            _time.Advance(SessionWaits.CancelGrace);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading.WaitAsync(Wait.Limit, Ct));
+            Assert.Null(explorer.Current);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    /// <summary>
     /// A call that waited behind the one that hung (on the session's gate) is let go when that session closes: it runs on
     /// the new session instead of failing with "the session was closed". One new session for both.
     /// </summary>

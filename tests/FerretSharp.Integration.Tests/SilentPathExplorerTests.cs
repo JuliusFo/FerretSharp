@@ -34,8 +34,9 @@ public sealed class SilentPathExplorerTests(OracleContainerFixture oracle)
         explorer.GivenUp += byLimit => givenUp.TrySetResult(byLimit);
 
         proxy.Silent = true;
-        var reading = Task.Run(() => explorer.Schema.GetTablesAsync(profile.EffectiveSchema, Ct), Ct);
+        var reading = Task.Run(() => explorer.Schema.GetTablesAsync("SYS", Ct), Ct);
         await Wait.UntilAsync(() => time.Timers == 1, "the read's limit");
+        await Wait.UntilAsync(() => proxy.Holds, "the statement on the silent path"); // cancelled before it, the read ended at once
         time.Advance(SessionWaits.ExplorerCallLimit);
         await Wait.UntilAsync(() => time.Timers == 2, "the grace after the cancel");
         Assert.False(reading.IsCompleted); // the break went nowhere

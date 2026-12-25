@@ -178,6 +178,13 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
             AuftragKunde with { Name = "FK_VERTRAG_KUNDE", From = new TableRef("APP_USER", "VERTRAG") },
         ];
         var (workspace, tab, _) = await OpenAsync();
+        // Read before: then a count runs to its end before its own limit of 5 s stands on the clock it moves by 6 s.
+        var schema = _app.Hub.Open[0].Active.Schema!;
+        foreach (var name in new[] { "AUFTRAG", "RECHNUNG", "VERTRAG" })
+        {
+            await schema.GetDetailsAsync(new TableSummary("APP_USER", name, TableKind.Table), CancellationToken.None);
+        }
+
         var stuck = new List<bool>();
         _app.CountRows = _ =>
         {
