@@ -617,6 +617,64 @@ public class SchemaDdlTests
     }
 
     [Fact]
+    public void A_missing_index_on_the_columns_a_rebuilt_one_gives_up_is_created_with_it()
+    {
+        // The target's IX_A had them: the first run only named it a twin to rename, though it was dropped in the same script.
+        var proposal = Align(
+            Orders([], Index(Ref, "IX_B", On("STATUS")), Index(Ref, "IX_A", On("KUNDE_ID"))),
+            Orders([], Index(Tgt, "IX_A", On("STATUS"))));
+
+        Assert.Equal(
+            [
+                "DROP INDEX \"TEST\".\"IX_A\"",
+                "CREATE INDEX \"TEST\".\"IX_A\" ON \"TEST\".\"AUFTRAG\" (\"KUNDE_ID\")",
+                "CREATE INDEX \"TEST\".\"IX_B\" ON \"TEST\".\"AUFTRAG\" (\"STATUS\")",
+            ],
+            Sql(proposal));
+    }
+
+    [Fact]
+    public void Indexes_that_wait_for_each_others_columns_run_together_or_not_at_all()
+    {
+        // IX_C's name belongs to another table: without it the others would drop the only index on STATUS, or fail (ORA-01408).
+        ObjectSnapshot[] reference = [Orders([], Index(Ref, "IX_A", On("KUNDE_ID")), Index(Ref, "IX_B", On("STATUS")), Index(Ref, "IX_C", On("NR")))];
+        var target = Orders([], Index(Tgt, "IX_A", On("STATUS")), Index(Tgt, "IX_B", On("NR")));
+
+        Assert.All(Align(reference, [target]).Steps, s => Assert.True(s.IsExecutable));
+        Assert.Equal(5, Align(reference, [target]).Steps.Count);
+
+        var taken = Align(reference, [target, Table("ZZ", [Id], [], [Index(Tgt, "IX_C", On("ID"))])]);
+        Assert.All(taken.Steps.Where(s => s.Object == "AUFTRAG"), s => Assert.False(s.IsExecutable));
+    }
+
+    [Fact]
+    public void An_index_on_the_columns_of_a_key_that_stays_does_not_run()
+    {
+        // The foreign key keeps PK_AUFTRAG, and with it the index on ID (ORA-01408).
+        var proposal = Align(
+            [Orders([PrimaryKey("PK_AUFTRAG", "NR")], UniqueIndex(Ref, "PK_AUFTRAG", On("NR")), Index(Ref, "IX_ID", On("ID")))],
+            [Orders([PrimaryKey("PK_AUFTRAG", "ID")], UniqueIndex(Tgt, "PK_AUFTRAG", On("ID"))),
+             Table("POSITION", [Id], [ForeignKey("FK_POS", ["ID"], new TableRef(Tgt, "AUFTRAG"), ["ID"])])]);
+
+        Assert.Contains(proposal.Steps, s => s.Sql.Contains("IX_ID", StringComparison.Ordinal));
+        Assert.All(proposal.Steps, s => Assert.False(s.IsExecutable));
+    }
+
+    [Fact]
+    public void Two_indexes_with_each_others_columns_stay_hints()
+    {
+        var proposal = Align(
+            Orders([], Index(Ref, "IX_A", On("KUNDE_ID")), Index(Ref, "IX_B", On("STATUS"))),
+            Orders([], Index(Tgt, "IX_A", On("STATUS")), Index(Tgt, "IX_B", On("KUNDE_ID"))));
+
+        Assert.Equal(4, proposal.Steps.Count);
+        Assert.All(proposal.Steps, s => Assert.False(s.IsExecutable));
+    }
+
+    private static ObjectSnapshot Orders(ConstraintInfo[] constraints, params IndexInfo[] indexes) =>
+        Table("AUFTRAG", [Id, Column("KUNDE_ID", "NUMBER"), Column("STATUS", "NUMBER"), Column("NR", "NUMBER")], constraints, indexes);
+
+    [Fact]
     public void Index_backing_a_key_added_in_the_proposal_is_left_to_oracle()
     {
         var proposal = Align(

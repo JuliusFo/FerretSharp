@@ -414,7 +414,8 @@ internal sealed class DdlWriter(
             AlignConstraint(reference, target, children, referenceConstraint, targetConstraint, indexes);
         }
 
-        foreach (var (_, referenceIndex, targetIndex) in differing.Where(c => c.Row.Kind == CompareKind.Index))
+        // Those on both sides first: one rebuilt on other columns makes room for an index the target lacks.
+        foreach (var (_, referenceIndex, targetIndex) in differing.Where(c => c.Row.Kind == CompareKind.Index).OrderBy(c => Present(c.Reference) && Present(c.Target) ? 0 : 1))
         {
             AlignIndex(reference, target, referenceIndex, targetIndex, indexes);
         }
@@ -428,6 +429,12 @@ internal sealed class DdlWriter(
 
         /// <summary>The target's indexes that go with their key, with the steps of the key.</summary>
         public Dictionary<string, StepGroup> Gone { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The target's indexes the proposal drops, with the steps that do: an index on the same columns runs only with them –
+        /// alone, Oracle refuses it (ORA-01408).
+        /// </summary>
+        public List<(IndexInfo Index, StepGroup Steps)> Dropped { get; } = [];
 
         /// <summary>The reference's indexes that come with a key added in this proposal.</summary>
         public HashSet<string> WithKey { get; } = new(StringComparer.Ordinal);
@@ -662,6 +669,7 @@ internal sealed class DdlWriter(
             {
                 indexes.There.RemoveAll(i => i.Name == index.Name);
                 indexes.Gone[index.Name] = group;
+                indexes.Dropped.Add((index, group));
                 group.OldIndexes.Add(index.Name);
             }
         }
@@ -835,12 +843,27 @@ internal sealed class DdlWriter(
         var fails = reference.Unique && !target.Unique;
         var rebuilt = new StepGroup(table) { Columns = ColumnsOf(reference, referenceTable), NewIndex = IndexName(referenceTable, reference) };
         rebuilt.OldIndexes.Add(target.Name);
-        Together(rebuilt, () =>
+        AfterDrop(indexes, local, () => Together(rebuilt, () =>
         {
             Add(table, DdlStepKind.DropIndex, drop, CompareText.RebuildIndex);
             Add(table, DdlStepKind.CreateIndex, create, Join([.. IndexWarnings(reference), .. fails ? [CompareText.UniqueIndexFails] : Array.Empty<string>()]),
                 fails ? DdlRisk.MayFailOnValues : DdlRisk.Safe);
-        });
+        }));
+        indexes.There[indexes.There.FindIndex(i => i.Name == target.Name)] = local with { Name = IndexName(referenceTable, reference) };
+        indexes.Dropped.Add((target, rebuilt));
+    }
+
+    /// <summary>What <paramref name="write"/> adds for an index belongs to the steps that drop the one on its columns, if any do.</summary>
+    private void AfterDrop(IndexesOf indexes, IndexInfo index, Action write)
+    {
+        if (indexes.Dropped.FirstOrDefault(d => SameColumns(d.Index, index)).Steps is { } before)
+        {
+            Together(before, write);
+        }
+        else
+        {
+            write();
+        }
     }
 
     private void AddIndex(ObjectSnapshot referenceTable, string table, IndexInfo index, IndexesOf indexes, StepGroup? after = null)
@@ -869,7 +892,7 @@ internal sealed class DdlWriter(
 
         var made = new StepGroup(table) { Columns = ColumnsOf(index, referenceTable), NewIndex = IndexName(referenceTable, index) };
         made.OldIndexes.UnionWith(after?.OldIndexes ?? []); // went with the key
-        Together(made, () => Add(table, DdlStepKind.CreateIndex, create, Join(IndexWarnings(index))));
+        AfterDrop(indexes, local, () => Together(made, () => Add(table, DdlStepKind.CreateIndex, create, Join(IndexWarnings(index)))));
     }
 
     /// <summary>The columns of the reference's table an index, a constraint or an expression names.</summary>
