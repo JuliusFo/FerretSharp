@@ -23,11 +23,11 @@ internal static class Program
         // Velopack's hooks (install, update, uninstall) start the app with arguments of their own and end it here, so this
         // comes before anything else (ADR 0024). A download is installed only on the user's click, never at a start.
         // WP-37: the installer registers ferretsharp:// for the current user and removes it again (ADR 0026). An update keeps
-        // the program path (current\FerretSharp.exe); it registers only if nothing is, so a copy chosen in the settings stays.
+        // the program path (current\FerretSharp.exe); it registers only if nothing is and the user did not remove it: a choice stays.
         VelopackApp.Build()
             .SetAutoApplyOnStartup(false)
             .OnAfterInstallFastCallback(_ => RegisterLinks())
-            .OnAfterUpdateFastCallback(_ => RegisterLinks(onlyIfNone: true))
+            .OnAfterUpdateFastCallback(_ => RegisterLinks(update: true))
             .OnBeforeUninstallFastCallback(_ => UnregisterLinks())
             .Run();
 
@@ -116,9 +116,18 @@ internal static class Program
     /// Never throws (review 3.40.0, A34): a policy that locks <c>HKCU\Software\Classes</c> would fail the install, update
     /// or uninstall hook. Links can be registered later in the settings.
     /// </summary>
-    private static void RegisterLinks(bool onlyIfNone = false) => Quietly(() =>
+    private static void RegisterLinks(bool update = false) => Quietly(() =>
     {
-        if (Environment.ProcessPath is { } program && (!onlyIfNone || new ProtocolRegistration().RegisteredProgram is null))
+        if (Environment.ProcessPath is not { } program)
+        {
+            return;
+        }
+
+        if (update)
+        {
+            ProtocolRegistration.RegisterAfterUpdate(program);
+        }
+        else
         {
             ProtocolRegistration.Register(program);
         }

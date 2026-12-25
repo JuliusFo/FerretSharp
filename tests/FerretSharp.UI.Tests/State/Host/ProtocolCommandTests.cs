@@ -26,6 +26,15 @@ public class ProtocolCommandTests
     public void The_program_is_the_quoted_or_first_part_of_the_command(string? command, string? program) =>
         Assert.Equal(program, ProtocolCommand.ProgramOf(command));
 
+    /// <summary>Deep review 3.84.0 outside-input, OL10: the update after "Remove" registered the protocol again.</summary>
+    [Fact]
+    public void An_update_registers_links_only_where_nothing_was_chosen()
+    {
+        Assert.True(ProtocolCommand.RegistersAfterUpdate(null, removedByUser: false));
+        Assert.False(ProtocolCommand.RegistersAfterUpdate(null, removedByUser: true));
+        Assert.False(ProtocolCommand.RegistersAfterUpdate(Program, removedByUser: false));
+    }
+
     [Fact]
     public void Only_this_program_counts_as_ours_whatever_its_letter_case_or_path_form()
     {

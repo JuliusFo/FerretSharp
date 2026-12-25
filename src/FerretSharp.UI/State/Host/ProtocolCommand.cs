@@ -29,6 +29,12 @@ public static class ProtocolCommand
         return space < 0 ? text : text[..space];
     }
 
+    /// <summary>
+    /// An update registers the protocol for an installation from before it (WP-37) – not over another copy's, nor where the user removed it
+    /// in the settings (deep review 3.84.0 outside-input, OL10).
+    /// </summary>
+    public static bool RegistersAfterUpdate(string? registered, bool removedByUser) => registered is null && !removedByUser;
+
     /// <summary>The same program file (Windows paths ignore letter case; <c>..</c> and the like resolved).</summary>
     public static bool SameProgram(string? registered, string program) =>
         registered is not null && string.Equals(Path.GetFullPath(registered), Path.GetFullPath(program), StringComparison.OrdinalIgnoreCase);
