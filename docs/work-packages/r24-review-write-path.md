@@ -29,7 +29,8 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-write-path.md`) in *
 
 ## E2E
 Eigene Testinstanz gegen einen eigenen Container, mit einem Verzögerungs-Proxy davor. A1 bis A5, A7, A12 und A16 im Fenster geprüft; A2 beim Neulesen nach einem Schreiben, während in einer anderen Session eine Zeile davor eingefügt wurde. Ein Doppelklick in eine Zelle mit echter Maus, der Rest über CDP. Gefunden: Der Rollback-Dialog nannte Ausstehendes „wird vor dem Commit geschrieben“; er hat jetzt einen eigenen Text.
-- Nicht im Fenster geprüft: der Doppelklick im Schreibproblem-Dialog (A11), die Bestätigung vor DDL (A15) und das Sperren (A17), sie haben Komponententests.
+- Nachgeholt am 2026-12-25 mit echten Mausklicks: der Doppelklick auf „Überschreiben“ (A11, die zweite Frage lag genau unter dem Mauszeiger und blieb stehen), die Frage vor DDL, während ein Tab in eigenem Fenster schreibt (A15), und ein Doppelklick in eine Zelle, während der Workspace über eine verzögerte Verbindung gesperrt wird (A17).
+- Nicht im Fenster geprüft: die beiden Korrekturen aus dem dritten Durchgang des Code-Reviews.
 
 ## Nachtrag: Code-Review (2026-12-25)
 Auto-Lauf, ein unabhängiger Prüfer über den ganzen Branch, danach über die Korrekturen.
