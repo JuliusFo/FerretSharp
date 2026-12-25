@@ -15,7 +15,7 @@ public class Auftrag
 
     public Kunde Kunde { get; set; } = null!;
 
-    public Mitarbeiter? Bearbeiter { get; set; }
+    public virtual Mitarbeiter? Bearbeiter { get; set; }
 
-    public List<AuftragPosition> Positionen { get; set; } = [];
+    public virtual List<AuftragPosition> Positionen { get; set; } = [];
 }

@@ -21,8 +21,9 @@ recreates it (all data is lost), `-Port`, `-Name` and `-Password` override the d
 | `06-clr-relations.sql` | AUFTRAG.BEARBEITER_ID → MITARBEITER without FK constraint: a relationship only the C# sample model knows (WP-12) |
 | `07-plsql.sql` | PL/SQL to look at (WP-28): PKG_RECHNUNG with overloads, a function and a procedure, PKG_ALT whose body does not compile, a wrapped procedure, PKG_KONSTANTEN with 6,000 lines, a trigger on RECHNUNG and a disabled one on AUFTRAG |
 | `08-clr-flags.sql` | KUNDEN.MERKMALE, a flags enum of the C# sample model stored as the sum of its flags |
+| `09-shop.sql` | Items with manufacturer and category, positions for the first 5,000 orders: rows for the sample app (WP-123) |
 
-`04-object-details.sql` to `08-clr-flags.sql` can also be added to an existing sample database (same commands with the other file name):
+`04-object-details.sql` to `09-shop.sql` can also be added to an existing sample database (same commands with the other file name):
 
 ```powershell
 docker cp tools/sample-db/04-object-details.sql ferret-sample:/tmp/

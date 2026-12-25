@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="FerretSharp.SampleModel.App/FerretSharp.SampleModel.App.csproj" />
+  <Project Path="FerretSharp.SampleModel.Data/FerretSharp.SampleModel.Data.csproj" />
+  <Project Path="FerretSharp.SampleModel.Entities/FerretSharp.SampleModel.Entities.csproj" />
+  <Project Path="FerretSharp.SampleModel.Reports/FerretSharp.SampleModel.Reports.csproj" />
+  <Project Path="FerretSharp.SampleModel.Services/FerretSharp.SampleModel.Services.csproj" />
+  <Project Path="FerretSharp.SampleModel.Tests/FerretSharp.SampleModel.Tests.csproj" />
+</Solution>

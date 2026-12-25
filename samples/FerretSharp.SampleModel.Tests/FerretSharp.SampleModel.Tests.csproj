@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests of the sample's own code: FerretSharp has to see them as tests (a use here does not count as used). Not in
+       FerretSharp.slnx, or "dotnet test" of the repository would run them too. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FerretSharp.SampleModel.Services\FerretSharp.SampleModel.Services.csproj" />
+  </ItemGroup>
+
+</Project>
