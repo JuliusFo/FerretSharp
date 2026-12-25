@@ -132,7 +132,9 @@ public sealed class WorkspacePlacesTests : IAsyncDisposable
         Assert.Equal([a, b], _app.Window.Open);
         Assert.Equal("Erst die Eingabe abschließen (Enter) oder verwerfen (Esc).", _app.Shell.Notice?.Text);
         await _app.Lifecycle.DeleteAsync(b.Profile!);
+        _app.Shell.OfferReconnect(b.Profile!);
         await _app.Lifecycle.ReconnectChangedAsync(b.Profile!);
+        Assert.NotNull(_app.Shell.ReconnectOffer); // still to be answered
         Assert.Equal([a, b], _app.Window.Open);
 
         await _app.Lifecycle.DisconnectAsync(a); // in the background: the value stays where it is

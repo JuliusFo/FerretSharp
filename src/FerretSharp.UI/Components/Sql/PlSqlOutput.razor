@@ -65,7 +65,7 @@
         List<string> warnings = [];
         if (await Dom.CopyTextAsync(Shell, ClipboardText.Of(Text, warnings)) && warnings.Count > 0)
         {
-            Shell.Notify(GridText.Grid_ValueCopiedInPart, warnings);
+            Shell.Notify(warnings[0], level: NoticeLevel.Warning);
         }
     }
 

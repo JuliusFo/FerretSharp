@@ -188,8 +188,14 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public async Task ReconnectChangedAsync(ConnectionProfile profile)
     {
+        var scope = hub.Find(profile.Id);
+        if (scope is not null && await RefusedByTypingAsync(scope))
+        {
+            return; // the offer stays: without it the session would go on with the profile of before, also one marked as production
+        }
+
         shell.CancelReconnectOffer();
-        if (hub.Find(profile.Id) is not { } scope || await RefusedByTypingAsync(scope))
+        if (scope is null)
         {
             return;
         }
