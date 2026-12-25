@@ -572,4 +572,16 @@
     <value>Database default {0} is not in the configuration: EF Core would store it instead of {1} too. If new objects should start with it, give the property that value as initializer.</value>
     <comment>Note on generated C# for a NOT NULL column. {0}: the default as the database has it, e.g. 'J'; {1}: the C# default, e.g. false or 0</comment>
   </data>
+  <data name="PropertyLikeKey" xml:space="preserve">
+    <value>Type like {0}, the key this column references.</value>
+    <comment>Note on generated C#. {0}: entity and property, e.g. Kunde.KundeId</comment>
+  </data>
+  <data name="EntityKeyTypeDiffers" xml:space="preserve">
+    <value>{0}: {1} ({2}) does not fit the key {3} ({4}) – no navigation, EF Core needs the same type.</value>
+    <comment>Note on generated C#. {0}: foreign key name; {1}: property and {2} its C# type; {3}: entity and property it references, {4} its C# type</comment>
+  </data>
+  <data name="EntityKeyNoProperty" xml:space="preserve">
+    <value>{0} references {1}, which has no property: no navigation.</value>
+    <comment>Note on generated C#. {0}: foreign key name; {1}: table and column it references</comment>
+  </data>
 </root>

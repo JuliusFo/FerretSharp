@@ -58,7 +58,7 @@ public static class EntityCode
         // Properties: one per column, names made unique (two columns may suggest the same name).
         var properties = new List<PropertySuggestion>();
         var used = new HashSet<string>(StringComparer.Ordinal) { name };
-        var propertyOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        var propertyOf = new Dictionary<string, (string Name, string Type)>(StringComparer.Ordinal);
         foreach (var column in table.Columns)
         {
             if (!table.ShownByDefault(column))
@@ -67,19 +67,19 @@ public static class EntityCode
                 continue;
             }
 
-            var suggestion = PropertyCode.Suggest(model, column);
+            var suggestion = PropertyCode.Suggest(model, column, KeyOf(mapping, outgoing, column.Name));
             var unique = suggestion.Name;
             for (var n = 2; !used.Add(unique); n++)
             {
                 unique = suggestion.Name + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
 
-            propertyOf.Add(column.Name, unique);
+            propertyOf.Add(column.Name, (unique, suggestion.Type));
             properties.Add(unique == suggestion.Name ? suggestion : Rename(suggestion, unique));
             notes.AddRange(suggestion.Notes.Select(note => $"{unique}: {note}"));
         }
 
-        string PropertyOf(string column) => propertyOf[column];
+        string PropertyOf(string column) => propertyOf[column].Name;
 
         // Navigations: a foreign key to a table the model maps.
         var navigations = new List<(string Declaration, string Configuration)>();
@@ -88,6 +88,12 @@ public static class EntityCode
         {
             if (mapping.EntityOf(fk.To) is not { } principal || !fk.FromColumns.All(propertyOf.ContainsKey))
             {
+                continue;
+            }
+
+            if (KeyProblem(fk, principal, [.. fk.FromColumns.Select(c => propertyOf[c])]) is { } problem)
+            {
+                notes.Add(problem);
                 continue;
             }
 
@@ -102,7 +108,7 @@ public static class EntityCode
             }
 
             var optional = fk.FromColumns.Any(c => table.Columns[table.IndexOf(c)].Nullable);
-            navigations.Add(Relationship(mapping, fk, principal, navigation, optional, fk.FromColumns.Select(PropertyOf).ToList()));
+            navigations.Add(Relationship(fk, principal, navigation, optional, fk.FromColumns.Select(PropertyOf).ToList()));
         }
 
         foreach (var fk in declared.Where(f => mapping.EntityOf(f.To) is null))
@@ -168,7 +174,7 @@ public static class EntityCode
     /// property gets the name a property for it would have, with a note.
     /// </summary>
     /// <param name="outgoing">The table's foreign keys: several declared ones to the same entity are named after their columns.</param>
-    /// <returns>Null if one of the tables has no entity.</returns>
+    /// <returns>Null if one of the tables has no entity; only a comment with the reason if EF Core could not map the relationship.</returns>
     public static string? Navigation(ClrModelMapping mapping, ForeignKeyInfo foreignKey, IEnumerable<ForeignKeyInfo> outgoing)
     {
         ArgumentNullException.ThrowIfNull(mapping);
@@ -180,11 +186,24 @@ public static class EntityCode
         }
 
         var columns = mapping.ColumnsOf(foreignKey.From);
-        var keys = foreignKey.FromColumns
-            .Select(c => mapping.PropertyOf(foreignKey.From, c)?.Name ?? PropertyCode.Suggest(mapping.Model, columns.FirstOrDefault(i => i.Name == c) ?? Column(c)).Name)
-            .ToList();
+        var properties = foreignKey.FromColumns.Select(c =>
+        {
+            if (mapping.PropertyOf(foreignKey.From, c) is { } mapped)
+            {
+                return (mapped.Name, Type: mapped.ClrType);
+            }
+
+            var suggestion = PropertyCode.Suggest(mapping.Model, columns.FirstOrDefault(i => i.Name == c) ?? Column(c), KeyOf(mapping, [foreignKey], c));
+            return (suggestion.Name, suggestion.Type);
+        }).ToList();
+        var keys = properties.Select(p => p.Name).ToList();
         var principalName = ClrModelMapping.ShortName(principal.Entity.ClrType);
         var dependentName = ClrModelMapping.ShortName(dependent.Entity.ClrType);
+        if (KeyProblem(foreignKey, principal, properties) is { } problem)
+        {
+            return $"// {dependentName}\n{CSharpCode.Comment(problem)}";
+        }
+
         // A member may not have the name of its class (CS0542): a foreign key of a table to itself (PARENT_ID).
         var used = dependent.Entity.Properties.Select(p => p.Name)
             .Concat(dependent.Entity.ForeignKeys.Select(f => f.Navigation).OfType<string>())
@@ -202,7 +221,7 @@ public static class EntityCode
         }
 
         var optional = foreignKey.FromColumns.Any(c => columns.FirstOrDefault(i => i.Name == c)?.Nullable ?? true);
-        var (declaration, configuration) = Relationship(mapping, foreignKey, principal, navigation, optional, keys);
+        var (declaration, configuration) = Relationship(foreignKey, principal, navigation, optional, keys);
         var text = new StringBuilder($"// {dependentName}\n{declaration}\n\n// {dependentName}Configuration\n{configuration}");
         foreach (var column in foreignKey.FromColumns.Where(c => mapping.PropertyOf(foreignKey.From, c) is null))
         {
@@ -217,13 +236,14 @@ public static class EntityCode
     /// configuration line as <see cref="PropertyCode.Suggest"/> writes them, the name made unique among the entity's members
     /// (and not its class name), and the notes as comments – a converter left to do by hand must not get lost.
     /// </summary>
-    public static string Property(ClrModelMapping mapping, EntityMapping entity, ColumnInfo column)
+    /// <param name="outgoing">The table's foreign keys: a column of one gets the type of the key it references.</param>
+    public static string Property(ClrModelMapping mapping, EntityMapping entity, ColumnInfo column, IEnumerable<ForeignKeyInfo>? outgoing = null)
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(column);
         var entityName = ClrModelMapping.ShortName(entity.Entity.ClrType);
-        var suggestion = PropertyFor(mapping, entity, column, []);
+        var suggestion = PropertyFor(mapping, entity, column, [], outgoing);
         var text = new StringBuilder($"// {entityName}\n{suggestion.Declaration}\n\n// {entityName}Configuration\n{suggestion.Configuration}");
         foreach (var note in suggestion.Notes)
         {
@@ -237,7 +257,8 @@ public static class EntityCode
     /// The suggestion for a column of a mapped table (<see cref="PropertyCode.Suggest"/>), its name made unique among the
     /// entity's members, its class name and <paramref name="taken"/> (properties added beside it, WP-41).
     /// </summary>
-    public static PropertySuggestion PropertyFor(ClrModelMapping mapping, EntityMapping entity, ColumnInfo column, IEnumerable<string> taken)
+    public static PropertySuggestion PropertyFor(
+        ClrModelMapping mapping, EntityMapping entity, ColumnInfo column, IEnumerable<string> taken, IEnumerable<ForeignKeyInfo>? outgoing = null)
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(entity);
@@ -248,7 +269,7 @@ public static class EntityCode
             .Append(ClrModelMapping.ShortName(entity.Entity.ClrType))
             .Concat(taken)
             .ToHashSet(StringComparer.Ordinal);
-        var suggestion = PropertyCode.Suggest(mapping.Model, column);
+        var suggestion = PropertyCode.Suggest(mapping.Model, column, KeyOf(mapping, outgoing ?? [], column.Name));
         var unique = suggestion.Name;
         for (var n = 2; used.Contains(unique); n++)
         {
@@ -258,19 +279,59 @@ public static class EntityCode
         return unique == suggestion.Name ? suggestion : Rename(suggestion, unique);
     }
 
+    /// <summary>The key property a column's declared foreign key references; null without one.</summary>
+    private static (EntityExport Entity, PropertyExport Property)? KeyOf(ClrModelMapping mapping, IEnumerable<ForeignKeyInfo> outgoing, string column)
+    {
+        foreach (var fk in outgoing.Where(f => f.Source == FkSource.Declared))
+        {
+            var at = fk.FromColumns.TakeWhile(c => c != column).Count();
+            if (at < fk.FromColumns.Count && mapping.EntityOf(fk.To) is { } principal && principal.Properties.GetValueOrDefault(fk.ToColumns[at]) is { } key)
+            {
+                return (principal.Entity, key);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Why EF Core could not map a foreign key as a relationship, or would map it to another key; null if it can (deep review 3.84.0
+    /// code-write): a referenced column without property (GD20: without <c>HasPrincipalKey</c> EF joins to the primary key), or
+    /// another type than the key's (GD9: the model does not build).
+    /// </summary>
+    /// <param name="properties">The foreign key's properties, in the order of its columns.</param>
+    private static string? KeyProblem(ForeignKeyInfo fk, EntityMapping principal, IReadOnlyList<(string Name, string Type)> properties)
+    {
+        foreach (var (column, property) in fk.ToColumns.Zip(properties))
+        {
+            if (principal.Properties.GetValueOrDefault(column) is not { } key)
+            {
+                return TextFormat.Format(ClrModelText.EntityKeyNoProperty, fk.Name, $"{fk.To.Name}.{column}");
+            }
+
+            if (key.ClrType != property.Type)
+            {
+                return TextFormat.Format(ClrModelText.EntityKeyTypeDiffers, fk.Name, property.Name, property.Type,
+                    $"{ClrModelMapping.ShortName(principal.Entity.ClrType)}.{key.Name}", key.ClrType);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The navigation property and its <c>HasOne(…).WithMany()…</c> line.</summary>
     private static (string Declaration, string Configuration) Relationship(
-        ClrModelMapping mapping, ForeignKeyInfo fk, EntityMapping principal, string navigation, bool optional, IReadOnlyList<string> keys)
+        ForeignKeyInfo fk, EntityMapping principal, string navigation, bool optional, IReadOnlyList<string> keys)
     {
         var principalName = ClrModelMapping.ShortName(principal.Entity.ClrType);
         var declaration = optional
             ? $"public {principalName}? {navigation} {{ get; set; }}"
             : $"public {principalName} {navigation} {{ get; set; }} = null!;";
         var relationship = new StringBuilder($"builder.HasOne(x => x.{navigation}).WithMany().HasForeignKey({Lambda(keys)})");
-        var principalProperties = fk.ToColumns.Select(c => mapping.PropertyOf(fk.To, c)?.Name).ToList();
-        if (principalProperties.All(p => p is not null) && !principalProperties.SequenceEqual(principal.Entity.PrimaryKey, StringComparer.Ordinal))
+        var principalProperties = fk.ToColumns.Select(c => principal.Properties[c].Name).ToList(); // KeyProblem asked for them
+        if (!principalProperties.SequenceEqual(principal.Entity.PrimaryKey, StringComparer.Ordinal))
         {
-            relationship.Append($".HasPrincipalKey({Lambda(principalProperties!)})");
+            relationship.Append($".HasPrincipalKey({Lambda(principalProperties)})");
         }
 
         return (declaration, relationship.Append(';').ToString());

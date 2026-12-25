@@ -9,7 +9,8 @@ namespace FerretSharp.Core.ClrModel;
 /// <param name="Declaration">The property, e.g. <c>public string? Fax { get; set; }</c>.</param>
 /// <param name="Configuration">Its line for an <c>IEntityTypeConfiguration</c>, e.g. <c>builder.Property(x =&gt; x.Fax).HasMaxLength(30);</c>.</param>
 /// <param name="Notes">Where name, type or converter came from, and what is left to do by hand.</param>
-public sealed record PropertySuggestion(string Column, string Name, string Declaration, string Configuration, IReadOnlyList<string> Notes);
+/// <param name="Type">The C# type without nullability: <c>string</c>.</param>
+public sealed record PropertySuggestion(string Column, string Name, string Type, string Declaration, string Configuration, IReadOnlyList<string> Notes);
 
 /// <summary>
 /// A property for a column in the style of the linked project, from the model export only (decision of the user, WP-23):
@@ -23,7 +24,11 @@ public static partial class PropertyCode
     /// <summary>Share of properties whose column follows <see cref="UpperSnake"/> above which the project counts as using it.</summary>
     private const double ConventionShare = 0.95;
 
-    public static PropertySuggestion Suggest(ModelExport model, ColumnInfo column)
+    /// <param name="key">
+    /// The key property a foreign key of the column references: EF Core builds no model with another type on one side (deep review
+    /// 3.84.0 code-write, GD9) – its type wins if the column can hold it.
+    /// </param>
+    public static PropertySuggestion Suggest(ModelExport model, ColumnInfo column, (EntityExport Entity, PropertyExport Property)? key = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(column);
@@ -63,6 +68,14 @@ public static partial class PropertyCode
             {
                 (type, converter, values) = (DefaultType(column), null, null);
             }
+        }
+
+        if (key is var (principal, references) && references.ClrType != type
+            && !ColumnTypeCheck.Check(principal, references, anyTable, column, readOnly: false).Any(m => m.Kind == ColumnMismatchKind.Type))
+        {
+            (type, converter, values, asText) = (references.ClrType, references.Converter, references.Values, StoredAsTextByEf(references));
+            notes.Clear();
+            notes.Add(TextFormat.Format(ClrModelText.PropertyLikeKey, $"{ClrModelMapping.ShortName(principal.ClrType)}.{references.Name}"));
         }
 
         if (converter is not null && !IsTypeName(converter))
@@ -133,7 +146,7 @@ public static partial class PropertyCode
             ("byte[]", false) => $"public byte[] {name} {{ get; set; }} = [];",
             _ => $"public {type} {name} {{ get; set; }}",
         };
-        return new PropertySuggestion(column.Name, name, declaration, configuration.ToString(), notes);
+        return new PropertySuggestion(column.Name, name, type, declaration, configuration.ToString(), notes);
     }
 
     /// <summary><c>KundenId</c> → <c>KUNDEN_ID</c>, <c>PLZ</c> → <c>PLZ</c>, <c>HttpUrl2</c> → <c>HTTP_URL2</c>.</summary>

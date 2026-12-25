@@ -603,7 +603,7 @@
             return;
         }
 
-        if (await Dom.CopyTextAsync(Shell, EntityCode.Property(mapping, column.Entity, column.Column)))
+        if (await Dom.CopyTextAsync(Shell, EntityCode.Property(mapping, column.Entity, column.Column, Schema?.OutgoingOf(column.Entity.Table.Ref) ?? [])))
         {
             Shell.Notify(TextFormat.Format(ModelViewText.Report_PropertyCopied, column.Column.Name));
         }

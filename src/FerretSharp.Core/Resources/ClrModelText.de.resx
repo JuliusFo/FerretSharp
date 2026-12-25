@@ -447,4 +447,13 @@
   <data name="PropertyDefaultLeftOut" xml:space="preserve">
     <value>DB-Default {0} steht nicht in der Konfiguration: EF Core würde ihn auch statt {1} speichern. Sollen neue Objekte damit beginnen, den Wert der Property als Initialisierer geben.</value>
   </data>
+  <data name="PropertyLikeKey" xml:space="preserve">
+    <value>Typ wie {0}, der Schlüssel, auf den die Spalte verweist.</value>
+  </data>
+  <data name="EntityKeyTypeDiffers" xml:space="preserve">
+    <value>{0}: {1} ({2}) passt nicht zum Schlüssel {3} ({4}) – keine Navigation, EF Core braucht denselben Typ.</value>
+  </data>
+  <data name="EntityKeyNoProperty" xml:space="preserve">
+    <value>{0} verweist auf {1}, die keine Property hat: keine Navigation.</value>
+  </data>
 </root>
