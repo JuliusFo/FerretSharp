@@ -31,8 +31,8 @@ Testinstanz mit eigener DB und verknüpftem Beispielprojekt, das eine Factory mi
 | jetzt, das Projekt fängt den Fehler ab | 3 von 3 | geladen, mit dem Schritt „… angehalten“ |
 
 ## Nachtrag: Code-Review
-Eigener Reviewer-Agent mit einem Probe-Projekt gegen EF Core 8, 9 und 10 und einem Listener, der Verbindungen zählt: kein S, 2× M, 5× K, alle behoben.
+Eigener Reviewer-Agent mit einem Probe-Projekt gegen EF Core 8, 9 und 10 und einem Listener, der Verbindungen zählt: kein S, 2× M, 5× K, alle behoben bis auf den Hinweis beim Laden aus dem Cache (oben genannt).
 - **M:** Ein Fehler nach einem abgefangenen Zugriff wurde als Datenbankzugriff gemeldet, die echte Ursache stand nur unter „Details“.
 - **M:** Ein Projekt mit `catch (DbException)` um den Zugriff kommt ohne Datenbank aus, wurde aber abgelehnt: Die Wache warf eine `InvalidOperationException`.
 - K: Absturz eines Threads ohne Ergebnis; der Hinweis fehlte, wenn erst ein Converter beim Auslesen zugreift; „gesendet wurde nichts“ galt nur für den angehaltenen Zugriff; Doku versprach mehr als EF Core; die Wache endete vor dem Prozess.
-SECOND
+- Zweiter Durchgang: kein S, kein M, 2× K, behoben. Ein Projekt ohne EF Core (etwa das mit den Entities) endete durch ein statisches Feld ohne Ergebnis – in der App nicht erreichbar, `BuildOutputLocator` lehnt es vorher ab; das Protokoll war ungenau. Diese letzte Korrektur hat niemand unabhängig geprüft.

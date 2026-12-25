@@ -85,9 +85,6 @@ internal static class Program
         return result.Model is null ? 1 : 0;
     }
 
-    /// <summary>Lives as long as the process: a thread of the project may go on after the model was read.</summary>
-    private static readonly ScriptGuard.Guard ModelGuard = new(_ => false, context => new DatabaseStoppedException(Text(ModelHostText.ModelReadStopped, context)));
-
     /// <summary>
     /// EF builds a model without a database, the project's code may not: its constructor, its factory and <c>OnModelCreating</c> run
     /// here, with the connection string the project brings, at each connect and after each build. Whatever they send through EF is
@@ -97,7 +94,10 @@ internal static class Program
     {
         var (contextType, types) = LoadContextType(options);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => EndedByThread(e.ExceptionObject as Exception, contextType, options.Output!);
-        _ = ModelGuard.Start();
+        // Never ended: a thread of the project may go on after the model was read. No static field of this class – in a project without
+        // EF Core its type is missing, and the process would end before it can say so (second pass of the code review).
+        var guard = new ScriptGuard.Guard(_ => false, context => new DatabaseStoppedException(Text(ModelHostText.ModelReadStopped, context)));
+        _ = guard.Start();
         try
         {
             Step(ModelHostText.StepCreateContext);
@@ -108,7 +108,7 @@ internal static class Program
                 var model = BuildModel(context, contextType);
                 Step(ModelHostText.StepReadModel);
                 var export = ModelReader.Read(model, contextType, createdBy); // runs the project's converters, too
-                if (ModelGuard.HasStopped)
+                if (guard.HasStopped)
                 {
                     Step(ModelHostText.StepDatabaseStopped); // the project does without it: its model may be another one than with the database
                 }
@@ -120,7 +120,7 @@ internal static class Program
         {
             throw new ModelHostException(NeedsDatabase(contextType, ex.Error.Detail)); // the project may have wrapped it in one that says nothing of a database
         }
-        catch (ModelHostException ex) when (ModelGuard.HasStopped)
+        catch (ModelHostException ex) when (guard.HasStopped)
         {
             // Something else failed after the project had caught it – or it threw on without the reason.
             throw new ModelHostException(ex.Error with { Message = $"{ex.Error.Message} {ModelHostText.DatabaseStoppedBefore}" });
@@ -137,7 +137,8 @@ internal static class Program
     {
         if (DatabaseStoppedException.IsReasonOf(ex))
         {
-            Write(new ModelHostResult(null, NeedsDatabase(contextType, ex!.ToString())), output); // the runtime ends the process then
+            Monitor.Enter(Writing); // never left: the runtime ends the process then, and the main thread must not write over the reason
+            Write(new ModelHostResult(null, NeedsDatabase(contextType, ex!.ToString())), output);
         }
     }
 
