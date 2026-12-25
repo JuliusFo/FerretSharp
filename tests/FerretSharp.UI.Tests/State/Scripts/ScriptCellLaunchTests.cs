@@ -109,6 +109,7 @@ public sealed class ScriptCellLaunchTests : IAsyncDisposable
         var match = Write("orders.sql", "-- @param id number\n-- @target id CUSTOMER.ID\n\nSELECT * FROM orders WHERE customer_id = :id");
         var (first, _) = await ScriptCellLaunch.PrepareAsync(workspace, match, Id, [1m], Usage, TestContext.Current.CancellationToken);
         var edited = (await ScriptCellLaunch.StartAsync(_app.Shell, Usage, first!, null, run: false, TestContext.Current.CancellationToken))!;
+        var whole = edited.Text;
         edited.Text += ";\nUPDATE orders SET note = 'x' WHERE customer_id = :id";
 
         var (second, _) = await ScriptCellLaunch.PrepareAsync(workspace, match, Id, [2m], Usage, TestContext.Current.CancellationToken);
@@ -117,7 +118,8 @@ public sealed class ScriptCellLaunchTests : IAsyncDisposable
         Assert.NotSame(edited, tab);
         Assert.False(edited.RunOnOpen);
         Assert.Equal([new SqlVariable("id", SqlVariableType.Number, "1")], edited.Variables);
-        Assert.Equal("SELECT * FROM orders WHERE customer_id = :id", tab.Text);
+        Assert.Equal(whole, tab.Text); // with the header: "Save window as script" from here lost the target of the cell menu
+        Assert.Contains("-- @target id CUSTOMER.ID", tab.Text);
         Assert.Null(tab.Script); // one tab per file stays linked
         Assert.True(tab.RunOnOpen);
     }

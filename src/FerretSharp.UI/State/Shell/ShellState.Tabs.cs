@@ -503,7 +503,7 @@ public sealed partial class ShellState
             var text = Core.Scripts.ScriptHeaders.EditorText(script.Header, script.Body);
             tab = InsertAfterActive(workspace, new SqlTab(workspaceId, name)
             {
-                Text = spread ?? (linked is null ? text : script.Body),
+                Text = spread ?? text,
                 Variables = variables,
                 Script = spread is null && linked is null ? Core.Scripts.ScriptLink.To(root, path, script.Header, text, document.FileHash) : null,
                
