@@ -12,7 +12,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
 | **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-123 |
-| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R23 beides in einem Release) | R1 … R23 |
+| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R24 beides in einem Release) | R1 … R24 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
 
@@ -262,6 +262,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [R21](r21-review-clr-model.md) | Fehler, Tests, Doku nach dem Tiefen-Review von C#-Modell und Verwendung im Code | Core `ClrModelMapping.Rank`, `CodeUseState`, `BuildOutputWatcher`, `SharedFile`; ModelHost `FilterMembers`; UI `CodeUsageRows` | – | – |
 | [R22](r22-review-code-write.md) | Fehler, Tests, Doku nach dem Tiefen-Review „C#-Code erzeugen und ins Projekt schreiben“ | Core `PropertyCode`, `EntityCode`, `LinqFilter`, `CSharpCode`, `ConfigurationSites`, `CodeChangeWriter`; UI `ProjectCodeChange` | – | (0040, 0050) |
 | [R23](r23-review-outside-input.md) | Fehler, Tests, Doku nach dem Tiefen-Review der Eingaben von außen (Agenten, Links, Import) | Core `AgentToolbox`, `ConnectionImportPlan`, `VisibleText`; Mcp `MessageLimitStream`; UI `TableTab.WaitsForModel` | – | (0026, 0058) |
+| [R24](r24-review-write-path.md) | Fehler, Tests, Doku nach dem zweiten Tiefen-Review des Schreibwegs | Core `ChangeTracker.KeySince`, `RowIndex`, `LineBreaks`, `OracleTypes.LengthOf`; UI `WorkspaceEditing.EditorAsync`, `TableTab.HoldLink`; `grid.js` | – | (0007, 0018) |
 | [Fixes](fix-connection-edits-two-windows.md) | Verbindung in zwei Fenstern bearbeiten: fremde Änderungen bleiben; Passwort im Feld „Benutzer“ | `ConnectionEdit`, `ConnectionManager`, `ConnectionDialog`, `ConnectionGroups` | – | – |
 | [Fixes](fix-night-review-followup.md) | Nachprüfung des Nachtlaufs: letzte Korrekturen und App-Prüfungen; getippter Wert im anderen Fenster | Core `AgentSql`, `PropertyCode`, `ReadSession`; AppTrace `AppCommands`; UI `FerretGrid`, `LeaveDialog` | – | (0023, 0058) |
 | [Fix](fix-model-export-no-database.md) | Das Lesen des C#-Modells geht über EF Core nicht mehr an die Datenbank des Projekts (MG-2) | ModelHost `Program.ReadModel`, `ScriptGuard.Guard` | – | (0009, 0011) |

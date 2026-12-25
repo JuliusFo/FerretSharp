@@ -57,6 +57,9 @@ public class EditingTests
     [InlineData("NUMBER", 3, 5, "0,00123", null)]
     [InlineData("NUMBER", 3, 5, "0,0123", "Nur Werte kleiner als {0} (NUMBER(3,5))")]
     [InlineData("NUMBER", 3, 5, "0,000123", "Höchstens 5 Nachkommastellen")]
+    [InlineData("NUMBER", 5, 40, "1", "Zahlen mit mehr als 28 Stellen")] // beyond what a decimal holds: said, not an OverflowException (3.84.0 write path, A28)
+    [InlineData("NUMBER", 5, -40, "1", "Zahlen mit mehr als 28 Stellen")]
+    [InlineData("NUMBER", 5, 40, "0", null)]
     public void Numbers_that_oracle_would_round_or_refuse_are_explained(string type, int precision, int? scale, string text, string? message)
     {
         var parsed = OracleTypeMapper.Parse(Col("N", type, precision: precision, scale: scale), text);
@@ -91,6 +94,22 @@ public class EditingTests
 
         Assert.False(parsed.IsValid);
         Assert.Contains(message, parsed.Error);
+    }
+
+    /// <summary>Deep review 3.84.0 write path, A27, measured: a character beyond the BMP is one in VARCHAR2 and CHAR, two in NVARCHAR2 and NCHAR.</summary>
+    [Theory]
+    [InlineData("VARCHAR2", 3, true)]
+    [InlineData("VARCHAR2", 2, false)]
+    [InlineData("NVARCHAR2", 6, true)]
+    [InlineData("NVARCHAR2", 5, false)]
+    public void Characters_are_counted_as_oracle_does(string type, int length, bool fits)
+    {
+        const string text = "\U0001F600\U0001F600\U0001F600";
+        Assert.Equal(fits, OracleTypeMapper.Parse(Col("T", type, length), text).IsValid);
+
+        // Padded to as many characters: the next write compares with the row as read.
+        Assert.Equal(text + new string(' ', 7), WrittenKey.AsStored(Col("T", "CHAR", 10), text));
+        Assert.Equal(text + new string(' ', 4), WrittenKey.AsStored(Col("T", "NCHAR", 10), text));
     }
 
     [Fact]
@@ -751,5 +770,160 @@ public class EditingTests
         Assert.Equal("SELECT \"NOTIZ\"\n  FROM \"APP\".\"KUNDEN\"\n WHERE \"ID\" = :k0", spec.Sql);
         Assert.Equal(4711m, Assert.Single(spec.Parameters).Value);
         Assert.True(OracleSession.IsReadOnlyStatement(spec.Sql));
+    }
+
+    // ---------- a row read again while it is only edited (deep review 3.84.0 write path, A7) ----------
+
+    [Fact]
+    public void A_row_read_again_shows_what_others_changed_beside_the_edit()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier", 10m), I("NAME"), "Müller");
+        var change = tracker.Find(new RowKey.PrimaryKey([1m]))!;
+
+        tracker.Adopt([Row(1, "Lang", 20m)]); // F5: someone else changed both columns
+
+        Assert.Equal(20m, change.ValueOf(I("BETRAG")));
+        Assert.Equal("Müller", change.ValueOf(I("NAME")));
+        Assert.Equal("Meier", Assert.Single(tracker.PendingOperations()).Expected[I("NAME")]); // still a conflict
+
+        // The value of before is an edit now, not "unchanged"; the one shown is no edit.
+        tracker.SetValue(Row(1, "Lang", 20m), I("BETRAG"), "10");
+        Assert.Equal(10m, tracker.PendingOperations().Single().Values[I("BETRAG")]);
+        Assert.Equal(20m, tracker.PendingOperations().Single().Expected[I("BETRAG")]);
+        tracker.SetValue(Row(1, "Lang", 20m), I("BETRAG"), "20");
+        Assert.Equal([I("NAME")], change.PendingColumns);
+
+        // The edit back to what it was edited on would hide the other's value: it stays an edit, and a conflict.
+        tracker.SetValue(Row(1, "Lang", 20m), I("NAME"), "Meier");
+        Assert.Equal("Meier", tracker.PendingOperations().Single().Expected[I("NAME")]);
+
+        // Dropped, the column shows what the row holds; edited anew, it goes by that.
+        tracker.SetValue(Row(1, "Lang", 20m), I("BETRAG"), "30");
+        tracker.Revert(change, I("NAME"));
+        Assert.Equal("Lang", change.ValueOf(I("NAME")));
+        tracker.SetValue(Row(1, "Lang", 20m), I("NAME"), "Kurz");
+        Assert.Equal("Lang", tracker.PendingOperations().Single().Expected[I("NAME")]);
+    }
+
+    [Fact]
+    public void A_write_taken_back_keeps_the_reference_its_edit_had()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier"), I("NAME"), "Müller");
+        tracker.Adopt([Row(1, "Lang")]);
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>()); // "overwrite"
+        tracker.Adopt([Row(1, "Müller")]);
+        tracker.UndoFlush(batch);
+        tracker.Adopt([Row(1, "Lang")]);
+
+        Assert.Equal("Meier", Assert.Single(tracker.PendingOperations()).Expected[I("NAME")]);
+    }
+
+    [Fact]
+    public void A_delete_mark_and_a_row_by_rowid_keep_the_row_as_the_user_saw_it()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.Delete(Row(1, "Meier", 10m));
+        tracker.Adopt([Row(1, "Meier", 20m)]);
+        Assert.Equal(10m, Assert.Single(tracker.PendingOperations()).Expected[I("BETRAG")]);
+
+        var unkeyed = new ChangeTracker(Kunden with { PrimaryKey = [] });
+        var row = Row(1, "Meier", 10m) with { Key = new RowKey.RowId("AAA") };
+        unkeyed.SetValue(row, I("NAME"), "Müller");
+        unkeyed.Adopt([Row(2, "Meier", 20m) with { Key = new RowKey.RowId("AAA") }]); // another row took the ROWID over
+        Assert.Equal(1m, Assert.Single(unkeyed.PendingOperations()).Expected[I("ID")]);
+    }
+
+    /// <summary>A6: a value for a new row that was committed or removed meanwhile hung on nothing, and no one was told.</summary>
+    [Fact]
+    public void A_new_row_that_is_no_longer_there_takes_no_value()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var added = tracker.AddRow();
+        tracker.Clear();
+
+        Assert.False(tracker.SetValue(added, I("NAME"), "Neu").IsValid);
+        Assert.False(tracker.SetContent(added, I("NOTIZ"), "Text").IsValid);
+        Assert.False(tracker.CanUndoEdit);
+    }
+
+    /// <summary>Deep review 3.84.0 write path, C: a column written twice shows the second value, not the row as read in between.</summary>
+    [Fact]
+    public void A_column_written_again_no_longer_goes_by_the_row_read_before()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier"), I("NAME"), "Müller");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.Adopt([Row(1, "Müller")]);
+        tracker.SetValue(Row(1, "Müller"), I("NAME"), "Schulz");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+
+        var change = tracker.Find(new RowKey.PrimaryKey([1m]))!;
+        Assert.Equal(("Schulz", "Schulz"), (change.ValueOf(I("NAME")), change.ExpectedOf(I("NAME"))));
+    }
+
+    /// <summary>
+    /// Code review R24, 1: a colleague wrote the cell after it was edited, and F5 showed the row again. Taken back and repeated, the edit
+    /// counted as made on the colleague's value and overwrote it unasked.
+    /// </summary>
+    [Theory]
+    [InlineData("delete, undo")]
+    [InlineData("revert, undo")]
+    [InlineData("discard all, undo")]
+    [InlineData("undo, redo")]
+    [InlineData("a refused proposal")]
+    public void An_edit_taken_back_and_repeated_keeps_what_it_was_made_on(string how)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier"), I("NAME"), "Müller");
+        tracker.Adopt([Row(1, "Lang")]);
+        switch (how)
+        {
+            case "delete, undo":
+                tracker.Delete(Row(1, "Lang"));
+                tracker.UndoEdit();
+                break;
+            case "revert, undo":
+                tracker.Revert(new RowKey.PrimaryKey([1m]));
+                tracker.UndoEdit();
+                break;
+            case "discard all, undo":
+                tracker.DiscardPending();
+                tracker.UndoEdit();
+                break;
+            case "undo, redo":
+                tracker.UndoEdit();
+                tracker.RedoEdit();
+                break;
+            default:
+                tracker.AllOrNone(t => { t.SetValue(Row(1, "Lang"), I("NAME"), "Lang"); return (List<string>)["no"]; });
+                break;
+        }
+
+        var operation = Assert.Single(tracker.PendingOperations());
+        Assert.Equal(("Müller", "Meier"), (operation.Values[I("NAME")], operation.Expected[I("NAME")]));
+    }
+
+    /// <summary>Second code review R24, N4: a LOB read whole and edited keeps that text as its reference through F5, Ctrl+Z and Ctrl+Y.</summary>
+    [Fact]
+    public void An_edited_lob_keeps_the_whole_text_it_was_made_on()
+    {
+        var details = Kunden with { Columns = [.. Kunden.Columns, new ColumnInfo("LANG", "CLOB", null, false, null, null, true, false, null, 9)] };
+        var column = details.Columns.Count - 1;
+        RowData Loaded(string preview, long length)
+        {
+            var row = Row(1, "Meier");
+            return row with { Values = [.. row.Values, new LobValue(preview, length)] };
+        }
+
+        var tracker = new ChangeTracker(details);
+        tracker.SetContent(Loaded("Anfang", 9), column, "Anfang ab", "neu");
+        tracker.Adopt([Loaded("Anfang", 9)]);
+        tracker.UndoEdit();
+        tracker.Adopt([Loaded("Anfang", 9)]);
+        tracker.RedoEdit();
+
+        Assert.Equal("Anfang ab", Assert.Single(tracker.PendingOperations()).Expected[column]);
     }
 }

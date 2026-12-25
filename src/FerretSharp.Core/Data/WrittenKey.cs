@@ -1,4 +1,3 @@
-using System.Text;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 
@@ -80,7 +79,7 @@ public static class WrittenKey
             return value;
         }
 
-        var used = OracleTypes.LengthInBytes(column) ? Encoding.UTF8.GetByteCount(text) : text.Length;
+        var used = OracleTypes.LengthOf(column, text);
         return used < length ? text + new string(' ', length - used) : text;
     }
 

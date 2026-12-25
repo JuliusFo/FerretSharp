@@ -1,10 +1,12 @@
 using Bunit;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.Testing;
 using FerretSharp.UI.Components.Grid;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 using FerretSharp.Core.Display;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,9 +31,9 @@ public sealed class FerretGridReadTests : ComponentTest
     private static RowPage Page(int from, int count, bool last) =>
         new([.. Enumerable.Range(from, count).Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i]))], last, TimeSpan.FromMilliseconds(3));
 
-    private async Task<(FerretGrid Grid, TableTab Tab, IDataAccess Data, IRenderedComponent<FerretGrid> View)> OpenAsync()
+    private async Task<(FerretGrid Grid, TableTab Tab, IDataAccess Data, IRenderedComponent<FerretGrid> View)> OpenAsync(Core.Connections.ConnectionKind? kind = null)
     {
-        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var scope = await App.OpenAsync(TestApp.Profile("Test", kind));
         var tab = App.Shell.OpenTable(TestApp.Kunden)!;
         var data = await scope.Workspaces.GetDataAsync(tab.WorkspaceId, Ct);
         var view = Render<FerretGrid>(p => p
@@ -386,6 +388,240 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.True(await ReadAsync()); // 20 deleted
         Assert.True(await ReadAsync()); // rolled back
         Assert.False(await ReadAsync(grid.RefreshAsync)); // a new query: grid.js lifted everything already
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, A2: an editor opened while the rows were read again gave its value to the row that stood at the index
+    /// by then. grid.js says which rows it has; with others .NET refuses and says so.
+    /// </summary>
+    [Fact]
+    public async Task A_row_named_by_its_index_of_before_the_rows_moved_is_refused()
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        var details = App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Rows(params int[] ids) => new([.. ids.Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i, $"n{i}"]))], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows(1, 2, 3), Rows(1, 3));
+        var tracker = tab.TrackerFor(details, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        var before = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        await view.InvokeAsync(grid.ReloadAsync);
+        var after = await view.InvokeAsync(() => grid.GetRows(0, 500, [])); // 2 deleted: 3 stands at its index
+
+        Assert.True((await view.InvokeAsync(() => grid.OnCellEdit(1, null, before.Moves, "c1", "falsch", null))).Dropped);
+        Assert.NotNull(await view.InvokeAsync(() => grid.ValidateEdit(1, null, before.Moves, "c1", "falsch")));
+        Assert.Null(await view.InvokeAsync(() => grid.GetEditText(1, null, before.Moves, "c1")));
+        await view.InvokeAsync(() => grid.OnDeleteKey([1], null, before.Moves));
+        await view.InvokeAsync(() => grid.OnPaste(1, null, before.Moves, "c1", "falsch", null, []));
+        await view.InvokeAsync(() => grid.OnFillValue(0, before.Moves, "c1", "falsch", null, [0, 1]));
+        await view.InvokeAsync(() => grid.OnClearMarks(new GridMarks(0, 1, ["c1"], false), before.Moves));
+        await view.InvokeAsync(() => grid.OnFillDown(new GridMarks(0, 1, ["c1"], false), before.Moves));
+        GridContextMenuRequest? menu = null;
+        view.Render(p => p.Add(g => g.OnContextMenu, request => menu = request));
+        await view.InvokeAsync(() => grid.OnCellContextMenu(1, before.Moves, "c1", [1], null, 0, 0, 100, 100));
+        Assert.Null(menu);
+
+        Assert.Equal(0, tracker.PendingCount);
+        Assert.Equal(GridText.Grid_EditRowMoved, App.Shell.Notice?.Text);
+
+        Assert.Null((await view.InvokeAsync(() => grid.OnCellEdit(1, null, after.Moves, "c1", "richtig", null))).Error);
+        Assert.Equal(new RowKey.PrimaryKey([3m]), Assert.Single(tracker.PendingOperations()).Key);
+    }
+
+    /// <summary>
+    /// A24: the row of the form was gone after a reload, and with it what was typed in it – the next write went on without it, unsaid.
+    /// </summary>
+    [Fact]
+    public async Task A_value_typed_in_the_form_of_a_row_that_is_gone_is_said_to_be_lost()
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Rows(params int[] ids) => new([.. ids.Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i, $"n{i}"]))], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows(1, 2), Rows(2));
+        tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var form = Form(grid, tab);
+        await NameField(form).InputAsync("getippt");
+
+        await view.InvokeAsync(grid.ReloadAsync);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, [])); // 1 is gone
+        await form.WaitForAssertionAsync(() => Assert.Equal(TextFormat.Format(GridText.Form_DraftLost, "NAME"), App.Shell.Notice?.Text));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, C: Ctrl+S takes what is typed in the form along, and an invalid value stops it – every other test hung in
+    /// a question of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("getippt", true)]
+    [InlineData("viel zu lang", false)]
+    public async Task A_write_takes_the_values_typed_in_the_form_or_says_why_not(string text, bool valid)
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 8, true, null, null, true, false, null, 2);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(new RowPage([new RowData(new RowKey.PrimaryKey([1m]), [1m, "n1"])], true, TimeSpan.Zero));
+        var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var form = Form(grid, tab);
+        await NameField(form).InputAsync(text);
+
+        var refused = await form.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId));
+
+        Assert.Equal(valid, refused is null);
+        Assert.Equal(valid ? ["getippt"] : [], tracker.PendingOperations().Select(o => o.Values[1]));
+    }
+
+    private IRenderedComponent<RowFormPanel> Form(FerretGrid grid, TableTab tab)
+    {
+        var scope = App.Window.Shown;
+        return Render<RowFormPanel>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(f => f.Tab, tab).Add(f => f.Details, App.KundenDetails).Add(f => f.Grid, grid));
+    }
+
+    private static AngleSharp.Dom.IElement NameField(IRenderedComponent<RowFormPanel> form) =>
+        form.Find("#" + form.FindComponents<FormFieldView>().Single(f => f.Instance.Field.Info.Name == "NAME").Instance.Id + " input");
+
+    /// <summary>
+    /// Second code review R24: a cell read again with a colleague's value while the user typed over the old one – taken, the text replaced that
+    /// value without a conflict.
+    /// </summary>
+    [Fact]
+    public async Task What_was_typed_in_a_cell_over_a_value_that_changed_meanwhile_is_not_taken()
+    {
+        var (grid, view, tracker, _, page) = await ReadAgainWhileTypingAsync(form: false);
+
+        Assert.True((await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "getippt", "Meier"))).Dropped);
+        Assert.Equal(GridText.Grid_EditValueChanged, App.Shell.Notice?.Text);
+        Assert.Equal(0, tracker.PendingCount);
+
+        Assert.Null((await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "noch einmal", "Lang"))).Error);
+        Assert.Equal("Lang", Assert.Single(tracker.PendingOperations()).Expected[1]);
+    }
+
+    /// <summary>
+    /// The form likewise, but the text stays (decision of the user, 2026-12-25): the field shows the new value below it, nothing is written
+    /// until one of the two is chosen – not by leaving the field or trying again.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_text_in_the_form_over_a_value_that_changed_meanwhile_stays_until_the_user_chooses(bool keep)
+    {
+        var (_, _, tracker, form, _) = await ReadAgainWhileTypingAsync(form: true);
+        await form.WaitForAssertionAsync(() => Assert.Contains("Lang", form.Find(".ff-changed").TextContent));
+
+        for (var i = 0; i < 2; i++)
+        {
+            await NameField(form).BlurAsync(new());
+            Assert.Contains(GridText.Form_ChangedMeanwhile, await form.InvokeAsync(() => App.Shell.PrepareWrite(App.Shell.ActiveWorkspace!.WorkspaceId)));
+        }
+
+        Assert.Equal(("getippt", 0), (NameField(form).GetAttribute("value"), tracker.PendingCount));
+
+        await form.FindAll(".ff-changed-choice button")[keep ? 0 : 1].ClickAsync(new());
+
+        Assert.Empty(form.FindAll(".ff-changed"));
+        Assert.Null(await form.InvokeAsync(() => App.Shell.PrepareWrite(App.Shell.ActiveWorkspace!.WorkspaceId)));
+        Assert.Equal(keep ? "getippt" : "Lang", NameField(form).GetAttribute("value"));
+        Assert.Equal(keep ? [("getippt", "Lang")] : [], tracker.PendingOperations().Select(o => ((string)o.Values[1]!, (string)o.Expected[1]!)));
+    }
+
+    /// <summary>Another row chosen before the user chose: the text goes with the row, and is said.</summary>
+    [Fact]
+    public async Task A_text_not_taken_is_named_when_the_form_shows_another_row()
+    {
+        var (_, _, tracker, form, _) = await ReadAgainWhileTypingAsync(form: true);
+
+        await form.InvokeAsync(form.Instance.TakeTypedValues);
+
+        Assert.Equal(TextFormat.Format(GridText.Form_TypedValueDropped, "NAME", GridText.Form_ChangedMeanwhile), App.Shell.Notice?.Text);
+        Assert.Equal(0, tracker.PendingCount);
+    }
+
+    /// <summary>NAME holds "Meier", the user types "getippt" (in the form), and a reload brings "Lang".</summary>
+    private async Task<(FerretGrid Grid, IRenderedComponent<FerretGrid> View, ChangeTracker Tracker, IRenderedComponent<RowFormPanel> Form, GridPage Page)>
+        ReadAgainWhileTypingAsync(bool form)
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Rows(string n) => new([new RowData(new RowKey.PrimaryKey([1m]), [1m, n])], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows("Meier"), Rows("Lang"));
+        var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var panel = Form(grid, tab);
+        if (form)
+        {
+            await NameField(panel).InputAsync("getippt");
+        }
+
+        await view.InvokeAsync(grid.ReloadAsync);
+        return (grid, view, tracker, panel, await view.InvokeAsync(() => grid.GetRows(0, 500, [])));
+    }
+
+    /// <summary>Third code review R24, P1: one's own value, just written or committed, is not somebody else's – typing on before the rows are read again.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Typing_on_over_a_value_just_written_is_taken(bool number)
+    {
+        var name = number ? new Core.Schema.ColumnInfo("NAME", "NUMBER", null, false, 6, 2, true, false, null, 2)
+            : new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Rows(object n) => new([new RowData(new RowKey.PrimaryKey([1m]), [1m, n])], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows(number ? 9m : "Meier"), Rows(number ? 1.5m : "Lang"));
+        var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var form = Form(grid, tab);
+        await NameField(form).InputAsync(number ? "1,50" : "Lang");
+        var workspace = App.Shell.FindWorkspace(tab.WorkspaceId)!;
+        Assert.True(await form.InvokeAsync(() => number ? App.Editing.FlushAsync(workspace) : App.Editing.CommitAsync(workspace)));
+
+        await NameField(form).InputAsync(number ? "2" : "Langer");
+        await view.InvokeAsync(grid.ReloadAsync);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+
+        Assert.Null(await form.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId)));
+        Assert.Equal(1, tracker.PendingCount);
+    }
+
+    /// <summary>C: a locked workspace edits nothing in the grid either, not only in the database.</summary>
+    [Fact]
+    public async Task The_grid_of_a_locked_workspace_is_not_editable()
+    {
+        var (grid, tab, _, _) = await OpenAsync(Core.Connections.ConnectionKind.Prod);
+        Assert.False(grid.CanEdit);
+
+        await App.Lifecycle.UnlockAsync(tab.WorkspaceId);
+        Assert.True(grid.CanEdit);
+
+        await App.Window.Shown.Workspaces.LockAsync(tab.WorkspaceId, Ct);
+        Assert.False(grid.CanEdit);
+    }
+
+    /// <summary>A3: a text box of the page gives line breaks back as LF; the value keeps its own, and an unchanged one is no change.</summary>
+    [Fact]
+    public async Task A_text_typed_over_keeps_the_line_breaks_of_the_value()
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        var details = App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            new RowPage([new RowData(new RowKey.PrimaryKey([1m]), [1m, "Straße 1\r\nHinterhaus"])], true, TimeSpan.Zero));
+        var page = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var tracker = tab.TrackerFor(details, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        Assert.Equal(["c1"], Assert.IsType<List<string>>(page.Rows[0]["__ml"])); // a box of several lines, or the breaks are gone
+
+        await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "Straße 1\nHinterhaus", null));
+        Assert.Null(grid.EditFromForm(new GridCell(0, null, 1), 1, "Straße 1\nHinterhaus"));
+        Assert.Equal(0, tracker.PendingCount);
+
+        await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "Straße 2\nHinterhaus", null));
+        Assert.Equal("Straße 2\r\nHinterhaus", Assert.Single(tracker.PendingOperations()).Values[1]);
     }
 
     /// <summary>

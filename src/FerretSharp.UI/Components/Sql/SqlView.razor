@@ -257,10 +257,10 @@
     var writes = pending.Where(r => r.Info.Writes).ToList();
     var ddl = pending.Where(r => r.Info.IsDdl).ToList();
     @* WP-22: DDL would commit the workspace's open transaction – it is rolled back first, so show what it holds. *@
-    var discard = ddl.Count > 0 ? Lifecycle.OpenTransactionOf(Tab.WorkspaceId) : null;
+    var discard = question.Discard;
     <ConfirmDialog Title="@(ddl.Count > 0 ? SqlEditorText.SqlView_ConfirmDdlTitle : allRows.Count > 0 ? SqlEditorText.SqlView_ConfirmAllRowsTitle : SqlEditorText.SqlView_ConfirmProdTitle)"
                    ConfirmLabel="@(discard is null ? CommonText.Run : SqlEditorText.SqlView_DiscardAndRun)" Danger="true"
-                   OnConfirm="() => ConfirmAsync(question, discard?.Item1)" OnCancel="() => Refuse(question)">
+                   OnConfirm="() => ConfirmAsync(question)" OnCancel="() => Refuse(question)">
         @if (ddl.Count > 0)
         {
             <DdlStatementList Statements="@ddl.Select(r => r.Statement.Text).ToList()" InScript="@(pending.Count > 1)" />
@@ -405,7 +405,8 @@
     private IReadOnlyList<SqlRun> _stopped = [];
 
     /// <summary>The run that waits for its answer, and what it would run.</summary>
-    private sealed record Question(TabRun Run, IReadOnlyList<SqlRun> Runs);
+    /// <param name="Discard">With DDL the open transaction rolled back first, as it was when asked (deep review 3.84.0 write path, A15).</param>
+    private sealed record Question(TabRun Run, IReadOnlyList<SqlRun> Runs, (WorkspaceTabs Workspace, EditSummary Summary)? Discard);
 
     private Question? _confirm;
     private bool _historyOpen;
@@ -1036,7 +1037,7 @@
         var runs = plan.Statements.Select(s => new SqlRun(s.Number, s.Statement, s.Info, s.Query, DateTimeOffset.Now) { Variables = start.Of(s.Info) }).ToList();
         if (plan.NeedsConfirmation(IsProd))
         {
-            _confirm = new Question(run, runs);
+            _confirm = new Question(run, runs, runs.Any(r => r.Info.IsDdl) ? Lifecycle.OpenTransactionOf(Tab.WorkspaceId) : null);
             StateHasChanged(); // started from a shortcut, not a UI event
             return;
         }
@@ -1203,15 +1204,15 @@
     /// <summary>How long a script that only reads waits for the columns of its variables; shorter in tests.</summary>
     internal TimeSpan ColumnLookupLimit { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <param name="discard">
-    /// DDL with an open write transaction in the workspace (WP-22): it is rolled back first, as the dialog said – DDL would
-    /// commit it otherwise. Pending edits stay (R4a). If that does not happen, nothing runs.
-    /// </param>
+    /// <summary>
+    /// The answer "run". DDL with an open write transaction in the workspace (WP-22): it is rolled back first, as the dialog said – DDL
+    /// would commit it otherwise. Pending edits stay (R4a). If that does not happen, or more was written since, nothing runs.
+    /// </summary>
     /// <remarks>
     /// The tab stays busy until the last statement ended: while the transaction was rolled back it counted as free, and what was
     /// started then ran beside the confirmed statements, each clearing the other's results (review 3.83.0, A10).
     /// </remarks>
-    private async Task ConfirmAsync(Question question, WorkspaceTabs? discard)
+    private async Task ConfirmAsync(Question question)
     {
         if (!ReferenceEquals(_confirm, question))
         {
@@ -1221,19 +1222,18 @@
         _confirm = null;
         try
         {
-            var writtenSince = Lifecycle.Statements.WatchWrites(Tab.WorkspaceId);
             if (await TypedElsewhereAsync(question.Run, question.Runs))
             {
                 return;
             }
 
-            if (discard is not null && writtenSince())
+            if (question.Runs.Any(r => r.Info.IsDdl) && Lifecycle.Statements.WrittenSince(Tab.WorkspaceId, question.Discard?.Summary))
             {
                 _error = SchemaViewText.Ddl_WrittenMeanwhile;
                 return;
             }
 
-            if (discard is not null && !await DiscardAsync(question.Run, discard))
+            if (question.Discard is { Workspace: var discard } && !await DiscardAsync(question.Run, discard))
             {
                 return;
             }

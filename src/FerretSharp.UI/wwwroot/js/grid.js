@@ -9,7 +9,7 @@ import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
 import { blankEdges } from './cellText.js';
-import { failedShownAgain, rowCountAfter, visibleIn } from './gridBlocks.js';
+import { cellChanged, failedShownAgain, rowCountAfter, visibleIn } from './gridBlocks.js';
 import { sortBadgeOf, sortsDescendingAlone } from './gridSort.js';
 
 const grids = new Map();
@@ -48,8 +48,9 @@ let modulesRegistered = false;
 // what is left here is the transport – mostly a grid whose component is already gone. Logged, not hidden.
 const callFailed = e => console.debug('FerretSharp: grid call to .NET failed', e);
 
-// How .NET names a row: the index of a loaded row, or -1 and the id of a new row pinned at the top.
-const rowArgs = (node, data) => [node.rowPinned ? -1 : node.rowIndex, data?.__new ?? null];
+// How .NET names a row: the index of a loaded row, or -1 and the id of a new row pinned at the top – and the count of moves the index
+// belongs to (editState.moves): with another one .NET refuses, another row stands there (deep review 3.84.0 write path, A2).
+const rowArgs = (node, data, state) => [node.rowPinned ? -1 : node.rowIndex, data?.__new ?? null, state.moves];
 
 // The id of the new row behind a cell pinned at the top (a focused cell, a cell event); null for loaded rows.
 const newIdOf = (api, cell) => cell?.rowPinned === 'top' ? api.getPinnedTopRow(cell.rowIndex)?.data?.__new ?? null : null;
@@ -203,7 +204,7 @@ class FerretHeader {
  */
 async function validateEdit(params, value) {
   try {
-    return await params.state.dotnet.invokeMethodAsync('ValidateEdit', ...rowArgs(params.node, params.data), params.column.getColId(), value);
+    return await params.state.dotnet.invokeMethodAsync('ValidateEdit', ...rowArgs(params.node, params.data, params.state), params.column.getColId(), value);
   } catch (e) {
     callFailed(e);
     return null;
@@ -221,8 +222,9 @@ const isFillKey = e => e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
 async function fillAll(params, value, showError) {
   const targets = params.state.fillTargets?.(params.node, params.column.getColId());
   if (!targets) return false;
+  const moves = params.state.moves;
   try {
-    const result = await params.state.dotnet.invokeMethodAsync('OnFillValue', params.column.getColId(), value, targets.marks, targets.rows);
+    const result = await params.state.dotnet.invokeMethodAsync('OnFillValue', params.node.rowIndex, moves, params.column.getColId(), value, targets.marks, targets.rows);
     if (result.error != null) {
       if (result.error) showError(result.error); // empty: a read failed and has said why
       return true;
@@ -230,7 +232,7 @@ async function fillAll(params, value, showError) {
     // The value is set already: cancel the editor. Its own params.stopEditing(true) would not – the flag there means
     // "do not move on after the edit", the value would still go to .NET as an edit of its own.
     params.api.stopEditing(true);
-    params.state.applyUpdates(result.rows);
+    params.state.applyUpdates(result.rows, moves);
   } catch (e) {
     callFailed(e);
   }
@@ -260,20 +262,24 @@ function cancelEditor(params, e) {
 /**
  * Cell editor (v2): starts with the full value from .NET (the grid shows shortened texts and grouped numbers), or
  * with the typed character, or – after a rejected value – with that value and the message below it. Long text
- * columns get a multi-line box (Shift+Enter: new line, Enter: done).
+ * columns and values with line breaks get a multi-line box (Shift+Enter: new line, Enter: done). Left as it was loaded, the value stays:
+ * a text box gives it back with other line breaks, one of a single line without any (deep review 3.84.0 write path, A3).
  */
 class FerretCellEditor {
   init(params) {
     this.params = params;
     const meta = params.meta;
     const state = params.state;
-    const retry = state.retry && state.retry.key === cellKey(params.node, params.column.getColId()) ? state.retry : null;
+    const colId = params.column.getColId();
+    const retry = state.retry && state.retry.key === cellKey(params.node, colId) && (params.node.rowPinned || state.retry.moves === state.moves) ? state.retry : null;
     state.retry = null;
+    state.over = retry?.over ?? null; // the editor of the next cell may have been open meanwhile (left with Tab)
     this.start = startKeyOf(params.eventKey);
+    this.multiline = !!meta.multiline || !!params.data?.__ml?.includes(colId) || !!retry?.text.includes('\n');
 
     this.eGui = document.createElement('div');
-    this.eGui.className = 'fs-editor' + (meta.multiline ? ' multiline' : '');
-    this.input = document.createElement(meta.multiline ? 'textarea' : 'input');
+    this.eGui.className = 'fs-editor' + (this.multiline ? ' multiline' : '');
+    this.input = document.createElement(this.multiline ? 'textarea' : 'input');
     this.input.className = 'fs-editor-input';
     this.input.spellcheck = false;
     this.eGui.appendChild(this.input);
@@ -289,10 +295,17 @@ class FerretCellEditor {
       this.input.value = ''; // AltGr: the character follows as text input into the focused box
     } else {
       this.input.disabled = true;
-      state.dotnet.invokeMethodAsync('GetEditText', ...rowArgs(params.node, params.data), params.column.getColId())
+      state.dotnet.invokeMethodAsync('GetEditText', ...rowArgs(params.node, params.data, state), colId)
         .then(text => {
+          if (text === null) {
+            cancelEditor(params); // the row is gone, or another stands there: an empty box would be written as NULL
+            return;
+          }
+
           this.input.disabled = false;
-          this.input.value = text ?? '';
+          state.over = { key: cellKey(params.node, colId), text }; // .NET refuses the edit if another value stands there by then
+          this.input.value = text;
+          this.loadedText = this.input.value; // as the box holds it
           this.input.focus();
           this.input.select();
         })
@@ -307,7 +320,7 @@ class FerretCellEditor {
   listenForEnter() {
     const params = this.params;
     this.input.addEventListener('keydown', async e => {
-      if (e.key !== 'Enter' || (params.meta.multiline && e.shiftKey)) return;
+      if (e.key !== 'Enter' || (this.multiline && e.shiftKey)) return;
       e.preventDefault();
       e.stopPropagation();
       await commitEdit(params, this.eGui, this.input.value, isFillKey(e));
@@ -324,9 +337,9 @@ class FerretCellEditor {
   }
   getValue() { return this.input.value; }
   // Still loading its text from .NET (the box is empty and disabled): ending the edit now – a click elsewhere, Ctrl+S –
-  // takes nothing, else the empty box would be written as NULL (R4a, found in the E2E run).
-  isCancelAfterEnd() { return this.input.disabled; }
-  isPopup() { return !!this.params.meta.multiline; }
+  // takes nothing, else the empty box would be written as NULL (R4a, found in the E2E run). Nor does a text nobody changed.
+  isCancelAfterEnd() { return this.input.disabled || this.input.value === this.loadedText; }
+  isPopup() { return this.multiline; }
 }
 
 /**
@@ -350,9 +363,16 @@ class FerretSelectEditor {
     this.select.disabled = true;
     this.typed = new TypedText();
     const { typed: started, clear } = startKeyOf(params.eventKey);
-    params.state.dotnet.invokeMethodAsync('GetEditText', ...rowArgs(params.node, params.data), params.column.getColId())
+    params.state.over = null;
+    params.state.dotnet.invokeMethodAsync('GetEditText', ...rowArgs(params.node, params.data, params.state), params.column.getColId())
       .then(text => {
-        const value = clear ? '' : text ?? '';
+        if (text === null) {
+          cancelEditor(params); // as in the text editor: NULL would be picked for whatever row stands there
+          return;
+        }
+
+        params.state.over = { key: cellKey(params.node, params.column.getColId()), text };
+        const value = clear ? '' : text;
         // A value without a member stays selectable, so leaving the editor does not change it.
         if (![...this.select.options].some(o => o.value === value)) this.addOption(value, params.state.texts.noMember.replace('{0}', value));
         this.select.value = value;
@@ -436,7 +456,8 @@ class FerretFlagsEditor {
     this.list.addEventListener('change', e => this.onChange(e.target));
     const { typed, clear } = startKeyOf(params.eventKey);
     const started = typed !== ' ' ? typed : null; // a space ticks, it types nothing
-    params.state.dotnet.invokeMethodAsync('GetFlagsEdit', ...rowArgs(params.node, params.data), params.column.getColId())
+    params.state.over = null;
+    params.state.dotnet.invokeMethodAsync('GetFlagsEdit', ...rowArgs(params.node, params.data, params.state), params.column.getColId())
       .then(edit => {
         if (!edit) {
           cancelEditor(params); // nothing to edit (an empty popup stayed open before)
@@ -513,7 +534,7 @@ class FerretFlagsEditor {
     if (isDigits(text)) {
       const params = this.params;
       const request = ++this.typedRequests;
-      this.typedEdit = params.state.dotnet.invokeMethodAsync('GetFlagsEditOf', ...rowArgs(params.node, params.data), params.column.getColId(), text)
+      this.typedEdit = params.state.dotnet.invokeMethodAsync('GetFlagsEditOf', ...rowArgs(params.node, params.data, params.state), params.column.getColId(), text)
         .then(edit => {
           if (request !== this.typedRequests || !edit) return; // typed on meanwhile, or the cell can no longer be edited
           const at = [...this.list.querySelectorAll('input')].indexOf(document.activeElement);
@@ -720,7 +741,8 @@ export function create(elementId, dotnet, columns, options) {
   }
 
   const sortById = new Map(sorts.map((s, i) => [s.colId, { sort: s.sort, index: i }]));
-  const editState = { dotnet, retry: null, enabled: !!editable, texts };
+  // moves: which rows .NET sent last (GridPage.Moves), for the calls that name a row by its index.
+  const editState = { dotnet, retry: null, enabled: !!editable, texts, moves: 0 };
   editStates.set(elementId, editState);
   const metaById = new Map(columns.map(meta => [meta.id, meta]));
   metas.set(elementId, metaById);
@@ -743,7 +765,11 @@ export function create(elementId, dotnet, columns, options) {
     const target = fillTargetOf(rect, marked, order, rows, node.rowIndex, colId);
     return target === 'marks' ? { marks: marksOf(), rows: [] } : target === 'rows' ? { marks: null, rows } : null;
   };
-  editState.applyUpdates = updates => applyUpdates(api, updates);
+  // The rows .NET redraws after a change, by index: if they moved while it answered, all are read again instead.
+  editState.applyUpdates = (updates, moves) => {
+    if (moves === editState.moves) applyUpdates(api, updates);
+    else if (updates?.length > 0) api.refreshInfiniteCache();
+  };
 
   // How a cell is drawn: null if it is not marked, else which of its sides are the outline.
   const markAt = (p, colId) => (!rect && marked.size === 0) || p.node.rowPinned || p.node.rowIndex == null
@@ -841,8 +867,9 @@ export function create(elementId, dotnet, columns, options) {
     const colId = cell?.column.getColId() ?? marks.columns[0];
     const node = !cell ? null : cell.rowPinned ? api.getPinnedTopRow(cell.rowIndex) : api.getDisplayedRowAtIndex(cell.rowIndex);
     const rows = !marks && node ? editState.fillTargets(node, colId)?.rows ?? [] : [];
-    dotnet.invokeMethodAsync('OnPaste', cell && !cell.rowPinned ? cell.rowIndex : -1, newIdOf(api, cell), colId, text, marks, rows)
-      .then(updates => applyUpdates(api, updates)).catch(callFailed);
+    const moves = editState.moves;
+    dotnet.invokeMethodAsync('OnPaste', cell && !cell.rowPinned ? cell.rowIndex : -1, newIdOf(api, cell), moves, colId, text, marks, rows)
+      .then(updates => editState.applyUpdates(updates, moves)).catch(callFailed);
   }, true);
 
   // The selection follows the focus like in the Windows Explorer: moving to another row with the keyboard (or the form's
@@ -920,6 +947,24 @@ export function create(elementId, dotnet, columns, options) {
       onDragEnd(); // still marking by mouse
       clearCells();
     }
+    dropEditor(from);
+  }
+
+  // An editor open on a loaded row that no longer stands there: AG Grid keeps it open over the row that takes the place, and the value
+  // would go to that one. Closed without a value, .NET says so. New rows (pinned) do not move.
+  function dropEditor(from) {
+    if (!api.getEditingCells().some(c => !c.rowPinned && c.rowIndex >= from)) return;
+    api.stopEditing(true);
+    dotnet.invokeMethodAsync('OnEditMoved').catch(callFailed);
+  }
+
+  // The rows stay, but the cell being edited came with another value: typed over what the user saw, it would replace someone else's
+  // value unasked.
+  function dropChangedEditor(startRow, rows) {
+    const cells = api.getEditingCells().filter(c => !c.rowPinned).map(c => ({ rowIndex: c.rowIndex, colId: c.colId }));
+    if (!cellChanged(cells, startRow, rows, index => api.getDisplayedRowAtIndex(index)?.data)) return;
+    api.stopEditing(true);
+    dotnet.invokeMethodAsync('OnEditValueChanged').catch(callFailed);
   }
 
   function followFocus(gridApi, rowIndex, pinned, how) {
@@ -1218,14 +1263,18 @@ export function create(elementId, dotnet, columns, options) {
     const marks = marksOf();
     if (marks) {
       e.preventDefault();
-      if (editState.enabled) dotnet.invokeMethodAsync('OnClearMarks', marks).then(updates => applyUpdates(api, updates)).catch(callFailed);
+      const moves = editState.moves;
+      if (editState.enabled) dotnet.invokeMethodAsync('OnClearMarks', marks, moves).then(updates => editState.applyUpdates(updates, moves)).catch(callFailed);
       return true;
     }
-    const loaded = selectedRows();
+    // Also those whose block the grid dropped (no rowIndex, the id is the index): .NET says that they are not loaded. Beyond the end
+    // are nodes of rows that are gone.
+    const selected = api.getSelectedNodes().map(n => n.rowIndex ?? Number(n.id)).filter(i => i < api.getDisplayedRowCount());
     const newId = newIdOf(api, api.getFocusedCell());
-    if (loaded.length > 0 || newId) {
+    if (selected.length > 0 || newId) {
       e.preventDefault();
-      dotnet.invokeMethodAsync('OnDeleteKey', loaded, newId).then(updates => applyUpdates(api, updates)).catch(callFailed);
+      const moves = editState.moves;
+      dotnet.invokeMethodAsync('OnDeleteKey', selected, newId, moves).then(updates => editState.applyUpdates(updates, moves)).catch(callFailed);
     }
     return true;
   }
@@ -1238,7 +1287,8 @@ export function create(elementId, dotnet, columns, options) {
     if (!marks) return false;
     e.preventDefault();
     e.stopPropagation();
-    if (editState.enabled) dotnet.invokeMethodAsync('OnFillDown', marks).then(updates => applyUpdates(api, updates)).catch(callFailed);
+    const moves = editState.moves;
+    if (editState.enabled) dotnet.invokeMethodAsync('OnFillDown', marks, moves).then(updates => editState.applyUpdates(updates, moves)).catch(callFailed);
     return true;
   }
 
@@ -1343,7 +1393,7 @@ export function create(elementId, dotnet, columns, options) {
   // LOB cells are not edited in the cell: double click or Enter opens the LOB editor (a Blazor dialog) – also on a
   // locked workspace, to read the whole value.
   function openLob(rowIndex, newId, colId) {
-    dotnet.invokeMethodAsync('OnLobCell', newId ? -1 : rowIndex, newId ?? null, colId).catch(callFailed);
+    dotnet.invokeMethodAsync('OnLobCell', newId ? -1 : rowIndex, newId ?? null, editState.moves, colId).catch(callFailed);
   }
 
   // Alt+Enter by default (Windows' "properties", changeable since WP-25): the form of the focused row, or the comparison
@@ -1468,21 +1518,29 @@ export function create(elementId, dotnet, columns, options) {
     onCellEditRequest: e => {
       const colId = e.column.getColId();
       const text = e.newValue ?? '';
+      const moves = editState.moves;
+      const over = editState.over?.key === cellKey(e.node, colId) ? editState.over.text : null;
       // True if .NET took the value; a shortcut that writes waits for it (finishEditing).
       const edit = (async () => {
         try {
-          const result = await dotnet.invokeMethodAsync('OnCellEdit', ...rowArgs(e.node, e.data), colId, text);
+          const result = await dotnet.invokeMethodAsync('OnCellEdit', ...rowArgs(e.node, e.data, editState), colId, text, over);
+          if (result.dropped) return false; // the row no longer stands there, .NET has said so: an editor opened again would be on another one
           if (result.error) {
             // Left with Tab or a click elsewhere: reopen the editor with the rejected text and the reason.
-            editState.retry = { key: cellKey(e.node, colId), text, error: result.error };
+            editState.retry = { key: cellKey(e.node, colId), text, error: result.error, moves, over: over === null ? null : { key: cellKey(e.node, colId), text: over } };
             setTimeout(() => {
+              if (!e.node.rowPinned && moves !== editState.moves) {
+                dotnet.invokeMethodAsync('OnEditMoved').catch(callFailed);
+                return;
+              }
               api.stopEditing(true);
               api.startEditingCell({ rowIndex: e.node.rowIndex, colKey: colId, rowPinned: e.node.rowPinned ?? undefined });
             });
             return false;
           }
 
-          if (result.row) e.node.setData(result.row);
+          if (result.row && (e.node.rowPinned || moves === editState.moves)) e.node.setData(result.row);
+          else if (result.row) api.refreshInfiniteCache(); // another row took the place while .NET answered
           return true;
         } catch (err) {
           console.error(err);
@@ -1544,7 +1602,7 @@ export function create(elementId, dotnet, columns, options) {
         span = null;
       }
       const selected = marks ? [e.rowIndex] : api.getSelectedNodes().map(n => n.rowIndex).filter(i => i != null);
-      dotnet.invokeMethodAsync('OnCellContextMenu', e.rowIndex, colId, selected, marks,
+      dotnet.invokeMethodAsync('OnCellContextMenu', e.rowIndex, editState.moves, colId, selected, marks,
         e.event.clientX, e.event.clientY, window.innerWidth, window.innerHeight).catch(callFailed);
     },
     datasource: {
@@ -1559,6 +1617,9 @@ export function create(elementId, dotnet, columns, options) {
           }
           failed.delete(params.startRow);
           if (page.movedFrom != null) liftMoved(page.movedFrom);
+          else if (page.moves !== editState.moves) dropEditor(0); // another query: every row stands elsewhere
+          dropChangedEditor(params.startRow, page.rows);
+          editState.moves = page.moves;
           params.successCallback(page.rows, page.lastRow);
           const more = rowCountAfter(page.lastRow, params.startRow + page.rows.length, api.isLastRowIndexKnown(), api.getDisplayedRowCount());
           if (more !== null) api.setRowCount(more, false);

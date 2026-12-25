@@ -169,6 +169,27 @@ public sealed class DdlDraftPanelTests : ComponentTest
         Assert.Null(App.Lifecycle.OpenTransactionOf(scope.Workspaces.Active!.Id));
     }
 
+    /// <summary>Deep review 3.84.0 write path, A15: written while the question was open, so it named neither – nothing is rolled back, nothing runs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_was_written_since_the_confirmation_opened_is_not_rolled_back(bool openBefore)
+    {
+        var panel = await RenderAsync(AddColumn);
+        var scope = App.Hub.Open.Single();
+        if (openBefore)
+        {
+            await App.WriteAsync(scope);
+        }
+
+        await ClickAsync(panel, "Ausführen");
+        await App.WriteAsync(scope);
+        await ConfirmAsync(panel);
+
+        Assert.Empty(App.RanDdl);
+        Assert.Equal(openBefore ? 2 : 1, scope.Workspaces.ActionsOf(scope.Workspaces.Active!.Id).Count);
+    }
+
     [Fact]
     public async Task A_failure_halfway_says_what_ran_and_reaches_the_caller()
     {

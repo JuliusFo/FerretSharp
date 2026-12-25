@@ -2,6 +2,7 @@ using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Schema;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -60,7 +61,7 @@ public sealed class DdlRunTests
         Assert.StartsWith("DDL läuft nur ohne offene Transaktion", refused.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<InvalidOperationException>(() => editor.ExecuteDdlAsync("TRUNCATE TABLE KUNDEN", Ct));
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), app.WorkspaceOf(scope), null, _ => { }, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), app.Lifecycle.OpenTransactionOf(workspace), null, _ => { }, Ct);
 
         Assert.True(result.Succeeded);
         Assert.Equal([First], app.RanDdl);
@@ -86,7 +87,7 @@ public sealed class DdlRunTests
             return release.Task;
         };
 
-        var running = app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), app.WorkspaceOf(scope), null, _ => { }, cancelled.Token);
+        var running = app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), app.Lifecycle.OpenTransactionOf(workspace), null, _ => { }, cancelled.Token);
         await rollingBack.Task.WaitAsync(Wait.Limit, Ct);
         await cancelled.CancelAsync();
         release.SetResult();
@@ -118,10 +119,36 @@ public sealed class DdlRunTests
             return false;
         };
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), app.WorkspaceOf(scope), null, _ => { }, cancelled.Token);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), app.Lifecycle.OpenTransactionOf(workspace), null, _ => { }, cancelled.Token);
 
         Assert.Equal((cancel, false), (result.Cancelled, result.Succeeded));
         Assert.Equal(cancel ? 1 : 2, app.Lifecycle.OpenTransactionOf(workspace)?.Summary.Actions.Count);
+        Assert.Empty(app.RanDdl);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, A15: compared was what stood in the transaction at the click, not what the confirmation had shown – a
+    /// statement that ended while it was read went with the rollback, or DDL failed on a transaction nobody had been told of.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_was_written_while_the_confirmation_was_read_is_not_rolled_back(bool transactionShown)
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = scope.Workspaces.Active!.Id;
+        if (transactionShown)
+        {
+            await app.WriteAsync(scope);
+        }
+
+        var shown = app.Lifecycle.OpenTransactionOf(workspace);
+        await app.WriteAsync(scope);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(workspace, Steps(First), shown, null, null, Ct);
+
+        Assert.Equal(SchemaViewText.Ddl_WrittenMeanwhile, result.Error?.Message);
+        Assert.Equal(transactionShown ? 2 : 1, app.Lifecycle.OpenTransactionOf(workspace)?.Summary.Actions.Count);
         Assert.Empty(app.RanDdl);
     }
 
@@ -138,7 +165,7 @@ public sealed class DdlRunTests
         const string twoStatements = """ALTER TABLE "APP_USER"."KUNDEN" ADD CHECK (STATUS IN ('A','B');)""";
         DdlRunResult? stopped = null;
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First, twoStatements), app.WorkspaceOf(scope), null, r => stopped = r, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First, twoStatements), app.Lifecycle.OpenTransactionOf(scope.Workspaces.Active!.Id), null, r => stopped = r, Ct);
 
         Assert.Same(result, stopped);
         Assert.Empty(result.Ran);
@@ -241,7 +268,7 @@ public sealed class DdlRunTests
         app.Editors.Single(e => e.Actions.Count > 0).HoldRollback = () => throw TestApp.LostError();
         DdlRunResult? ended = null;
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First), app.WorkspaceOf(scope), null, r => ended = r, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First), app.Lifecycle.OpenTransactionOf(scope.Workspaces.Active!.Id), null, r => ended = r, Ct);
 
         Assert.True(result.NotDiscarded);
         Assert.Equal(result, ended);
@@ -256,7 +283,7 @@ public sealed class DdlRunTests
         var scope = await app.OpenAsync(TestApp.Profile("Test"));
         DdlRunResult? ended = null;
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, [], app.WorkspaceOf(scope), null, r => ended = r, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, [], app.Lifecycle.OpenTransactionOf(scope.Workspaces.Active!.Id), null, r => ended = r, Ct);
 
         Assert.False(result.Succeeded);
         Assert.Equal(result, ended);
@@ -279,7 +306,7 @@ public sealed class DdlRunTests
         var (workspace, summary) = app.Lifecycle.OpenTransactionOf(workspaceId)!.Value;
         Assert.Equal((1, 1), (summary.Pending, summary.Flushed));
 
-        var result = await app.Lifecycle.Statements.RunDdlAsync(workspaceId, Steps(First), workspace, null, null, Ct);
+        var result = await app.Lifecycle.Statements.RunDdlAsync(workspaceId, Steps(First), app.Lifecycle.OpenTransactionOf(workspaceId), null, null, Ct);
 
         Assert.True(result.Succeeded);
         Assert.Equal((2, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));

@@ -1,6 +1,8 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -287,6 +289,24 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         Assert.Equal(1, reloads); // once, after the run (review WP-94, second pass C)
         Assert.True(await _app.Editing.CommitAsync(workspace));
         Assert.Equal("Änderungen committet.", _app.Shell.Notice?.Text);
+    }
+
+    /// <summary>Deep review 3.84.0 write path, C: what was typed over a row the ended transaction had inserted goes with it – and is said.</summary>
+    [Fact]
+    public async Task Edits_dropped_with_the_transaction_a_block_ended_are_named()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = _app.WorkspaceOf(scope);
+        var table = _app.AddPendingWork(scope);
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var written = Assert.Single(table.Changes!.Changes);
+        table.Changes.SetValue(new RowData(written.Key, [1m]), 0, "7");
+        Assert.Equal(1, table.Changes.PendingCount);
+
+        _app.Editing.TransactionEndedOutside(workspace.WorkspaceId);
+
+        Assert.Equal(0, table.Changes.PendingCount);
+        Assert.Equal(TextFormat.Plural(1, GridText.Editing_PendingDroppedWithTransactionOne, GridText.Editing_PendingDroppedWithTransactionOther), _app.Shell.Notice?.Text);
     }
 
     [Fact]

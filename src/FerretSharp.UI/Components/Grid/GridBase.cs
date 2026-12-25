@@ -134,16 +134,16 @@ public abstract class GridBase : FerretComponent
 
     /// <summary>Review 3.40.0, A29: a failure went back to grid.js – an empty grid, nothing in the log.</summary>
     [JSInvokable]
-    public Task<GridPage> GetRows(int startRow, int endRow, GridSort[] sortModel) => GuardAsync(() =>
+    public Task<GridPage> GetRows(int startRow, int endRow, GridSort[] sortModel) => GuardAsync(async () =>
     {
         if (startRow < 0)
         {
             Log.LogWarning("{Grid} asked for rows from {StartRow}: answered without a query", GetType().Name, startRow);
-            return Task.FromResult(GridPage.BeforeFirstRow);
+            return GridPage.BeforeFirstRow with { Moves = Blocks.Moves };
         }
 
         Sorts = sortModel;
-        return GetRowsCoreAsync(startRow, endRow, sortModel);
+        return await GetRowsCoreAsync(startRow, endRow, sortModel) with { Moves = Blocks.Moves };
     }, GridPage.Failure);
 
     /// <summary>The rows from <paramref name="startRow"/> (≥ 0) in the order of <paramref name="sortModel"/>; a failure the footer explains.</summary>

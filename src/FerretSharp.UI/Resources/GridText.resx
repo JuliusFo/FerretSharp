@@ -46,6 +46,16 @@
     <value>Reading rows to change</value>
     <comment>Status bar: rows of a marked range that are not loaded are read in the background before cells are set</comment>
   </data>
+  <data name="Grid_DeleteNotLoaded" xml:space="preserve">
+    <value>No row was marked for deletion: {0} of the selected rows are no longer loaded. Narrow the rows down with a filter, or select fewer.</value>
+    <comment>{0}: how many</comment>
+  </data>
+  <data name="Grid_EditRowMoved" xml:space="preserve">
+    <value>The rows were read again meanwhile and stand elsewhere now – nothing was changed, please check the row and try again.</value>
+  </data>
+  <data name="Grid_EditValueChanged" xml:space="preserve">
+    <value>The value of this cell was read again meanwhile and is another one now – what you typed was not taken, please check it and type again.</value>
+  </data>
   <data name="Grid_RowsMoved" xml:space="preserve">
     <value>The rows were read again meanwhile and others stand there now – please choose them again.</value>
     <comment>A command of the cell menu or “Set value” that was opened before the rows were read again</comment>
@@ -413,6 +423,24 @@
   </data>
   <data name="Form_NewRowRemoved" xml:space="preserve">
     <value>The new row was removed.</value>
+  </data>
+  <data name="Form_DraftLost" xml:space="preserve">
+    <value>The row of the form is no longer loaded – what was typed into {0} was not taken.</value>
+    <comment>{0}: the columns</comment>
+  </data>
+  <data name="Form_ValueChanged" xml:space="preserve">
+    <value>Changed meanwhile: {0}</value>
+    <comment>Below a form field whose value was read again while the user typed; {0}: the value now</comment>
+  </data>
+  <data name="Form_KeepMine" xml:space="preserve">
+    <value>Keep my text</value>
+  </data>
+  <data name="Form_TakeNew" xml:space="preserve">
+    <value>Take the new value</value>
+  </data>
+  <data name="Form_ChangedMeanwhile" xml:space="preserve">
+    <value>The value was changed meanwhile.</value>
+    <comment>Why a text typed in the form was not taken; follows the column name</comment>
   </data>
   <data name="Form_RowNotLoaded" xml:space="preserve">
     <value>The row is no longer loaded – select a row in the grid.</value>
@@ -950,6 +978,9 @@
   </data>
   <data name="Editing_Committed" xml:space="preserve">
     <value>Changes committed.</value>
+  </data>
+  <data name="Editing_AnswerFirst" xml:space="preserve">
+    <value>Nothing written: a write in this workspace is waiting for an answer. Please answer the question in the window of the connection first.</value>
   </data>
   <data name="Editing_TransactionGone" xml:space="preserve">
     <value>Not committed: the transaction ended without a commit (connection lost?). The written grid changes are pending again; statements written in it are not in the database.</value>
@@ -2101,6 +2132,10 @@
   <data name="Link_HoldNotShown" xml:space="preserve">
     <value>Stays here: the result in the source tab no longer shows the columns of the relationship.</value>
     <comment>Linked tab (WP-113) following a SQL or LINQ result that was changed and run again</comment>
+  </data>
+  <data name="Link_HoldCellOpen" xml:space="preserve">
+    <value>Stays here: a cell is being edited in this tab. It follows again with the next row you choose in the source.</value>
+    <comment>Linked tab (WP-113)</comment>
   </data>
   <data name="Link_HoldPendingHere" xml:space="preserve">
     <value>Stays here: this tab has pending changes. Write or discard them, and it follows again.</value>

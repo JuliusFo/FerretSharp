@@ -349,7 +349,8 @@ public sealed partial class WorkspaceLifecycle
                     var added = tracker.AddRow();
                     foreach (var value in row.Values)
                     {
-                        Note(tracker.SetValue(added, details.IndexOf(value.Column), value.Text ?? ""), value.Column, keyText);
+                        var column = details.IndexOf(value.Column);
+                        Note(value.Text is { } text ? tracker.SetValue(added, column, text) : tracker.SetNull(added, column), value.Column, keyText);
                     }
 
                     break;

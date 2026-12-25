@@ -65,6 +65,13 @@ public sealed class TabLink(WorkspaceTab source, FkLink relation, string? result
         return changed;
     }
 
+    /// <summary>The tab kept its rows after all, those of <paramref name="shown"/>: a cell was open when the source moved (deep review 3.84.0 write path, A16).</summary>
+    public void StayWith(IReadOnlyList<FilterCondition> shown, LinkHoldReason why)
+    {
+        Filters = shown;
+        Hold = new LinkHold(why);
+    }
+
     /// <summary>The relationship as the schema has it now (the C# model loaded): the link follows from here on.</summary>
     public void Confirm(FkLink relation)
     {
@@ -125,6 +132,9 @@ public enum LinkHoldReason
 
     /// <summary>The linked tab has pending changes: reading other rows would hide them.</summary>
     PendingHere,
+
+    /// <summary>A cell of the linked tab is being edited and its value cannot be taken: reading other rows would drop it.</summary>
+    CellOpen,
 }
 
 /// <param name="Detail">For <see cref="LinkHoldReason.NoKey"/>: why the jump is not possible (<see cref="FkJump.Unavailable"/>).</param>
@@ -136,6 +146,7 @@ public sealed record LinkHold(LinkHoldReason Reason, string? Detail = null)
         LinkHoldReason.KeyPending => GridText.Link_HoldKeyPending,
         LinkHoldReason.NoKey => TextFormat.Format(GridText.Link_HoldNoKey, Detail),
         LinkHoldReason.NotShown => GridText.Link_HoldNotShown,
+        LinkHoldReason.CellOpen => GridText.Link_HoldCellOpen,
         _ => GridText.Link_HoldPendingHere,
     };
 }

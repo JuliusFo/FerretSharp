@@ -58,6 +58,9 @@ public sealed class TableGridStateTests
         Assert.Equal("Huber", edits.EditText(1, null, 1));
         Assert.Equal("Neu", edits.EditText(-1, GridRows.NewRowId(added), 1));
         Assert.Null(edits.EditText(600, null, 1));
+
+        Assert.True(changes.SetValue(row, 1, "").IsValid); // a pending NULL: the editor showed the old value, and leaving it dropped the change
+        Assert.Equal("", edits.EditText(0, null, 1));
         Assert.Null(edits.FlagsEdit(0, null, 1)); // no flags column: no flags editor
     }
 

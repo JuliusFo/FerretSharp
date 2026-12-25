@@ -422,4 +422,20 @@ public sealed class LinkedTabTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    /// <summary>Second code review R24, N4: cancelled, nobody waits any more; without a link nothing holds the rows, so the tab reads.</summary>
+    [Fact]
+    public async Task A_wait_cancelled_is_over_and_a_tab_without_a_link_holds_nothing()
+    {
+        using var delay = new FollowDelay(new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
+        var waiting = delay.SettledAsync();
+        Assert.True(delay.IsWaiting);
+        delay.Cancel();
+        Assert.False(await waiting);
+        Assert.False(delay.IsWaiting);
+
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden) { RowsStale = true };
+        Assert.False(tab.HoldLink(LinkHoldReason.CellOpen));
+        Assert.True(tab.RowsStale);
+    }
 }

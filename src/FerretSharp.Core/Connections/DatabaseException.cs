@@ -26,6 +26,12 @@ public partial class DatabaseException(string message, string? errorCode = null,
     public bool IsConnectionLost { get; init; } = IsConnectionLostCode(errorCode);
 
     /// <summary>
+    /// False if the connection was closed before the call was sent: a commit then certainly did not arrive (deep review 3.84.0 write
+    /// path, A23).
+    /// </summary>
+    public bool WasSent { get; init; } = true;
+
+    /// <summary>
     /// For a lost connection: how long the session had been idle and the last break it sent (<c>OracleSession.Breaks</c>), for
     /// the log – to tell a connection the network dropped from one a cancelled command left out of step. Null otherwise.
     /// </summary>

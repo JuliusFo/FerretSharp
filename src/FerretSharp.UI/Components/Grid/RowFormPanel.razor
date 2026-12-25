@@ -60,6 +60,7 @@
         <FormFieldView @key="(_rowVersion, field.Field.Column)" Field="field.Field" Id="@field.Id" RowVersion="_rowVersion"
                        IsNewRow="row!.IsNew" Highlight="@(field.Field.Column == _highlight)"
                        Draft="@_drafts.GetValueOrDefault(field.Field.Column)" Error="@_errors.GetValueOrDefault(field.Field.Column)"
+                       Changed="ChangedUnder(field.Field.Column)" OnKeep="Keep"
                        OnTyped="Typed" OnCommit="CommitFromField" OnDiscard="Discard" OnJump="Jump" OnLob="OpenLob" OnCopy="Copy"
                        TableLabel="t => FkTargets.Label(Active, t)" ToDetail="Shell.LinksToDetail(Tab)" />
     </Field>
@@ -83,6 +84,9 @@
 
     private readonly Dictionary<int, string> _drafts = [];
     private readonly Dictionary<int, string> _errors = [];
+
+    /// <summary>What a field held when typing in it began.</summary>
+    private readonly Dictionary<int, string> _typedOver = [];
     private FormPanelFrame? _frame;
     private IncomingCounts _incoming = null!;
     private FerretGrid? _subscribed;
@@ -173,7 +177,7 @@
     {
         if (!_disposed && CommitDrafts() is { } failed)
         {
-            Shell.Notify(TextFormat.Format(GridText.Form_TypedValueDropped, Details.Columns[failed].Name, _errors.GetValueOrDefault(failed)),
+            Shell.Notify(TextFormat.Format(GridText.Form_TypedValueDropped, Details.Columns[failed].Name, WhyNot(failed)),
                 level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId), masked: ShellText.Notices_ValueRefused);
         }
     }
@@ -195,6 +199,7 @@
         _cursor?.Show(cell);
         _highlight = cell.Column ?? _highlight;
         _drafts.Clear();
+        _typedOver.Clear();
         _errors.Clear();
         _rowVersion++;
         StartCounts();
@@ -211,7 +216,7 @@
 
         if (!SameRow(cell))
         {
-            CommitDrafts();
+            TakeTypedValues(); // what cannot be taken goes with the row, and is said
             Show(cell);
         }
         else if (cell.Column is { } column && column != _highlight)
@@ -242,6 +247,14 @@
             case FormFollow.MovedWithNewKey when _cursor.Cell is { } moved:
                 StartCounts(); // the focus stays on the shown row: Show() does not run again
                 Fire(() => Grid.FocusRowAsync(moved, keepFocus: true));
+                break;
+            case FormFollow.Lost when _drafts.Count > 0:
+                // The field went with the row, and a write went on without what was typed in it (deep review 3.84.0 write path, A24).
+                Shell.Notify(TextFormat.Format(GridText.Form_DraftLost, string.Join(", ", _drafts.Keys.Order().Select(c => Details.Columns[c].Name))),
+                    level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
+                _drafts.Clear();
+                _typedOver.Clear();
+                _errors.Clear();
                 break;
         }
 
@@ -276,7 +289,7 @@
             return;
         }
 
-        CommitDrafts();
+        TakeTypedValues();
         Show(target);
         await Grid.FocusRowAsync(target, keepFocus: true, select: true);
     }
@@ -287,7 +300,45 @@
         await OnClose.InvokeAsync();
     }
 
-    private void Typed(int column, string text) => _drafts[column] = text;
+    private void Typed(int column, string text)
+    {
+        _drafts[column] = text;
+        if (!_typedOver.ContainsKey(column) && CurrentRow is { } row)
+        {
+            _typedOver[column] = EditTextOf(row, column);
+        }
+    }
+
+    private string EditTextOf(FormRow row, int column) => RowForm.EditTextOf(Presentations.For(Details), column, row.ValueOf(column));
+
+    /// <summary>The column holds another value now than when typing in its field began.</summary>
+    private bool IsOther(int column, string now) =>
+        _typedOver.TryGetValue(column, out var over) && !TableCellEdits.SameValue(Details.Columns[column], over, now);
+
+    private bool ChangedUnder(int column) => _drafts.ContainsKey(column) && CurrentRow is { } row && IsOther(column, EditTextOf(row, column));
+
+    /// <summary>"Keep mine": over the value the field showed – read again since with yet another one, it asks again.</summary>
+    private void Keep(int column, string shown)
+    {
+        if (_drafts.TryGetValue(column, out var text))
+        {
+            _typedOver[column] = shown;
+            Commit(column, text);
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>Why the text of a column was not taken.</summary>
+    private string? WhyNot(int column) => ChangedUnder(column) ? GridText.Form_ChangedMeanwhile : _errors.GetValueOrDefault(column);
+
+    /// <summary>The typed text of a column is taken or dropped.</summary>
+    private void Forget(int column)
+    {
+        _drafts.Remove(column);
+        _typedOver.Remove(column);
+        _errors.Remove(column);
+    }
 
     private string? CommitFromField(int column, string text)
     {
@@ -298,31 +349,45 @@
 
     private void Discard(int column)
     {
-        _drafts.Remove(column);
-        _errors.Remove(column);
+        Forget(column);
         StateHasChanged();
     }
 
     /// <summary>Checks a typed text and keeps it as a pending change, like a cell edit; the message if it cannot be taken.</summary>
     private string? Commit(int column, string text)
     {
-        if (Cell is not { } cell || Grid?.RowOf(cell) is not { } row)
+        if (Cell is not { } cell || Grid is null)
         {
             return null;
         }
 
-        if (text == RowForm.EditTextOf(Presentations.For(Details), column, row.ValueOf(column)))
+        if (Grid.RowOf(cell) is not { } row)
         {
-            _drafts.Remove(column);
-            _errors.Remove(column);
+            // Its block went while the form stayed on it: the value is not taken, and a write must not go on without a word (deep
+            // review 3.84.0 write path, A24).
+            _drafts[column] = text;
+            return _errors[column] = GridText.Form_RowNotLoaded;
+        }
+
+        var now = EditTextOf(row, column);
+        if (text == now)
+        {
+            Forget(column);
             return null;
+        }
+
+        if (IsOther(column, now))
+        {
+            // Read again while the text stood in the field (F5): it would replace a value the user never saw, without a conflict (second code
+            // review R24). The text stays, the field shows the value below it, and the user chooses.
+            _drafts[column] = text;
+            return GridText.Form_ChangedMeanwhile;
         }
 
         var error = Grid.EditFromForm(cell, column, text);
         if (error is null)
         {
-            _drafts.Remove(column);
-            _errors.Remove(column);
+            Forget(column);
         }
         else
         {
@@ -362,7 +427,7 @@
         var failed = CommitDrafts();
         _ = InvokeAsync(StateHasChanged);
         return failed is { } column
-            ? TextFormat.Format(GridText.Form_NothingWritten, Details.Columns[column].Name, _errors.GetValueOrDefault(column))
+            ? TextFormat.Format(GridText.Form_NothingWritten, Details.Columns[column].Name, WhyNot(column))
             : null;
     }
 

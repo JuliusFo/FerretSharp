@@ -51,16 +51,16 @@
         @switch (Problem.Error)
         {
             case LockConflictException:
-                <button class="btn primary" @onclick="() => OnChoice.InvokeAsync(ProblemChoice.Retry)">@CommonText.TryAgain</button>
+                <button class="btn primary" @onclick="e => AnswerAsync(e, ProblemChoice.Retry)">@CommonText.TryAgain</button>
                 break;
             case ConcurrencyConflictException:
-                <button class="btn" @onclick="() => OnChoice.InvokeAsync(ProblemChoice.Discard)">@GridText.Problem_DiscardMine</button>
-                <button class="btn danger-solid" @onclick="() => OnChoice.InvokeAsync(ProblemChoice.Overwrite)">
+                <button class="btn" @onclick="e => AnswerAsync(e, ProblemChoice.Discard)">@GridText.Problem_DiscardMine</button>
+                <button class="btn danger-solid" @onclick="e => AnswerAsync(e, ProblemChoice.Overwrite)">
                     @(Problem.Error.Operation.Kind == OperationKind.Delete ? GridText.Problem_DeleteAnyway : GridText.Problem_Overwrite)
                 </button>
                 break;
             case RowGoneException:
-                <button class="btn primary" @onclick="() => OnChoice.InvokeAsync(ProblemChoice.Discard)">@GridText.Problem_DiscardChange</button>
+                <button class="btn primary" @onclick="e => AnswerAsync(e, ProblemChoice.Discard)">@GridText.Problem_DiscardChange</button>
                 break;
         }
     </footer>
@@ -77,6 +77,12 @@
 
     [Parameter]
     public EventCallback<ProblemChoice> OnChoice { get; set; }
+
+    /// <summary>
+    /// The second click of a double click answers nothing: the first one answered the question before this one, which stands in its place now
+    /// and nobody has read it (deep review 3.84.0 write path, A11: it overwrote the next row, and committed).
+    /// </summary>
+    private Task AnswerAsync(MouseEventArgs click, ProblemChoice choice) => click.Detail > 1 ? Task.CompletedTask : OnChoice.InvokeAsync(choice);
 
     private string Title => Problem.Error switch
     {

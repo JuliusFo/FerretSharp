@@ -1,3 +1,4 @@
+using FerretSharp.Testing;
 using System.Text.RegularExpressions;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
@@ -335,5 +336,159 @@ public class KeyChangeTests
 
         Assert.True(jump.IsAvailable, jump.Unavailable);
         Assert.Equal("KUNDE_ID = 9", jump.Condition);
+    }
+
+    // Deep review 3.84.0 write path, A4: the LOB editor followed a key that had moved before it opened, or was another row's by then.
+
+    [Fact]
+    public void A_key_is_followed_only_through_what_was_written_since()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        Write(tracker, 1, "5");
+        tracker.Clear(); // committed
+
+        Assert.Equal(Key(5), tracker.KeySince(Key(1), opened));
+        Assert.Equal(Key(1), tracker.KeySince(Key(1), ChangeTracker.Now)); // another row has key 1 by now
+
+        Write(tracker, 5, "7"); // and moved on, in the next transaction
+        Assert.Equal(Key(7), tracker.KeySince(Key(1), opened));
+    }
+
+    [Fact]
+    public void After_a_rollback_a_row_is_found_under_the_key_it_was_loaded_with()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        Write(tracker, 1, "5");
+        tracker.Clear(rolledBack: true);
+
+        Assert.Equal(Key(1), tracker.KeySince(Key(1), opened));
+        Assert.Equal(Key(1), tracker.KeyNow(Key(1)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_key_another_row_took_over_leads_to_the_row_that_had_it(bool takenBack)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        tracker.SetValue(Row(1, "A"), 0, "9");
+        tracker.SetValue(Row(2, "B"), 0, "1");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>
+        {
+            [tracker.Find(Key(1))!.Id] = Key(9),
+            [tracker.Find(Key(2))!.Id] = Key(1),
+        });
+        if (takenBack)
+        {
+            tracker.UndoFlush(batch);
+        }
+
+        Assert.Equal(Key(takenBack ? 1 : 9), tracker.KeySince(Key(1), opened));
+        Assert.Equal(Key(takenBack ? 2 : 1), tracker.KeySince(Key(2), opened));
+    }
+
+    /// <summary>A deferred primary key lets two rows swap: what one write moved happened at once, not one after the other.</summary>
+    [Fact]
+    public void Rows_that_swap_their_keys_are_both_followed()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        tracker.SetValue(Row(1, "A"), 0, "2");
+        tracker.SetValue(Row(2, "B"), 0, "1");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>
+        {
+            [tracker.Find(Key(1))!.Id] = Key(2),
+            [tracker.Find(Key(2))!.Id] = Key(1),
+        });
+
+        Assert.Equal((Key(2), Key(1)), (tracker.KeySince(Key(1), opened), tracker.KeySince(Key(2), opened)));
+
+        tracker.UndoFlush(batch);
+        Assert.Equal((Key(1), Key(2)), (tracker.KeySince(Key(1), opened), tracker.KeySince(Key(2), opened)));
+    }
+
+    [Fact]
+    public void A_deleted_row_is_gone_also_when_another_took_its_key()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        tracker.Delete(Row(1, "A"));
+        tracker.SetValue(Row(2, "B"), 0, "1");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [tracker.Find(Key(2))!.Id] = Key(1) });
+        Assert.Null(tracker.KeySince(Key(1), opened));
+
+        tracker.UndoFlush(batch);
+        Assert.Equal(Key(1), tracker.KeySince(Key(1), opened));
+    }
+
+    private static void Write(ChangeTracker tracker, decimal id, string newId)
+    {
+        tracker.SetValue(Row(id, "Müller"), 0, newId);
+        var change = tracker.Find(Key(id))!;
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [change.Id] = Key(decimal.Parse(newId, System.Globalization.CultureInfo.InvariantCulture)) });
+    }
+
+    /// <summary>Code review R24, 3: rows that handed their keys on in one write stand elsewhere, although each key is still there.</summary>
+    [Theory]
+    [InlineData("3")]
+    [InlineData("2")] // a deferred primary key: they swap
+    public void Rows_that_hand_their_keys_on_count_as_moved(string first)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var blocks = new RowBlocks();
+        blocks.Keep(0, [Row(1, "X"), Row(2, "Y")]);
+        tracker.SetValue(Row(1, "X"), 0, first);
+        tracker.SetValue(Row(2, "Y"), 0, "1");
+        var to = decimal.Parse(first, System.Globalization.CultureInfo.InvariantCulture);
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [tracker.Find(Key(1))!.Id] = Key(to), [tracker.Find(Key(2))!.Id] = Key(1) });
+
+        Assert.Equal(0, blocks.MovedFrom(0, [Row(1, "Y"), Row(to, "X")], tracker.KeysSince));
+        Assert.Equal(Key(to), tracker.KeySince(Key(1), blocks.CameAt(0))); // an editor opened before the rows are read again
+
+        blocks.Keep(0, [Row(1, "Y"), Row(to, "X")]);
+        Assert.Null(blocks.MovedFrom(0, [Row(1, "Y"), Row(to, "X")], tracker.KeysSince));
+    }
+
+    /// <summary>Code review R24, 6: past what is remembered a row counts as gone – never as the one that has its key now.</summary>
+    [Fact]
+    public void Moves_are_remembered_only_so_far()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var before = ChangeTracker.Now;
+        for (var i = 0; i <= RowIndex.MaxMoves; i++)
+        {
+            tracker.SetValue(tracker.AddRow(), 0, (100 + i).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        var rows = tracker.PendingOperations();
+        tracker.MarkFlushed(rows, rows.Select((o, i) => (o.Change.Id, Key(100 + i))).ToDictionary(r => r.Id, r => r.Item2));
+        tracker.Clear();
+        Assert.Equal(Key(1), tracker.KeySince(Key(1), before));
+
+        Write(tracker, 1, "5");
+        Assert.Null(tracker.KeySince(Key(1), before));
+        Assert.Equal(Key(5), tracker.KeySince(Key(5), ChangeTracker.Now));
+    }
+
+    /// <summary>Second code review R24, N1: each held row looked through every move – seconds on the UI thread after thousands of deletes.</summary>
+    [Fact]
+    public void Blocks_are_compared_in_a_moment_after_thousands_of_deletes()
+    {
+        Growth.AssertLinear(
+            1000,
+            n =>
+            {
+                var tracker = new ChangeTracker(Kunden);
+                var blocks = new RowBlocks();
+                var kept = Enumerable.Range(1_000_000, n).Select(i => Row(i, "x")).ToList();
+                blocks.Keep(0, kept);
+                tracker.Delete([.. Enumerable.Range(1, n).Select(i => Row(i, "x"))]);
+                tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+                return (tracker, blocks, kept);
+            },
+            input => Assert.Null(input.blocks.MovedFrom(0, input.kept, input.tracker.KeysSince)));
     }
 }

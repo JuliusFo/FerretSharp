@@ -29,7 +29,11 @@ public sealed partial class WorkspaceEditing
     public Task<bool> UndoToAsync(WorkspaceTabs workspace, Guid actionId, Guid newest) => RunAsync(workspace, async run =>
     {
         var id = workspace.WorkspaceId;
-        var editor = await WorkspacesOf(id).GetEditorAsync(id, CancellationToken.None);
+        if (await EditorAsync(run, CancellationToken.None) is not { } editor)
+        {
+            return false;
+        }
+
         var undone = await editor.UndoToAsync(actionId, newest, CancellationToken.None);
         if (undone.Count == 0 || run.Stale)
         {
@@ -39,12 +43,14 @@ public sealed partial class WorkspaceEditing
         KeepRedoable(id);
         var statements = false;
         var ofClosedTab = false;
+        var tabs = new HashSet<TableTab>();
         foreach (var action in undone) // newest first, like the rollback
         {
             if (History.TakeBack(id, action.Id) is { } write)
             {
                 write.Tab.Changes?.UndoFlush(write.Batch);
                 shell.RequestTabCommand(write.Tab, TabCommand.Reload);
+                tabs.Add(write.Tab);
                 ofClosedTab |= !workspace.Tabs.Contains(write.Tab); // nobody sees its changes pending again (A28)
             }
             else
@@ -56,6 +62,10 @@ public sealed partial class WorkspaceEditing
         if (statements)
         {
             shell.ReloadTableTabs(id); // any table tab may show rows a statement had changed
+        }
+        else
+        {
+            ReloadOthersOf(workspace, tabs);
         }
 
         shell.Notify(undone switch
@@ -117,8 +127,12 @@ public sealed partial class WorkspaceEditing
         var redone = false;
         try
         {
-            var editor = await WorkspacesOf(id).GetEditorAsync(id, CancellationToken.None);
-            var tracker = undone.Tab.Changes!;
+            if (await EditorAsync(run, CancellationToken.None) is not { } editor)
+            {
+                return false;
+            }
+
+            var tracker = Ordered(undone.Tab);
             var options = new FlushOptions(settings.Current.LockWaitSeconds, Overwrites(id), RedoOf: next.Id);
             redone = await FlushTabAsync(workspace, editor, undone.Tab, tracker.PendingOperations(undone.Batch), options, WriteAttempt.Redo(id, next.Id), run);
         }
@@ -138,7 +152,6 @@ public sealed partial class WorkspaceEditing
             return false;
         }
 
-        ClearDecisions(id);
         shell.Notify(TextFormat.Format(GridText.Editing_Redone, next.Display), on: shell.SourceOf(id));
         return true;
     });
@@ -161,7 +174,7 @@ public sealed partial class WorkspaceEditing
     {
         WriteAction? again = null;
         var mask = WorkspacesOf(workspace.WorkspaceId).UndoneOf(workspace.WorkspaceId).FirstOrDefault()?.Copy?.MasksValues == true;
-        await RunAsync(workspace, async _ =>
+        await RunAsync(workspace, async run =>
         {
             var id = workspace.WorkspaceId;
             if (RedoBlocker(workspace) is { } blocker)
@@ -174,8 +187,12 @@ public sealed partial class WorkspaceEditing
                 throw new RefusedException(DataText.RedoNotPossible);
             }
 
-            var editor = await WorkspacesOf(id).GetEditorAsync(id, cancellationToken);
-            again = await editor.RedoAsync(expected, cancellationToken);
+            if (await EditorAsync(run, cancellationToken) is not { } editor || await editor.RedoAsync(expected, cancellationToken) is var redone && run.Stale)
+            {
+                return false; // the session was given up, and what ran in it with it (deep review 3.84.0 write path, A22)
+            }
+
+            again = redone;
             shell.ReloadTableTabs(id); // they may show the rows it changed
             return true;
         }, mask);
@@ -192,10 +209,16 @@ public sealed partial class WorkspaceEditing
     public async Task<WriteAction?> CopyAsync(WorkspaceTabs workspace, CopyWrite copy, CancellationToken cancellationToken = default)
     {
         WriteAction? done = null;
-        await RunAsync(workspace, async _ =>
+        await RunAsync(workspace, async run =>
         {
             var id = workspace.WorkspaceId;
-            done = await WorkspacesOf(id).CopyAsync(id, copy, cancellationToken);
+            var copied = await WorkspacesOf(id).CopyAsync(id, copy, cancellationToken);
+            if (run.Stale)
+            {
+                return false;
+            }
+
+            done = copied;
             KeepRedoable(id);
             shell.ReloadTableTabs(id);
             return true;

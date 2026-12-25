@@ -163,7 +163,7 @@ public static class OracleTypeMapper
 
         // BYTE semantics count bytes of the database character set; AL32UTF8 is assumed (Oracle reports ORA-12899 otherwise).
         var byteSemantics = OracleTypes.LengthInBytes(column);
-        var length = byteSemantics ? Encoding.UTF8.GetByteCount(text) : text.Length;
+        var length = OracleTypes.LengthOf(column, text);
         return length <= max
             ? ParsedValue.Ok(text)
             : ParsedValue.Fail(TextFormat.Format(byteSemantics ? OracleText.TooLongBytes : OracleText.TooLongCharacters, length, max, column.DisplayType));
@@ -174,6 +174,12 @@ public static class OracleTypeMapper
         if (!(typed ? ValueInput.TryParseNumberFor(column, text, out var value) : ValueInput.TryParseNumber(text, out value)))
         {
             return ParsedValue.Fail(ValueInput.IsLongNumber(text) ? DataText.NumberTooPreciseToEdit : TextFormat.Format(OracleText.NotANumber, text));
+        }
+
+        if (column.Scale is { } declared && Math.Max(-declared, declared - (column.Precision ?? 38)) > MaxPower)
+        {
+            // NUMBER(5,40), NUMBER(5,-40): legal, but nothing such a column holds fits a decimal (deep review 3.84.0 write path, A28).
+            return value == 0 ? ParsedValue.Ok(value) : ParsedValue.Fail(DataText.NumberTooPreciseToEdit);
         }
 
         var scale = OracleTypes.HoldsWholeNumbers(column) ? Math.Min(column.Scale ?? 0, 0) : column.Scale;
@@ -219,6 +225,9 @@ public static class OracleTypeMapper
 
         return ParsedValue.Ok(value);
     }
+
+    /// <summary>The largest power of ten a decimal holds.</summary>
+    private const int MaxPower = 28;
 
     private static decimal Power(int exponent)
     {

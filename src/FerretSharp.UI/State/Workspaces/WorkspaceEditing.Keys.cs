@@ -194,9 +194,11 @@ public sealed partial class WorkspaceEditing
     /// What the user decided for this attempt to write – "overwrite" a row, "write anyway" a changed key – no longer holds: a
     /// later write checks again (review 3.31.0, A13).
     /// </summary>
-    private void ClearDecisions(Guid workspaceId)
+    private void ClearDecisions(Guid workspaceId) => Clear(WritesOf(workspaceId));
+
+    private static void Clear(WorkspaceWrites writes)
     {
-        Overwrites(workspaceId).Clear();
-        KeysConfirmed(workspaceId).Clear();
+        writes.Overwrite.Clear();
+        writes.KeysConfirmed.Clear();
     }
 }

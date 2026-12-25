@@ -1,5 +1,6 @@
 using System.Globalization;
 using FerretSharp.Core.Data;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
@@ -20,6 +21,9 @@ public sealed class GridEditingTests
     private static RowData Row(decimal id, string name) => new(new RowKey.PrimaryKey([id]), [id, id, name, null]);
 
     private readonly FakeGrid _grid = new();
+
+    /// <summary>When the LOB editor opened: before anything a test writes.</summary>
+    private readonly long _opened = ChangeTracker.Now;
 
     private GridEditing Editing => new(_grid, Kunden);
 
@@ -103,13 +107,13 @@ public sealed class GridEditingTests
         var row = Row(1, "Peter");
         _grid.Rows[0] = Row(2, "Paul");
 
-        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text"));
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text", _opened));
 
         Assert.NotNull(_grid.Changes!.Find(row.Key));
         Assert.Empty(_grid.Updated);
 
         _grid.Rows[1] = Row(1, "Peter"); // it stands below now
-        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text 2"));
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text 2", _opened));
         Assert.Equal(1, Assert.Single(Assert.Single(_grid.Updated)).RowIndex);
     }
 
@@ -122,7 +126,7 @@ public sealed class GridEditingTests
         var opened = Row(1, "Peter");
         _grid.Rows[0] = Row(1, "Petra"); // committed and read again meanwhile
 
-        Assert.Null(await Editing.SetContentAsync(opened, null, 3, "alt", "neu"));
+        Assert.Null(await Editing.SetContentAsync(opened, null, 3, "alt", "neu", _opened));
 
         var change = _grid.Changes!.Find(opened.Key)!;
         Assert.Equal(_grid.Rows[0].Values[2], change.ValueOf(2));
@@ -138,10 +142,61 @@ public sealed class GridEditingTests
         changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey> { [changes.Find(row.Key)!.Id] = new RowKey.PrimaryKey([9m]) });
         _grid.Rows[4] = Row(9, "Peter");
 
-        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text"));
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text", _opened));
 
         Assert.Equal(new RowKey.PrimaryKey([9m]), Assert.Single(changes.PendingOperations()).Key);
         Assert.Equal(4, Assert.Single(Assert.Single(_grid.Updated)).RowIndex);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, A4: the key had moved to another row before the editor opened, or was rolled back – the text went to
+    /// that other row. A row deleted since says so.
+    /// </summary>
+    [Theory]
+    [InlineData("committed before", 1)]
+    [InlineData("rolled back", 1)]
+    [InlineData("deleted since", null)]
+    public async Task A_lob_goes_to_the_row_it_was_opened_on(string what, int? key)
+    {
+        var row = Row(1, "Peter");
+        var changes = _grid.Changes!;
+        if (what == "deleted since")
+        {
+            changes.Delete(row);
+            changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey>());
+        }
+        else
+        {
+            changes.SetValue(row, 1, "9");
+            changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey> { [changes.Find(row.Key)!.Id] = new RowKey.PrimaryKey([9m]) });
+        }
+
+        changes.Clear(rolledBack: what == "rolled back");
+        var opened = what == "committed before" ? ChangeTracker.Now : _opened;
+        _grid.Rows[0] = row; // another row has key 1 by now, or it is the same again
+        _grid.Rows[1] = Row(9, "Peter");
+
+        var refused = await Editing.SetContentAsync(row, null, 3, null, "Text", opened);
+
+        Assert.Equal(key is null, refused is not null);
+        Assert.Equal(key is null ? [] : [new RowKey.PrimaryKey([(decimal)key])], changes.PendingOperations().Select(o => o.Key));
+    }
+
+    /// <summary>A6: the LOB of a new row, saved after its row was committed – a value on a change nobody held, and no word about it.</summary>
+    [Fact]
+    public async Task A_lob_of_a_new_row_committed_meanwhile_goes_to_the_row_it_became()
+    {
+        var changes = _grid.Changes!;
+        var added = changes.AddRow();
+        changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey> { [added.Id] = new RowKey.PrimaryKey([7m]) });
+        changes.Clear(); // committed
+
+        Assert.Equal("Zeile nicht geladen", await Editing.SetContentAsync(null, added, 3, null, "Text", _opened)); // not read again yet
+        _grid.Rows[2] = Row(7, "Neu");
+        Assert.Null(await Editing.SetContentAsync(null, added, 3, null, "Text", _opened));
+
+        var operation = Assert.Single(changes.PendingOperations());
+        Assert.Equal((OperationKind.Update, (RowKey)new RowKey.PrimaryKey([7m]), "Text"), (operation.Kind, operation.Key, operation.Values[3]));
     }
 
     [Fact]
@@ -151,7 +206,11 @@ public sealed class GridEditingTests
         _grid.Rows[1] = Row(2, "Paul");
         var added = _grid.Changes!.AddRow();
 
-        var updates = await Editing.DeleteKeyAsync([0, 1, 7], null);
+        // Deep review 3.84.0 write path, A25: one of them scrolled out of what is held – the others were marked, without a word about it.
+        Assert.Empty(await Editing.DeleteKeyAsync([0, 1, 7], null));
+        Assert.Equal((0, TextFormat.Format(GridText.Grid_DeleteNotLoaded, 1)), (_grid.Changes.PendingCount - 1, Assert.Single(_grid.Notices)));
+
+        var updates = await Editing.DeleteKeyAsync([0, 1], null);
 
         Assert.Equal([0, 1], updates.Select(u => u.RowIndex));
         Assert.Equal(ChangeStage.Pending, _grid.Changes.Find(new RowKey.PrimaryKey([2m]))!.Deleted);
@@ -206,7 +265,7 @@ public sealed class GridEditingTests
     {
         _grid.Rows[0] = Row(1, "Peter");
 
-        var error = await Editing.SetContentAsync(_grid.Rows[0], null, 3, "alt", "neu");
+        var error = await Editing.SetContentAsync(_grid.Rows[0], null, 3, "alt", "neu", _opened);
 
         Assert.Null(error);
         Assert.NotNull(_grid.Changes!.Find(new RowKey.PrimaryKey([1m])));

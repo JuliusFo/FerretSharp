@@ -425,6 +425,11 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public TabLink? Link { get; private set; }
 
+    /// <summary>The changes are committed and go next: the grid takes the written values over into its rows.</summary>
+    public event Action? Committing;
+
+    internal void NoteCommitting() => Committing?.Invoke();
+
     /// <summary>The link's conditions or hold changed, or the link ended: the tab's view shows it and reads anew once shown.</summary>
     public event Action? LinkChanged;
 
@@ -455,16 +460,52 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
         var shown = link.Filters;
         if (link.Follow(link.Source.Focus.Row, Changes is { PendingCount: > 0 }))
         {
-            RowsStale |= !ReferenceEquals(shown, link.Filters);
+            if (!ReferenceEquals(shown, link.Filters))
+            {
+                _shownFilters ??= shown;
+                RowsStale = true;
+            }
+
             LinkChanged?.Invoke();
         }
+    }
+
+    /// <summary>The link's conditions of the rows the grid shows, while <see cref="RowsStale"/>.</summary>
+    private IReadOnlyList<FilterCondition>? _shownFilters;
+
+    /// <summary>
+    /// The tab keeps the rows it shows although its source moved: a cell is open, or its value became a pending change. False if there is no
+    /// link (any more) that could hold them.
+    /// </summary>
+    public bool HoldLink(LinkHoldReason why)
+    {
+        if (Link is not { } link || !RowsStale || _shownFilters is not { } shown)
+        {
+            return false;
+        }
+
+        link.StayWith(shown, why);
+        RowsStale = false;
+        LinkChanged?.Invoke();
+        return true;
     }
 
     /// <summary>
     /// The rows the grid shows are no longer those of <see cref="ReadFilter"/> (a linked tab followed its source while hidden):
     /// the view reads anew once the tab is shown. Not saved – a restored tab reads anyway.
     /// </summary>
-    public bool RowsStale { get; set; }
+    public bool RowsStale
+    {
+        get;
+        set
+        {
+            field = value;
+            if (!value)
+            {
+                _shownFilters = null;
+            }
+        }
+    }
 
     /// <summary>
     /// "Unlink", and the source leaving its workspace: the tab filters by itself from now on, the link's last conditions are

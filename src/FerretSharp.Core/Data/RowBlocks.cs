@@ -12,17 +12,27 @@ public sealed class RowBlocks
 
     private readonly Dictionary<int, IReadOnlyList<RowData>> _blocks = [];
 
+    /// <summary>When each block came (<see cref="ChangeTracker.Now"/>): what was written since moved its rows on, what before did not.</summary>
+    private readonly Dictionary<int, long> _came = [];
+
     /// <summary>
     /// Which rows stood in a block that went, as hashes (2 KB a block): AG Grid keeps rows of it selected by their index, and read again
     /// other rows may stand there (<see cref="MovedFrom"/>).
     /// </summary>
     private readonly Dictionary<int, int[]> _gone = [];
 
+    /// <summary>
+    /// Counts up whenever rows no longer stand where they did (<see cref="ForgetMoved"/>, <see cref="Clear"/>): whoever names a row by its
+    /// index says of which count, or means another row (deep review 3.84.0 write path, A2).
+    /// </summary>
+    public int Moves { get; private set; }
+
     /// <summary>Keeps the rows of the block starting at <paramref name="startRow"/> (replacing an older read of it).</summary>
     public void Keep(int startRow, IReadOnlyList<RowData> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
         _blocks[startRow] = rows;
+        _came[startRow] = ChangeTracker.Now;
         _gone.Remove(startRow);
         while (_blocks.Count > MaxBlocks)
         {
@@ -41,14 +51,15 @@ public sealed class RowBlocks
     /// other rows from there on. Rows added behind the held ones move nothing. A block that had to go (<see cref="MaxBlocks"/>) is compared
     /// with what stood in it then. Null if nothing moved or the block was never read. Ask before <see cref="Keep"/>.
     /// </summary>
-    /// <param name="keyNow">
-    /// The key a held row has now if its primary key was changed and written (<see cref="ChangeTracker.KeyNow"/>); in a block that went,
-    /// such a row counts as moved.
+    /// <param name="keysSince">
+    /// For the moment the block came: the key a held row has now if its primary key was changed and written since, null if it is gone
+    /// (<see cref="ChangeTracker.KeysSince"/> – the last known move may be another row's, code review R24, 3); in a block that went, such a
+    /// row counts as moved.
     /// </param>
-    public int? MovedFrom(int startRow, IReadOnlyList<RowData> rows, Func<RowKey, RowKey> keyNow)
+    public int? MovedFrom(int startRow, IReadOnlyList<RowData> rows, Func<long, Func<RowKey, RowKey?>> keysSince)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        ArgumentNullException.ThrowIfNull(keyNow);
+        ArgumentNullException.ThrowIfNull(keysSince);
         if (!_blocks.TryGetValue(startRow, out var held))
         {
             if (!_gone.TryGetValue(startRow, out var gone))
@@ -60,9 +71,10 @@ public sealed class RowBlocks
             return same < gone.Length ? startRow + same : null;
         }
 
+        var keyNow = keysSince(_came[startRow]);
         for (var i = 0; i < held.Count; i++)
         {
-            if (i >= rows.Count || !rows[i].IsSameRow(held[i]) && !rows[i].IsSameRow(held[i] with { Key = keyNow(held[i].Key) }))
+            if (i >= rows.Count || keyNow(held[i].Key) is not { } key || !rows[i].IsSameRow(held[i] with { Key = key }))
             {
                 return startRow + i;
             }
@@ -77,6 +89,7 @@ public sealed class RowBlocks
     /// </summary>
     public void ForgetMoved(int from)
     {
+        Moves++;
         foreach (var start in _gone.Keys.Where(start => start >= from).ToList())
         {
             _gone.Remove(start);
@@ -102,6 +115,10 @@ public sealed class RowBlocks
 
         return false;
     }
+
+    /// <summary>When the block with this grid index came, for <see cref="ChangeTracker.KeySince"/>; now if it is not kept.</summary>
+    public long CameAt(int index) =>
+        _blocks.FirstOrDefault(b => index >= b.Key && index < b.Key + b.Value.Count) is { Value: not null } block ? _came[block.Key] : ChangeTracker.Now;
 
     /// <summary>The row with this grid index; null if its block is no longer (or not yet) kept.</summary>
     public RowData? At(int index)
@@ -164,6 +181,7 @@ public sealed class RowBlocks
     /// <summary>A new query (filter, sort order): the kept blocks are stale.</summary>
     public void Clear()
     {
+        Moves++;
         _blocks.Clear();
         _gone.Clear();
     }

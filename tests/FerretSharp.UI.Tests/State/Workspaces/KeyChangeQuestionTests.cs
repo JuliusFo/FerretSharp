@@ -332,4 +332,39 @@ public sealed class KeyChangeQuestionTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    /// <summary>Deep review 3.84.0 write path, C: "write anyway" is over with its write – the same key again is asked about again.</summary>
+    [Fact]
+    public async Task A_key_written_anyway_and_taken_back_is_asked_about_again()
+    {
+        var (workspace, tab, _) = await OpenAsync();
+        _app.CountRows = _ => 1;
+        tab.Changes!.SetValue(Row(1, "Meier"), 0, "7");
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+        await _app.Editing.AnswerKeyQuestionAsync(write: true);
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+        Assert.NotNull(_app.Editing.KeyQuestion);
+    }
+
+    /// <summary>C: still counting while its session was given up, the question is not asked in the new one.</summary>
+    [Fact]
+    public async Task Keys_counted_for_a_session_given_up_are_not_asked_about()
+    {
+        var (workspace, tab, _) = await OpenAsync();
+        var counted = false;
+        _app.CountRows = _ =>
+        {
+            counted = true;
+            _app.Editing.SessionReset(workspace);
+            return 3;
+        };
+        tab.Changes!.SetValue(Row(1, "Meier"), 0, "7");
+
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+
+        Assert.True(counted);
+        Assert.Null(_app.Editing.KeyQuestion);
+    }
 }

@@ -136,9 +136,16 @@
 
 @if (Lifecycle.ConfirmRollback is { } rollbackTabs)
 {
-    <ConfirmDialog Title="Rollback" ConfirmLabel="@ShellText.DiscardAll" Danger="true"
-                   OnConfirm="() => Lifecycle.RollbackAsync(rollbackTabs)" OnCancel="Lifecycle.CancelConfirmation">
+    var rollbackSummary = Lifecycle.RollbackShown ?? Editing.SnapshotOf(rollbackTabs);
+    <ConfirmDialog @key="@($"rollback{Lifecycle.RollbackAsked}")" Title="Rollback" ConfirmLabel="@ShellText.DiscardAll" Danger="true"
+                   OnConfirm="(object click) => IsSecondClick(click, Lifecycle.RollbackAsked) ? Task.CompletedTask : Lifecycle.RollbackAsync(rollbackTabs, rollbackSummary)"
+                   OnCancel="Lifecycle.CancelConfirmation">
+        @if (Lifecycle.RollbackAsked > 1)
+        {
+            <p><strong>@ShellText.Leave_Again</strong></p>
+        }
         <Fmt Text="@ShellText.Dialogs_RollbackQuestion"><Arg0><strong>@FullName(rollbackTabs.WorkspaceId)</strong></Arg0></Fmt>
+        <OpenChangesList Summary="rollbackSummary" Heading="@ShellText.Dialogs_RollbackActions" PendingText="@ShellText.Dialogs_RollbackPendingTab" />
     </ConfirmDialog>
 }
 
@@ -355,7 +362,9 @@
     /// read it yet.
     /// </summary>
     private Task CommitAsync(object click, WorkspaceTabs workspace, EditSummary shown) =>
-        Lifecycle.CommitAsked > 1 && click is MouseEventArgs { Detail: > 1 } ? Task.CompletedTask : Lifecycle.CommitAsync(workspace, shown);
+        IsSecondClick(click, Lifecycle.CommitAsked) ? Task.CompletedTask : Lifecycle.CommitAsync(workspace, shown);
+
+    private static bool IsSecondClick(object click, int asked) => asked > 1 && click is MouseEventArgs { Detail: > 1 };
 
     private string FullName(Guid workspaceId) =>
         ConnectionLabel.WorkspaceName(Hub.ScopeOfWorkspace(workspaceId).Profile, Lifecycle.WorkspaceName(workspaceId), Settings.Current);

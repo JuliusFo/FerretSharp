@@ -300,4 +300,15 @@ public sealed class LostWorkTests : IAsyncDisposable
         Assert.False(_app.Editing.History.Knows(tab.WorkspaceId));
         Assert.Null(_app.Editing.Halt); // its dialog would stand in every window
     }
+
+    /// <summary>Deep review 3.84.0 write path, C: agreed to with one written row, not with two.</summary>
+    [Fact]
+    public async Task Agreeing_to_drop_written_rows_does_not_cover_more_of_them()
+    {
+        var workspace = _app.WorkspaceOf(await _app.OpenAsync(TestApp.Profile("Test")));
+        LostWorkItem Written(int rows) => new(workspace, new EditSummary(0, rows, null, []), [], Committing: false);
+
+        Assert.True(Written(2).Covers(Written(1)));
+        Assert.False(Written(1).Covers(Written(2)));
+    }
 }

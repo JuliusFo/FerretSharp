@@ -319,11 +319,12 @@ public sealed partial class WorkspaceEditing(
 
     /// <summary>
     /// The gate of the workspace's trackers (review 3.76.0 structure, A6): held while a write, commit, rollback, undo, redo or
-    /// copy runs – the tracker refuses edits of the user meanwhile. Not for statements and DDL, which leave the tabs' changes
-    /// alone. Ends with the run, also when the session is given up.
+    /// copy runs – the tracker refuses edits of the user meanwhile – and while the workspace is locked: an edit then would be
+    /// pending where nothing can be written (deep review 3.84.0 write path, A17). Not for statements and DDL, which leave the
+    /// tabs' changes alone. Ends with the run, also when the session is given up.
     /// </summary>
-    public WriteGate GateOf(Guid workspaceId) =>
-        _gates.TryGetValue(workspaceId, out var gate) ? gate : _gates[workspaceId] = new WriteGate(() => RunningOn(workspaceId).Any(w => w.Kind == WorkKind.Write));
+    public WriteGate GateOf(Guid workspaceId) => _gates.TryGetValue(workspaceId, out var gate) ? gate
+        : _gates[workspaceId] = new WriteGate(() => RunningOn(workspaceId).Any(w => w.Kind is WorkKind.Write or WorkKind.Lock));
 
     /// <summary>
     /// A write, commit, rollback or writing statement holds the workspace's session: the leave dialog waits for it or offers
@@ -507,9 +508,32 @@ public sealed partial class WorkspaceEditing(
     /// <summary>Workspaces with uncommitted work, of all open connections (quitting asks for all).</summary>
     public IReadOnlyList<WorkspaceTabs> WithWork() => shell.AllWorkspaces.Where(w => SummaryOf(w).HasWork).ToList();
 
-    /// <summary>Writes the pending changes of all tabs; false if a problem stopped it (see <see cref="Problem"/>).</summary>
-    public Task<bool> FlushAsync(WorkspaceTabs workspace) =>
-        StoppedByForm(workspace) ? Task.FromResult(false) : RunAsync(workspace, run => FlushCoreAsync(workspace, WriteAttempt.Write(workspace.WorkspaceId), run));
+    /// <summary>
+    /// Writes the pending changes of all tabs; false if a problem stopped it (see <see cref="Problem"/>). Not while such a question waits
+    /// for its answer: a window of a tab of its own is not covered by it, and its write took the place of the commit that waited
+    /// (deep review 3.84.0 write path, A21).
+    /// </summary>
+    public Task<bool> FlushAsync(WorkspaceTabs workspace)
+    {
+        if (HasHalt(workspace.WorkspaceId))
+        {
+            shell.Notify(GridText.Editing_AnswerFirst, level: NoticeLevel.Warning, on: shell.SourceOf(workspace.WorkspaceId));
+            return Task.FromResult(false);
+        }
+
+        return StoppedByForm(workspace) ? Task.FromResult(false) : RunAsync(workspace, async run =>
+            await EditorAsync(run, CancellationToken.None) is { } editor && await FlushCoreAsync(workspace, editor, WriteAttempt.Write(workspace.WorkspaceId), run));
+    }
+
+    /// <summary>
+    /// The editor of the run's workspace; null if the session was given up while this one was still opening: the run would go on in the new
+    /// session, whose writes are none of its own (deep review 3.84.0 write path, A9).
+    /// </summary>
+    private async Task<IDataEditor?> EditorAsync(WriteRun run, CancellationToken cancellationToken)
+    {
+        var editor = await WorkspacesOf(run.WorkspaceId).GetEditorAsync(run.WorkspaceId, cancellationToken);
+        return run.Stale ? null : editor;
+    }
 
     /// <summary>Writes what is pending, then commits; false if a write problem stopped it.</summary>
     /// <param name="shown">
@@ -528,7 +552,11 @@ public sealed partial class WorkspaceEditing(
         StoppedByForm(workspace, formsDropped) || HasUnseenRows(workspace, shownRows) ? Task.FromResult(false) : RunAsync(workspace, async run =>
     {
         RefuseWhileStatementRuns(workspace);
-        var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+        if (await EditorAsync(run, CancellationToken.None) is not { } editor)
+        {
+            return false;
+        }
+
         if (shown is not null && editor.Actions.LastOrDefault(a => shown.All(s => s.Id != a.Id)) is { } unseen)
         {
             throw new RefusedException(TextFormat.Format(GridText.Editing_WrittenSinceConfirm, unseen.Display));
@@ -539,11 +567,11 @@ public sealed partial class WorkspaceEditing(
         if (editor.Transaction.Mode != TransactionMode.ReadWrite
             && (Trackers(workspace).Any(t => t.FlushedCount > 0) || History.HasWritten(workspace.WorkspaceId)))
         {
-            RestorePending(workspace);
+            EndedWithoutCommit(workspace);
             throw new RefusedException(GridText.Editing_TransactionGone);
         }
 
-        if (!await FlushCoreAsync(workspace, WriteAttempt.Commit(workspace.WorkspaceId, shown, shownRows, formsDropped), run))
+        if (!await FlushCoreAsync(workspace, editor, WriteAttempt.Commit(workspace.WorkspaceId, shown, shownRows, formsDropped), run))
         {
             return false;
         }
@@ -557,10 +585,15 @@ public sealed partial class WorkspaceEditing(
             }
             catch (DatabaseException ex) when (editor.Transaction.Mode != TransactionMode.ReadWrite)
             {
+                if (run.Stale)
+                {
+                    throw; // given up meanwhile: SessionReset did this, and what is there now is the new session's
+                }
+
                 // Oracle rolled the transaction back (ORA-02091, deferred constraint) or the session is gone: what was
                 // written becomes pending again instead of vanishing from the grid.
-                RestorePending(workspace);
-                if (ex.IsConnectionLost)
+                EndedWithoutCommit(workspace);
+                if (ex is { IsConnectionLost: true, WasSent: true })
                 {
                     // The connection broke while the COMMIT was on its way (review 3.40.0, A6): whether it arrived is not
                     // known. Writing the changes again unchecked could insert rows twice – so say so, not "rolled back".
@@ -592,9 +625,9 @@ public sealed partial class WorkspaceEditing(
     {
         RefuseWhileStatementRuns(workspace);
         var rolledBack = false;
-        if (WorkspacesOf(workspace.WorkspaceId).TransactionOf(workspace.WorkspaceId) is { Mode: TransactionMode.ReadWrite })
+        if (WorkspacesOf(workspace.WorkspaceId).TransactionOf(workspace.WorkspaceId) is { Mode: TransactionMode.ReadWrite }
+            && await EditorAsync(run, CancellationToken.None) is { } editor)
         {
-            var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
             run.Ending = TransactionEnding.Rollback;
             await editor.RollbackAsync(CancellationToken.None);
             rolledBack = true;
@@ -636,9 +669,8 @@ public sealed partial class WorkspaceEditing(
         var parts = new List<string>();
         foreach (var tab in workspace.TableTabs.Where(t => t.Changes?.PendingCount > 0))
         {
-            var tracker = tab.Changes!;
             parts.Add(SqlComment.Of($"{tab.Table.Owner}.{tab.Table.Name}", Environment.NewLine));
-            parts.AddRange(DmlBuilder.Describe(tracker.Table, tracker.PendingOperations(), wait).Select(s => BindValues.Describe(s, mask: false) + ";"));
+            parts.AddRange(DmlBuilder.Describe(tab.Changes!.Table, Ordered(tab).PendingOperations(), wait).Select(s => BindValues.Describe(s, mask: false) + ";"));
         }
 
         return parts.Count == 0 ? GridText.Editing_NoPending : string.Join(Environment.NewLine + Environment.NewLine, parts);
@@ -691,12 +723,36 @@ public sealed partial class WorkspaceEditing(
         {
             await ContinueAsync(problem.Attempt);
         }
+        else
+        {
+            ClearDecisions(problem.WorkspaceId); // "overwrite" chosen for another of its rows is over as well (code review R24, 2)
+        }
+    }
+
+    /// <summary>
+    /// The tab's tracker, told the table's foreign keys to itself: a row is written after the one it points to and deleted before it, as
+    /// in a restore (deep review 3.84.0 write path, A29).
+    /// </summary>
+    private ChangeTracker Ordered(TableTab tab)
+    {
+        var tracker = tab.Changes!;
+        if (ScopeOf(tab.WorkspaceId).Active.Schema is { } schema)
+        {
+            tracker.UseSelfReferences(schema.OutgoingOf(tracker.Table.Table.Ref));
+        }
+
+        return tracker;
     }
 
     /// <summary>
     /// Goes on with an attempt the user let continue: the redo it was, or the write or commit – the commit with the writes its
     /// confirmation listed. The one way back into writing after a halt (review 3.76.0 structure, A2).
     /// </summary>
+    /// <remarks>
+    /// Written, or stopped by anything but another question – a statement runs, an export reads, the database fails –, the attempt is over, and
+    /// with it what the user decided for it. The one place that ends it: cleared at some of the ways out, "overwrite" stayed on the others,
+    /// and a later write took the row unchecked (deep review 3.84.0 write path, A10).
+    /// </remarks>
     private async Task ContinueAsync(WriteAttempt attempt)
     {
         if (shell.FindWorkspace(attempt.WorkspaceId) is not { } workspace)
@@ -704,12 +760,23 @@ public sealed partial class WorkspaceEditing(
             return;
         }
 
-        _ = attempt switch
+        var writes = WritesOf(attempt.WorkspaceId); // of this session: given up meanwhile, the next one's decisions are none of this attempt's
+        try
         {
-            { RedoOf: { } redo } => await RedoGridAsync(workspace, redo),
-            { DuringCommit: true } => await CommitAsync(workspace, attempt.Shown, attempt.FormsDropped, attempt.ShownRows),
-            _ => await FlushAsync(workspace),
-        };
+            _ = attempt switch
+            {
+                { RedoOf: { } redo } => await RedoGridAsync(workspace, redo),
+                { DuringCommit: true } => await CommitAsync(workspace, attempt.Shown, attempt.FormsDropped, attempt.ShownRows),
+                _ => await FlushAsync(workspace),
+            };
+        }
+        finally
+        {
+            if (!HasHalt(attempt.WorkspaceId))
+            {
+                Clear(writes);
+            }
+        }
     }
 
     /// <summary>
@@ -722,14 +789,20 @@ public sealed partial class WorkspaceEditing(
         RefuseWhileStatementRuns(workspace);
         if (WorkspacesOf(workspace.WorkspaceId).TransactionOf(workspace.WorkspaceId) is { Mode: TransactionMode.ReadWrite })
         {
-            var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
+            if (await EditorAsync(run, CancellationToken.None) is not { } editor)
+            {
+                return false;
+            }
+
             run.Ending = TransactionEnding.RollbackBeforeDdl;
             await editor.RollbackAsync(CancellationToken.None);
+            if (run.Stale)
+            {
+                return false; // the session took the transaction with it, SessionReset did the rest
+            }
         }
 
-        RestorePending(workspace);
-        Forget(workspace.WorkspaceId);
-        shell.ReloadTableTabs(workspace.WorkspaceId);
+        EndedWithoutCommit(workspace);
         return true;
     });
 
@@ -751,8 +824,23 @@ public sealed partial class WorkspaceEditing(
             return;
         }
 
+        EndedWithoutCommit(workspace);
+    }
+
+    /// <summary>
+    /// The transaction ended without a commit – rolled back before DDL or by Oracle, or gone with its session: grid writes become pending
+    /// again, nothing else of it is kept, and every table tab reads its rows anew – also one that shows only what a statement had changed
+    /// (deep review 3.84.0 write path, A13: after a failed commit it kept those values).
+    /// </summary>
+    private void EndedWithoutCommit(WorkspaceTabs workspace)
+    {
         RestorePending(workspace);
         Forget(workspace.WorkspaceId);
+        foreach (var tracker in Trackers(workspace))
+        {
+            tracker.KeepAsUndone([]); // nothing can be redone: a new row written and marked deleted is gone for good (code review R24, 4)
+        }
+
         shell.ReloadTableTabs(workspace.WorkspaceId);
     }
 
@@ -788,8 +876,7 @@ public sealed partial class WorkspaceEditing(
         History.Forget(workspaceId);
         if (_writes.TryGetValue(workspaceId, out var writes))
         {
-            writes.Overwrite.Clear();
-            writes.KeysConfirmed.Clear();
+            Clear(writes);
             if (writes.Running.Count == 0)
             {
                 _writes.Remove(workspaceId); // a closed workspace leaves nothing behind
@@ -800,7 +887,7 @@ public sealed partial class WorkspaceEditing(
         _gates.Remove(workspaceId); // nor its gate (R12 review, 8): it holds nothing, one a tracker keeps still asks the runs
     }
 
-    private async Task<bool> FlushCoreAsync(WorkspaceTabs workspace, WriteAttempt attempt, WriteRun run)
+    private async Task<bool> FlushCoreAsync(WorkspaceTabs workspace, IDataEditor editor, WriteAttempt attempt, WriteRun run)
     {
         var tabs = workspace.TableTabs.Where(t => t.Changes?.PendingCount > 0).ToList();
         if (tabs.Count == 0)
@@ -808,39 +895,20 @@ public sealed partial class WorkspaceEditing(
             return true;
         }
 
-        var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
         var options = new FlushOptions(settings.Current.LockWaitSeconds, Overwrites(workspace.WorkspaceId));
 
         // What this commit's flush writes was confirmed with the list (it was pending there): a problem at a later tab
         // continues with it, or the continued commit would count it as written since (code review R11 #2).
         var confirmed = attempt.Shown is null ? null : new List<WriteAction>(attempt.Shown);
-        try
+        foreach (var tab in tabs)
         {
-            foreach (var tab in tabs)
+            if (!await FlushTabAsync(workspace, editor, tab, Ordered(tab).PendingOperations(), options, attempt, run, confirmed))
             {
-                if (!await FlushTabAsync(workspace, editor, tab, tab.Changes!.PendingOperations(), options, attempt, run, confirmed))
-                {
-                    return false; // the problem dialog (or the key question) decides; "retry" keeps an "overwrite" chosen before
-                }
+                return false; // the problem dialog (or the key question) decides; "retry" keeps an "overwrite" chosen before
             }
         }
-        catch
-        {
-            if (!run.Stale)
-            {
-                ClearDecisions(workspace.WorkspaceId); // not a write problem (connection lost …): no decision carries over (A13)
-            }
 
-            throw;
-        }
-
-        if (run.Stale)
-        {
-            return false; // the session was given up meanwhile: the decisions belong to the new one (R11 A13)
-        }
-
-        ClearDecisions(workspace.WorkspaceId);
-        return true;
+        return !run.Stale; // the session was given up meanwhile (R11 A13)
     }
 
     /// <summary>
@@ -863,6 +931,11 @@ public sealed partial class WorkspaceEditing(
             }
 
             return false;
+        }
+
+        if (Stale())
+        {
+            return false; // given up while the references were counted
         }
 
         try
@@ -890,6 +963,7 @@ public sealed partial class WorkspaceEditing(
                 shown?.Add(action);
             }
 
+            ReloadOthersOf(workspace, [tab]);
             return true;
         }
         catch (FlushException ex)
@@ -902,7 +976,13 @@ public sealed partial class WorkspaceEditing(
             IReadOnlyList<LockHolder>? holders = null;
             if (ex is LockConflictException && ScopeOf(workspace.WorkspaceId).Active.Schema is { } schema)
             {
-                holders = await TryAsync(() => schema.GetLockHoldersAsync(tracker.Table.Table.Ref, CancellationToken.None));
+                // On the explorer session, which may be busy reading: who it is, is worth a moment, not the write (deep review 3.84.0
+                // write path, A20: after 5 s the workspace counted as hanging).
+                holders = await TryAsync(() => TimedQuery.RunAsync(ct => schema.GetLockHoldersAsync(tracker.Table.Table.Ref, ct), LockHolderLimit, CancellationToken.None, _time));
+                if (Stale())
+                {
+                    return false;
+                }
 
                 // The waiting session holds a lock on the table itself once it wrote there before (review 3.40.0, A20): it was
                 // listed as "your workspace" – the one that waits. Only the others hold it up.
@@ -917,6 +997,19 @@ public sealed partial class WorkspaceEditing(
         {
             shell.RequestTabCommand(tab, TabCommand.Reload);
         }
+    }
+
+    /// <summary>How long the question who holds a lock may take.</summary>
+    internal static readonly TimeSpan LockHolderLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// The other tabs of the tables of <paramref name="tabs"/> read their rows anew: they show what the transaction held before – a tab
+    /// opened again after the one that wrote was closed (deep review 3.84.0 write path, A14).
+    /// </summary>
+    private void ReloadOthersOf(WorkspaceTabs workspace, IReadOnlyCollection<TableTab> tabs)
+    {
+        var tables = tabs.Select(t => t.Table.Ref).ToHashSet();
+        shell.ReloadTableTabs(workspace.WorkspaceId, except: workspace.TableTabs.Where(t => tabs.Contains(t) || !tables.Contains(t.Table.Ref)).ToHashSet());
     }
 
     /// <summary>A form holds a typed value that cannot be taken (WP-21): nothing is written, the field shows why.</summary>
@@ -939,7 +1032,6 @@ public sealed partial class WorkspaceEditing(
             return false;
         }
 
-        ClearDecisions(workspace.WorkspaceId);
         shell.Notify(GridText.Editing_PendingSinceConfirm, level: NoticeLevel.Warning, on: shell.SourceOf(workspace.WorkspaceId));
         return true;
     }
@@ -980,7 +1072,12 @@ public sealed partial class WorkspaceEditing(
         var reloaded = new HashSet<TableTab>();
         foreach (var tab in workspace.TableTabs.Where(t => t.Changes is not null))
         {
-            tab.Changes!.Clear();
+            if (committed)
+            {
+                tab.NoteCommitting();
+            }
+
+            tab.Changes!.Clear(rolledBack: !committed);
             reloaded.Add(tab);
             if (!tab.DropStaleStructure()) // DDL changed the table while the changes held the old structure: the grid rebuilds
             {

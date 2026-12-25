@@ -50,17 +50,19 @@ else
 
 @if (_confirming is { } confirming)
 {
-    <DdlConfirmDialog WorkspaceId="WorkspaceId" Steps="confirming.Steps" Notes="confirming.Notes" OnConfirm="RunAsync" OnCancel="() => _confirming = null" />
+    <DdlConfirmDialog WorkspaceId="WorkspaceId" Steps="confirming.Steps" Notes="confirming.Notes" Discard="confirming.Discard" OnConfirm="RunAsync" OnCancel="() => _confirming = null" />
 }
 
 @code {
     /// <summary>
     /// The confirmation, with the steps it was opened with: they run, or nothing does (review 3.83.0 table-design, A2). A count
-    /// or a referenced table that arrives while it is read changes the plan – what ran then was not what had been read.
+    /// or a referenced table that arrives while it is read changes the plan – what ran then was not what had been read. The same
+    /// for the transaction it says is rolled back (deep review 3.84.0 write path, A15).
     /// </summary>
     private Confirmation? _confirming;
 
-    private sealed record Confirmation(IReadOnlyList<DdlStep> Steps, IReadOnlyList<string> Notes);
+    private sealed record Confirmation(
+        IReadOnlyList<DdlStep> Steps, IReadOnlyList<string> Notes, (WorkspaceTabs Workspace, EditSummary Summary)? Discard);
 
     /// <summary>The panel went away while statements ran – its tab was closed; not when the reload afterwards builds the tab anew.</summary>
     private bool _closedMeanwhile;
@@ -158,7 +160,7 @@ else
         }
     }
 
-    private void Confirm() => _confirming = CanRun ? new Confirmation([.. Steps], [.. ConfirmNotes]) : null;
+    private void Confirm() => _confirming = CanRun ? new Confirmation([.. Steps], [.. ConfirmNotes], Lifecycle.OpenTransactionOf(WorkspaceId)) : null;
 
     /// <summary>
     /// "Run on …" beside "Run" (WP-118): the table designer's change goes to other connections before its first run, this
@@ -308,7 +310,7 @@ else
     internal static bool SameSteps(IReadOnlyList<DdlStep> a, IReadOnlyList<DdlStep> b) =>
         a.Count == b.Count && a.Zip(b).All(p => p.First.Sql == p.Second.Sql && p.First.Risk == p.Second.Risk);
 
-    private async Task RunAsync(WorkspaceTabs? discard)
+    private async Task RunAsync()
     {
         // A second click before the dialog is gone (A15): it was refused, but took the progress and "Cancel" of the first run with it.
         if (_confirming is not { } confirmed || Run.Busy)
@@ -327,6 +329,7 @@ else
         var state = Run; // the caller's outlives this panel
         using var run = Shell.Work.BeginRun(WorkspaceId); // moving the tab or its connection would build the panel anew
         var token = state.Begin();
+        var discard = confirmed.Discard;
         if (discard is not null)
         {
             state.Show(SchemaViewText.Ddl_RollingBack, rollingBack: true);

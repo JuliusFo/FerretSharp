@@ -1313,7 +1313,9 @@ else if (_dockShown == DockPanel.Inspector)
     /// <summary>Shown now: a linked tab that held for its own pending changes may follow again, and rows read while hidden come.</summary>
     private void FollowWhenShown()
     {
-        if (IsActive && (Tab.Link is not null || Tab.RowsStale))
+        // Not while the wait above runs, nor over a cell whose value was refused: each render of the shell would end the editor again.
+        _cellHolds &= Tab.Changes is not { PendingCount: > 0 };
+        if (IsActive && !_follow.IsWaiting && !_cellHolds && (Tab.Link is not null || Tab.RowsStale))
         {
             Tab.FollowLink();
             if (Tab.RowsStale)
@@ -1323,8 +1325,25 @@ else if (_dockShown == DockPanel.Inspector)
         }
     }
 
+    /// <summary>An open cell took no value when the source moved: the tab stays until the source moves on, or the value is a pending change.</summary>
+    private bool _cellHolds;
+
     private async Task ReadIfStaleAsync()
     {
+        // A cell is being edited in this tab, in its own window: reading its rows anew dropped the value without a word (deep review 3.84.0
+        // write path, A16). Taken first, it is a pending change, and the tab holds as with any other; refused, the editor says why.
+        if (Tab.RowsStale && IsActive && _grid is { } grid)
+        {
+            var open = !await grid.FinishEditAsync();
+            if ((open || Tab.Changes is { PendingCount: > 0 }) && Tab.HoldLink(open ? LinkHoldReason.CellOpen : LinkHoldReason.PendingHere))
+            {
+                _cellHolds = open;
+                return;
+            }
+
+            _cellHolds = false;
+        }
+
         if (Tab.RowsStale && IsActive && _details is not null)
         {
             Tab.RowsStale = false;

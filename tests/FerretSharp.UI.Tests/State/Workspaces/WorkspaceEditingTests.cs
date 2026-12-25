@@ -80,13 +80,20 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     /// R4a: a rollback that failed with the connection left the grid writes marked as written; a later commit said
     /// "committed" for data Oracle had rolled back.
     /// </summary>
-    [Fact]
-    public async Task Commit_without_the_transaction_that_held_the_writes_is_refused_and_they_are_pending_again()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // review 3.31.0, A28: a closed tab's writes were lost unnoticed
+    public async Task Commit_without_the_transaction_that_held_the_writes_is_refused_and_they_are_pending_again(bool closed)
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var workspace = _app.WorkspaceOf(scope);
         var tab = _app.AddPendingWork(scope);
         Assert.True(await _app.Editing.FlushAsync(workspace));
+        if (closed)
+        {
+            workspace.Remove(tab, remember: false);
+        }
+
         var committed = false;
         _app.OnCommit = () => { committed = true; return Task.CompletedTask; };
         _app.EndTransactions();
@@ -94,26 +101,11 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.False(await _app.Editing.CommitAsync(workspace));
 
         Assert.False(committed);
-        Assert.Equal((1, 0), (tab.Changes!.PendingCount, tab.Changes.FlushedCount));
-        Assert.StartsWith("Nicht committet: Die Transaktion endete ohne Commit", _app.Shell.Notice?.Text);
-    }
+        if (!closed)
+        {
+            Assert.Equal((1, 0), (tab.Changes!.PendingCount, tab.Changes.FlushedCount));
+        }
 
-    /// <summary>Review 3.31.0, A28: the check above only looked at open tabs – a closed tab's writes were lost unnoticed.</summary>
-    [Fact]
-    public async Task Commit_without_the_transaction_is_refused_also_for_writes_of_a_closed_tab()
-    {
-        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
-        var workspace = _app.WorkspaceOf(scope);
-        var tab = _app.AddPendingWork(scope);
-        Assert.True(await _app.Editing.FlushAsync(workspace));
-        workspace.Remove(tab, remember: false);
-        var committed = false;
-        _app.OnCommit = () => { committed = true; return Task.CompletedTask; };
-        _app.EndTransactions();
-
-        Assert.False(await _app.Editing.CommitAsync(workspace));
-
-        Assert.False(committed);
         Assert.StartsWith("Nicht committet: Die Transaktion endete ohne Commit", _app.Shell.Notice?.Text);
     }
 
@@ -597,7 +589,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.Equal((0, 1), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
         Assert.Equal("ORA-00600", _app.Shell.ErrorDetails?.ErrorCode);
-        Assert.True(_app.Editing.SummaryOf(workspace).CanUndo);
+        Assert.False(_app.Editing.SummaryOf(workspace).CanUndo); // the session has given the transaction up
 
         editor.FailRollback = null;
         Assert.True(await _app.Editing.RollbackAsync(workspace));
@@ -1221,4 +1213,588 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    // ---------- deep review 3.84.0 write path ----------
+
+    /// <summary>
+    /// A10: "overwrite", but the write could not go on – a statement ran or had ended, a form could not take its value, an export read, a
+    /// row had come in, the database failed. The choice stayed, and the next write took the row without looking whether someone had changed it
+    /// again. Written, it is over as well.
+    /// </summary>
+    [Theory]
+    [InlineData("statement runs")]
+    [InlineData("statement ended")]
+    [InlineData("form")]
+    [InlineData("export")]
+    [InlineData("row added")]
+    [InlineData("database error")]
+    [InlineData("written and undone")]
+    [InlineData("redo fails")]
+    [InlineData("redo no longer possible")]
+    public async Task Overwrite_counts_for_the_attempt_it_was_chosen_in_and_no_other(string what)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(scope);
+        var redo = what.StartsWith("redo", StringComparison.Ordinal);
+        if (redo)
+        {
+            Assert.True(await _app.Editing.FlushAsync(workspace));
+            Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        }
+
+        var fails = false;
+        editor.FailFlush = operations => editor.LastFlush!.Overwrite?.Contains(operations[0].Change.Id) != true ? new ConcurrencyConflictException(operations[0], [])
+            : fails ? TestApp.LostError() : null;
+        var shown = _app.Editing.SnapshotOf(workspace);
+        Assert.False(await (redo ? _app.Editing.RedoGridAsync(workspace, shown.Undone[0].Id)
+            : what == "written and undone" ? _app.Editing.FlushAsync(workspace)
+            : _app.Editing.CommitAsync(workspace, shown.Actions, shownRows: shown.PendingRows)));
+        var invalid = false;
+        _app.Shell.BeforeWrite += _ => invalid ? "Kein gültiges Datum." : null;
+        IDisposable? running = null;
+        BackgroundRead? export = null;
+        switch (what)
+        {
+            case "statement runs":
+                running = _app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Statement).Run;
+                break;
+            case "statement ended" or "redo no longer possible":
+                await scope.Workspaces.ExecuteAsync(workspace.WorkspaceId, new QuerySpec("UPDATE kunden SET name = 'b'", []), ct);
+                break;
+            case "form":
+                invalid = true;
+                break;
+            case "export":
+                export = _app.Shell.BackgroundReads.Start("K.xlsx", null, workspaceId: workspace.WorkspaceId);
+                break;
+            case "row added":
+                tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz");
+                break;
+            default:
+                fails = what is "database error" or "redo fails";
+                break;
+        }
+
+        await _app.Editing.ResolveAsync(ProblemChoice.Overwrite);
+
+        Assert.Equal((0, null), (editor.Commits, _app.Editing.Problem));
+        if (what == "written and undone")
+        {
+            Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        }
+
+        (invalid, fails) = (false, false);
+        running?.Dispose();
+        if (export is not null)
+        {
+            _app.Shell.BackgroundReads.End(export);
+        }
+
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+        Assert.IsType<ConcurrencyConflictException>(_app.Editing.Problem?.Error); // asked again
+    }
+
+    /// <summary>
+    /// A9: a commit waiting for its session to open while that session was given up went on in the next one: written there, its rows stayed
+    /// pending, and the next write inserted them a second time.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_waited_for_a_session_given_up_does_nothing_in_the_next_one(bool commit)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        await scope.Workspaces.ResetSessionAsync(workspace.WorkspaceId); // the next access opens a new one
+        using var open = new ManualResetEventSlim();
+        var attempts = _app.OpenAttempts;
+        _app.FailOpen = () =>
+        {
+            open.Wait(Wait.Limit);
+            return null;
+        };
+        var running = commit ? _app.Editing.CommitAsync(workspace) : _app.Editing.FlushAsync(workspace);
+        await Wait.UntilAsync(() => _app.OpenAttempts > attempts, "the session is opening");
+
+        var given = scope.Workspaces.ResetSessionAsync(workspace.WorkspaceId); // "Disconnect session", as the lifecycle does it
+        _app.Editing.SessionReset(workspace);
+        _app.FailOpen = null;
+        var next = await EditorAsync(scope);
+        open.Set();
+
+        Assert.False(await running);
+        await given;
+        Assert.Null(next.LastFlush);
+        Assert.All(_app.Editors, editor => Assert.Null(editor.LastFlush)); // nor in the one given up
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
+    /// <summary>
+    /// A13, A14: a tab without changes of its own shows what the transaction held – after a commit Oracle rolled back, and after the undo of
+    /// a write whose tab was closed and the table opened again.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tabs_that_only_show_written_rows_are_read_again_once_those_are_gone(bool commitFails)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        workspace.Remove(tab, remember: false);
+        var shown = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        workspace.Add(shown);
+        var other = new TableTab(workspace.WorkspaceId, new TableSummary("APP_USER", "AUFTRAG", TableKind.Table));
+        workspace.Add(other);
+        var reloaded = new List<WorkspaceTab>();
+        _app.Shell.TabCommandRequested += (t, command) => reloaded.AddRange(command == TabCommand.Reload ? [t] : []);
+        _app.OnCommit = () =>
+        {
+            _app.EndTransactions();
+            return Task.FromException(new DatabaseException("ORA-02091: Transaktion zurückgesetzt", "ORA-02091"));
+        };
+
+        Assert.Equal(!commitFails, await (commitFails ? _app.Editing.CommitAsync(workspace) : _app.Editing.UndoLastAsync(workspace)));
+
+        Assert.Contains(shown, reloaded);
+        Assert.Equal(commitFails, reloaded.Contains(other)); // an undo of a grid write changes only its table
+    }
+
+    /// <summary>A14: another tab of the table shows what was written, not only what is gone again.</summary>
+    [Fact]
+    public async Task A_write_is_read_by_the_other_tabs_of_its_table()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        var same = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        workspace.Add(same);
+        var other = new TableTab(workspace.WorkspaceId, new TableSummary("APP_USER", "AUFTRAG", TableKind.Table));
+        workspace.Add(other);
+        var reloaded = new List<WorkspaceTab>();
+        _app.Shell.TabCommandRequested += (t, command) => reloaded.AddRange(command == TabCommand.Reload ? [t] : []);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+
+        Assert.Equal([tab, same], reloaded.Distinct().OrderBy(t => t == same));
+    }
+
+    /// <summary>
+    /// A20: who holds the lock is asked on the explorer session, which may be busy. The question comes without the names after a moment;
+    /// with the session given up meanwhile it does not come at all.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Who_holds_a_lock_keeps_the_question_waiting_only_for_a_moment(bool givenUp)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        (await EditorAsync(scope)).FailFlush = operations => Locked(operations[0]);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource();
+        _app.OnLockHolders = _ => { asked.TrySetResult(); return answer.Task; };
+        var writing = _app.Editing.FlushAsync(workspace);
+        await asked.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+
+        if (givenUp)
+        {
+            await _app.Lifecycle.ResetSessionAsync(workspace.WorkspaceId);
+            answer.SetResult();
+        }
+        else
+        {
+            _app.Time.Advance(WorkspaceEditing.LockHolderLimit);
+        }
+
+        Assert.False(await writing.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken));
+        Assert.Equal((!givenUp, (IReadOnlyList<LockHolder>?)null), (_app.Editing.Problem is not null, _app.Editing.Problem?.Holders));
+        answer.TrySetResult();
+    }
+
+    /// <summary>A21: a write from a tab's own window took the place of the commit that waited for an answer; "try again" then only wrote.</summary>
+    [Fact]
+    public async Task A_write_waits_while_another_one_waits_for_its_answer()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => Locked(operations[0]);
+        Assert.False(await _app.Editing.CommitAsync(workspace));
+
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+        Assert.Equal(GridText.Editing_AnswerFirst, _app.Shell.Notice?.Text);
+        Assert.True(_app.Editing.Problem?.DuringCommit);
+
+        editor.FailFlush = null;
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+        Assert.Equal(1, editor.Commits);
+    }
+
+    /// <summary>A23: the connection was closed before the COMMIT was sent; "nobody knows whether it arrived" was said all the same.</summary>
+    [Fact]
+    public async Task A_commit_that_was_never_sent_leaves_nothing_open()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        _app.OnCommit = () =>
+        {
+            _app.EndTransactions();
+            return Task.FromException(new DatabaseException(OracleText.ConnectionLost) { IsConnectionLost = true, WasSent = false });
+        };
+
+        Assert.False(await _app.Editing.CommitAsync(workspace));
+
+        Assert.Equal(OracleText.ConnectionLost, _app.Shell.ErrorDetails?.Message);
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
+    /// <summary>A17: a value typed while the workspace was being locked was pending where nothing can be written.</summary>
+    [Fact]
+    public async Task Nothing_is_edited_while_the_workspace_is_locked_or_unlocked()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        var (locking, _) = _app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Lock);
+
+        Assert.Throws<RefusedException>(() => tab.Changes!.AddRow());
+        locking!.Dispose();
+        tab.Changes!.AddRow();
+    }
+
+    /// <summary>A22: a statement that came back from a session given up meanwhile counted as written in the new one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_statement_that_ends_after_its_session_was_given_up_counts_as_cancelled(bool block)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        var sql = new SqlTab(workspace.WorkspaceId, "");
+        workspace.Add(sql);
+        var editor = await EditorAsync(scope);
+        editor.PlSqlEndsTransaction = block;
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        _app.OnExecute = () => { reached.SetResult(); return held.Task; };
+
+        var running = block
+            ? _app.Lifecycle.Statements.PlSqlAsync(sql, new QuerySpec("BEGIN NULL; END;", []), null, TestContext.Current.CancellationToken)
+            : _app.Lifecycle.Statements.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'b'", []), null, TestContext.Current.CancellationToken);
+        await reached.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        editor.FailFlush = operations => Locked(operations[0]);
+        Assert.False(await _app.Editing.FlushAsync(workspace)); // waits for an answer, in the new session
+        held.SetResult();
+
+        Assert.True((await running).Cancelled);
+        Assert.NotNull(_app.Editing.Problem);
+    }
+
+    /// <summary>A22: a copy or a redone statement likewise.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_or_redo_that_ends_after_its_session_was_given_up_did_not_happen(bool copy)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, _) = AddTab(scope);
+        var editor = await EditorAsync(scope);
+        await _app.WriteAsync(scope);
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldCopy = _ => { reached.SetResult(); return held.Task; };
+
+        var running = copy
+            ? _app.Editing.CopyAsync(workspace, new CopyWrite("KUNDEN", []), ct)
+            : _app.Editing.RedoStatementAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id, ct);
+        await reached.Task.WaitAsync(Wait.Limit, ct);
+        _app.Editing.SessionReset(workspace);
+        held.SetResult();
+
+        Assert.Null(await running);
+    }
+
+    /// <summary>A9, A13: a commit that fails after its session was given up takes nothing back that the new session wrote.</summary>
+    [Fact]
+    public async Task A_commit_that_fails_after_its_session_was_given_up_leaves_the_new_writes_alone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        await _app.WriteAsync(scope);
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        _app.OnCommit = () => { reached.SetResult(); return held.Task; };
+        var hanging = _app.Editing.CommitAsync(workspace);
+        await reached.Task.WaitAsync(Wait.Limit, ct);
+
+        var closing = _app.Lifecycle.ResetSessionAsync(workspace.WorkspaceId);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace)); // on the new session
+        editor.End();
+        held.SetException(new DatabaseException("ORA-03113: Verbindung verloren", "ORA-03113"));
+
+        Assert.False(await hanging);
+        await closing;
+        Assert.Equal((0, 1), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
+
+    /// <summary>A29: two rows of a table that references itself, marked for deletion in the order that does not work.</summary>
+    [Fact]
+    public async Task Rows_that_point_to_each_other_are_written_in_the_order_their_key_needs()
+    {
+        _app.ForeignKeys = [new ForeignKeyInfo("FK_CHEF", TestApp.Kunden.Ref, ["NAME"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared)];
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.Delete([Row(1, "x"), Row(2, "1")]); // 2 points to 1
+        var order = new List<RowKey>();
+        (await EditorAsync(scope)).FailFlush = operations => { order.AddRange(operations.Select(o => o.Key)); return null; };
+
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+
+        Assert.Equal([new RowKey.PrimaryKey([2m]), new RowKey.PrimaryKey([1m])], order);
+    }
+
+    /// <summary>
+    /// C: the rollback before DDL hangs and its session is given up: what was written is pending again and pending edits stay, as the
+    /// confirmation said – unlike "Rollback", which discards both. Either way every tab reads anew.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Giving_up_a_hanging_rollback_keeps_the_edits_only_before_ddl(bool beforeDdl)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz");
+        var untracked = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        workspace.Add(untracked);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        (await EditorAsync(scope)).HoldRollback = () => { reached.SetResult(); return held.Task; };
+        var hanging = beforeDdl ? _app.Lifecycle.Statements.DiscardTransactionAsync(workspace) : _app.Editing.RollbackAsync(workspace);
+        await reached.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+        var reloaded = new List<WorkspaceTab>();
+        _app.Shell.TabCommandRequested += (t, command) => reloaded.AddRange(command == TabCommand.Reload ? [t] : []);
+
+        await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
+
+        Assert.Equal((beforeDdl ? 2 : 0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        Assert.Contains(untracked, reloaded);
+        held.SetResult();
+        Assert.False(await hanging);
+        Assert.Equal(beforeDdl ? 2 : 0, tab.Changes.PendingCount);
+    }
+
+    /// <summary>C: a session that closes slowly holds nobody up: the workspace is free as soon as it was given up.</summary>
+    [Fact]
+    public async Task A_workspace_is_free_before_the_session_given_up_has_closed()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var closing = new TaskCompletionSource();
+        _app.OnClose = () => closing.Task;
+
+        var reset = _app.Lifecycle.ResetSessionAsync(workspace.WorkspaceId);
+        try
+        {
+            Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+            Assert.True(await _app.Editing.FlushAsync(workspace).WaitAsync(Wait.Limit, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            closing.SetResult();
+        }
+
+        await reset;
+    }
+
+    /// <summary>C: ↷ names one write; only that one is written again.</summary>
+    [Fact]
+    public async Task A_redo_of_another_write_than_the_next_is_refused()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+
+        Assert.False(await _app.Editing.RedoGridAsync(workspace, Guid.NewGuid()));
+
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+        Assert.Equal(DataText.RedoNotPossible, _app.Shell.Notice?.Text);
+    }
+
+    /// <summary>C: two writes taken back, the first redone: the second still waits, and an edit of its row blocks its redo.</summary>
+    [Fact]
+    public async Task An_edit_blocks_the_redo_of_the_write_that_still_waits()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        Assert.True(await _app.Editing.RedoGridAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id));
+
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Anders");
+
+        Assert.NotNull(_app.Editing.RedoBlocker(workspace));
+    }
+
+    /// <summary>C: a statement or a copy ends redo; the grid write taken back before is no longer kept.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_statement_or_copy_forgets_the_writes_taken_back(bool copy)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var write = Assert.Single(_app.Editing.SummaryOf(workspace).Actions);
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        Assert.NotNull(_app.Editing.History.Undone(workspace.WorkspaceId, write.Id));
+
+        if (copy)
+        {
+            Assert.NotNull(await _app.Editing.CopyAsync(workspace, new CopyWrite("KUNDEN", []), TestContext.Current.CancellationToken));
+        }
+        else
+        {
+            var sql = new SqlTab(workspace.WorkspaceId, "");
+            await _app.Lifecycle.Statements.WriteAsync(sql, new QuerySpec("UPDATE kunden SET name = 'b'", []), null, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Null(_app.Editing.History.Undone(workspace.WorkspaceId, write.Id));
+    }
+
+    /// <summary>
+    /// C: two workspaces wait for an answer. While the first click asks another window whether a value is typed there, the second must not
+    /// answer the question that comes next.
+    /// </summary>
+    [Fact]
+    public async Task A_second_click_does_not_answer_the_question_of_the_next_workspace()
+    {
+        var first = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(first);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        (await EditorAsync(first)).FailFlush = operations => Locked(operations[0]);
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+        var typing = new TaskCompletionSource<bool>();
+        _app.Shell.ShowInOwnWindow(tab)!.Typing = () => typing.Task;
+        var second = await _app.OpenAsync(TestApp.Profile("Dev"));
+        var (other, otherTab) = AddTab(second);
+        otherTab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(second);
+        editor.FailFlush = operations => editor.LastFlush!.Overwrite?.Count > 0 ? null : new ConcurrencyConflictException(operations[0], []);
+        Assert.False(await _app.Editing.FlushAsync(other));
+
+        var clicks = new[] { _app.Lifecycle.ResolveProblemAsync(ProblemChoice.Discard), _app.Lifecycle.ResolveProblemAsync(ProblemChoice.Overwrite) };
+        typing.SetResult(false);
+        await Task.WhenAll(clicks);
+
+        Assert.Equal(other.WorkspaceId, _app.Editing.Problem?.WorkspaceId);
+        Assert.Equal((1, 0), (otherTab.Changes.PendingCount, otherTab.Changes.FlushedCount));
+    }
+
+    /// <summary>C: the user agreed to drop what a form cannot take; a commit that goes on after a write problem must not stop there.</summary>
+    [Fact]
+    public async Task A_commit_goes_on_past_a_form_value_the_user_dropped()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var editor = await EditorAsync(scope);
+        _app.Shell.BeforeWrite += _ => "Kein gültiges Datum.";
+        editor.FailFlush = operations => Locked(operations[0]);
+        Assert.False(await _app.Editing.CommitAsync(workspace, formsDropped: true));
+
+        editor.FailFlush = null;
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+
+        Assert.Equal(1, editor.Commits);
+    }
+
+    /// <summary>Code review R24, 2: a redo of two rows – "overwrite" the first, "discard" the second – ended without ending the first answer.</summary>
+    [Fact]
+    public async Task Overwrite_is_over_with_a_redo_that_ends_with_discard()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        tab.Changes.SetValue(Row(2, "Lang"), 1, "Kurz");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        var editor = await EditorAsync(scope);
+        editor.FailFlush = operations => operations.FirstOrDefault(o => editor.LastFlush!.Overwrite?.Contains(o.Change.Id) != true) is { } first
+            ? new ConcurrencyConflictException(first, []) : null;
+        Assert.False(await _app.Editing.RedoGridAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id));
+        await _app.Editing.ResolveAsync(ProblemChoice.Overwrite);
+        await _app.Editing.ResolveAsync(ProblemChoice.Discard);
+        Assert.Equal((null, 1), (_app.Editing.Problem, tab.Changes.PendingCount));
+
+        Assert.False(await _app.Editing.FlushAsync(workspace));
+        Assert.NotNull(_app.Editing.Problem); // asked again
+    }
+
+    /// <summary>Code review R24, 4: written, marked deleted, then the transaction ended without a commit – the row is nowhere, the tab without changes.</summary>
+    [Fact]
+    public async Task A_new_row_deleted_in_a_transaction_that_ended_leaves_no_change_behind()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        var added = tab.Changes!.AddRow();
+        tab.Changes.SetValue(added, 0, "7");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        tab.Changes.Delete(new RowData(added.Key, [added.ValueOf(0), null]));
+
+        _app.Editing.SessionReset(workspace);
+
+        Assert.False(tab.Changes.HasChanges);
+    }
+
+    /// <summary>C: an undo that comes back after its session was given up takes nothing back in the new one.</summary>
+    [Fact]
+    public async Task An_undo_that_ends_after_its_session_was_given_up_changes_nothing()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        var editor = await EditorAsync(scope);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource();
+        editor.HoldUndo = () => { reached.SetResult(); return held.Task; };
+
+        var undoing = _app.Editing.UndoLastAsync(workspace);
+        await reached.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+        _app.Editing.SessionReset(workspace);
+        var notice = _app.Shell.Notice;
+        held.SetResult();
+
+        Assert.False(await undoing);
+        Assert.Same(notice, _app.Shell.Notice);
+        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+    }
 }

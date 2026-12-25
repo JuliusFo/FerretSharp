@@ -46,6 +46,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- A new row that was written, marked for deletion and then taken back with ↶ was inserted by the next commit although the grid showed it as deleted.
+- A value typed in a cell while the grid was reading its rows again could land in another row, if the rows had moved. The editor closes now and says so, and *Del*, paste and fill wait for the rows as well.
+- What you typed in a cell or in the form no longer replaces a value that somebody else wrote meanwhile and *Refresh* brought in; it was overwritten without asking. A cell says so and shows the new value. The form keeps your text, shows the new value below it and lets you choose; nothing is written until then.
+- Opening a cell with line breaks and leaving it again removed them, or turned Windows line breaks into Unix ones. An unchanged text stays as it is, an edited one keeps its kind of line breaks, and values with line breaks open in the box of several lines.
+- The LOB editor could put its text into another row when the primary key had been changed or rolled back before; and the text for a new row that was committed while the editor was open was lost without a word.
+- A cell set to NULL and not yet written showed its old value when opened again, and leaving it dropped the change.
+- A row with a pending change shows what others changed in its other columns after *Refresh*; it kept the old values until you committed.
+- After ↶, new rows stand in the order you added them, no longer reversed. Rows of a table that refers to itself are written and deleted in an order its foreign key takes.
+- *Overwrite* in the question about a conflict counts only for that attempt; if it could not go on, a later write overwrote the row without looking again. A double click no longer answers the next question, too.
+- *Rollback* and DDL ask again when something was written while their question was open – in a window of its own, for example –, instead of discarding it unseen. *Rollback* now lists what it discards.
+- After a commit that Oracle refused, and after ↶ for a table whose tab had been closed, every open tab shows what is in the database again.
+- A write that was waiting for a session you had disconnected no longer goes on in the next one.
+- *Ctrl+S* in a window of its own no longer replaces a commit that waits for your answer.
+- A form says when the row it shows is gone together with a value typed in it, or when you go to another row with one it could not take, and *Del* says when some of the selected rows are no longer loaded instead of leaving them out.
+- A tab linked to another one takes the value being typed in one of its cells before it follows.
+- Texts with emoji are measured and padded as Oracle does; before, some that fit were refused.
+- *Pending changes as SQL* shows the columns the lock really compares.
+- An agent's proposal that sets a column of a new row to NULL writes NULL, as its confirmation shows, not the default.
+- An error of a copy from production into another connection no longer keeps row values in the notice history.
 - A value being typed in a tab with a window of its own was also lost without a word when a statement of the SQL editor or the LINQ console wrote, by DDL and rollouts, by copying rows with their dependents into the workspace, by redo, by the answer to a write problem and by discarding changes in the change overview. These wait now, too, until you finish or discard the value.
 - *Close tabs* after an error of the tab bar, answered with *Discard*, also dropped the changes of tabs that have a window of their own and stay open.
 - Selected rows could turn into other rows: when a row above them was deleted while you had scrolled more than 20,000 rows away, the next row stood there selected after scrolling back – and *Del* took it. The selection is lifted now.

@@ -29,3 +29,4 @@
 - Kleine Kopien ohne Abweichung (Review 3.83.0, B4 und B5): `AuditGroupTemplates` heißt nach einem von drei Nutzern, sein Block steht dreimal im Markup; `KindText(CompareKind)` zweimal; Adresse + „(TNS)“ fünfmal; Lade-Gerüst `GrantListView`/`SynonymListView`.
 - Beispiel-Solution (Rest aus WP-123): LinqKit in `samples/` aufnehmen, damit die LINQ-Konsole den Code aus dem Diagramm mit `Invoke`/`Expand` (ADR 0040) wirklich ausführt; heute nur über den Text geprüft.
 - Unter Last wacklig (Tiefen-Review 3.83.0 Schema-Vergleich, C12, letzter Rest): `SessionLifetimeTests.A_cancelled_read_that_only_waited…`. In 40 Läufen unter Last nicht nachgestellt (`fix-flaky-tests.md`).
+- Testlücken Schreibweg (R24): ein Rundlauf-Test für alle Zelleditoren von `grid.js` (öffnen, nichts ändern, schließen: keine Änderung) – heute nur von Hand im Browser geprüft.

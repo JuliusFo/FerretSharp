@@ -16,6 +16,9 @@ internal sealed class OracleStatementException(string sql, IReadOnlyList<QueryPa
     public QuerySpec Statement { get; } = new(sql, parameters);
 
     public OracleException? Oracle { get; } = inner;
+
+    /// <summary><see cref="DatabaseException.WasSent"/>.</summary>
+    public bool WasSent { get; init; } = true;
 }
 
 /// <summary>The Oracle errors FerretSharp reacts to – one place instead of numbers spread over the code.</summary>
@@ -87,6 +90,7 @@ internal static class OracleErrors
         {
             Statement = closed.Statement,
             IsConnectionLost = true,
+            WasSent = closed.WasSent,
         },
         OracleException oracle => new DatabaseException(
             OracleConnectionTester.CleanMessage(oracle.Message), OracleErrorCodes.Code(oracle.Number), oracle),

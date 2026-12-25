@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace FerretSharp.Core.Data;
 
 /// <summary>
@@ -22,6 +24,22 @@ internal sealed class RowIndex
 
     /// <summary>Keys rows moved away from by a written change of their primary key, with the change that moved (<see cref="KeyNow"/>).</summary>
     private readonly Dictionary<RowKey, RowChange> _movedFrom = [];
+
+    /// <summary>
+    /// Where rows went with each write, undo and rollback, oldest first; no key: the row was not there (deleted, not inserted yet). What
+    /// one of them moved has one moment – two rows that swap their keys do so at once.
+    /// </summary>
+    private readonly List<(long Moment, Guid Change, RowKey? From, RowKey? To)> _moves = [];
+
+    /// <summary>Moves kept: past them, what was shown before is no longer followed (<see cref="KeysSince"/> says "not there").</summary>
+    internal const int MaxMoves = 10_000;
+
+    private long _forgottenUpTo = -1;
+
+    private static long _now;
+
+    /// <summary>A moment for <see cref="KeysSince"/>; for all tables, so that one tab's never means another's.</summary>
+    public static long Now => Interlocked.Read(ref _now);
 
     /// <summary>Every change: loaded rows by key, those kept aside, new rows not inserted yet.</summary>
     public IEnumerable<RowChange> All => _byKey.Values.Concat(_displaced).Concat(_newRows.Where(r => !r.IsInserted));
@@ -48,6 +66,70 @@ internal sealed class RowIndex
     /// </summary>
     public RowKey KeyNow(RowKey key) =>
         !_byKey.ContainsKey(key) && _movedFrom.TryGetValue(key, out var change) ? change.Key : key;
+
+    /// <summary>
+    /// For the keys rows had at <paramref name="moment"/>: the key such a row has now; null if it was deleted since, or the moment lies
+    /// before what is remembered (<see cref="MaxMoves"/>). Made once for many rows – looking through the moves for each took seconds after
+    /// thousands of them (second code review R24, N1).
+    /// </summary>
+    public Func<RowKey, RowKey?> KeysSince(long moment)
+    {
+        if (moment < _forgottenUpTo)
+        {
+            return _ => null;
+        }
+
+        var from = new Dictionary<RowKey, List<int>>();
+        var back = new Dictionary<Guid, List<int>>(); // a row that was not there came again
+        for (var i = _moves.Count - 1; i >= 0 && _moves[i].Moment > moment; i--)
+        {
+            var move = _moves[i];
+            var places = move.From is { } key
+                ? CollectionsMarshal.GetValueRefOrAddDefault(from, key, out _) ??= []
+                : CollectionsMarshal.GetValueRefOrAddDefault(back, move.Change, out _) ??= [];
+            places.Insert(0, i);
+        }
+
+        return from.Count == 0 ? key => key : Now;
+
+        RowKey? Now(RowKey key)
+        {
+            RowKey? now = key;
+            Guid gone = default;
+            var (last, at) = (-1, moment);
+            while ((now is null ? back.GetValueOrDefault(gone) : from.GetValueOrDefault(now))
+                is { } places && places.FirstOrDefault(i => i > last && _moves[i].Moment > at, -1) is >= 0 and var next)
+            {
+                (last, at) = (next, _moves[next].Moment); // once per write: its moves happen together
+                (now, gone) = (_moves[next].To, _moves[next].Change);
+            }
+
+            return now;
+        }
+    }
+
+    /// <summary>A write, its undo or a rollback begins: what <see cref="NoteMove"/> takes until the next one happened together.</summary>
+    public void BeginMoves()
+    {
+        if (_moves.Count > MaxMoves)
+        {
+            _forgottenUpTo = _moves[^1].Moment;
+            _moves.Clear();
+        }
+
+        _moment = Interlocked.Increment(ref _now);
+    }
+
+    private long _moment;
+
+    /// <summary>The row of <paramref name="change"/> went from one key to another; null where it is not in the table.</summary>
+    public void NoteMove(RowChange change, RowKey? from, RowKey? to)
+    {
+        if (!Equals(from, to))
+        {
+            _moves.Add((_moment, change.Id, from, to));
+        }
+    }
 
     public int NewRowIndex(RowChange change) => _newRows.IndexOf(change);
 

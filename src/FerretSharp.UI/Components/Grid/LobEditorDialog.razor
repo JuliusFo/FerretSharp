@@ -277,7 +277,15 @@
                 return;
             }
 
+            // Opened right after a write, the grid may still hold the row under the key of before, which can be another row's by now: read
+            // and looked up under the key the value is saved to (second code review R24, N2).
             var row = Request.Row!;
+            if ((Tab.Changes is { } changes ? changes.KeySince(row.Key, Request.Shown) : row.Key) is not { } key)
+            {
+                _error = TextFormat.Format(GridText.Grid_RowGone, Shortcuts.Hint(ShortcutAction.Refresh));
+                return;
+            }
+
             if (row.Values[Request.Column] is LobValue { Length: > LobLimits.MaxLoadLength } large)
             {
                 _error = TextFormat.Format(GridText.Lob_TooLargeToLoad, LobContent.Size(large.Length), LobContent.Size(LobLimits.MaxLoadLength));
@@ -287,7 +295,7 @@
             var result = await Shell.RunDbAsync(Logger, Active, async () =>
             {
                 var data = await TabData.GetAsync(Tab, Workspaces, Active, token); // a time travel tab: the value then
-                return await data.ReadLobAsync(Details, row.Key, Request.Column, token);
+                return await data.ReadLobAsync(Details, key, Request.Column, token);
             }, token);
             if (result.Value is not { } read)
             {
@@ -303,7 +311,7 @@
 
             _loaded = read.Value;
             // A pending value of this cell is what the user sees; the database value stays the reference.
-            var change = Tab.Changes?.Find(row.Key);
+            var change = Tab.Changes?.Find(key);
             Show(change?.StageOf(Request.Column) == ChangeStage.Pending ? change.ValueOf(Request.Column) : _loaded);
         }
         finally

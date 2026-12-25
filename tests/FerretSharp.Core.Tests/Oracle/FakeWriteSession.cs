@@ -55,9 +55,17 @@ internal sealed class FakeWriteSession : IWriteSession
         return RollbackToSavepointFails is { } error ? Task.FromException(error) : Task.CompletedTask;
     }
 
+    /// <summary>Thrown by <see cref="CommitAsync"/>; the transaction stays open.</summary>
+    public Exception? CommitFails { get; set; }
+
     public Task CommitAsync(CancellationToken cancellationToken)
     {
         Calls.Add("COMMIT");
+        if (CommitFails is { } error)
+        {
+            return Task.FromException(error);
+        }
+
         Transaction = TransactionInfo.None;
         return Task.CompletedTask;
     }

@@ -166,7 +166,9 @@ public sealed class AgentWindowTests : IAsyncDisposable
         var operations = tab.Changes!.PendingOperations();
         Assert.Equal([OperationKind.Insert, OperationKind.Update, OperationKind.Delete], operations.Select(o => o.Kind).Order());
         Assert.Equal("Neu", operations.Single(o => o.Kind == OperationKind.Update).Values[1]);
-        Assert.Equal(8m, operations.Single(o => o.Kind == OperationKind.Insert).Values[0]);
+        var inserted = operations.Single(o => o.Kind == OperationKind.Insert).Values;
+        Assert.Equal(8m, inserted[0]);
+        Assert.True(inserted.TryGetValue(1, out var name) && name is null); // the dialog said "NAME = NULL": no default instead
         Assert.Null(Lifecycle.AgentProposal);
         Assert.Empty(_app.Editors.SelectMany(e => e.Actions)); // nothing written: that stays with the user
     }
@@ -199,6 +201,45 @@ public sealed class AgentWindowTests : IAsyncDisposable
         Assert.Null(Lifecycle.AgentProposal);
         Assert.Equal(0, table.Changes?.PendingCount ?? 0);
         Assert.Contains(TextFormat.Format(ShellText.Pending_ValueTyped, table.Caption), _app.Shell.Notice!.Warnings);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, C: the table's own window is asked last whether a value is typed there. Locked meanwhile, or with a
+    /// change of the user's own by then, the workspace takes no proposal.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_proposal_is_not_applied_to_a_workspace_that_changed_while_its_window_was_asked(bool locked)
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await OpenAsync("ERP Test", readOnly: true);
+        await Lifecycle.UnlockAsync(scope.Workspaces.Active!.Id);
+        var table = _app.Shell.OpenTable(TestApp.Kunden)!;
+        table.TrackerFor(Kunden, _app.Editing.GateOf(table.WorkspaceId));
+        _app.ByKeys = (_, _, _) => [Row(9, "Weg")];
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], [])));
+        var asked = 0;
+        _app.Shell.ShowInOwnWindow(table)!.Typing = async () =>
+        {
+            if (++asked == 2) // the first time before the rows are read
+            {
+                if (locked)
+                {
+                    await scope.Workspaces.LockAsync(table.WorkspaceId, Ct);
+                }
+                else
+                {
+                    table.Changes!.AddRow();
+                }
+            }
+
+            return false;
+        };
+        await Lifecycle.AcceptAgentProposalAsync();
+
+        Assert.Equal(2, asked);
+        Assert.DoesNotContain(table.Changes?.PendingOperations() ?? [], o => o.Kind == OperationKind.Delete);
     }
 
     /// <summary>

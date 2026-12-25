@@ -3,6 +3,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
 using FerretSharp.Testing;
@@ -320,6 +321,9 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>Sessions with locks on any table; null = no rights on the V$ views.</summary>
     public IReadOnlyList<LockHolder>? LockHolders { get; set; }
 
+    /// <summary>Runs before <see cref="LockHolders"/> are returned (a busy explorer session).</summary>
+    public Func<CancellationToken, Task>? OnLockHolders { get; set; }
+
     /// <summary>What the database lists as PL/SQL units (on connect and on a schema refresh).</summary>
     public IReadOnlyList<PlSqlObjectSummary> PlSqlObjects { get; set; } = [Rechnung];
 
@@ -455,7 +459,15 @@ internal sealed class TestApp : IAsyncDisposable
             var details = OtherDetails.GetValueOrDefault(name) ?? KundenDetails;
             return OnDetails is { } hold ? hold().ContinueWith(_ => details, TaskScheduler.Default) : Task.FromResult(details);
         });
-        reader.GetLockHoldersAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => LockHolders);
+        reader.GetLockHoldersAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            if (OnLockHolders is { } wait)
+            {
+                await wait(call.Arg<CancellationToken>());
+            }
+
+            return LockHolders;
+        });
         reader.GetDdlAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(_ =>
             FailDdlRead is { } ddlFailure ? Task.FromException<string>(ddlFailure) : Task.FromResult(Ddl));
         // What the designer's plan reads besides the columns (WP-105 plans in the background): none, as for a plain table.
@@ -551,6 +563,11 @@ internal sealed class TestApp : IAsyncDisposable
         connection.Editor.Returns(editor);
         connection.UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
         {
+            if (editor.Transaction.Mode == TransactionMode.ReadWrite)
+            {
+                return Task.FromException(new RefusedException(OracleText.WriteTransactionOpen));
+            }
+
             editor.ReadOnly = true;
             return Task.CompletedTask;
         });

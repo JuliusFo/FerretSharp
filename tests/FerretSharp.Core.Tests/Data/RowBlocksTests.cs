@@ -92,16 +92,15 @@ public sealed class RowBlocksTests
     {
         static IReadOnlyList<RowData> Keyed(string ids) => [.. ids.Split(',').Select(id => new RowData(new RowKey.PrimaryKey([id]), [id]))];
         static IReadOnlyList<RowData> Unkeyed(string ids) => [.. ids.Split(',').Select(id => new RowData(RowKey.None.Instance, [id]))];
-        // 3 → 30 is a move of before: a row has the key 3 again.
-        static RowKey KeyNow(RowKey key) => key is RowKey.PrimaryKey { Values: [string id] } && id is "2" or "3" ? new RowKey.PrimaryKey([id + "0"]) : key;
+        Func<RowKey, RowKey?> KeySince(long came) => key => key is RowKey.PrimaryKey { Values: ["2"] } && now == "1,20,3" ? new RowKey.PrimaryKey(["20"]) : key;
         var blocks = new RowBlocks();
         blocks.Keep(500, Keyed("1,2,3"));
 
-        Assert.Equal(from, blocks.MovedFrom(500, Keyed(now), KeyNow));
-        Assert.Null(blocks.MovedFrom(0, Keyed(now), KeyNow)); // not held: nothing is known
+        Assert.Equal(from, blocks.MovedFrom(500, Keyed(now), KeySince));
+        Assert.Null(blocks.MovedFrom(0, Keyed(now), KeySince)); // not held: nothing is known
 
         blocks.Keep(500, Unkeyed("1,2,3")); // a view: by the values
-        Assert.Equal(now == "1,20,3" ? 501 : from, blocks.MovedFrom(500, Unkeyed(now), KeyNow));
+        Assert.Equal(now == "1,20,3" ? 501 : from, blocks.MovedFrom(500, Unkeyed(now), KeySince));
 
         // Scrolled far away the block goes; AG Grid still has its rows selected (backlog, E2E 2026-12-25). A changed key counts as moved.
         foreach (var rows in new[] { Keyed("1,2,3"), Unkeyed("1,2,3") })
@@ -113,12 +112,12 @@ public sealed class RowBlocksTests
             }
 
             Assert.Null(blocks.Block(500));
-            Assert.Equal(now == "1,20,3" ? 501 : from, blocks.MovedFrom(500, rows[0].Key is RowKey.None ? Unkeyed(now) : Keyed(now), key => key));
+            Assert.Equal(now == "1,20,3" ? 501 : from, blocks.MovedFrom(500, rows[0].Key is RowKey.None ? Unkeyed(now) : Keyed(now), _ => key => key));
         }
 
         blocks.ForgetMoved(501);
-        Assert.Equal(500, blocks.MovedFrom(500, Unkeyed("9"), key => key)); // a block before the moved rows is still known
+        Assert.Equal(500, blocks.MovedFrom(500, Unkeyed("9"), _ => key => key)); // a block before the moved rows is still known
         blocks.ForgetMoved(500);
-        Assert.Null(blocks.MovedFrom(500, Unkeyed("9"), key => key)); // nothing is selected there any more
+        Assert.Null(blocks.MovedFrom(500, Unkeyed("9"), _ => key => key)); // nothing is selected there any more
     }
 }

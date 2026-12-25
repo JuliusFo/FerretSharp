@@ -440,7 +440,7 @@ public sealed partial class OracleSession
     {
         if (_connection.State != ConnectionState.Open)
         {
-            throw new OracleStatementException(TransactionControl, [], null);
+            throw new OracleStatementException(TransactionControl, [], null) { WasSent = false };
         }
 
         try

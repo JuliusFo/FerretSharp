@@ -39,6 +39,15 @@
   <data name="Fill_ReadLabel" xml:space="preserve">
     <value>Zeilen zum Ändern lesen</value>
   </data>
+  <data name="Grid_DeleteNotLoaded" xml:space="preserve">
+    <value>Keine Zeile zum Löschen markiert: {0} der ausgewählten Zeilen sind nicht mehr geladen. Grenze die Zeilen mit einem Filter ein oder wähle weniger aus.</value>
+  </data>
+  <data name="Grid_EditRowMoved" xml:space="preserve">
+    <value>Die Zeilen wurden inzwischen neu gelesen und stehen jetzt an anderer Stelle – nichts wurde geändert, bitte die Zeile prüfen und noch einmal versuchen.</value>
+  </data>
+  <data name="Grid_EditValueChanged" xml:space="preserve">
+    <value>Der Wert dieser Zelle wurde inzwischen neu gelesen und ist jetzt ein anderer – deine Eingabe wurde nicht übernommen, bitte prüfen und noch einmal eingeben.</value>
+  </data>
   <data name="Grid_RowsMoved" xml:space="preserve">
     <value>Die Zeilen wurden inzwischen neu gelesen, dort stehen jetzt andere – bitte noch einmal auswählen.</value>
   </data>
@@ -320,6 +329,22 @@
   </data>
   <data name="Form_NewRowRemoved" xml:space="preserve">
     <value>Die neue Zeile wurde entfernt.</value>
+  </data>
+  <data name="Form_DraftLost" xml:space="preserve">
+    <value>Die Zeile des Formulars ist nicht mehr geladen – die Eingabe in {0} wurde nicht übernommen.</value>
+    <comment>{0}: the columns</comment>
+  </data>
+  <data name="Form_ValueChanged" xml:space="preserve">
+    <value>Inzwischen geändert: {0}</value>
+  </data>
+  <data name="Form_KeepMine" xml:space="preserve">
+    <value>Meinen Text behalten</value>
+  </data>
+  <data name="Form_TakeNew" xml:space="preserve">
+    <value>Neuen Wert nehmen</value>
+  </data>
+  <data name="Form_ChangedMeanwhile" xml:space="preserve">
+    <value>Der Wert wurde inzwischen geändert.</value>
   </data>
   <data name="Form_RowNotLoaded" xml:space="preserve">
     <value>Die Zeile ist nicht mehr geladen – im Grid eine Zeile wählen.</value>
@@ -746,6 +771,9 @@
   </data>
   <data name="Editing_Committed" xml:space="preserve">
     <value>Änderungen committet.</value>
+  </data>
+  <data name="Editing_AnswerFirst" xml:space="preserve">
+    <value>Nichts geschrieben: In diesem Workspace wartet ein Schreibvorgang auf eine Antwort. Bitte zuerst die Frage im Fenster der Verbindung beantworten.</value>
   </data>
   <data name="Editing_TransactionGone" xml:space="preserve">
     <value>Nicht committet: Die Transaktion endete ohne Commit (Verbindung verloren?). Die geschriebenen Grid-Änderungen sind wieder ausstehend; Statements daraus sind nicht in der Datenbank.</value>
@@ -1655,6 +1683,9 @@
   </data>
   <data name="Link_HoldNotShown" xml:space="preserve">
     <value>Bleibt stehen: Das Ergebnis im Quell-Tab zeigt die Spalten der Beziehung nicht mehr.</value>
+  </data>
+  <data name="Link_HoldCellOpen" xml:space="preserve">
+    <value>Bleibt stehen: In diesem Tab wird gerade eine Zelle bearbeitet. Er folgt wieder mit der nächsten Zeile, die du in der Quelle wählst.</value>
   </data>
   <data name="Link_HoldPendingHere" xml:space="preserve">
     <value>Bleibt stehen: Dieser Tab hat ausstehende Änderungen. Schreibe oder verwirf sie, dann folgt er wieder.</value>

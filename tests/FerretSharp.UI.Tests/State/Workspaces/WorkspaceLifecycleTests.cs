@@ -1,4 +1,5 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.UI.Resources;
@@ -165,7 +166,14 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         Assert.Same(workspace, Lifecycle.ConfirmRollback);
         Assert.Equal(1, tab.Changes!.FlushedCount);
 
-        await Lifecycle.RollbackAsync(workspace);
+        // Deep review 3.84.0 write path, A12: a statement ended while the question was read – asked again instead of taking it back unseen.
+        var shown = Lifecycle.RollbackShown!;
+        await _app.WriteAsync(scope);
+        await Lifecycle.RollbackAsync(workspace, shown);
+        Assert.Equal((workspace, 2, 2), (Lifecycle.ConfirmRollback, Lifecycle.RollbackAsked, Lifecycle.RollbackShown!.Actions.Count));
+        Assert.Equal(1, tab.Changes.FlushedCount);
+
+        await Lifecycle.RollbackAsync(workspace, Lifecycle.RollbackShown!);
 
         Assert.Null(Lifecycle.ConfirmRollback);
         Assert.Equal((0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
@@ -513,4 +521,87 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, C: what the question on production showed goes along with the commit, also over a write problem – a row
+    /// or a statement that came in since is not committed when it goes on. For the confirmed commit and for leaving.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task A_commit_on_prod_goes_on_after_a_problem_only_with_what_its_question_showed(bool leaving, bool row)
+    {
+        var scope = await OpenUnlockedProdAsync();
+        var workspace = _app.WorkspaceOf(scope);
+        _app.AddPendingWork(scope);
+        var editor = (FakeDataEditor)await scope.Workspaces.GetEditorAsync(workspace.WorkspaceId, Ct);
+        editor.FailFlush = operations => new LockConflictException(operations[0], new DatabaseException("ORA-00054: busy", "ORA-00054"));
+        if (leaving)
+        {
+            await Lifecycle.GuardAsync("Trennen", [workspace.WorkspaceId], () => Task.CompletedTask);
+            await Lifecycle.LeaveAsync(commit: true);
+        }
+        else
+        {
+            await Lifecycle.RequestCommitAsync(workspace);
+            await Lifecycle.CommitAsync(workspace, Lifecycle.CommitShown!);
+        }
+
+        Assert.NotNull(_app.Editing.Problem);
+        editor.FailFlush = null;
+        if (row)
+        {
+            _app.AddPendingWork(scope);
+        }
+        else
+        {
+            await _app.WriteAsync(scope);
+        }
+
+        await _app.Editing.ResolveAsync(ProblemChoice.Retry);
+
+        Assert.Equal(0, editor.Commits);
+    }
+
+    /// <summary>C: the bar failed, its tabs were to close, and a statement began while the question was open: they stay.</summary>
+    [Fact]
+    public async Task The_tabs_of_a_failed_bar_stay_while_a_statement_begun_since_runs()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var workspace = _app.WorkspaceOf(scope);
+        var tab = _app.AddPendingWork(scope);
+        await Lifecycle.CloseBarAfterErrorAsync(workspace, () => { });
+        Assert.NotNull(Lifecycle.ConfirmDrop);
+
+        var (running, _) = _app.Editing.TryBegin(workspace.WorkspaceId, WorkKind.Statement);
+        await Lifecycle.DropAndContinueAsync();
+        Assert.Contains(tab, workspace.Tabs);
+        running!.Dispose();
+    }
+
+    /// <summary>C: committed by the host after a crash, what came in while an earlier connection committed was named to nobody: it stays.</summary>
+    [Fact]
+    public async Task Committing_all_leaves_what_came_in_since_it_was_named()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("ERP Test"));
+        var dev = await _app.OpenAsync(TestApp.Profile("ERP Dev"));
+        _app.AddPendingWork(test);
+        var later = _app.AddPendingWork(dev);
+        var commits = 0;
+        _app.OnCommit = () =>
+        {
+            if (++commits == 1)
+            {
+                later.Changes!.AddRow();
+            }
+
+            return Task.CompletedTask;
+        };
+
+        Assert.False(await Lifecycle.CommitAllAsync());
+
+        Assert.Equal((1, 2), (commits, later.Changes!.PendingCount));
+    }
 }

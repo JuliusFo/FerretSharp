@@ -81,10 +81,14 @@ public sealed class NoticeHistory
     /// </param>
     /// <param name="error">Whose message is part of the text or the warnings: replaced by its Oracle codes where values are masked.</param>
     /// <param name="masked">Kept instead of text and warnings where values are masked: they name a value.</param>
-    public void Add(Notice notice, NoticeLevel level, ConnectionProfile? connection, Exception? error = null, string? masked = null)
+    /// <param name="maskValues">
+    /// The values come from a connection that masks them, whatever this one does: a copy of rows of Prod that failed in another one
+    /// (deep review 3.84.0 write path, A18).
+    /// </param>
+    public void Add(Notice notice, NoticeLevel level, ConnectionProfile? connection, Exception? error = null, string? masked = null, bool maskValues = false)
     {
         ArgumentNullException.ThrowIfNull(notice);
-        var (text, warnings) = connection is { MasksValues: false }
+        var (text, warnings) = !maskValues && connection is { MasksValues: false }
             ? (notice.Text, notice.Warnings)
             : masked is not null
                 ? (masked, [])

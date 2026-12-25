@@ -72,8 +72,8 @@ public sealed record FormField(
     /// <summary>CLOB/NCLOB/BLOB: shown as preview, opened (and changed) in the LOB editor.</summary>
     public bool IsLob => OracleTypeMapper.IsLob(Info);
 
-    /// <summary>Long texts get a text area, like the multi-line cell editor of the grid.</summary>
-    public bool IsMultiline => ColumnCategories.Of(Info) == ColumnCategory.Text && (Info.Length ?? 0) > 200;
+    /// <summary>Long texts, and a value with line breaks, get a text area, like the multi-line cell editor of the grid.</summary>
+    public bool IsMultiline => ColumnCategories.Of(Info) == ColumnCategory.Text && ((Info.Length ?? 0) > 200 || Data.LineBreaks.In(Raw));
 }
 
 /// <summary>What the form shows of its fields: the search (also C# names) and the switches of the panel.</summary>

@@ -166,7 +166,14 @@ public sealed class ChangeOverviewTests : IAsyncDisposable
         Assert.Equal(statement.Id, Assert.Single(editor.Actions).RedoOf);
         Assert.Equal(WriteFate.Open, WorkspaceEditing.FateOf(scope.Workspaces, workspace.WorkspaceId, statement.Id, editor.Transaction.StartedAt));
 
-        await _app.Lifecycle.ResolveRedoRowsAsync(keep: false);
+        // Clicked twice while another window is asked for a typed value: undone once, not the write before it as well.
+        var typing = new TaskCompletionSource<bool>();
+        var own = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        workspace.Add(own);
+        _app.Shell.ShowInOwnWindow(own)!.Typing = () => typing.Task;
+        var clicks = new[] { _app.Lifecycle.ResolveRedoRowsAsync(keep: false), _app.Lifecycle.ResolveRedoRowsAsync(keep: false) };
+        typing.SetResult(false);
+        await Task.WhenAll(clicks);
 
         Assert.Null(_app.Lifecycle.RedoRowsDiffer);
         Assert.Empty(editor.Actions);
