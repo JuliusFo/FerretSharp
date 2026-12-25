@@ -331,6 +331,32 @@ public sealed class ClrModelMappingTests
     }
 
     /// <summary>
+    /// Code review of R21, 10: a further table of a split entity that is not there breaks each of its queries (ORA-00942), and
+    /// nothing said so.
+    /// </summary>
+    [Fact]
+    public async Task A_missing_table_of_a_split_entity_is_reported_like_its_first()
+    {
+        _columns["ARTIKEL"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "ARTIKEL", TableKind.Table), new TableSummary(Owner, "Artikel_Bild", TableKind.Table));
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns([new(new("STAMM", "ARTIKEL_PREIS"), null)]);
+        var artikel = Entity("Shop.Artikel", "ARTIKEL", Prop("Id", "ID")) with
+        {
+            SplitTables = [new("ARTIKEL_TEXT", null), new("ARTIKEL_PREIS", "STAMM"), new("ARTIKEL_BILD", null)],
+        };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(artikel), schema, Ct);
+
+        Assert.Equal(
+            [
+                (MappingIssueKind.EntityWithoutTable, "Shop.Artikel", "ARTIKEL_TEXT"), (MappingIssueKind.EntityNotListed, "Shop.Artikel", "ARTIKEL_PREIS"),
+                (MappingIssueKind.CaseMismatch, "Shop.Artikel", "Artikel_Bild"),
+            ],
+            mapping.Issues.Select(i => (i.Kind, i.Entity, i.Table?.Name)));
+        Assert.True(mapping.IsSplitTable(new TableRef(Owner, "Artikel_Bild")));
+    }
+
+    /// <summary>
     /// Code review of R21, 4: the question only words an issue more exactly, but its failure (a time limit, an error of the
     /// dictionary) left the connection without a model. A lost connection still ends the load.
     /// </summary>

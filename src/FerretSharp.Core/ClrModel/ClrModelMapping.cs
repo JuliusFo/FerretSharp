@@ -184,9 +184,14 @@ public sealed class ClrModelMapping
             candidatesOf.Add((entity, candidates));
         }
 
+        // The further tables of an entity split over several; without them each of its queries fails, too (code review of R21, 10).
+        var splitTables = model.Entities.SelectMany(e => e.SplitTables ?? [], (e, s) => (Entity: e, Table: new Candidate(new TableRef(s.Schema ?? defaultOwner, s.Table), false)))
+            .DistinctBy(s => s.Table.Name).ToList();
+
         // The list holds the browsed schema and the targets of its synonyms, one entry per object: what is missing there may exist
         // all the same (deep review 3.84.0 clr-model, MD9). One question for all of them.
-        var unlisted = candidatesOf.Where(c => c.Candidates.Count > 0).Select(c => c.Candidates[0].Name).Where(n => Locate(schema, n) is null).ToHashSet();
+        var unlisted = candidatesOf.Where(c => c.Candidates.Count > 0).Select(c => c.Candidates[0].Name).Concat(splitTables.Select(s => s.Table.Name))
+            .Where(n => Locate(schema, n) is null).ToHashSet();
         Dictionary<TableRef, TableRef?> elsewhere = [];
         if (unlisted.Count > 0)
         {
@@ -207,38 +212,49 @@ public sealed class ClrModelMapping
             cancellationToken.ThrowIfCancellationRequested();
             for (var i = 0; i < candidates.Count; i++)
             {
-                var (name, isView) = candidates[i];
-                var table = Locate(schema, name);
-                if (table is null && i == 0)
+                if ((Locate(schema, candidates[i].Name) ?? (i == 0 ? NotLocated(entity, candidates[i]) : null)) is { } table)
                 {
-                    var exists = elsewhere.TryGetValue(name, out var target)
-                                 || name.Owner == schema.Owner && elsewhere.TryGetValue(new TableRef(SynonymInfo.PublicOwner, name.Name), out target);
-                    table = target is null ? null : schema.Find(target); // another synonym of an object that is listed
-                    if (table is null && exists)
-                    {
-                        issues.Add(new MappingIssue(MappingIssueKind.EntityNotListed, entity.Name, null, name, null,
-                            TextFormat.Format(ClrModelText.EntityNotListed, ShortName(entity.ClrType), Qualified(name, defaultOwner))));
-                    }
-                    else if (table is null && (table = anyCase.GetValueOrDefault(name.ToString())) is not null)
-                    {
-                        var sameOwner = table.Owner == name.Owner; // else the names may be the same (MD14)
-                        issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, null, table.Ref, null,
-                            TextFormat.Format(isView ? ClrModelText.ViewCaseMismatch : ClrModelText.TableCaseMismatch, ShortName(entity.ClrType),
-                                sameOwner ? name.Name : name.ToString(), sameOwner ? table.Name : table.Ref.ToString())));
-                    }
-                    else if (table is null)
-                    {
-                        issues.Add(new MappingIssue(MappingIssueKind.EntityWithoutTable, entity.Name, null, name, null,
-                            TextFormat.Format(isView ? ClrModelText.EntityWithoutView : ClrModelText.EntityWithoutTable,
-                                ShortName(entity.ClrType), Qualified(name, defaultOwner))));
-                    }
-                }
-
-                if (table is not null)
-                {
-                    located.Add((entity, table, isView));
+                    located.Add((entity, table, candidates[i].IsView));
                 }
             }
+        }
+
+        // An entity split over several tables reads the others with every query: they have an entity, but it is the one of the first –
+        // a property added for one of their columns would go there (deep review 3.84.0 clr-model, MD10).
+        var split = splitTables.Select(s => (Locate(schema, s.Table.Name) ?? NotLocated(s.Entity, s.Table))?.Ref).OfType<TableRef>().ToHashSet();
+
+        // What a name means that the list does not have: another synonym of a listed object, or an issue – with the table if only
+        // the letter case differs.
+        TableSummary? NotLocated(EntityExport entity, Candidate candidate)
+        {
+            var (name, isView) = candidate;
+            var exists = elsewhere.TryGetValue(name, out var target)
+                         || name.Owner == schema.Owner && elsewhere.TryGetValue(new TableRef(SynonymInfo.PublicOwner, name.Name), out target);
+            if (target is not null && schema.Find(target) is { } listed)
+            {
+                return listed;
+            }
+
+            if (exists)
+            {
+                issues.Add(new MappingIssue(MappingIssueKind.EntityNotListed, entity.Name, null, name, null,
+                    TextFormat.Format(ClrModelText.EntityNotListed, ShortName(entity.ClrType), Qualified(name, defaultOwner))));
+                return null;
+            }
+
+            if (anyCase.GetValueOrDefault(name.ToString()) is { } table)
+            {
+                var sameOwner = table.Owner == name.Owner; // else the names may be the same (MD14)
+                issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, null, table.Ref, null,
+                    TextFormat.Format(isView ? ClrModelText.ViewCaseMismatch : ClrModelText.TableCaseMismatch, ShortName(entity.ClrType),
+                        sameOwner ? name.Name : name.ToString(), sameOwner ? table.Name : table.Ref.ToString())));
+                return table;
+            }
+
+            issues.Add(new MappingIssue(MappingIssueKind.EntityWithoutTable, entity.Name, null, name, null,
+                TextFormat.Format(isView ? ClrModelText.EntityWithoutView : ClrModelText.EntityWithoutTable,
+                    ShortName(entity.ClrType), Qualified(name, defaultOwner))));
+            return null;
         }
 
         // One query per schema for all columns: one per table took minutes for a large model over a VPN.
@@ -248,11 +264,6 @@ public sealed class ClrModelMapping
             progress?.Report(TextFormat.Format(ClrModelText.StepReadColumns, owner));
             columnsByOwner[owner] = await schema.GetColumnsAsync(owner, cancellationToken);
         }
-
-        // An entity split over several tables reads the others with every query: they have an entity, but it is the one of the first –
-        // a property added for one of their columns would go there (deep review 3.84.0 clr-model, MD10).
-        var split = model.Entities.SelectMany(e => e.SplitTables ?? [])
-            .Select(s => Locate(schema, new TableRef(s.Schema ?? defaultOwner, s.Table))?.Ref).OfType<TableRef>().ToHashSet();
 
         progress?.Report(ClrModelText.StepCompare);
         var mismatches = new List<ColumnMismatch>();
