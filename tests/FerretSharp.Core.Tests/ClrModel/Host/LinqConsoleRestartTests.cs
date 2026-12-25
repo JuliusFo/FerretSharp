@@ -278,4 +278,24 @@ public sealed class LinqConsoleRestartTests
         Assert.Equal(0, target.Started);
         Assert.Empty(target.States);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS3: a query right after a build saw the new files and started a restart at once, beside the
+    /// model host – and the end of the reload started the same one again.
+    /// </summary>
+    [Fact]
+    public async Task While_a_restart_waits_for_the_model_a_query_starts_none_of_its_own()
+    {
+        var target = new Target();
+        var restart = new LinqConsoleRestart(target);
+        restart.BuildChanged(State(ClrModelPhase.Loaded));
+
+        Assert.False(restart.StartIfIdle());
+
+        restart.ModelChanged(State(ClrModelPhase.Loaded), sameLink: true);
+        await target.WaitForStartsAsync(1);
+        target.Start(0).Start.SetResult(Console());
+        await restart.Running;
+        Assert.Single(target.Taken);
+    }
 }

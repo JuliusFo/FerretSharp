@@ -109,13 +109,16 @@ internal sealed class LinqConsoleRestart(LinqConsoleRestart.ITarget target)
         }
     }
 
-    /// <summary>Starts a restart now (the watcher missed a build) – unless one runs already.</summary>
+    /// <summary>
+    /// Starts a restart now (the watcher missed a build) – unless one runs already, or waits for the model reload: a query right
+    /// after a build started it at once, beside the model host, and once more after the reload (deep review 3.84.0 clr-model, MS3).
+    /// </summary>
     /// <returns>Whether a restart started (tests; review 3.40.0, C8).</returns>
     public bool StartIfIdle()
     {
         lock (_lock)
         {
-            return StartLocked(supersede: false);
+            return _after is null && StartLocked(supersede: false);
         }
     }
 
