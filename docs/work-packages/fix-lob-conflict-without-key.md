@@ -14,3 +14,14 @@ Branch `fix/lob-conflict-without-key`, 2026-12-25. Befund aus dem Code-Review vo
 
 ## Gefunden, im Backlog
 - Teilgraph kopieren mit „Aktualisieren“ vergleicht die LOBs der Zielzeile nicht (`SubgraphCopy.ToWrite`).
+
+## Nachtrag: Code-Review (2026-12-25)
+Auftrag des Nutzers: `/branch-code-review auto`. Eigener Reviewer-Agent, nur gelesen, dazu Build und Unit-Tests; jeder Befund am Code nachgeprüft.
+
+**Erster Durchgang** (`85538334..bdd594ce`): kein S, kein M, 2× K.
+- **1 (K), behoben:** Ein Trigger füllt den LOB, während eine andere Spalte geschrieben wird; der danach im LOB-Editor gelesene Wert blieb nach ↶ die Referenz, und die Zeile stand mit sich selbst in Konflikt. Bei Tabellen mit Schlüssel schon vorher so, ohne Schlüssel erst durch diesen Fix erreichbar. `RowChange.SetLoaded` lässt einen Wert, der vom zuvor gesehenen abweicht, mit dem Schreibvorgang gehen. Tests in `EditingTests`, vor dem Fix rot.
+- **2 (K), offen, im Backlog:** Die Sperre liest einen fremden, viel größeren LOB ganz.
+
+**Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt:**
+- Zu 1: Hatte statt eines Triggers jemand anderes den LOB geändert, bevor die Zeile geschrieben wurde, fragt das Schreiben nach ↶ jetzt nach, obwohl der Editor diesen Wert gezeigt hatte – wie bei jeder anderen Spalte. Alternative: beim alten Stand bleiben, dann fragt der Trigger-Fall ohne Grund.
+- Zu 2: nicht in diesem Branch, weil es das Sperr-SELECT aller Tabellen ändert. Alternative: hier mit beheben.
