@@ -173,7 +173,7 @@ public sealed partial class WorkspaceLifecycle(
         bool IsLast() => scope.Workspaces.Open.Count <= 1;
 
         var last = IsLast();
-        if (!IsOpen() || (last && !lastDisconnects) || await RefusedByTypingAsync(scope, last ? null : workspaceId))
+        if (!IsOpen() || (last && !lastDisconnects) || await RefusedByTypingAsync([scope], last ? null : workspaceId))
         {
             return;
         }
@@ -185,7 +185,7 @@ public sealed partial class WorkspaceLifecycle(
 
         if (last)
         {
-            await DisconnectAsync(scope);
+            await AskAndDisconnectAsync([scope], DisconnectWhat(scope));
         }
         else if (scope.Workspaces.Find(workspaceId) is { IsPinned: true })
         {

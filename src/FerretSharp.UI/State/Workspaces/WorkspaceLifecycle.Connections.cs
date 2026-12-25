@@ -211,14 +211,26 @@ public sealed partial class WorkspaceLifecycle
 
     /// <summary>Disconnects an open connection, shown or not, after asking about its uncommitted work.</summary>
     public Task DisconnectAsync(ConnectionScope scope) =>
-        DisconnectAllAsync([scope], TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, scope.Profile?.Name));
+        DisconnectAllAsync([scope], DisconnectWhat(scope));
+
+    private static string DisconnectWhat(ConnectionScope scope) => TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, scope.Profile?.Name);
 
     /// <summary>
     /// Disconnects several connections (WP-66, "Disconnect all" of a group) after one question about the uncommitted work
     /// of all of them – one after the other, each question would replace the one before. All of them close at once
-    /// (review 3.54.0, A1).
+    /// (review 3.54.0, A1). Not while a value is typed in one of them, as the × (code review WP-121) – except in a lost one: there
+    /// it can no longer be written, and the banner must be able to let go of the connection.
     /// </summary>
-    public Task DisconnectAllAsync(IReadOnlyList<ConnectionScope> scopes, string what) =>
+    public async Task DisconnectAllAsync(IReadOnlyList<ConnectionScope> scopes, string what)
+    {
+        if (!await RefusedByTypingAsync([.. scopes.Where(s => s.Lost is null)], workspaceId: null))
+        {
+            await AskAndDisconnectAsync(scopes, what);
+        }
+    }
+
+    /// <summary>Whoever calls it has made sure that no value is being typed there.</summary>
+    private Task AskAndDisconnectAsync(IReadOnlyList<ConnectionScope> scopes, string what) =>
         GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes)) { EndsSessions = true });
 
     public Task DeleteAsync(ConnectionProfile profile)
