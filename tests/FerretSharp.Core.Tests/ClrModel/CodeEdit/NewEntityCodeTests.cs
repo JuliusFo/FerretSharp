@@ -115,6 +115,31 @@ public sealed class NewEntityCodeTests
         Assert.DoesNotContain(plan.Notes, n => n.Contains("DbSet", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Code review of R22, finding 7: a foreign key whose key has another type gives no navigation – the plan still told how to write
+    /// its other side and added the using for it.
+    /// </summary>
+    [Theory]
+    [InlineData("int", true)]
+    [InlineData("Guid", false)]
+    public async Task The_other_side_and_the_using_come_only_with_a_navigation(string keyType, bool navigation)
+    {
+        EntityExport Sale(string name) => new($"Sales.{name}", $"Sales.{name}", false, null, name.ToUpperInvariant(), null, null, null, [], [], [], null);
+        var mapping = await MappingAsync(extra: [Sale("Angebot"), Sale("Beleg")],
+            kunde: e => e with { Properties = [.. e.Properties.Select(p => p.Name == "KundeId" ? p with { ClrType = keyType } : p)] });
+        using var clone = new TestFolder();
+        Write(clone, "Shop/Kunde.cs", "namespace Shop;\npublic class Kunde { }\n");
+        Write(clone, "Sales/Angebot.cs", "namespace Sales;\npublic class Angebot { }\n");
+        Write(clone, "Sales/Beleg.cs", "namespace Sales;\npublic class Beleg { }\n");
+
+        var plan = Plan(mapping, clone);
+
+        var entity = plan.Files.Single(f => f.Relative == Path.Combine("Sales", "Auftrag.cs")).NewText;
+        Assert.Equal(navigation, entity.Contains("public Kunde Kunde ", StringComparison.Ordinal));
+        Assert.Equal(navigation, entity.Contains("using Shop;", StringComparison.Ordinal));
+        Assert.Equal(navigation, plan.Notes.Any(n => n.StartsWith("Kunde bekommt keine Collection von Auftrag", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task Without_configuration_classes_it_goes_beside_the_context_with_its_block_namespace_and_tabs_and_assembly_registration_needs_nothing()
     {
