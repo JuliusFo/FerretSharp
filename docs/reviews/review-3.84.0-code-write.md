@@ -133,7 +133,6 @@ Orte ab `src/`: `CG` = `FerretSharp.Core/ClrModel/CodeGen`, `CE` = `FerretSharp.
 - **GG1:** Klassen, die selbst wie ein Schlüsselwort heißen (`new event`); kein praktischer Fall.
 - **Nullbare Spalte mit Default:** `HasDefaultValueSql` bleibt; ein bewusst gesetztes `null` wird zum Default (gemessen).
 - **`filter.<x>.clean`** in der `.git/config` eines Arbeits-Klons kann bei `git status` ein Programm starten. Die Frage dazu steht im Protokoll.
-- **`GitFolder.Branch`** fängt keine `ArgumentException`: Ein Nullzeichen in einer `.git`-Datei ließe die Vorschau wohl auf „wird gelesen“ stehen (am Code, nicht nachgestellt).
 
 ## Ohne Befund geprüft (Auszug)
 

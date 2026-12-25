@@ -10,7 +10,6 @@
   - Beim Einfügen in eine vorhandene Klasse das `using` für ein neues Enum setzen, statt es nur zu nennen (GD13).
   - Beim Löschen einer Property auch Attribute anderer Entities nennen (`[ForeignKey("KundeId")]`, `[InverseProperty]`; GW-14).
   - „Nie der verknüpfte Klon“ erkennt `subst`-Laufwerke und ein Netzlaufwerk gegen UNC nicht (GG5): braucht einen Host-Dienst mit `GetFinalPathNameByHandle`.
-  - `GitFolder.Branch` fängt keine `ArgumentException`: Ein Nullzeichen in einer `.git`-Datei ließe die Vorschau wohl auf „wird gelesen“ stehen (gelesen, nicht nachgestellt).
 - C#-Modell: Sprung zur Entity-Klasse/Property in Visual Studio (aus WP-12 herausgenommen; die Zeile einer Property findet seit WP-41 `CodeScan` mit Roslyn) – aus Spalten-Ansicht, Explorer und Abweichungen auf der Berichtsseite (`ReportMismatches`). Die Bausteine stehen seit WP-40: Arbeits-Klon der Gruppe, Datei per `WorkCloneMapping.FindTypeFile`, Öffnen über `CodeUsageOpener`/`ICodeEditorLauncher` (VS-Instanz über die Solution). Fehlt: die Datei und Zeile der Property (Sequence Point des Getters im Index) und die Einstiege in der UI.
 - Code-Verwendung (WP-40): Im Rückfall `devenv /Edit` (kein VS hat die Solution offen) springt Visual Studio nicht zur Zeile – danach die Instanz mit der aktiven Datei in der Running Object Table suchen und `GotoLine`.
 - Code-Verwendung (WP-40): Der Branch des Arbeits-Klons in der Statusleiste folgt einem Wechsel nach höchstens 15 s (Abfrage im Hintergrund); ein Watcher auf `.git/HEAD` (Worktree: im `gitdir`) zeigte ihn sofort.

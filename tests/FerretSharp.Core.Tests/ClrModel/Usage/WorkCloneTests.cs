@@ -58,6 +58,19 @@ public sealed class WorkCloneTests : IDisposable
         Assert.Null(GitFolder.Branch(_folder.Combine("unpacked")));
     }
 
+    /// <summary>R22: a path that is none (a NUL character) was an exception nobody caught – the preview for the C# project stayed on "reading".</summary>
+    [Fact]
+    public void A_git_file_with_a_broken_path_has_no_branch_and_no_commit()
+    {
+        Write("broken/.git", "gitdir: ../a\0b\n");
+        Write("common/.git/HEAD", "ref: refs/heads/dev\n");
+        Write("common/.git/commondir", "../a\0b\n");
+
+        Assert.Null(GitFolder.Branch(_folder.Combine("broken")));
+        Assert.Null(GitFolder.Commit(_folder.Combine("broken")));
+        Assert.Null(GitFolder.Commit(_folder.Combine("common")));
+    }
+
     /// <summary>
     /// Deep review 3.84.0 clr-model, MG-5: read with <c>FileShare.Read</c>, a file another program has open for writing (Git,
     /// Visual Studio) could not be read – and that program could not replace it while it was read.
