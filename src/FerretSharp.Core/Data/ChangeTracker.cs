@@ -164,9 +164,18 @@ public sealed class RowChange
     /// <remarks>
     /// Written already, it is this transaction's value: it goes with the write (<see cref="Take"/>), else it stayed the reference
     /// after two writes were taken back, and the row conflicted with itself (R15 review).
+    /// <para>
+    /// Pending already, the column keeps what it was first edited on: the editor showed the pending text, not this value, so one somebody
+    /// else wrote meanwhile stays a conflict (code review R24: it was replaced without asking).
+    /// </para>
     /// </remarks>
     internal void SetLoaded(int column, object? value)
     {
+        if (!IsNew && _pending.ContainsKey(column) && !IsWritten(column) && ExpectedOf(column) is var edited && !OracleTypeMapper.ValuesEqual(edited, value))
+        {
+            _editedOn.TryAdd(column, edited);
+        }
+
         if (!_flushed.ContainsKey(column))
         {
             _loaded[column] = value;
