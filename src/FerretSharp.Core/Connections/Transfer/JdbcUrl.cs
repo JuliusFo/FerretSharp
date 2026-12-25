@@ -38,10 +38,10 @@ public static partial class JdbcUrl
     }
 
     /// <summary>
-    /// A URL as the preview may show it, also one FerretSharp cannot read: without anything between the driver and the last
-    /// <c>@</c> (<c>user/password</c>; a password may hold an <c>@</c>, review 3.31.0, A42) and without the parameters behind the
-    /// address (<c>?password=…</c>). Where a <c>?</c> stands before the last <c>@</c>, what follows may be the rest of a password:
-    /// nothing of it is shown (deep review 3.84.0 outside-input, OI9).
+    /// A URL as the preview may show it, also one FerretSharp cannot read: the driver and what reads as an address, "…" for
+    /// everything else. The other way round – taking out what looks like credentials – kept missing one:
+    /// <c>thin:scott/tiger</c>, <c>;password=…</c>, <c>&amp;password=…</c>, a password with an <c>@</c> (review 3.31.0, A42; deep
+    /// review 3.84.0 outside-input, OI9; code review R23, 8).
     /// </summary>
     public static string? ForDisplay(string? url)
     {
@@ -51,18 +51,35 @@ public static partial class JdbcUrl
             return url;
         }
 
-        var at = url.LastIndexOf('@');
-        if (at >= 0)
-        {
-            url = Driver().Match(url[..at]).Value + (url.AsSpan(0, at).Contains('?') ? "@…" : url[at..]);
-        }
+        var driver = Driver().Match(url).Value;
+        var rest = url[driver.Length..];
+        var at = rest.LastIndexOf('@');
+        var (before, address) = at < 0 ? ("", rest) : (rest[..at], rest[(at + 1)..]);
+        address = address.IndexOfAny(['?', ';', '&']) is >= 0 and var parameters ? address[..parameters] : address;
 
-        return url.IndexOf('?') is >= 0 and var parameters ? url[..parameters] : url;
+        // Behind a parameter, or behind a second "@", the last one may stand in a password.
+        var isAddress = before.IndexOfAny(['?', ';', '&', '=']) < 0
+            && (HostAndName().IsMatch(address) || (at >= 0 && (Descriptor().IsMatch(string.Concat(address.Where(c => !char.IsWhiteSpace(c))))
+                || (!before.Contains('@') && Alias().IsMatch(address)))));
+        return driver + (at < 0 ? "" : "@") + (isAddress && (at >= 0 || address.StartsWith("//", StringComparison.Ordinal)) ? address : "…");
     }
 
-    /// <summary><c>jdbc:oracle:thin:</c>, <c>jdbc:oracle:</c> – or nothing.</summary>
-    [GeneratedRegex(@"^(?:jdbc:[a-z0-9]+:(?:[a-z0-9]+:)?)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    /// <summary><c>jdbc:oracle:thin:</c>, <c>jdbc:mysql:</c> – or nothing.</summary>
+    [GeneratedRegex(@"^(?:jdbc:[a-z0-9]+:(?:(?:thin|oci8?|kprb):)?)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Driver();
+
+    /// <summary><c>//host</c>, <c>host:port</c>, each also with <c>/service</c> or <c>:SID</c>.</summary>
+    [GeneratedRegex(@"^(?=(?:tcps?:)?//|[^/]*[:/])(?:(?:tcps?:)?//)?(?:\[[0-9a-f:.%]+\]|[a-z0-9._-]+)(?::\d{1,5})?(?:[/:][a-z0-9._$#-]+)?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HostAndName();
+
+    [GeneratedRegex(@"^[a-z0-9._$#-]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Alias();
+
+    /// <summary>A connect descriptor of nothing but the entries that say where the database is; without blanks.</summary>
+    [GeneratedRegex(@"^(?:\((?:DESCRIPTION(?:_LIST)?|ADDRESS(?:_LIST)?|PROTOCOL|HOST|PORT|CONNECT_DATA|SERVICE_NAME|SID|INSTANCE_NAME|SERVER|UR|LOAD_BALANCE|FAILOVER|SOURCE_ROUTE|ENABLE|SDU|RETRY_COUNT|RETRY_DELAY|(?:TRANSPORT_)?CONNECT_TIMEOUT)=[a-z0-9._$#:%\[\]-]*|\))+$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Descriptor();
 
     // Port is optional only in the service form (a SID needs host:port:SID).
     [GeneratedRegex(@"^jdbc:oracle:thin:(?:.*)@(?://)?(?<host>[A-Za-z0-9._-]+)(?::(?<port>\d{1,5}))?(?<sep>[/:])(?<name>[A-Za-z0-9._$#-]+)$",

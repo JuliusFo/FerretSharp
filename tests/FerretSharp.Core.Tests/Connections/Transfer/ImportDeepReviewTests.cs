@@ -219,6 +219,20 @@ public class ImportDeepReviewTests
     [InlineData("jdbc:oracle:scott/tiger@REPDB", "jdbc:oracle:@REPDB")]
     [InlineData("jdbc:oracle:scott/ti:ger@REPDB", "jdbc:oracle:@REPDB")]
     [InlineData("scott/tiger@REPDB", "@REPDB")]
+    [InlineData("jdbc:oracle:thin:scott/tiger", "jdbc:oracle:thin:…")] // from here on: code review R23, 8
+    [InlineData("jdbc:oracle:thin:scott/tiger//db01:1521/S", "jdbc:oracle:thin:…")]
+    [InlineData("jdbc:oracle:thin:@db01:1521/S;user=scott;password=tiger", "jdbc:oracle:thin:@db01:1521/S")]
+    [InlineData("jdbc:oracle:thin:@db01:1521/S&password=tiger", "jdbc:oracle:thin:@db01:1521/S")]
+    [InlineData("jdbc:oracle:thin:@db01:1521/S;password=ti@ger", "jdbc:oracle:thin:@…")]
+    [InlineData("jdbc:oracle:thin:@db01:1521/S password=tiger", "jdbc:oracle:thin:@…")]
+    [InlineData("jdbc:oracle:thin:scott/ti@ger@REPDB", "jdbc:oracle:thin:@…")] // REPDB may as well be the password's end
+    [InlineData("jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(HOST=db01))(PASSWORD=tiger))", "jdbc:oracle:thin:@…")]
+    [InlineData("jdbc:oracle:thin:@(DESCRIPTION = (ADDRESS = (HOST = [fe80::1])(PORT = 1521)))", "jdbc:oracle:thin:@(DESCRIPTION = (ADDRESS = (HOST = [fe80::1])(PORT = 1521)))")]
+    [InlineData("jdbc:oracle:thin:@db01:1521:ERP", "jdbc:oracle:thin:@db01:1521:ERP")]
+    [InlineData("jdbc:oracle:thin:@tcps://db01:2484/S?wallet_location=x", "jdbc:oracle:thin:@tcps://db01:2484/S")]
+    [InlineData("jdbc:postgresql://scott:tiger@web:5432/shop", "jdbc:postgresql:@web:5432/shop")]
+    [InlineData("jdbc:sqlserver://web;password=tiger", "jdbc:sqlserver://web")]
+    [InlineData("tiger", "…")]
     public void A_shown_URL_never_has_a_password(string url, string shown) => Assert.Equal(shown, JdbcUrl.ForDisplay(url));
 
     /// <summary>
