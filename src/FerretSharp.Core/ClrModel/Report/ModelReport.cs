@@ -115,7 +115,7 @@ public sealed class ModelReport
         var mapped = 0;
         foreach (var table in schema.Tables.Where(t => ownerSet.Contains(t.Owner)))
         {
-            if (mapping.EntityOf(table.Ref) is not null)
+            if (mapping.EntityOf(table.Ref) is not null || mapping.IsSplitTable(table.Ref))
             {
                 if (table.Kind == TableKind.Table)
                 {

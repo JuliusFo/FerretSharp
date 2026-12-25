@@ -178,6 +178,39 @@ public sealed class ClrModelMappingTests
         Assert.Equal("Notiz", mapping.PropertyOf(table, "NOTIZ")!.Name);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD10: the column of a complex type counted as one no property maps – with "an insert fails" for a
+    /// NOT NULL one – and a table an entity is split over as one without entity.
+    /// </summary>
+    [Fact]
+    public async Task Columns_mapped_without_a_property_of_the_entity_are_mapped()
+    {
+        _columns["KUNDEN"] = ["ID", "ADRESSE_STRASSE", "Extra", "FREI"];
+        _columns["V_KUNDEN"] = ["ID", "STRASSE"];
+        _columns["KUNDEN_TEXT"] = ["KUNDE_ID", "NOTIZ"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table), new TableSummary(Owner, "V_KUNDEN", TableKind.View), new TableSummary(Owner, "KUNDEN_TEXT", TableKind.Table));
+        var kunde = Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")) with
+        {
+            View = "V_KUNDEN", SplitTables = [new("KUNDEN_TEXT", null)],
+            OtherColumns = [new("Adresse.Strasse", "ADRESSE_STRASSE", "STRASSE"), new("Extra", "EXTRA", "ID"), new("Adresse.Ort", "ADRESSE_ORT", "ID")],
+        };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(kunde), schema, Ct);
+
+        var table = new TableRef(Owner, "KUNDEN");
+        Assert.Equal(
+            [
+                (MappingIssueKind.CaseMismatch, "Extra", "Extra"), (MappingIssueKind.PropertyWithoutColumn, "Adresse.Ort", "ADRESSE_ORT"),
+                (MappingIssueKind.ColumnWithoutProperty, null, "FREI"),
+            ],
+            mapping.Issues.Select(i => (i.Kind, i.Property, i.Column)));
+        Assert.Equal("Adresse.Strasse", mapping.OtherPathOf(table, "ADRESSE_STRASSE"));
+        Assert.Equal("Adresse.Strasse", mapping.OtherPathOf(new TableRef(Owner, "V_KUNDEN"), "STRASSE"));
+        Assert.Null(mapping.PropertyOf(table, "ADRESSE_STRASSE"));
+        Assert.Null(mapping.OtherPathOf(table, "FREI"));
+        Assert.Empty(ModelReport.Build(mapping, schema, ReportExceptions.Empty).Tables); // KUNDEN_TEXT needs no entity of its own
+    }
+
     [Fact]
     public async Task A_default_schema_or_an_explicit_one_is_looked_up_there_and_views_count_too()
     {

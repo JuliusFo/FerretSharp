@@ -368,6 +368,10 @@
   <data name="Columns_NoProperty" xml:space="preserve">
     <value>No property in the C# model</value>
   </data>
+  <data name="Columns_OtherProperty" xml:space="preserve">
+    <value>Part of a complex type, or an object stored as JSON: EF Core maps the column, FerretSharp shows its values as they are stored</value>
+    <comment>Tooltip on a path like Address.Street in the property column</comment>
+  </data>
   <data name="Columns_EnumAsNumber" xml:space="preserve">
     <value>Enum as number</value>
     <comment>An enum property stored as its number (no converter)</comment>

@@ -180,7 +180,12 @@
                     @if (entity is not null)
                     {
                         var property = mapping!.PropertyOf(Details.Table.Ref, column.Name);
-                        @if (property is null)
+                        @if (property is null && mapping.OtherPathOf(Details.Table.Ref, column.Name) is { } path)
+                        {
+                            <td class="mono muted" title="@SchemaViewText.Columns_OtherProperty">@path</td>
+                            <td></td>
+                        }
+                        else if (property is null)
                         {
                             <td class="muted" title="@SchemaViewText.Columns_NoProperty">
                                 –

@@ -155,6 +155,8 @@ public sealed class ModelFileTests : IDisposable
     [InlineData("converter", "JaNein(\"x\")")]
     [InlineData("display", "Aktiv\n}; Evil(); //")]
     [InlineData("dbset", "Kunden.Where(x => Evil())")]
+    [InlineData("set", "Kunde>(); Evil(); db.Set<Kunde")]
+    [InlineData("path", "Adresse.Evil()")]
     [InlineData("display", "\u202Egnunhaz")] // review 3.83.0, A32: shown as another name
     public async Task A_name_that_would_leave_the_generated_code_is_refused(string where, string value)
     {
@@ -167,7 +169,11 @@ public sealed class ModelFileTests : IDisposable
             "display" => property with { Values = [new ValueMapping("Aktiv", "1", "A", value)] },
             _ => property,
         };
-        var entity = Model.Entities[0] with { Properties = [Model.Entities[0].Properties[0], bad], DbSet = where == "dbset" ? value : "Kunden" };
+        var entity = Model.Entities[0] with
+        {
+            Properties = [Model.Entities[0].Properties[0], bad], DbSet = where == "dbset" ? value : "Kunden", SetType = where == "set" ? value : null,
+            OtherColumns = where == "path" ? [new(value, "X")] : null,
+        };
         var model = Model with { Entities = [entity] };
         var path = _folder.Combine("fremd.json");
         await ModelFile.WriteAsync(path, model, Origin, Ct); // as someone could write it by hand

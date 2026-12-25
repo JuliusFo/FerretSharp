@@ -26,11 +26,14 @@ public static partial class LinqFilter
     public static string Source(TablePresentation presentation, string context = "db") =>
         Source((presentation.Entity ?? throw new InvalidOperationException("The table has no entity.")).Entity, context);
 
-    /// <summary>The query source of an entity (<see cref="Source(TablePresentation, string)"/>), without the table's columns (WP-70, explorer menu).</summary>
+    /// <summary>
+    /// The query source of an entity (<see cref="Source(TablePresentation, string)"/>), without the table's columns (WP-70, explorer menu).
+    /// A join entity without a class is asked for by name: <c>db.Set&lt;Dictionary&lt;string, object&gt;&gt;("ArtikelTag")</c>.
+    /// </summary>
     public static string Source(EntityExport entity, string context = "db") =>
         entity.DbSet is { } dbSet
             ? $"{context}.{CSharpCode.Identifier(dbSet)}"
-            : $"{context}.Set<{ClrModelMapping.ShortName(entity.ClrType)}>()";
+            : $"{context}.Set<{entity.SetType ?? ClrModelMapping.ShortName(entity.ClrType)}>({(entity.IsSharedType ? CSharpCode.String(entity.Name) : "")})";
 
     /// <summary>
     /// <c>.Where(x => …)</c> for the enabled filters, or – with <paramref name="source"/> – a whole query

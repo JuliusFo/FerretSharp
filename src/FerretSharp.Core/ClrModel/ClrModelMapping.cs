@@ -46,12 +46,18 @@ public sealed class ClrModelMapping
 
     private readonly Dictionary<TableRef, IReadOnlyList<ColumnInfo>> _columns;
 
+    private readonly Dictionary<(TableRef Table, string Column), string> _others;
+
+    private readonly HashSet<TableRef> _split;
+
     private ClrModelMapping(
         ModelExport model, List<EntityMapping> entities, List<MappingIssue> issues, List<ColumnMismatch> mismatches,
-        Dictionary<TableRef, IReadOnlyList<ColumnInfo>> columns)
+        Dictionary<TableRef, IReadOnlyList<ColumnInfo>> columns, Dictionary<(TableRef, string), string> others, HashSet<TableRef> split)
     {
         Model = model;
         _columns = columns;
+        _others = others;
+        _split = split;
         Entities = entities;
         Issues = issues;
         ColumnMismatches = mismatches;
@@ -127,6 +133,15 @@ public sealed class ClrModelMapping
             : null;
 
     /// <summary>
+    /// What a column holds that no property of an entity maps, but EF does (<see cref="EntityExport.OtherColumns"/>):
+    /// <c>Adresse.Strasse</c> of a complex type; null for any other column.
+    /// </summary>
+    public string? OtherPathOf(TableRef table, string column) => _others.GetValueOrDefault((table, column));
+
+    /// <summary>A further table of an entity split over several (<see cref="EntityExport.SplitTables"/>): without entity of its own, but none is missing.</summary>
+    public bool IsSplitTable(TableRef table) => _split.Contains(table);
+
+    /// <summary>
     /// Matches every entity to its table or view (exact name; a synonym of the browsed schema; otherwise in another
     /// letter case, reported) and every property to its column, and lists the differences – also of type, NULL, length
     /// and precision (<see cref="ColumnTypeCheck"/>).
@@ -157,12 +172,12 @@ public sealed class ClrModelMapping
             var candidates = new List<Candidate>();
             if (entity.View is { } viewName)
             {
-                candidates.Add(new(new TableRef(entity.ViewSchema ?? defaultOwner, viewName), true, p => p.ViewColumn ?? p.Column));
+                candidates.Add(new(new TableRef(entity.ViewSchema ?? defaultOwner, viewName), true));
             }
 
             if (entity.Table is { } tableName)
             {
-                candidates.Add(new(new TableRef(entity.Schema ?? defaultOwner, tableName), false, p => p.Column));
+                candidates.Add(new(new TableRef(entity.Schema ?? defaultOwner, tableName), false));
             }
 
             candidatesOf.Add((entity, candidates));
@@ -175,13 +190,13 @@ public sealed class ClrModelMapping
             ? []
             : (await schema.GetExistingAsync(unlisted, cancellationToken)).DistinctBy(e => e.Name).ToDictionary(e => e.Name, e => e.Target);
 
-        var located = new List<(EntityExport Entity, TableSummary Table, Func<PropertyExport, string?> ColumnOf)>();
+        var located = new List<(EntityExport Entity, TableSummary Table, bool IsView)>();
         foreach (var (entity, candidates) in candidatesOf)
         {
             cancellationToken.ThrowIfCancellationRequested();
             for (var i = 0; i < candidates.Count; i++)
             {
-                var (name, isView, columnOf) = candidates[i];
+                var (name, isView) = candidates[i];
                 var table = Locate(schema, name);
                 if (table is null && i == 0)
                 {
@@ -210,7 +225,7 @@ public sealed class ClrModelMapping
 
                 if (table is not null)
                 {
-                    located.Add((entity, table, columnOf));
+                    located.Add((entity, table, isView));
                 }
             }
         }
@@ -223,9 +238,15 @@ public sealed class ClrModelMapping
             columnsByOwner[owner] = await schema.GetColumnsAsync(owner, cancellationToken);
         }
 
+        // An entity split over several tables reads the others with every query: they have an entity, but it is the one of the first –
+        // a property added for one of their columns would go there (deep review 3.84.0 clr-model, MD10).
+        var split = model.Entities.SelectMany(e => e.SplitTables ?? [])
+            .Select(s => Locate(schema, new TableRef(s.Schema ?? defaultOwner, s.Table))?.Ref).OfType<TableRef>().ToHashSet();
+
         progress?.Report(ClrModelText.StepCompare);
         var mismatches = new List<ColumnMismatch>();
         var columnsByTable = new Dictionary<TableRef, IReadOnlyList<ColumnInfo>>();
+        var others = new Dictionary<(TableRef, string), string>();
         foreach (var sharing in located.GroupBy(l => l.Table.Ref))
         {
             var names = sharing.Select(l => l.Entity.Name).ToHashSet(StringComparer.Ordinal);
@@ -243,13 +264,13 @@ public sealed class ClrModelMapping
 
             var mapped = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (var (entity, _, columnOf) in group)
+            foreach (var (entity, _, isView) in group)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var properties = new Dictionary<string, PropertyExport>(StringComparer.Ordinal);
                 foreach (var property in entity.Properties)
                 {
-                    if (columnOf(property) is not { } modelColumn)
+                    if (ColumnIn(isView, property.Column, property.ViewColumn) is not { } modelColumn)
                     {
                         continue;
                     }
@@ -275,6 +296,30 @@ public sealed class ClrModelMapping
                     mismatches.AddRange(ColumnTypeCheck.Check(entity, property, table, column, readOnly: table.Kind != TableKind.Table));
                 }
 
+                foreach (var other in entity.OtherColumns ?? [])
+                {
+                    if (ColumnIn(isView, other.Column, other.ViewColumn) is not { } name)
+                    {
+                        continue;
+                    }
+
+                    var column = columns.GetValueOrDefault(name) ?? columnsAnyCase.GetValueOrDefault(name);
+                    if (column is not null)
+                    {
+                        others.TryAdd((table.Ref, column.Name), other.Path);
+                        mapped.Add(column.Name);
+                    }
+
+                    if (!columns.ContainsKey(name))
+                    {
+                        issues.Add(column is null
+                            ? new MappingIssue(MappingIssueKind.PropertyWithoutColumn, entity.Name, other.Path, table.Ref, name,
+                                TextFormat.Format(ClrModelText.PropertyWithoutColumn, ShortName(entity.ClrType), other.Path, table.DisplayName, name))
+                            : new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, other.Path, table.Ref, column.Name,
+                                TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), other.Path, name, column.Name)));
+                    }
+                }
+
                 entities.Add(new EntityMapping(entity, table, properties));
             }
 
@@ -293,7 +338,7 @@ public sealed class ClrModelMapping
             .ThenBy(m => ShortName(m.Entity.ClrType), StringComparer.Ordinal)
             .ThenBy(m => m.Column.Position)
             .ToList();
-        return new ClrModelMapping(model, entities, issues, ordered, columnsByTable);
+        return new ClrModelMapping(model, entities, issues, ordered, columnsByTable, others, split);
     }
 
     /// <summary>
@@ -369,8 +414,11 @@ public sealed class ClrModelMapping
     private static TableSummary? Locate(SchemaCache schema, TableRef name) =>
         schema.Find(name) ?? (name.Owner == schema.Owner ? schema.FindSynonym(name.Name) : null);
 
-    /// <summary>A view or table an entity is mapped to, and which of a property's columns counts there.</summary>
-    private sealed record Candidate(TableRef Name, bool IsView, Func<PropertyExport, string?> ColumnOf);
+    /// <summary>A view or table an entity is mapped to.</summary>
+    private sealed record Candidate(TableRef Name, bool IsView);
+
+    /// <summary>The column that counts where the entity was found.</summary>
+    private static string? ColumnIn(bool view, string? column, string? viewColumn) => view ? viewColumn ?? column : column;
 
     private static string Qualified(TableRef name, string defaultOwner) => name.Owner == defaultOwner ? name.Name : name.ToString();
 
