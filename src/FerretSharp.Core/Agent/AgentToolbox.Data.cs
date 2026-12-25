@@ -396,18 +396,24 @@ public sealed partial class AgentToolbox
         return new FilterCondition(column, op, values);
     }
 
-    /// <summary>The text of a plain query, or why it is none (the session's read gate would refuse it as well).</summary>
-    private static string Query(string? sql)
-    {
-        if (string.IsNullOrWhiteSpace(sql))
-        {
-            throw new AgentException("Give the query.");
-        }
+    /// <summary>The text of a plain query as it runs, or why it does not (<see cref="AgentSql"/>).</summary>
+    private static string Query(string? sql) => string.IsNullOrWhiteSpace(sql)
+        ? throw new AgentException("Give the query.")
+        : Checked(sql.Trim().TrimEnd(';').TrimEnd(), "The query");
 
-        var text = sql.Trim().TrimEnd(';').TrimEnd();
-        return StatementGuard.IsAgentQuery(text)
-            ? text
-            : throw new AgentException("Only a single plain query runs here: SELECT or WITH, one statement, no FOR UPDATE, the words WITH and FUNCTION or PROCEDURE not together anywhere in the text, and only ASCII and accented letters - hand over other text as a bind.");
+    /// <param name="what">What does not run, at the start of the sentence.</param>
+    private static string Checked(string sql, string what)
+    {
+        var (text, refusal) = AgentSql.Check(sql);
+        return text ?? throw new AgentException($"{what} does not run: " + refusal switch
+        {
+            AgentSqlRefusal.TooLong => $"it is longer than {AgentSql.MaxLength} characters.",
+            AgentSqlRefusal.Characters => "outside comments only ASCII and accented letters are allowed - hand over other text as a bind.",
+            AgentSqlRefusal.OwnFunction => "the words WITH and FUNCTION or PROCEDURE must not both stand in it, not even in a literal or a name - hand over such text as a bind.",
+            AgentSqlRefusal.ExternalTable => "it must not name an external table (FROM EXTERNAL, EXTERNAL MODIFY).",
+            AgentSqlRefusal.Package => "it names a package that can run SQL given as text (DBMS_..., UTL_... and the like; allowed are DBMS_LOB, DBMS_ROWID, DBMS_RANDOM, UTL_RAW, UTL_MATCH, UTL_ENCODE, UTL_I18N) - hand over such a name as a bind.",
+            _ => "only a single plain query does - SELECT or WITH, one statement, no FOR UPDATE.",
+        });
     }
 
     private static string? CutOrNull(string? text) => text is null ? null : Cut(text, MaxCellText);
