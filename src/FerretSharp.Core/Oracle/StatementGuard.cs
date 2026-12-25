@@ -25,7 +25,8 @@ internal static class StatementGuard
     /// database ends a literal, a name or a comment – each difference hid a function with an autonomous transaction, which writes
     /// (deep review 3.84.0 outside input, OA1; two attempts to recognize the clause itself were got round):
     /// the words <c>WITH</c> and <c>FUNCTION</c> or <c>PROCEDURE</c> do not both stand in the text, wherever and in whatever order; and
-    /// it holds only ASCII and letters with accents, so that no character set makes a quote, a comment or a letter of anything else.
+    /// it holds only ASCII and letters with accents, so that no character set makes a quote, a comment or a letter of anything else (<c>ℚ</c> reaches a WE8MSWIN1252 database as <c>Q</c>, measured
+    /// through the driver).
     /// Other text goes into a bind.
     /// </summary>
     public static bool IsAgentQuery(string sql) =>

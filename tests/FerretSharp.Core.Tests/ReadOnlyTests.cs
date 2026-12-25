@@ -95,6 +95,11 @@ public class ReadOnlyTests
     [InlineData("SELECT 'a\u00B4b' FROM t", false)]
     [InlineData("SELECT 'a\u2019b' FROM t", false)]
     [InlineData("SELECT '\uFF37\uFF29\uFF34\uFF28' FROM t", false)]
+    [InlineData("SELECT ' (with--x\n\0/* a */ /**/procedure ' FROM t", false)]
+    [InlineData("SELECT ' (\u0174ITH\u2217\u2215FU\u0143CTI\u00D8N ' FROM t", false)] // what WE8MSWIN1252 and others make ASCII of
+    [InlineData("SELECT ' (\uFF37\uFF29\uFF34\uFF28\u3000\u2131UNCTION ' FROM t", false)]
+    [InlineData("SELECT ' (with\u00B4* a *\u2215\uF8FDunction ) ' FROM t", false)]
+    [InlineData("SELECT ' (WITH \u20A7ROC\u2107DURE ) ' FROM t", false)]
     [InlineData("SELECT * FROM t FOR UPDATE", false)]
     public void A_query_of_an_agent_holds_no_function_clause_and_nothing_that_may_be_read_otherwise(string sql, bool allowed) =>
         Assert.Equal(allowed, StatementGuard.IsAgentQuery(sql));
