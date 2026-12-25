@@ -19,7 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An agent's message may have at most 8 MB, at most 16 of its calls wait at once, and it gets at most 1,000 characters of a script's description.
 
 ### Security
-- The connection dialog no longer undoes what another window changed while it was open: a connection made read-only or taken back from agents in the meantime stays so. If both changed address, user, environment, protection or agents, nothing is saved and the dialog shows the current state. Managing environments, renaming a group and moving a connection no longer write over another window's changes either.
+- The connection dialog no longer undoes what another window changed while it was open: a connection made read-only or taken back from agents in the meantime stays so. If both changed address, user, environment, protection or agents, nothing is saved and the dialog shows the current state; the production flag of its environment counts as well. Managing environments, renaming a group and moving a connection no longer write over another window's changes either.
 - The connection dialog refuses a user that also holds a password (`app/secret`); it ended up in the connections file.
 - Withdrawing an agent's access, hiding a column or marking a connection as production also applies to a call that is still running: its rows are no longer handed out.
 - Numbers in the statements of the attached app are masked for agents if any of several connections that fit the app hides columns.
@@ -44,6 +44,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)
 - An app halted at a breakpoint when you attached to it answered no later attach until you restarted it or FerretSharp, and a trace begun after detaching from a halted app could stay silent. (WP-45)
+- A value being typed in a tab with a window of its own was lost when you wrote, committed or rolled back in the main window; it now stays until you finish it. (WP-115)
 - *Usage* and *Origin in code* named the wrong method for code in async lambdas and in lambdas of top-level statements. (WP-45)
 - In a narrow window, many workspaces ran over the buttons at the right of the top bar. The bar now scrolls with the mouse wheel, and the chip in view stays in sight. (WP-121)
 - Closing a connection, or FerretSharp, while the LINQ console was still sending a query left its helper process running, with its copy of your build output locked.

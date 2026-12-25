@@ -390,7 +390,7 @@ public sealed class FerretGridReadTests : ComponentTest
 
     /// <summary>
     /// A commit in the main window read the rows of a tab in a window of its own again and took away the value being typed there
-    /// (checked in the app, night-review-followup).
+    /// (found in the app, fix-night-review-followup).
     /// </summary>
     [Fact]
     public async Task A_reload_waits_until_no_cell_is_edited()
