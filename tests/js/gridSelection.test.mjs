@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, releasedAt, spanOf,
+  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, liftsSelection, markOf, markedColumns, movedEnd, rectOf, releasedAt, spanOf,
 } from '../../src/FerretSharp.UI/wwwroot/js/gridSelection.js';
 
 const key = (k, mods = {}) => ({ key: k, shiftKey: false, ctrlKey: false, altKey: false, ...mods });
@@ -117,4 +117,14 @@ test('a released column goes back by its schema index, an invisible one behind t
   assert.equal(releasedAt(['c0', 'c2'], 'c3', () => false), 2);
   assert.equal(releasedAt(['c0', 'c2', 'c4'], 'c1', invisible), 2); // a view: before c2 by its index alone
   assert.equal(releasedAt(['c0', 'c1', 'c4'], 'c2', invisible), 1);
+});
+
+test('rows that moved take the selection from there on with them, not the rows above and not Ctrl+A', () => {
+  assert.equal(liftsSelection(0, [3], null), true); // row 3 deleted: the next one stood there selected
+  assert.equal(liftsSelection(500, [3, 4], null), false); // selected anew while the next block was still on its way
+  assert.equal(liftsSelection(500, [3, 700], null), true); // not half of it
+  assert.equal(liftsSelection(500, [], spanOf(3, 600, false)), true); // the rest of the range not arrived yet
+  assert.equal(liftsSelection(0, [0, 1, 2], { from: 0, to: Infinity }), false);
+  assert.equal(liftsSelection(0, [7, 8], spanOf(7, 8, true)), true); // to the end, but from a row on
+  assert.equal(liftsSelection(0, [], null), false);
 });

@@ -38,7 +38,8 @@
                 }
                 <span class="item shrink shrink-more" title="Oracle @Active.ServerVersion">Oracle @Active.ServerVersion</span>
                 <span class="item shrink shrink-more" title="@SchemaText">@SchemaText</span>
-                <button class="status-btn" @onclick="() => Lifecycle.DisconnectAsync(Scope)">@ConnectionViewText.Connection_Disconnect</button>
+                @* The focus stays in a cell being edited: the grid would take the value only after the click (WP-121). *@
+                <button class="status-btn" @onmousedown:preventDefault="true" @onclick="() => Lifecycle.DisconnectAsync(Scope)">@ConnectionViewText.Connection_Disconnect</button>
                 break;
             case ConnectionStatus.Connecting:
                 <span class="item"><span class="spinner small"></span> @TextFormat.Format(ConnectionViewText.Connection_ConnectingTo, NameOf(Active.Profile)) <ConnectProgress Active="Active" Compact="true" /></span>

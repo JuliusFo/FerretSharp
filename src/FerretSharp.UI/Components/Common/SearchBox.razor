@@ -8,7 +8,7 @@
 <label class="@Class">
     @Icons.Search
     <input @ref="_input" placeholder="@Placeholder" title="@Title" spellcheck="false" autocomplete="off" disabled="@Disabled"
-           value="@Value" @oninput="OnInputAsync" />
+           @bind:event="oninput" @bind:get="Value" @bind:set="SetAsync" />
     @if (Value.Length > 0 && !Disabled)
     {
         @* mousedown without default: the field keeps the focus. *@
@@ -68,8 +68,6 @@
         await Dom.InvokeVoidAsync("clearOnEscape", _input, EscapeKeeps ?? "");
     }
 
-    private Task OnInputAsync(ChangeEventArgs e) => SetAsync(e.Value?.ToString() ?? "");
-
     private async Task ClearAsync()
     {
         await SetAsync("");
@@ -79,10 +77,10 @@
         }
     }
 
-    private Task SetAsync(string value)
+    private Task SetAsync(string? value)
     {
-        Value = value;
-        return ValueChanged.InvokeAsync(value);
+        Value = value ?? "";
+        return ValueChanged.InvokeAsync(Value);
     }
 
     public async ValueTask DisposeAsync()

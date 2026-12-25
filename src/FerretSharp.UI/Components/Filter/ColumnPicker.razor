@@ -6,8 +6,9 @@
 @inject IJSRuntime JS
 
 <div class="colpick">
-    <input @ref="_input" class="field col" value="@(_open ? _query : Shown)" spellcheck="false" autocomplete="off"
-           title="@Title" @onfocus="OpenAsync" @onclick="OpenIfClosedAsync" @onblur="Close" @oninput="OnInputAsync" @onkeydown="OnKeyDownAsync" />
+    <input @ref="_input" class="field col" @bind:event="oninput" @bind:get="@(_open ? _query : Shown)" @bind:set="OnInputAsync"
+           spellcheck="false" autocomplete="off"
+           title="@Title" @onfocus="OpenAsync" @onclick="OpenIfClosedAsync" @onblur="Close" @onkeydown="OnKeyDownAsync" />
     @if (_open)
     {
         <div class="popover colpick-pop" style="@ColumnList.RoomStyle(_room)">
@@ -129,9 +130,9 @@
         _selectName = true;
     }
 
-    private async Task OnInputAsync(ChangeEventArgs e)
+    private async Task OnInputAsync(string? typed)
     {
-        _query = e.Value as string ?? "";
+        _query = typed ?? "";
         _typed = true;
         if (!_open)
         {

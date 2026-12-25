@@ -117,6 +117,28 @@ public sealed class CellCopiesTests
         Assert.Null(_shell.CopiedCell); // several cells forget it
     }
 
+    /// <summary>
+    /// Review WP-107: a CHR(0) in a value ended the text on the clipboard – what came behind it was missing, without a word. A cell
+    /// copied so is not the whole value: Ctrl+V must not take it for that.
+    /// </summary>
+    [Theory]
+    [InlineData(MarksCopy.Cells, 1, "a1")]
+    [InlineData(MarksCopy.Cells, 2, "a1\r\nb2")]
+    [InlineData(MarksCopy.Table, 2, "NAME\r\na1\r\nb2")]
+    [InlineData(MarksCopy.Markdown, 2, "| NAME |\n| --- |\n| a1 |\n| b2 |\n")]
+    public async Task A_nul_character_does_not_end_the_copied_text(MarksCopy kind, int rows, string copied)
+    {
+        _loaded[0] = new RowData(RowKey.None.Instance, [1m, "a\01", 2m, null]);
+        _loaded[1] = new RowData(RowKey.None.Instance, [2m, "b\02", 2m, null]);
+        _shell.CellCopied("before");
+
+        await CopyAsync(Grid(), new GridMarks(0, rows - 1, ["c1"], false), kind);
+
+        Assert.Equal([copied], _copied);
+        Assert.Equal([TextFormat.Plural(rows, GridText.Copy_NulLeftOutOne, GridText.Copy_NulLeftOutOther)], _shell.Notice!.Warnings);
+        Assert.Null(_shell.CopiedCell);
+    }
+
     [Fact]
     public async Task As_a_table_the_range_gets_its_headers()
     {
@@ -201,6 +223,32 @@ public sealed class CellCopiesTests
         }
 
         await CopyAsync(Grid(added: added), new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
+
+        Assert.Empty(_copied);
+        Assert.Equal(GridText.Marks_Shifted, _shell.Notice?.Text);
+    }
+
+    /// <summary>
+    /// Review WP-106: another filter applied while the rest was read. The rows around the gap may match all the same – both parts
+    /// line up here –, and the copy held rows of two filters.
+    /// </summary>
+    [Fact]
+    public async Task A_range_read_across_two_filters_copies_nothing()
+    {
+        Load(0, 2);
+        Load(9, 9);
+        var current = true;
+        var grid = Grid() with { IsCurrent = () => current };
+        var read = grid.ReadRows;
+
+        await CopyAsync(grid with
+        {
+            ReadRows = (start, count, token) =>
+            {
+                current = false;
+                return read(start, count, token);
+            },
+        }, new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
 
         Assert.Empty(_copied);
         Assert.Equal(GridText.Marks_Shifted, _shell.Notice?.Text);

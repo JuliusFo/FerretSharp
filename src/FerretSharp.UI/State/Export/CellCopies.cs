@@ -47,7 +47,14 @@ public sealed record MarkedCells(
     Func<IReadOnlyList<int>, AllColumnValues>? AllOf,
     Func<IReadOnlyList<int>, int> PendingIn,
     Guid? WorkspaceId,
-    Action? ResetSession = null);
+    Action? ResetSession = null)
+{
+    /// <summary>
+    /// The grid still shows the query these cells were marked in: false once another filter or order was applied, or the rows
+    /// were read again. Reading the rest of a range then would join rows of two queries (<see cref="CellCopies.RowsAsync"/>).
+    /// </summary>
+    public Func<bool> IsCurrent { get; init; } = () => true;
+}
 
 /// <summary>
 /// Copies the marked cells of a grid (WP-58): a rectangle as shown – pending values included (A21), rows not loaded read
@@ -141,7 +148,7 @@ public static class CellCopies
         var missing = Missing(grid.RowAt, from, to);
         if (missing == 0)
         {
-            return (await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, CancellationToken.None, all: all), false);
+            return (await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, CancellationToken.None, all: all, isCurrent: grid.IsCurrent), false);
         }
 
         // On this thread: the loop reads the grid's loaded rows, each read leaves the thread itself. With the workspace,
@@ -149,7 +156,7 @@ public static class CellCopies
         var read = await shell.CallInBackgroundAsync(logger, connection, label, missing, title, grid.WorkspaceId,
             async (progress, token) =>
             {
-                var found = await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, token, progress, all);
+                var found = await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, token, progress, all, grid.IsCurrent);
                 token.ThrowIfCancellationRequested(); // a cancelled read says null, like a failed one
                 return found;
             }, grid.ResetSession);
@@ -168,7 +175,7 @@ public static class CellCopies
     /// </summary>
     private static async Task CopyOneAsync(ShellState shell, Func<string, Task<bool>> copy, ExportColumn column, RowData row, GridMarks marks, IReadOnlyList<string> fewer, NoticeSource? on)
     {
-        var cell = DelimitedExport.CellText(column.Column, row.Values[column.Source]);
+        var cell = ClipboardText.Cell(column.Column, row.Values[column.Source]);
         if (!await copy(cell.Text))
         {
             shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning, on: on);
@@ -199,10 +206,21 @@ public static class CellCopies
     /// </param>
     /// <param name="all">The range is every row of the result (whole columns): there is nothing it could shift onto.</param>
     /// <param name="progress">Rows read so far (not those already loaded).</param>
+    /// <param name="isCurrent">
+    /// <see cref="MarkedCells.IsCurrent"/>, asked after every wait: a filter applied while the rows were read refuses the range –
+    /// the rows around a gap often matched all the same, and the copy held rows of both filters.
+    /// </param>
     internal static async Task<IReadOnlyList<RowData>?> RowsAsync(
         Func<int, RowData?> rowAt, Func<int, int, CancellationToken, Task<IReadOnlyList<RowData>?>> read, int from, int to,
-        Action<string> refused, CancellationToken cancellationToken, IProgress<long>? progress = null, bool all = false)
+        Action<string> refused, CancellationToken cancellationToken, IProgress<long>? progress = null, bool all = false,
+        Func<bool>? isCurrent = null)
     {
+        if (isCurrent?.Invoke() == false)
+        {
+            refused(GridText.Marks_Shifted); // it changed while this waited for another read
+            return null;
+        }
+
         if (!all && Missing(rowAt, from, to) == to - from + 1 && (from == 0 || rowAt(from - 1) is null) && rowAt(to + 1) is null)
         {
             refused(GridText.Marks_NotLoaded);
@@ -235,10 +253,16 @@ public static class CellCopies
                 return null;
             }
 
+            if (isCurrent?.Invoke() == false)
+            {
+                refused(GridText.Marks_Shifted);
+                return null;
+            }
+
             var block = found.ToList();
             if (before is not null)
             {
-                if (block.Count == 0 || !SameRow(block[0], before))
+                if (block.Count == 0 || !block[0].IsSameRow(before))
                 {
                     refused(GridText.Marks_Shifted);
                     return null;
@@ -249,7 +273,7 @@ public static class CellCopies
 
             if (after is not null)
             {
-                if (block.Count <= count || !SameRow(block[count], after))
+                if (block.Count <= count || !block[count].IsSameRow(after))
                 {
                     refused(GridText.Marks_Shifted);
                     return null;
@@ -271,15 +295,6 @@ public static class CellCopies
 
         return rows;
     }
-
-    /// <summary>
-    /// The same row of the database: by key; rows without one (a view, a result of the SQL editor) by their values, as
-    /// <see cref="RowKey.PrimaryKey"/> compares them (RAW by content).
-    /// </summary>
-    private static bool SameRow(RowData read, RowData loaded) =>
-        read.Key is RowKey.None || loaded.Key is RowKey.None
-            ? new RowKey.PrimaryKey(read.Values) == new RowKey.PrimaryKey(loaded.Values)
-            : read.Key == loaded.Key;
 
     /// <summary>Rows of the range whose block is not loaded.</summary>
     private static int Missing(Func<int, RowData?> rowAt, int from, int to) =>
@@ -380,19 +395,19 @@ public static class CellCopies
 
     /// <summary>
     /// The text of the kind: Markdown as text; a table with HTML beside it through the host up to
-    /// <see cref="CopiedTable.MaxHtmlCells"/> cells, beyond only the text, said in <paramref name="warnings"/> (WP-107).
+    /// <see cref="CopiedTable.MaxHtmlCells"/> cells, beyond only the text, said in <paramref name="warnings"/> (WP-107) as are NUL characters left out (<see cref="ClipboardText"/>).
     /// </summary>
     private static Task<bool> CopyAsync(
         Func<string, Task<bool>> copy, IClipboardService clipboard, CellValuesText text, MarksCopy kind, List<string> warnings)
     {
         if (kind == MarksCopy.Markdown)
         {
-            return copy(text.Table.Markdown());
+            return copy(ClipboardText.Of(text.Table.Markdown(), warnings));
         }
 
         if (kind != MarksCopy.Table)
         {
-            return copy(text.Text);
+            return copy(ClipboardText.Of(text.Text, warnings));
         }
 
         return ExportActions.PutTableAsync(copy, clipboard, text.Text, text.Table.Rows.Count, text.Table.Headers.Count, () => text.Table, warnings);

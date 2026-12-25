@@ -89,6 +89,17 @@ public sealed class FerretGridReadTests : ComponentTest
 
         await view.InvokeAsync(() => grid.OnCopyMarkedNumber("1.234.567"));
         Assert.Equal("1234567", Copied());
+
+        // CHR(0) would end the text on the clipboard: left out and said, and the cell is not the whole value for Ctrl+V.
+        tab.Changes!.SetValue(Row(2), 1, "a\0b");
+        await view.InvokeAsync(() => grid.OnCopy(2, "c1", [2]));
+        Assert.Equal(("ab", null), (Copied(), App.Shell.CopiedCell));
+        Assert.Equal(Resources.GridText.Grid_ValueCopiedInPart, App.Shell.Notice!.Text);
+        Assert.Single(App.Shell.Notice.Warnings);
+        await view.InvokeAsync(() => grid.CopyValueAsync(name, "a\0b")); // the form
+        Assert.Equal(("ab", null), (Copied(), App.Shell.CopiedCell));
+        await view.InvokeAsync(() => grid.OnCopy(0, "c0", [0, 2]));
+        Assert.Equal("ID\tNAME\r\n0\tn0\r\n2\tab\r\n", Copied());
     }
 
     /// <summary>
@@ -348,6 +359,36 @@ public sealed class FerretGridReadTests : ComponentTest
     }
 
     /// <summary>
+    /// AG Grid selects by position: after a written delete the next row stood there selected, and a second Del took it (code review
+    /// R20). grid.js is told that the rows moved – not after every Ctrl+S, the selection would be lost each time.
+    /// </summary>
+    [Fact]
+    public async Task A_reload_says_whether_the_rows_still_stand_where_they_did()
+    {
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Rows(params int[] ids) => new([.. ids.Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i]))], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            Rows(1, 2, 3), Rows(1, 2, 3), Rows(1, 20, 3), Rows(1, 20, 3), Rows(1, 3), Rows(1, 20, 3), Rows(7, 8));
+        async Task<bool> ReadAsync(Func<Task>? before = null)
+        {
+            await view.InvokeAsync(before ?? grid.ReloadAsync);
+            return (await view.InvokeAsync(() => grid.GetRows(0, 500, []))).MovedFrom is not null;
+        }
+
+        Assert.False(await ReadAsync(() => Task.CompletedTask)); // the first read
+        Assert.False(await ReadAsync());
+        var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        tracker.SetValue(grid.RowAt(1)!.Loaded!, 0, "20");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [grid.RowAt(1)!.Change!.Id] = new RowKey.PrimaryKey([20m]) });
+        Assert.False(await ReadAsync()); // the same row under its new key
+        tracker.Clear(); // committed
+        Assert.False(await ReadAsync());
+        Assert.True(await ReadAsync()); // 20 deleted
+        Assert.True(await ReadAsync()); // rolled back
+        Assert.False(await ReadAsync(grid.RefreshAsync)); // a new query: grid.js lifted everything already
+    }
+
+    /// <summary>
     /// A reload reads in a new snapshot whichever block comes first, the others stay in it; rows that are gone leave the held ones, and
     /// rows read beside them come in the same order from the same snapshot (C1).
     /// </summary>
@@ -378,6 +419,30 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.Equal([null, null, null, true, false], pages.Take(5).Select(p => p.Page.NewSnapshot));
         Assert.All(pages, p => Assert.Equal([new SortSpec("ID", true)], p.Sorts));
         Assert.Equal(6, pages.Count);
+    }
+
+    /// <summary>
+    /// Another filter while rows of a marked range are read (review WP-106): the grid asks for the new query's rows only later,
+    /// the range is refused from the moment the filter is applied – also for the part still to read.
+    /// </summary>
+    [Fact]
+    public async Task Marked_rows_are_not_read_on_under_another_filter()
+    {
+        var (grid, _, data, view) = await OpenAsync();
+        var gap = new TaskCompletionSource<RowPage>();
+        var asked = new TaskCompletionSource();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            _ => Task.FromResult(Page(0, 500, false)), _ => { asked.SetResult(); return gap.Task; });
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        string? refused = null;
+        var reading = view.InvokeAsync(() => ((IEditableGrid)grid).RangeRowsAsync(490, 510, why => refused = why, all: false));
+        await asked.Task.WaitAsync(Ct);
+
+        await view.InvokeAsync(() => grid.RefreshAsync());
+        gap.SetResult(Page(499, 12, false)); // joins row 499 all the same
+
+        Assert.Null(await reading.WaitAsync(Ct));
+        Assert.Equal(Resources.GridText.Marks_Shifted, refused);
     }
 
     /// <summary>A written row takes what the database holds (review 3.75.0 write path, A1): the grid hands its blocks to the tracker.</summary>

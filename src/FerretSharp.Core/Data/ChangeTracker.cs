@@ -145,6 +145,9 @@ public sealed class RowChange
     /// <summary>The row is in the table, for this workspace at least: inserted, neither undone nor deleted nor rolled back since.</summary>
     public bool IsThere => IsInserted && Deleted != ChangeStage.Flushed && !_rolledBack;
 
+    /// <summary>The row was deleted in the database and not rolled back since – also after the commit, which no longer tracks it.</summary>
+    public bool IsGone => Deleted == ChangeStage.Flushed && !_rolledBack;
+
     private bool _rolledBack;
 
     internal void NoteRolledBack() => _rolledBack = true;
@@ -286,7 +289,8 @@ public sealed class FlushBatch
     /// <summary>The rows written, in the order written (jump to a row from the change overview, WP-30).</summary>
     public IReadOnlyList<RowChange> Rows => Items.Select(i => i.Change).ToList();
 
-    /// <summary>The transaction was rolled back and its changes dropped: a row it inserted is not there (<see cref="RowChange.IsThere"/>).</summary>
+    /// <summary>The transaction was rolled back and its changes dropped: a row it inserted is not there
+    /// (<see cref="RowChange.IsThere"/>), one it deleted is not gone (<see cref="RowChange.IsGone"/>).</summary>
     public void NoteRolledBack()
     {
         foreach (var item in Items)

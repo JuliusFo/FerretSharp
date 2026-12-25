@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { failedShownAgain, rowCountAfter } from '../../src/FerretSharp.UI/wwwroot/js/gridBlocks.js';
+import { failedShownAgain, rowCountAfter, visibleIn } from '../../src/FerretSharp.UI/wwwroot/js/gridBlocks.js';
 
 test('the end opens again when a full block reaches it', () => {
   assert.equal(rowCountAfter(-1, 500, true, 10), 501); // 10 rows before, a script inserted 1,000
@@ -16,4 +16,14 @@ test('a failed block is asked for again once it was out of view', () => {
   assert.equal(failedShownAgain(failed, 1000, 1030, 500), false);
   assert.equal(failedShownAgain(failed, 990, 1020, 500), true); // its last rows
   assert.equal(failedShownAgain(new Map(), 0, 30, 500), false);
+});
+
+test('the visible rows are those drawn between the edges', () => {
+  const rows = [...Array(20).keys()].map(i => ({ index: 1_500_000 + i, top: -253 + i * 30, bottom: -223 + i * 30 })); // ten above the header, drawn in advance
+  assert.deepEqual(visibleIn(rows, 47, 137), { first: 1_500_010, last: 1_500_012 });
+  assert.deepEqual(visibleIn(rows, 46.6, 137.4), { first: 1_500_010, last: 1_500_012 }); // display scaling: a sliver is no row
+  assert.deepEqual(visibleIn(rows, 60, 150), { first: 1_500_010, last: 1_500_013 }); // cut rows count
+  assert.deepEqual(visibleIn(rows, 76, 166), { first: 1_500_011, last: 1_500_013 }); // nor is one pixel (stretched rows are rounded)
+  assert.equal(visibleIn([{ index: 0, top: 0, bottom: 0 }], 0, 0), null); // a hidden tab
+  assert.equal(visibleIn([], 47, 137), null);
 });

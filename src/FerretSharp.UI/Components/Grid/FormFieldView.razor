@@ -76,7 +76,7 @@
             @* A member picked by typing (dom.js typeInLists) is typed text: kept as a draft, taken with Enter, on leaving or
                before a write, dropped with Esc. Mouse and arrow keys take it at once (change). *@
             <select class="field ff-input" @key="(RowVersion, Field.EditText)" value="@current" title="@ValueTitle"
-                    @onchange="PickAsync" @oninput="OnInput" @onblur="CommitAsync" @onkeydown="OnKeyDownAsync">
+                    @onchange="PickAsync" @oninput="e => OnInput(e.Value as string)" @onblur="CommitAsync" @onkeydown="OnKeyDownAsync">
                 @if (Field.Info.Nullable || IsNewRow)
                 {
                     <option value="">NULL</option>
@@ -93,13 +93,14 @@
         }
         else if (Field.IsMultiline)
         {
-            <textarea class="field ff-input multiline" spellcheck="false" placeholder="NULL" value="@_text" rows="3"
-                      @oninput="OnInput" @onblur="CommitAsync" @onkeydown="OnKeyDownAsync"></textarea>
+            <textarea class="field ff-input multiline" spellcheck="false" placeholder="NULL" rows="3"
+                      @bind:event="oninput" @bind:get="_text" @bind:set="OnInput" @onblur="CommitAsync" @onkeydown="OnKeyDownAsync"></textarea>
         }
         else
         {
             <input class="field ff-input @(Field.Value.Unknown ? "fs-unknown-text" : "")" spellcheck="false" autocomplete="off" placeholder="NULL"
-                   value="@_text" title="@ValueTitle" @oninput="OnInput" @onblur="CommitAsync" @onkeydown="OnKeyDownAsync" />
+                   @bind:event="oninput" @bind:get="_text" @bind:set="OnInput" title="@ValueTitle"
+                   @onblur="CommitAsync" @onkeydown="OnKeyDownAsync" />
         }
 
         @if (Field.Name is { } name && (name.NotFound || name.Text is not null))
@@ -221,9 +222,9 @@
 
     private string ReadOnlyTitle => string.Join("\n", new[] { ValueTitle, Field.ReadOnlyReason }.OfType<string>());
 
-    private void OnInput(ChangeEventArgs e)
+    private void OnInput(string? typed)
     {
-        _text = e.Value as string ?? "";
+        _text = typed ?? "";
         _typedSinceError = true;
         OnTyped(Field.Column, _text);
     }

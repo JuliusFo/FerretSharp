@@ -503,7 +503,7 @@ public sealed partial class ShellState
             var text = Core.Scripts.ScriptHeaders.EditorText(script.Header, script.Body);
             tab = InsertAfterActive(workspace, new SqlTab(workspaceId, name)
             {
-                Text = spread ?? (linked is null ? text : script.Body),
+                Text = spread ?? text,
                 Variables = variables,
                 Script = spread is null && linked is null ? Core.Scripts.ScriptLink.To(root, path, script.Header, text, document.FileHash) : null,
                
@@ -1298,15 +1298,27 @@ public sealed partial class ShellState
     /// that connection only, another connection's schema may well have the object. A unit of another schema stays like a
     /// table there: dropping its last synonym (WP-68) closed the very tab that had just dropped it (review of WP-68).
     /// </summary>
-    public void RemoveVanishedTabs(Guid connectionId, SchemaCache schema) => RemoveWhere(connectionId, tab => tab.IsVanished(schema));
+    public void RemoveVanishedTabs(Guid connectionId, SchemaCache schema)
+    {
+        // The tabs a preview jump replaced are in no bar: "Back" would bring them back only to say that the table is gone.
+        foreach (var tab in _workspaces.Where(w => w.ConnectionId == connectionId).SelectMany(w => w.TableTabs).SelectMany(t => t.Trail()).Distinct())
+        {
+            tab.TableGone = tab.IsVanished(schema);
+        }
+
+        RemoveWhere(connectionId, tab => tab.IsVanished(schema));
+    }
 
     /// <summary>A table of another schema that the cache does not know, as opened by name (an FK jump); null in the browsed schema.</summary>
     /// <remarks>
     /// A saved tab on a table of another schema that no synonym reaches was opened by name and is restored the same way
-    /// (review 3.40.0, A5) – before, it was dropped on every start. A table of the browsed schema that is gone stays dropped.
+    /// (review 3.40.0, A5) – before, it was dropped on every start. A table of the browsed schema that is gone stays dropped –
+    /// and so does a tab without a name: a kind of tab only a newer version knows, saved as <see cref="LinqTabState.NoTable"/>.
     /// </remarks>
     internal static TableSummary? OpenedByName(TableRef table, SchemaCache schema) =>
-        string.Equals(table.Owner, schema.Owner, StringComparison.Ordinal) ? null : new TableSummary(table.Owner, table.Name, TableKind.Table);
+        string.IsNullOrEmpty(table.Owner) || string.IsNullOrEmpty(table.Name) || string.Equals(table.Owner, schema.Owner, StringComparison.Ordinal)
+            ? null
+            : new TableSummary(table.Owner, table.Name, TableKind.Table);
 
     private void RemoveWhere(Guid connectionId, Predicate<WorkspaceTab> predicate) => Set(() =>
     {

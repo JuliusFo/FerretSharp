@@ -66,7 +66,7 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
                 JsonFileState.Ok when (RepeatedId(read.Document!.Connections) ?? RepeatedId(read.Document.Templates)) is { } twice =>
                     throw new ConnectionStoreException(TextFormat.Format(ConnectionText.InvalidFile, FilePath, TextFormat.Format(ConnectionText.IdTwice, twice.First, twice.Second))),
                 JsonFileState.Ok => new ConnectionsFile(Named(read.Document!.Connections), read.Document.Environments, Named(read.Document.Templates)),
-                JsonFileState.Empty => throw new ConnectionStoreException(TextFormat.Format(CoreText.FileEmpty, FilePath)),
+                JsonFileState.Empty => throw new ConnectionStoreException(TextFormat.Format(CoreText.FileUnexpected, FilePath)),
                 JsonFileState.Newer => throw new ConnectionStoreException(TextFormat.Format(CoreText.FileFromNewerVersion, FilePath, read.Version)),
                 _ => throw new ConnectionStoreException(TextFormat.Format(ConnectionText.InvalidFile, FilePath, read.Error!.Message), read.Error),
             };

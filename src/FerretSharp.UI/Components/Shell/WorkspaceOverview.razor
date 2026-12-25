@@ -133,8 +133,8 @@
                 </ul>
             }
             <textarea class="field wso-notes" rows="2" maxlength="@Workspace.MaxNotesLength" placeholder="@ShellText.WorkspaceOverview_NotesPlaceholder"
-                      aria-label="@ShellText.WorkspaceOverview_Notes" value="@w.Notes"
-                      @oninput="e => Workspaces.SetNotes(w.Id, e.Value as string ?? string.Empty)"></textarea>
+                      aria-label="@ShellText.WorkspaceOverview_Notes" @bind:event="oninput"
+                      @bind:get="w.Notes" @bind:set="(string? notes) => Workspaces.SetNotes(w.Id, notes ?? string.Empty)"></textarea>
         </section>
     };
 

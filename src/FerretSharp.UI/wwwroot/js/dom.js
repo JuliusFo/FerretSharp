@@ -608,6 +608,14 @@ export function shareHeight(element, property) {
   update();
 }
 
+/** The middle button closes a tab or a chip: Chromium would also start its autoscroll, and a bar that overflows ran after the
+ *  mouse (review WP-121). */
+function withoutAutoscroll(element) {
+  element.addEventListener('mousedown', e => {
+    if (e.button === 1) e.preventDefault();
+  });
+}
+
 /** Makes the tab bar easy to scroll: the mouse wheel scrolls it sideways (a plain wheel only scrolls vertically, the bar
  *  could only be reached with Shift), and a newly activated tab – opened, or picked by shortcut – is scrolled into view
  *  next to the pinned group, which stays at the left (sticky). With several rows (class `multi`) the wheel scrolls the
@@ -632,6 +640,8 @@ export function scrollableTabs(element) {
     e.preventDefault();
     element.scrollLeft += delta;
   }, { passive: false });
+
+  withoutAutoscroll(element);
 
   let shown = null;
   let shownMulti = null;
@@ -698,10 +708,7 @@ export function workspaceBar(element) {
     e.preventDefault();
     element.scrollLeft += delta;
   }, { passive: false });
-  // The middle button closes a chip: Chromium would also start its autoscroll, and the bar ran after the mouse (review WP-121).
-  element.addEventListener('mousedown', e => {
-    if (e.button === 1) e.preventDefault();
-  });
+  withoutAutoscroll(element);
 
   let shown = null;
   const fit = resized => {

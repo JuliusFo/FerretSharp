@@ -23,6 +23,33 @@ public sealed class RowBlocks
     }
 
     /// <summary>
+    /// The grid index from which rows of the held block at <paramref name="startRow"/> stand elsewhere, or are gone, in
+    /// <paramref name="rows"/> read for it now (a delete was written, a row came in between): what is selected by position means
+    /// other rows from there on. Rows added behind the held ones move nothing. Null if nothing moved or the block is not held. Ask
+    /// before <see cref="Keep"/>.
+    /// </summary>
+    /// <param name="keyNow">The key a held row has now if its primary key was changed and written (<see cref="ChangeTracker.KeyNow"/>).</param>
+    public int? MovedFrom(int startRow, IReadOnlyList<RowData> rows, Func<RowKey, RowKey> keyNow)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(keyNow);
+        if (!_blocks.TryGetValue(startRow, out var held))
+        {
+            return null;
+        }
+
+        for (var i = 0; i < held.Count; i++)
+        {
+            if (i >= rows.Count || !rows[i].IsSameRow(held[i]) && !rows[i].IsSameRow(held[i] with { Key = keyNow(held[i].Key) }))
+            {
+                return startRow + i;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Puts <paramref name="row"/> at this grid index (a watched tab read the row again, WP-109); false if its block is no
     /// longer kept.
     /// </summary>

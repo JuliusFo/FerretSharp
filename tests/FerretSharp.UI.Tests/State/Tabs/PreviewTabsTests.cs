@@ -20,6 +20,14 @@ public sealed class PreviewTabsTests : IAsyncDisposable
 
     private static IReadOnlyList<FilterCondition> Id(int id) => [FilterCondition.Of("ID", FilterOperator.Equals, id.ToString(System.Globalization.CultureInfo.InvariantCulture))];
 
+    /// <summary>The browsed schema after a refresh that found these tables.</summary>
+    private static async Task<SchemaCache> SchemaWithAsync(params TableSummary[] tables)
+    {
+        var schema = new SchemaCache(FakeDatabase.Reader(tables), TestApp.Kunden.Owner);
+        await schema.LoadAsync(null, TestContext.Current.CancellationToken);
+        return schema;
+    }
+
     private List<WorkspaceTab> Tabs(ConnectionScope scope) => [.. _app.WorkspaceOf(scope).Tabs];
 
     [Fact]
@@ -206,6 +214,34 @@ public sealed class PreviewTabsTests : IAsyncDisposable
         Assert.False(position.IsReachable(kunden, Tabs(scope)));
         Assert.True(position.IsReachable(auftrag, Tabs(scope)));
         Assert.True(position.IsReachable(back, Tabs(scope)));
+    }
+
+    /// <summary>
+    /// Review of WP-90: a refresh of the schema looked at the tabs of the bar only – "Back" brought back a replaced tab whose table had
+    /// been dropped, and the error came with its first load. The links beyond it stay reachable, and so does the tab once its
+    /// table is there again.
+    /// </summary>
+    [Fact]
+    public async Task A_replaced_link_whose_table_is_gone_leads_nowhere()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var kunden = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var first = _app.Shell.Jump(Positionen, Id(12))!;
+        var auftrag = _app.Shell.Jump(Auftraege, Id(113))!;
+        var last = _app.Shell.Jump(Positionen, Id(13))!;
+        bool[] Reachable() => [.. new[] { first, auftrag, last }.Select(link => last.IsReachable(link, Tabs(scope)))];
+        Assert.Equal([true, true, true], Reachable());
+
+        _app.Shell.RemoveVanishedTabs(scope.Id, await SchemaWithAsync(TestApp.Kunden, Positionen));
+        Assert.Equal([kunden, last], Tabs(scope));
+        Assert.Equal([true, false, true], Reachable());
+
+        _app.Shell.RemoveVanishedTabs(scope.Id, await SchemaWithAsync(TestApp.Kunden, Positionen, Auftraege));
+        Assert.Equal([true, true, true], Reachable());
+
+        _app.Shell.RemoveVanishedTabs(scope.Id, await SchemaWithAsync(TestApp.Kunden, Positionen));
+        _app.Shell.GoBack();
+        Assert.Same(kunden, _app.Shell.ActiveTab);
     }
 
     /// <summary>

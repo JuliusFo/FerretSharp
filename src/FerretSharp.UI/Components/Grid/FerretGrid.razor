@@ -524,6 +524,7 @@
     /// <summary>The numbers of the old query go at once, not only when the new one's first block is asked for (A7).</summary>
     private void BeginQuery()
     {
+        _queryVersion++; // already now: what still reads for the old query (marked rows, a watch round) must not go on under the new filter
         _querySorts = null;
         Tab.Loaded.Begin();
     }
@@ -853,11 +854,11 @@
     /// <summary>Copies the full value of a cell, like Ctrl+C (the form's "Copy value").</summary>
     public async Task CopyValueAsync(ColumnInfo column, object? value)
     {
-        var cell = DelimitedExport.CellText(column, value);
+        var cell = ClipboardText.Cell(column, value);
         if (await CopyTextAsync(cell.Text))
         {
             Shell.CellCopied(cell.Warnings.Count == 0 ? cell.Text : null);
-            Shell.Notify(cell.Warnings.Count > 0 ? GridText.Grid_ValueNotCopied : TextFormat.Format(GridText.Grid_ColumnCopied, column.Name), cell.Warnings);
+            Shell.Notify(cell.Warnings.Count > 0 ? ClipboardText.NoticeOf(cell) : TextFormat.Format(GridText.Grid_ColumnCopied, column.Name), cell.Warnings);
         }
     }
 
@@ -1146,6 +1147,7 @@
         Tab.Watch?.Rows.Saw(page.Rows); // not new when a watch round reads them (WP-109)
         var rows = page.Rows.Select(GridRow).ToList();
         var lastRow = loaded.Page(startRow, asked, page, block.Counted, first: fresh);
+        var movedFrom = Blocks.MovedFrom(startRow, page.Rows, KeyNow);
         Blocks.Keep(startRow, page.Rows);
         if (loaded.AllLoaded)
         {
@@ -1163,7 +1165,7 @@
         DisplayNamesOf.Queue(page.Rows.Select(ValuesOf)); // names come after the block, the rows are redrawn then
         _auditChanges?.Queue(page.Rows); // so do an audit table's changes against the version before (WP-63)
 
-        return new GridPage(rows, lastRow);
+        return new GridPage(rows, lastRow) { MovedFrom = movedFrom };
     }
 
     /// <param name="Counted">The number of rows, counted because the page was empty.</param>
@@ -1252,14 +1254,24 @@
     /// The grid's side of copying marked cells: columns as presented, the loaded rows as shown (A21), rows not loaded read
     /// under the tab's applied filters and sort order, whole columns read again like "Copy values" (WP-57).
     /// </summary>
-    private MarkedCells Marked => new(
-        column => PresentedExport.Column(Presentation, column, Details.Columns[column].Name, column),
-        rowIndex => Blocks.At(rowIndex) is { } row ? Shown(row) : null,
-        ReadShownRowsAsync,
-        columns => ColumnValueCopies.ForTable(Tab, Details, columns, TabData.Of(Tab, Workspaces, Active), TabData.ResetOf(Tab, Active)),
-        columns => Tab.Changes?.PendingIn([.. columns]) ?? 0,
-        Tab.WorkspaceId,
-        TabData.ResetOf(Tab, Active));
+    private MarkedCells Marked
+    {
+        get
+        {
+            var version = _queryVersion;
+            return new MarkedCells(
+                column => PresentedExport.Column(Presentation, column, Details.Columns[column].Name, column),
+                rowIndex => Blocks.At(rowIndex) is { } row ? Shown(row) : null,
+                ReadShownRowsAsync,
+                columns => ColumnValueCopies.ForTable(Tab, Details, columns, TabData.Of(Tab, Workspaces, Active), TabData.ResetOf(Tab, Active)),
+                columns => Tab.Changes?.PendingIn([.. columns]) ?? 0,
+                Tab.WorkspaceId,
+                TabData.ResetOf(Tab, Active))
+            {
+                IsCurrent = () => version == _queryVersion && !Tab.RowsStale,
+            };
+        }
+    }
 
     /// <summary>
     /// Rows of a marked range that are not loaded: read like a block, as the database has them; null if it failed or was

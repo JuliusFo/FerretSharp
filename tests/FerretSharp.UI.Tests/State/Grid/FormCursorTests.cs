@@ -254,6 +254,37 @@ public sealed class FormCursorTests
     }
 
     /// <summary>
+    /// The same with a direct commit, which clears the changes before the rows are read again: the form showed the other row
+    /// under the old key. After a rollback the row is back, and the form stays with it.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void A_shown_row_deleted_while_another_takes_its_key_is_lost_after_a_commit_only(bool rolledBack, bool sortedElsewhere)
+    {
+        var a = Row(1);
+        _grid.Load(a, Row(2));
+        var cursor = new FormCursor(_grid);
+        cursor.Show(new GridCell(0, null, 1));
+        _grid.Changes.Delete(a);
+        Assert.Equal(FormFollow.Unchanged, cursor.RowsChanged()); // the delete redraws the row
+        var other = _grid.Changes.SetValue(Row(2), 0, "1").Change!;
+        var batch = _grid.Changes.MarkFlushed(_grid.Changes.PendingOperations(), new Dictionary<Guid, RowKey> { [other.Id] = Row(1).Key });
+        if (rolledBack)
+        {
+            batch.NoteRolledBack();
+        }
+
+        _grid.Changes.Clear();
+        Assert.Equal(FormFollow.Unchanged, cursor.RowsChanged()); // redrawn without its changes, not reloaded yet
+        _grid.Load(rolledBack ? [Row(1), Row(2)] : sortedElsewhere ? [Row(3), Row(1)] : [Row(1)]);
+
+        Assert.Equal(rolledBack ? FormFollow.Unchanged : FormFollow.Lost, cursor.RowsChanged());
+        Assert.Equal(rolledBack ? new GridCell(0, null, 1) : null, cursor.Cell);
+    }
+
+    /// <summary>
     /// Second review of WP-85: both rows had a written change, and after the reload the other row stood at the shown row's
     /// place (sorted by name) – the form lost its row instead of following it.
     /// </summary>

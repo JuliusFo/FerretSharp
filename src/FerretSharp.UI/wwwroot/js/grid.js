@@ -3,13 +3,13 @@
 
 import { comboOf, localCombo, setEditFinisher } from './shortcuts.js';
 import {
-  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, markOf, markedColumns, movedEnd, rectOf, releasedAt, spanOf,
+  anchorFor, arrivedIn, fillTargetOf, inDisplayOrder, keyMoveOf, liftsSelection, markOf, markedColumns, movedEnd, rectOf, releasedAt, spanOf,
 } from './gridSelection.js';
 import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
 import { blankEdges } from './cellText.js';
-import { failedShownAgain, rowCountAfter } from './gridBlocks.js';
+import { failedShownAgain, rowCountAfter, visibleIn } from './gridBlocks.js';
 import { sortBadgeOf, sortsDescendingAlone } from './gridSort.js';
 
 const grids = new Map();
@@ -540,6 +540,9 @@ class FerretFlagsEditor {
     await commitEdit(this.params, this.eGui, this.value(), fill);
   }
   afterGuiAttached() {
+    // The double click that opened it marked a word of the cell, which stays behind the popup – no box takes the marking, as the
+    // focused text box of the multi-line editor does.
+    window.getSelection()?.removeAllRanges();
     this.list.addEventListener('keydown', e => {
       // Space ticks as before; other characters type (a number or the start of a label).
       const char = typedCharOf(e);
@@ -639,9 +642,22 @@ function cellWithMarkedText() {
 const ROW_HEIGHT = 30;
 const BLOCK_SIZE = 500;
 
-/** First row at the top of the viewport (getFirstDisplayedRowIndex would include the render buffer). */
-function firstVisibleRow(api) {
-  return Math.floor(api.getVerticalPixelRange().top / ROW_HEIGHT);
+/**
+ * First and last row in view, below the header and the new rows pinned at the top (visibleIn); null while none show.
+ * getFirstDisplayedRowIndex would include the render buffer.
+ */
+function shownRows(elementId) {
+  const element = document.getElementById(elementId);
+  const view = element?.querySelector('.ag-grid-viewport')?.getBoundingClientRect();
+  if (!view) return null;
+  const head = element.querySelector('.ag-grid-pinned-top-rows') ?? element.querySelector('.ag-header');
+  const rows = [...element.querySelectorAll('.ag-row[row-index]')]
+    .filter(row => /^\d+$/.test(row.getAttribute('row-index'))) // t-0: a new row at the top
+    .map(row => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return { index: Number(row.getAttribute('row-index')), top, bottom };
+    });
+  return visibleIn(rows, head?.getBoundingClientRect().bottom ?? view.top, view.bottom);
 }
 
 /** Pinned columns in display order (primary key first); .NET drops the always pinned primary key. */
@@ -678,9 +694,8 @@ export function create(elementId, dotnet, columns, options) {
 
   // AG Grid never asks for a failed block again, and can only refresh all of them. Not while a cell is edited: the refresh draws it anew.
   async function retryShownAgain() {
-    const top = firstVisibleRow(api);
-    const bottom = Math.floor(api.getVerticalPixelRange().bottom / ROW_HEIGHT);
-    if (!retryFailed || !failedShownAgain(failed, top, bottom, BLOCK_SIZE) || api.getEditingCells().length > 0) return;
+    const shown = shownRows(elementId);
+    if (!retryFailed || !shown || !failedShownAgain(failed, shown.first, shown.last, BLOCK_SIZE) || api.getEditingCells().length > 0) return;
     failed.clear();
     await dotnet.invokeMethodAsync('OnFailedShown');
     if (!api.isDestroyed()) api.refreshInfiniteCache();
@@ -890,6 +905,19 @@ export function create(elementId, dotnet, columns, options) {
       if (node?.data && !node.isSelected()) nodes.push(node);
     }
     if (nodes.length > 0) gridApi.setNodesSelected({ nodes, newValue: true });
+  }
+
+  // The rows from `from` on no longer stand where they did (GridPage.MovedFrom): what was selected or marked there would mean
+  // other rows – a second Del took the one below the deleted.
+  function liftMoved(from) {
+    if (liftsSelection(from, selectedRows(), span)) {
+      span = null;
+      api.deselectAll();
+    }
+    if (rect && rect.bottom >= from) {
+      onDragEnd(); // still marking by mouse
+      clearCells();
+    }
   }
 
   function followFocus(gridApi, rowIndex, pinned, how) {
@@ -1113,8 +1141,9 @@ export function create(elementId, dotnet, columns, options) {
     document.addEventListener('mouseout', onDragOut, true);
   }, true);
 
-  // The mouse left the page while marking. Released out there, the WPF host passes no mouseup (seen with real input in the
-  // E2E): the grid stops scrolling on until the mouse is back – the next move tells whether the button is still down.
+  // The mouse left the page while marking: the grid stops scrolling on until it is back – the next move tells whether the button
+  // is still down. The HWND control holds the mouse itself while a button is down (ADR 0054), so out there this should not come;
+  // kept as a guard from the composition control, which passed no mouseup released outside (seen with real input, WP-58).
   function onDragOut(e) {
     if (drag && !e.relatedTarget) drag.outside = true;
   }
@@ -1352,7 +1381,8 @@ export function create(elementId, dotnet, columns, options) {
       selectionTimer = null;
       if (grids.get(elementId) !== api) return; // destroyed or created anew meanwhile
       const marks = marksOf();
-      dotnet.invokeMethodAsync('OnSelectionChanged', api.getSelectedNodes().length, span?.to === Infinity,
+      // Not getSelectedNodes().length: after Ctrl+A rows deleted since stay in it, without a row index.
+      dotnet.invokeMethodAsync('OnSelectionChanged', selectedRows().length, span?.to === Infinity,
         marks && !marks.whole ? marks.toRow - marks.fromRow + 1 : 0, marks?.columns.length ?? 0, !!marks?.whole).catch(callFailed);
     }, 60);
   }
@@ -1461,7 +1491,8 @@ export function create(elementId, dotnet, columns, options) {
       edit.finally(() => pendingEdits.delete(edit));
     },
     onBodyScrollEnd: () => {
-      if (scrollReport) dotnet.invokeMethodAsync('OnScrolled', firstVisibleRow(api)).catch(callFailed);
+      const shown = scrollReport ? shownRows(elementId) : null;
+      if (shown) dotnet.invokeMethodAsync('OnScrolled', shown.first).catch(callFailed);
       retryShownAgain().catch(callFailed);
     },
     onCellFocused,
@@ -1525,10 +1556,12 @@ export function create(elementId, dotnet, columns, options) {
             return;
           }
           failed.delete(params.startRow);
+          if (page.movedFrom != null) liftMoved(page.movedFrom);
           params.successCallback(page.rows, page.lastRow);
           const more = rowCountAfter(page.lastRow, params.startRow + page.rows.length, api.isLastRowIndexKnown(), api.getDisplayedRowCount());
           if (more !== null) api.setRowCount(more, false);
           selectArrived(api, params.startRow, params.startRow + page.rows.length);
+          if (page.movedFrom != null) reportSelection(); // Ctrl+A stays, over fewer rows
           flashWatched(api, page.rows.map((_, i) => api.getDisplayedRowAtIndex(params.startRow + i)));
           if (restoreRow !== null) restoreScroll(params.startRow, params.startRow + page.rows.length, page.lastRow);
         } catch (e) {
@@ -1564,11 +1597,7 @@ function flashWatched(api, nodes) {
 export function visibleRows(elementId) {
   const api = grids.get(elementId);
   if (!api || document.visibilityState === 'hidden') return null;
-  const count = api.getDisplayedRowCount();
-  const range = api.getVerticalPixelRange();
-  const first = Math.floor(range.top / ROW_HEIGHT);
-  const last = Math.min(count - 1, Math.ceil(range.bottom / ROW_HEIGHT) - 1);
-  return count === 0 || last < first ? null : { first, last };
+  return shownRows(elementId);
 }
 
 /** Redraws loaded rows after delete/revert from the context menu: [{ rowIndex, row }]. */
@@ -1627,7 +1656,10 @@ export function focusRow(elementId, rowIndex, colId, pinned, keepFocus, select) 
   }
 }
 
-/** Fetches the cached blocks again without moving (after writing): the rows show what the transaction holds. */
+/**
+ * Fetches the cached blocks again without moving (after writing): the rows show what the transaction holds. Selected rows and
+ * marked cells stay unless their rows moved (liftMoved).
+ */
 export function reload(elementId) {
   const api = grids.get(elementId);
   if (!api) return;
@@ -1696,7 +1728,7 @@ export function jumpToColumn(elementId, colId) {
   api.ensureColumnVisible(colId, 'middle');
   const rows = api.getDisplayedRowCount();
   focusControls.get(elementId)?.forgetKey();
-  if (rows > 0) api.setFocusedCell(Math.min(firstVisibleRow(api), rows - 1), colId);
+  if (rows > 0) api.setFocusedCell(Math.min(shownRows(elementId)?.first ?? 0, rows - 1), colId);
   // The grid renders the newly visible columns after the scroll.
   setTimeout(() => {
     api.flashCells({ columns: [colId] });

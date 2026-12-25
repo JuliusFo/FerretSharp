@@ -185,13 +185,13 @@ public sealed record TabLinkState(
     public FkLink Link => new(ForeignKey, Direction);
 
     /// <summary>
-    /// A link changed by hand into nonsense (no relationship, columns missing or not paired, an unknown direction) is
-    /// dropped; its conditions are kept, the tab opens with them as its own filter rows.
+    /// A link changed by hand into nonsense (no relationship, columns missing or not paired, an unknown direction, a condition
+    /// that had to be repaired) is dropped; its conditions are kept, the tab opens with them as its own filter rows.
     /// </summary>
     public TabLinkState Normalized()
     {
-        var filters = FilterCondition.FromFile(Filters);
-        var valid = SourceTab >= 0 && IsWellFormed(ForeignKey, Direction);
+        var (filters, whole) = FilterCondition.FromFileOfLink(Filters);
+        var valid = SourceTab >= 0 && whole && IsWellFormed(ForeignKey, Direction);
         return this with { Filters = filters, SourceTab = valid ? SourceTab : -1 };
     }
 
@@ -231,11 +231,14 @@ public sealed record DetailPaneState(
     /// <summary>The pane's own filters the grid reads, before the relationship's conditions (like <see cref="TabState.AppliedFilters"/>).</summary>
     public IReadOnlyList<FilterCondition> AppliedFilters { get; init; } = [];
 
-    /// <summary>A pane changed by hand into nonsense (no relationship, columns missing or not paired) is dropped: the tab has none.</summary>
-    public DetailPaneState? Normalized() => TabLinkState.IsWellFormed(ForeignKey, Direction)
+    /// <summary>
+    /// A pane changed by hand into nonsense (no relationship, columns missing or not paired, a condition of the relationship that had
+    /// to be repaired) is dropped: the tab has none.
+    /// </summary>
+    public DetailPaneState? Normalized() => TabLinkState.IsWellFormed(ForeignKey, Direction) && FilterCondition.FromFileOfLink(Filters) is (var filters, true)
         ? this with
         {
-            Filters = FilterCondition.FromFile(Filters),
+            Filters = filters,
             FilterRows = FilterCondition.FromFile(FilterRows),
             AppliedFilters = FilterCondition.FromFile(AppliedFilters),
             Sorts = SortSpec.FromFile(Sorts),

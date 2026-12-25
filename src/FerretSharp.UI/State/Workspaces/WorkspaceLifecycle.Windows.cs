@@ -120,15 +120,14 @@ public sealed partial class WorkspaceLifecycle
     }
 
     /// <summary>
-    /// As above, for the views of one connection, or of one of its workspaces: a value typed in another one stays where it is.
+    /// As above, for the views of some connections, or of one workspace of theirs: a value typed in another one stays where it is.
     /// </summary>
-    private Task<bool> RefusedByTypingAsync(ConnectionScope scope, Guid? workspaceId)
+    private Task<bool> RefusedByTypingAsync(IReadOnlyList<ConnectionScope> scopes, Guid? workspaceId)
     {
-        var home = hub.WindowOf(scope);
-        var seen = home.Current == scope && (workspaceId is null || scope.Workspaces.Active?.Id == workspaceId);
+        var seen = scopes.Where(s => hub.WindowOf(s).Current == s && (workspaceId is null || s.Workspaces.Active?.Id == workspaceId));
         return RefusedByTypingAsync(
-            seen ? [home] : [],
-            shell.Work.Satellites.Open.Where(s => s.ScopeIn(hub) == scope && (workspaceId is null || s.Tab.WorkspaceId == workspaceId)));
+            seen.Select(hub.WindowOf),
+            shell.Work.Satellites.Open.Where(s => s.ScopeIn(hub) is { } scope && scopes.Contains(scope) && (workspaceId is null || s.Tab.WorkspaceId == workspaceId)));
     }
 
     /// <summary>

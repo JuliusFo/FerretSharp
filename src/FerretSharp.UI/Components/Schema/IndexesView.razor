@@ -40,7 +40,7 @@ else
                 <h2>@SchemaViewText.Indexes_NewHeading</h2>
                 <div class="index-draft-form">
                     <label for="@_nameId">@SchemaViewText.Head_Name</label>
-                    <input id="@_nameId" class="field mono" spellcheck="false" value="@editor.Name" @oninput="e => editor.TypeName((string?)e.Value)" @onchange="editor.SuggestName" />
+                    <input id="@_nameId" class="field mono" spellcheck="false" @bind:event="oninput" @bind:get="editor.Name" @bind:set="editor.TypeName" @onchange="editor.SuggestName" />
 
                     <span class="label">@SchemaViewText.Head_Columns</span>
                     <div class="index-draft-columns">

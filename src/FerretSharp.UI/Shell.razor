@@ -618,14 +618,14 @@
     private void RecoverFromError() => _errorBoundary?.Recover();
 
     /// <summary>If the tab bar itself keeps failing: close the active workspace's tabs, asking first if they hold changes.</summary>
-    private Task CloseTabsAfterErrorAsync() =>
-        _state.ActiveWorkspace is var asked && asked is null ? CloseTabsOf(null) : Lifecycle.GuardAsync(ShellText.Shell_CloseTabs, [asked], () => CloseTabsOf(asked));
-
-    /// <summary>The tabs of the workspace asked about: another may be active by the answer (review 3.83.0 windows, A25).</summary>
-    private Task CloseTabsOf(WorkspaceTabs? workspace)
+    private Task CloseTabsAfterErrorAsync()
     {
-        _state.CloseAllTabs(workspace, remember: false);
-        _errorBoundary?.Recover();
+        if (_state.ActiveWorkspace is { } asked)
+        {
+            return Lifecycle.CloseBarAfterErrorAsync(asked, RecoverFromError);
+        }
+
+        RecoverFromError();
         return Task.CompletedTask;
     }
 

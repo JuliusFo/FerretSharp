@@ -6,6 +6,7 @@ paths:
   - "src/FerretSharp.Core/Data/RowBlocks*"
   - "src/FerretSharp.UI/wwwroot/js/grid.js"
   - "src/FerretSharp.UI/wwwroot/js/gridSelection.js"
+  - "src/FerretSharp.UI/wwwroot/js/gridBlocks.js"
   - "src/FerretSharp.UI/wwwroot/js/gridSort.js"
   - "tests/js/**"
 ---
@@ -36,7 +37,9 @@ paths:
 - Ein Filter aus einem Zellwert (FK-Sprung, Inspektor, Zellmenü) nimmt `FkNavigation.FilterValue` – nie den Anzeige- oder Bearbeitungstext – und bietet nichts an, wenn der null liefert, der Wert noch aussteht, TIMESTAMP(8/9) als `DateTime` gelesen ist oder der Text Leerzeichen am Rand hat (die Filterleiste kürzt sie) – eine Stelle: `CellFilters.Of`/`Refusal` (Review WP-92, WP-106). Was erst nach einem Lesen (markierte Werte) scheitern könnte, sperrt vorher an der Spalte (`CellFilters.ColumnRefusal`).
 - Filterzeilen in eine ODER-Gruppe nur, wenn sie Zeilen behalten (=, IN, ist NULL): ≠ und „ist nicht NULL“ in einer ODER-Gruppe lassen jede Zeile durch (`CellFilters.Narrows`; Review WP-106).
 - Kopieren (Ctrl+C, Als Tabelle/INSERT/C#) nimmt den ausstehenden Wert, wie angezeigt und wie das Formular (Entscheidung des Nutzers, A21).
-- AG Grid merkt sich markierte Zeilen nach dem Zeilenindex (keine `getRowId`): Wer von vorn liest (`refresh`: Filter, F5), hebt die Auswahl auf, sonst sind andere Zeilen markiert und werden kopiert oder gelöscht (R20, A51). `reload` liest an Ort und Stelle und behält sie – auch das ist nach einem geschriebenen DELETE falsch, siehe Backlog `grid.md`.
+- AG Grid merkt sich markierte Zeilen nach dem Zeilenindex (keine `getRowId`): Wer von vorn liest (`refresh`: Filter, F5), hebt die Auswahl auf, sonst sind andere Zeilen markiert und werden kopiert oder gelöscht (R20, A51). `reload` liest an Ort und Stelle und behält sie, außer `GridPage.MovedFrom` nennt die erste verschobene Zeile (`RowBlocks.MovedFrom`, vor `Keep` fragen).
+- Die sichtbare Zeile nur über `shownRows` (`grid.js`): `getVerticalPixelRange()` lässt ab gut einer Million Zeilen AG Grids Streckung weg. Markierte Zeilen nur über `selectedRows()`: `getSelectedNodes()` enthält nach Ctrl+A und Löschen Knoten ohne `rowIndex`.
+- Text in die Zwischenablage nur über `ClipboardText` (ein NUL-Zeichen beendet ihn sonst); Dateien nicht, sie behalten es.
 - Markierte Zellen und Spalten (WP-58): Zustand und Zeichnen nur in `grid.js` (Rechnung in `gridSelection.js`), nie zusammen mit markierten Zeilen. Gezeichnet über `cellClassRules` + `api.refreshCells` – ohne `force` wendet AG Grid die Regeln neu an (im E2E bestätigt), `force` würde jede Zelle neu rendern. Endet ein Ziehen in derselben Zeile, kommt der `click` auf der Zeile an und AG Grid wählt sie: `grid.js` schluckt diesen einen Klick in der Capture-Phase (`swallowClick`).
 - Den Zeilenbereich gibt es seit AG Grid 36 als `.ag-grid-viewport` (unter `.ag-header`, ohne Scrollbars); `.ag-body-viewport` älterer Versionen fehlt – ein `querySelector` darauf fällt still auf den Fallback (im E2E zu WP-58 gefunden: Auto-Scroll griff erst außerhalb des Grids).
 - Werte für markierte Zellen (WP-59): Ctrl+Enter in einem Zelleditor gehört dem Grid – `shortcuts.js` lässt die Taste durch, solange `cellEditing()` gilt (sonst wäre sie „Filter anwenden“, das Grid lud neu und der Wert war weg). `commitEdit` fragt `fillAll` (`fillTargetOf` in `gridSelection.js`): Setzt .NET den Wert für die Markierung, schließt der Editor mit `stopEditing(true)` **ohne** eigenes Edit – sonst gäbe es einen zweiten Undo-Schritt. Entf auf Markierungen und Ctrl+D nur mit `editState.enabled`; Ctrl+D steht in der Tastenkette hinter den einstellbaren Aktionen (`TakenFromGrid`).

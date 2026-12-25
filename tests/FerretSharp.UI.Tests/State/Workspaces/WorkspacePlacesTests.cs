@@ -115,6 +115,36 @@ public sealed class WorkspacePlacesTests : IAsyncDisposable
         Assert.Equal([a], _app.Window.Open);
     }
 
+    /// <summary>
+    /// Code review WP-121: "Disconnect" in the status bar, the switcher and the menus did not ask for a value being typed, only the × did.
+    /// Not once the connection is lost: nothing can be written there any more, and its banner must let go of it.
+    /// </summary>
+    [Fact]
+    public async Task Disconnecting_waits_for_a_value_being_typed_unless_the_connection_is_lost()
+    {
+        var a = await _app.OpenAsync(TestApp.Profile("A"));
+        var b = await _app.OpenAsync(TestApp.Profile("B")); // shown: the value is typed there
+        _app.Window.Typing = () => Task.FromResult(true);
+
+        await _app.Lifecycle.DisconnectAllAsync([a, b], "Gruppe trennen");
+        Assert.Equal([a, b], _app.Window.Open);
+        await _app.Lifecycle.DisconnectAsync(b);
+        Assert.Equal([a, b], _app.Window.Open);
+        Assert.Equal("Erst die Eingabe abschließen (Enter) oder verwerfen (Esc).", _app.Shell.Notice?.Text);
+        await _app.Lifecycle.DeleteAsync(b.Profile!);
+        _app.Shell.OfferReconnect(b.Profile!);
+        await _app.Lifecycle.ReconnectChangedAsync(b.Profile!);
+        Assert.NotNull(_app.Shell.ReconnectOffer); // still to be answered
+        Assert.Equal([a, b], _app.Window.Open);
+
+        await _app.Lifecycle.DisconnectAsync(a); // in the background: the value stays where it is
+        Assert.Equal([b], _app.Window.Open);
+
+        b.Active.ReportLost(TestApp.LostError());
+        await _app.Lifecycle.DisconnectAsync(b);
+        Assert.Empty(_app.Window.Open);
+    }
+
     [Fact]
     public async Task A_value_typed_in_a_tab_window_holds_its_workspace_and_its_connection_only()
     {

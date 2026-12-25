@@ -473,6 +473,7 @@
 
         if (_rows.Apply(sorts))
         {
+            _orderVersion++;
             Blocks.Clear(); // another order: the kept blocks hold other rows at these indexes
         }
 
@@ -708,13 +709,20 @@
     /// query for them like a block; whole columns only in the SQL editor (<see cref="ExportsAllRows"/>). A result has no
     /// pending changes.
     /// </summary>
-    private MarkedCells Marked => new(
-        PresentedColumn,
-        Blocks.At,
-        ReadRowsAsync,
-        ExportsAllRows ? AllValuesOf : null,
-        _ => 0,
-        WorkspaceId);
+    private MarkedCells Marked
+    {
+        get
+        {
+            var order = _orderVersion;
+            return new MarkedCells(PresentedColumn, Blocks.At, ReadRowsAsync, ExportsAllRows ? AllValuesOf : null, _ => 0, WorkspaceId)
+            {
+                IsCurrent = () => order == _orderVersion,
+            };
+        }
+    }
+
+    /// <summary>Counts the orders the grid showed: rows read for marked cells in an earlier one do not join it (<see cref="MarkedCells.IsCurrent"/>).</summary>
+    private int _orderVersion;
 
     /// <summary>
     /// Rows of a marked range that are not loaded: from the rows sorted in memory, else the query read for them like a

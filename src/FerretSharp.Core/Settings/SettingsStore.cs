@@ -49,7 +49,7 @@ public sealed class SettingsStore(string filePath)
                 case JsonFileState.Broken when read.Error is JsonException && WithoutUnreadable(read.Content) is { } partly:
                     return partly;
                 case JsonFileState.Empty:
-                    throw new SettingsStoreException(TextFormat.Format(CoreText.FileEmpty, FilePath));
+                    throw new SettingsStoreException(TextFormat.Format(CoreText.FileUnexpected, FilePath));
                 case JsonFileState.Newer:
                     throw new SettingsStoreException(TextFormat.Format(CoreText.FileFromNewerVersion, FilePath, read.Version));
                 case JsonFileState.Unreadable:

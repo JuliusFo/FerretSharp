@@ -608,7 +608,7 @@
     <value>Statements der App für Agenten</value>
   </data>
   <data name="Settings_AgentAppStatementsHint" xml:space="preserve">
-    <value>Agenten dürfen die Statements der App lesen, die du auf der Seite „Statements der App“ angehängt hast – jeden Text ohne seine Text-Literale, Fehler nur als ORA-Code. Nie die Befehlszeile der App.</value>
+    <value>Agenten dürfen die Statements der App lesen, die du auf der Seite „Statements der App“ angehängt hast – jeden Text ohne seine Text-Literale und Kommentare, Fehler nur als ORA-Code; Zahlen bleiben, außer die Verbindung der Aufnahme blendet Spalten vor Agenten aus. Nie die Befehlszeile der App.</value>
   </data>
   <data name="Settings_SchemaFromCache" xml:space="preserve">
     <value>Schema vom letzten Mal sofort zeigen</value>

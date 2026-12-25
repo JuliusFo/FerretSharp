@@ -25,7 +25,9 @@
                         @onclick="() => Choose(m)">@TextFormat.Format(ShellText.TimePoint_MinutesAgo, m)</button>
             }
         </div>
-        <input @ref="_input" type="datetime-local" step="1" class="field mono" value="@_text" @oninput="e => (_text, _preset, _at) = ((string?)e.Value, null, null)"
+        @* The type is an expression on purpose: for a literal "datetime-local" the Razor compiler binds only date types, and
+           this dialog keeps the field's text (TimeChoice). Why it is bound: TypedFieldTests. *@
+        <input @ref="_input" type="@("datetime-local")" step="1" class="field mono" @bind:event="oninput" @bind:get="_text" @bind:set="(string? text) => (_text, _preset, _at) = (text, null, null)"
                @onkeydown="OnKeyDown" max="@TimeChoice.ToInput(now)" min="@(earliest is { } min ? TimeChoice.ToInput(min) : null)"
                aria-label="@ShellText.TimePoint_Time" />
         @if (earliest is { } reach)

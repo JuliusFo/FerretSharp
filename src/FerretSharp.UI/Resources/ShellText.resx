@@ -934,6 +934,10 @@
   <data name="Link_Copied" xml:space="preserve">
     <value>Link copied.</value>
   </data>
+  <data name="Link_NotCopied" xml:space="preserve">
+    <value>Link not copied: {0}</value>
+    <comment>{0}: why nobody could open it, a whole sentence (e.g. it has more than 50 filters)</comment>
+  </data>
   <data name="Link_CopiedWithProdValues" xml:space="preserve">
     <value>Link copied. It contains values from {0} (production):</value>
     <comment>{0}: connection name; the values follow as a list</comment>
@@ -2147,7 +2151,7 @@
   </data>
   <data name="Leave_Again" xml:space="preserve">
     <value>Something was added meanwhile. Please check again.</value>
-    <comment>Above the question before leaving, when it is asked once more</comment>
+    <comment>Above the question before leaving or before a commit on production, when it is asked once more</comment>
   </data>
   <data name="LostBanner_AutoHoldingTyping" xml:space="preserve">
     <value>Reconnects by itself once you have finished the value being typed (Enter) or discarded it (Esc).</value>

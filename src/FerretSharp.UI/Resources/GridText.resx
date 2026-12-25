@@ -54,6 +54,10 @@
     <value>The row no longer exists – please reload{0}.</value>
     <comment>{0}: the reload shortcut as " (F5)", or empty</comment>
   </data>
+  <data name="Grid_ValueCopiedInPart" xml:space="preserve">
+    <value>Value copied, but not completely.</value>
+    <comment>Notice; the reasons follow as warnings</comment>
+  </data>
   <data name="Grid_ValueNotCopied" xml:space="preserve">
     <value>Value not copied.</value>
     <comment>Notice; the reasons follow as warnings</comment>
@@ -949,6 +953,9 @@
   </data>
   <data name="Editing_TransactionGone" xml:space="preserve">
     <value>Not committed: the transaction ended without a commit (connection lost?). The written grid changes are pending again; statements written in it are not in the database.</value>
+  </data>
+  <data name="Editing_PendingSinceConfirm" xml:space="preserve">
+    <value>Not committed: more changes came in after the confirmation was shown. Check them and commit again.</value>
   </data>
   <data name="Editing_WrittenSinceConfirm" xml:space="preserve">
     <value>Not committed: “{0}” was written after the confirmation was shown. Check the changes and commit again.</value>
@@ -2328,6 +2335,14 @@
   <data name="Marks_ColumnsCopiedAsMarkdown" xml:space="preserve">
     <value>{0} copied as Markdown: {1}.</value>
     <comment>Notice; {0}: the marked columns, {1}: rows</comment>
+  </data>
+  <data name="Copy_NulLeftOutOne" xml:space="preserve">
+    <value>1 NUL character (CHR(0)) left out: the clipboard would end the text there.</value>
+    <comment>Warning under a copy notice; one character</comment>
+  </data>
+  <data name="Copy_NulLeftOutOther" xml:space="preserve">
+    <value>{0:N0} NUL characters (CHR(0)) left out: the clipboard would end the text at the first one.</value>
+    <comment>Warning under a copy notice; {0}: number of characters</comment>
   </data>
   <data name="Copy_TextOnly" xml:space="preserve">
     <value>Copied as text only: too large for a table (more than {0:N0} cells).</value>

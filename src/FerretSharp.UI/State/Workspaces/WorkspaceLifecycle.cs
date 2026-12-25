@@ -49,6 +49,18 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>Asking before a commit of this workspace on Prod.</summary>
     public WorkspaceTabs? ConfirmCommit { get; private set; }
 
+    /// <summary>
+    /// What <see cref="ConfirmCommit"/> shows: as it was asked, not as it is by the next render. A tab in a window of its own renders the
+    /// dialog too, and compared with what that render showed nothing was ever new.
+    /// </summary>
+    public EditSummary? CommitShown { get; private set; }
+
+    /// <summary>
+    /// How often <see cref="ConfirmCommit"/> was asked for this commit: again when there was more than it had shown. The dialog says
+    /// so and starts anew, with the focus on "Cancel".
+    /// </summary>
+    public int CommitAsked { get; private set; }
+
     /// <summary>Asking before closing this pinned workspace (WP-39, <see cref="RequestCloseWorkspaceAsync"/>).</summary>
     public Guid? ConfirmClosePinned { get; private set; }
 
@@ -167,7 +179,7 @@ public sealed partial class WorkspaceLifecycle(
         bool IsLast() => scope.Workspaces.Open.Count <= 1;
 
         var last = IsLast();
-        if (!IsOpen() || (last && !lastDisconnects) || await RefusedByTypingAsync(scope, last ? null : workspaceId))
+        if (!IsOpen() || (last && !lastDisconnects) || await RefusedByTypingAsync([scope], last ? null : workspaceId))
         {
             return;
         }
@@ -179,7 +191,7 @@ public sealed partial class WorkspaceLifecycle(
 
         if (last)
         {
-            await DisconnectAsync(scope);
+            await AskAndDisconnectAsync([scope], DisconnectWhat(scope));
         }
         else if (scope.Workspaces.Find(workspaceId) is { IsPinned: true })
         {
@@ -323,16 +335,41 @@ public sealed partial class WorkspaceLifecycle(
             return editing.CommitAsync(workspace);
         }
 
-        ConfirmCommit = workspace;
-        shell.NotifyChanged(); // also reached from the shortcut, outside a Blazor event
+        // Values typed in a form belong to what the confirmation shows; an invalid one is named instead of asking.
+        if (!editing.StoppedByForm(workspace))
+        {
+            AskToCommit(workspace, asked: 1);
+        }
+
         return Task.CompletedTask;
     }
 
-    /// <param name="shown">The writes the confirmation listed; nothing else is committed unseen (R4a).</param>
-    public async Task CommitAsync(WorkspaceTabs workspace, IReadOnlyList<WriteAction> shown)
+    private void AskToCommit(WorkspaceTabs workspace, int asked)
+    {
+        (ConfirmCommit, CommitAsked, CommitShown) = (workspace, asked, editing.SnapshotOf(workspace));
+        shell.NotifyChanged(); // also reached from the shortcut, outside a Blazor event
+    }
+
+    /// <param name="shown">
+    /// What the confirmation showed (<see cref="WorkspaceEditing.SnapshotOf"/>); nothing else is committed unseen (R4a). With more
+    /// than that – a tab in a window of its own goes on while the question is open – it is asked again, as before leaving.
+    /// </param>
+    public async Task CommitAsync(WorkspaceTabs workspace, EditSummary shown)
     {
         ConfirmCommit = null;
-        await editing.CommitAsync(workspace, shown);
+        if (editing.StoppedByForm(workspace)) // typed in a form since: counts as a pending change
+        {
+            return;
+        }
+
+        var now = editing.SnapshotOf(workspace);
+        if (!now.IsCoveredBy(shown))
+        {
+            AskToCommit(workspace, CommitAsked + 1);
+            return;
+        }
+
+        await editing.CommitAsync(workspace, now.Actions, shownRows: now.PendingRows);
     }
 
     public void RequestRollback(WorkspaceTabs workspace)
@@ -508,6 +545,19 @@ public sealed partial class WorkspaceLifecycle(
     /// </summary>
     public Task GuardAsync(string what, IReadOnlyList<WorkspaceTabs> scope, Func<Task> then) => GuardAsync(new Leaving(what, () => scope, then));
 
+    /// <summary>
+    /// The tab bar itself keeps failing: its tabs close, after asking what would be lost with them. Tabs in windows of their own stay
+    /// (<see cref="ShellState.CloseAllTabs"/>), so a draft there is not named. <paramref name="workspace"/> is the one asked about:
+    /// another may be active by the answer (review 3.83.0 windows, A25).
+    /// </summary>
+    public Task CloseBarAfterErrorAsync(WorkspaceTabs workspace, Action then) =>
+        GuardAsync(new Leaving(ShellText.Shell_CloseTabs, () => [workspace], () =>
+        {
+            shell.CloseAllTabs(workspace, remember: false);
+            then();
+            return Task.CompletedTask;
+        }) { Closes = tab => tab.InBar });
+
     /// <summary>One way out of some workspaces, from the first question to <paramref name="Then"/>.</summary>
     /// <param name="Scope">
     /// The workspaces it leaves, asked for anew after each answer: a question locks only its own window, and what comes up in
@@ -516,6 +566,9 @@ public sealed partial class WorkspaceLifecycle(
     private sealed record Leaving(string What, Func<IReadOnlyList<WorkspaceTabs>> Scope, Func<Task> Then)
     {
         public string DropLabel { get; init; } = CommonText.Discard;
+
+        /// <summary>The tabs that close, if not all of the workspaces: only their drafts are lost.</summary>
+        public Func<WorkspaceTab, bool>? Closes { get; init; }
 
         /// <summary>Only what a lost connection drops: connecting it again leaves everything else as it is.</summary>
         public bool OnlyLost { get; init; }
@@ -578,7 +631,7 @@ public sealed partial class WorkspaceLifecycle(
 
         if (!leaving.OnlyUncommitted)
         {
-            var items = LostWork.Of(shell, editing, leaving.OnlyLost ? scope.Where(w => IsLost(w.WorkspaceId)) : scope, w => IsLost(w.WorkspaceId))
+            var items = LostWork.Of(shell, editing, leaving.OnlyLost ? scope.Where(w => IsLost(w.WorkspaceId)) : scope, w => IsLost(w.WorkspaceId), leaving.Closes)
                 .Where(item => !leaving.Agreed.Any(agreed => agreed.Covers(item))).ToList();
             if (items.Count > 0)
             {
@@ -653,7 +706,7 @@ public sealed partial class WorkspaceLifecycle(
             }
 
             var listed = ScopeOf(id).Profile?.IsProduction == true ? seen?.Actions ?? [] : null;
-            var done = commit ? await editing.CommitAsync(workspace, listed, leave.FormsDropped.Contains(id)) : await editing.RollbackAsync(workspace);
+            var done = commit ? await editing.CommitAsync(workspace, listed, leave.FormsDropped.Contains(id), seen?.PendingRows) : await editing.RollbackAsync(workspace);
             if (!ReferenceEquals(PendingLeave, leave))
             {
                 return; // cancelled, or another question took its place
@@ -704,7 +757,7 @@ public sealed partial class WorkspaceLifecycle(
         foreach (var (workspace, shown) in named)
         {
             if (!editing.SnapshotOf(workspace).IsCoveredBy(shown)
-                || !await editing.CommitAsync(workspace, ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? shown.Actions : null))
+                || !await editing.CommitAsync(workspace, ScopeOf(workspace.WorkspaceId).Profile?.IsProduction == true ? shown.Actions : null, shownRows: shown.PendingRows))
             {
                 return false;
             }

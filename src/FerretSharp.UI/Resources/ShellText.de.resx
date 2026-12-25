@@ -756,6 +756,9 @@
   <data name="Link_Copied" xml:space="preserve">
     <value>Link kopiert.</value>
   </data>
+  <data name="Link_NotCopied" xml:space="preserve">
+    <value>Link nicht kopiert: {0}</value>
+  </data>
   <data name="Link_CopiedWithProdValues" xml:space="preserve">
     <value>Link kopiert. Er enthält Werte aus {0} (Produktion):</value>
   </data>

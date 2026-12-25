@@ -1206,7 +1206,7 @@ else
                     <option value="@ConstraintType.ForeignKey">FOREIGN KEY</option>
                     <option value="@ConstraintType.Check">CHECK</option>
                 </select>
-                <input class="field mono" spellcheck="false" value="@a.Name" @oninput="e => a.Name = (string?)e.Value ?? string.Empty"
+                <input class="field mono" spellcheck="false" @bind="a.Name" @bind:event="oninput"
                        @onchange="() => designer.SuggestName(a)" aria-label="@SchemaViewText.Head_Name" />
                 <span class="index-draft-columns">
                     @for (var i = 0; i < a.Columns.Count; i++)

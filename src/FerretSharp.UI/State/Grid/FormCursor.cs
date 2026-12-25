@@ -157,6 +157,13 @@ public sealed class FormCursor(IFormGrid grid)
             return FollowChange(cell, loaded, moved);
         }
 
+        if (Change is { IsGone: true })
+        {
+            // Deleted and written, maybe committed at once, which clears the tab's changes: a row under its key is another one.
+            // Rows the grid still holds from before are not the answer.
+            return ReferenceEquals(loaded, _loaded) ? FormFollow.Unchanged : LoseRow(GridText.Form_RowNotLoaded);
+        }
+
         if (Equals(loaded.Key, Key) && Change is { } mine && current.Change is { } other && !ReferenceEquals(mine, other) && grid.Tracks(mine))
         {
             // Another row holds the shown row's key now (it was deleted, another took the key in the same write; review of

@@ -165,12 +165,12 @@ public static class ColumnValueCopies
         }
 
         var text = values.Finish();
-        IReadOnlyList<string> warnings = [.. text.Warnings, .. extra];
+        List<string> warnings = [.. text.Warnings, .. extra];
         if (text.Values == 0)
         {
             shell.Notify(TextFormat.Format(GridText.ColumnValues_None, columnName), warnings, on: on);
         }
-        else if (await copy(text.Text))
+        else if (await copy(ClipboardText.Of(text.Text, warnings)))
         {
             shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
             shell.Notify(values.Format switch
