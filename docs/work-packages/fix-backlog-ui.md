@@ -29,5 +29,5 @@ Eigener Reviewer-Agent, geprüft bis `2448f77f`: kein S, 1× M, 6× K; dazu fün
 - Abgebrochener Block im **SQL-Ergebnis** (ADR 0075 nennt das Nachlesen als Unterschied zur Tabelle), Tasten vor dem Laden des Zelltexts, eine Grenze für kopierte Zeilen (sperrte Dinge, die heute gehen): bleiben im Backlog.
 
 ## E2E (2026-12-25)
-Testinstanz mit eigener DB, Bedienung per CDP, dazu das echte `grid.js` mit AG Grid in einem Browser. Geprüft: Löschen, Ctrl+S und zweites Entf; schnelles Tippen in Explorer-Suche, Filterzeile, Formular und Empfängerfilter; „Trennen“ bei offener Zelle (der Wert zählt mit, die normale Rückfrage nennt ihn). Mittelklick auf einen Tab der vollen Leiste mit echter Windows-Eingabe.
-- Nicht geprüft: Commit auf Prod mit zwei Fenstern (Unit-Tests), „Trennen“ mit echter Maus, Zeitreise-Dialog, Tabellen über einer Million Zeilen in der App.
+Testinstanz mit eigener DB, Bedienung per CDP, dazu das echte `grid.js` mit AG Grid in einem Browser. Geprüft: Löschen, Ctrl+S und zweites Entf; schnelles Tippen in Explorer-Suche, Filterzeile, Formular und Empfängerfilter; „Trennen“ bei offener Zelle (der Wert zählt mit, die normale Rückfrage nennt ihn). Mit echter Windows-Eingabe: Mittelklick auf einen Tab der vollen Leiste und „Trennen“ bei offener Zelle (Hinweis, der Wert bleibt stehen).
+- Nicht geprüft: Commit auf Prod mit zwei Fenstern (Unit-Tests), Zeitreise-Dialog, Tabellen über einer Million Zeilen in der App.
