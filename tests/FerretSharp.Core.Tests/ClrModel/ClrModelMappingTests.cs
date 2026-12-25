@@ -360,6 +360,8 @@ public sealed class ClrModelMappingTests
     [InlineData("Shop.Entities.Kunde", "Kunde")]
     [InlineData("Shop.Outer+Inner", "Inner")]
     [InlineData("System.Collections.Generic.Dictionary`2", "Dictionary")]
+    [InlineData("Shop.Audit`1+Line", "Line")]
+    [InlineData("Shop.Entry`1[[System.Int32, System.Private.CoreLib, Version=8.0.0.0]]", "Entry")]
     public void Short_names_drop_the_namespace(string clrType, string expected) => Assert.Equal(expected, ClrModelMapping.ShortName(clrType));
 
     private static ForeignKeyExport Fk(string principal, string[] properties, string[] principalProperties, string? navigation) =>

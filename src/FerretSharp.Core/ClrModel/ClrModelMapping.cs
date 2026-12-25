@@ -422,11 +422,13 @@ public sealed class ClrModelMapping
 
     private static string Qualified(TableRef name, string defaultOwner) => name.Owner == defaultOwner ? name.Name : name.ToString();
 
-    /// <summary><c>Shop.Entities.Kunde</c> → <c>Kunde</c>.</summary>
+    /// <summary><c>Shop.Entities.Kunde</c> → <c>Kunde</c>, <c>Shop.Audit`1+Line</c> → <c>Line</c>.</summary>
     public static string ShortName(string clrType)
     {
-        var generic = clrType.IndexOf('`', StringComparison.Ordinal);
-        var name = generic >= 0 ? clrType[..generic] : clrType;
-        return name[(name.LastIndexOfAny(['.', '+']) + 1)..];
+        var arguments = clrType.IndexOf('[', StringComparison.Ordinal); // an older export: Entry`1[[System.Int32, …]]
+        var name = arguments >= 0 ? clrType[..arguments] : clrType;
+        name = name[(name.LastIndexOfAny(['.', '+']) + 1)..];
+        var generic = name.IndexOf('`', StringComparison.Ordinal);
+        return generic >= 0 ? name[..generic] : name;
     }
 }

@@ -152,6 +152,9 @@ public sealed class ModelHostTests
         var entry = model.Entities.Single(e => e.Table == "ENTRY");
         Assert.Equal(("FerretSharp.FakeEfModel.Entry`1", "Entry<int>", false), (entry.ClrType, entry.SetType, entry.IsSharedType));
         Assert.Equal("db.Set<Entry<int>>()", LinqFilter.Source(entry));
+        // Inside a generic class (code review of R21, 2): the export ended with an exception.
+        Assert.Equal(["db.Set<Audit<int>.Change<string>>()", "db.Set<Audit<int>.Line>()"],
+            model.Entities.Where(e => e.Table?.StartsWith("AUDIT_", StringComparison.Ordinal) == true).OrderBy(e => e.Table).Select(e => LinqFilter.Source(e)));
 
         // MD15: a target type is a configured conversion, a bool without one stays a number.
         string? Values(string property) => article.Properties.Single(p => p.Name == property).Values is { } values ? string.Join(", ", values.Select(v => $"{v.Name}={v.ProviderValue}")) : null;

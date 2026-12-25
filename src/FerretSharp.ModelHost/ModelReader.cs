@@ -296,8 +296,13 @@ internal static class ModelReader
             return type.Name;
         }
 
-        var name = type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)];
-        return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>";
+        // A type inside a generic one has the arguments of both and may take none itself, so its name has no backtick
+        // (code review of R21, 2: Audit<int>.Line ended the whole export).
+        var arguments = type.GetGenericArguments();
+        var outer = type.DeclaringType?.GetGenericArguments().Length ?? 0;
+        var tick = type.Name.IndexOf('`', StringComparison.Ordinal);
+        var own = tick < 0 ? type.Name : $"{type.Name[..tick]}<{string.Join(", ", arguments.Skip(outer).Select(TypeName))}>";
+        return outer == 0 ? own : $"{TypeName(type.DeclaringType!.MakeGenericType(arguments[..outer]))}.{own}";
     }
 
     private static readonly Dictionary<Type, string> Keywords = new()
