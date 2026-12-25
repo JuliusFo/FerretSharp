@@ -327,6 +327,10 @@
   <data name="Form_NewRowRemoved" xml:space="preserve">
     <value>Die neue Zeile wurde entfernt.</value>
   </data>
+  <data name="Form_DraftLost" xml:space="preserve">
+    <value>Die Zeile des Formulars ist nicht mehr geladen – die Eingabe in {0} wurde nicht übernommen.</value>
+    <comment>{0}: the columns</comment>
+  </data>
   <data name="Form_RowNotLoaded" xml:space="preserve">
     <value>Die Zeile ist nicht mehr geladen – im Grid eine Zeile wählen.</value>
   </data>

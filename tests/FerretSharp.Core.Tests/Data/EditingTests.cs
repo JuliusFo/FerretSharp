@@ -57,6 +57,9 @@ public class EditingTests
     [InlineData("NUMBER", 3, 5, "0,00123", null)]
     [InlineData("NUMBER", 3, 5, "0,0123", "Nur Werte kleiner als {0} (NUMBER(3,5))")]
     [InlineData("NUMBER", 3, 5, "0,000123", "Höchstens 5 Nachkommastellen")]
+    [InlineData("NUMBER", 5, 40, "1", "Zahlen mit mehr als 28 Stellen")] // beyond what a decimal holds: said, not an OverflowException (3.84.0 write path, A28)
+    [InlineData("NUMBER", 5, -40, "1", "Zahlen mit mehr als 28 Stellen")]
+    [InlineData("NUMBER", 5, 40, "0", null)]
     public void Numbers_that_oracle_would_round_or_refuse_are_explained(string type, int precision, int? scale, string text, string? message)
     {
         var parsed = OracleTypeMapper.Parse(Col("N", type, precision: precision, scale: scale), text);
@@ -91,6 +94,22 @@ public class EditingTests
 
         Assert.False(parsed.IsValid);
         Assert.Contains(message, parsed.Error);
+    }
+
+    /// <summary>Deep review 3.84.0 write path, A27, measured: a character beyond the BMP is one in VARCHAR2 and CHAR, two in NVARCHAR2 and NCHAR.</summary>
+    [Theory]
+    [InlineData("VARCHAR2", 3, true)]
+    [InlineData("VARCHAR2", 2, false)]
+    [InlineData("NVARCHAR2", 6, true)]
+    [InlineData("NVARCHAR2", 5, false)]
+    public void Characters_are_counted_as_oracle_does(string type, int length, bool fits)
+    {
+        const string text = "\U0001F600\U0001F600\U0001F600";
+        Assert.Equal(fits, OracleTypeMapper.Parse(Col("T", type, length), text).IsValid);
+
+        // Padded to as many characters: the next write compares with the row as read.
+        Assert.Equal(text + new string(' ', 7), WrittenKey.AsStored(Col("T", "CHAR", 10), text));
+        Assert.Equal(text + new string(' ', 4), WrittenKey.AsStored(Col("T", "NCHAR", 10), text));
     }
 
     [Fact]

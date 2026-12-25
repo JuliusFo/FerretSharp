@@ -1,6 +1,7 @@
 using Bunit;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.Testing;
@@ -420,6 +421,31 @@ public sealed class FerretGridReadTests : ComponentTest
 
         Assert.Null((await view.InvokeAsync(() => grid.OnCellEdit(1, null, after.Moves, "c1", "richtig"))).Error);
         Assert.Equal(new RowKey.PrimaryKey([3m]), Assert.Single(tracker.PendingOperations()).Key);
+    }
+
+    /// <summary>
+    /// A24: the row of the form was gone after a reload, and with it what was typed in it – the next write went on without it, unsaid.
+    /// </summary>
+    [Fact]
+    public async Task A_value_typed_in_the_form_of_a_row_that_is_gone_is_said_to_be_lost()
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Rows(params int[] ids) => new([.. ids.Select(i => new RowData(new RowKey.PrimaryKey([(decimal)i]), [(decimal)i, $"n{i}"]))], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows(1, 2), Rows(2));
+        tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var scope = App.Window.Shown;
+        var form = Render<RowFormPanel>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(f => f.Tab, tab).Add(f => f.Details, App.KundenDetails).Add(f => f.Grid, grid));
+        await form.Find("#" + form.FindComponents<FormFieldView>().Single(f => f.Instance.Field.Info.Name == "NAME").Instance.Id + " input").InputAsync("getippt");
+
+        await view.InvokeAsync(grid.ReloadAsync);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, [])); // 1 is gone
+        await form.WaitForAssertionAsync(() => Assert.Equal(TextFormat.Format(GridText.Form_DraftLost, "NAME"), App.Shell.Notice?.Text));
     }
 
     /// <summary>A3: a text box of the page gives line breaks back as LF; the value keeps its own, and an unchanged one is no change.</summary>

@@ -243,6 +243,13 @@
                 StartCounts(); // the focus stays on the shown row: Show() does not run again
                 Fire(() => Grid.FocusRowAsync(moved, keepFocus: true));
                 break;
+            case FormFollow.Lost when _drafts.Count > 0:
+                // The field went with the row, and a write went on without what was typed in it (deep review 3.84.0 write path, A24).
+                Shell.Notify(TextFormat.Format(GridText.Form_DraftLost, string.Join(", ", _drafts.Keys.Order().Select(c => Details.Columns[c].Name))),
+                    level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId));
+                _drafts.Clear();
+                _errors.Clear();
+                break;
         }
 
         StateHasChanged();

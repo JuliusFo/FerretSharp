@@ -109,6 +109,19 @@ public static partial class OracleTypes
         HasLengthSemantics(column.DataType) && !column.CharSemantics || column.DataType == "RAW";
 
     /// <summary>
+    /// How much of the column's length <paramref name="text"/> takes. A character beyond the BMP (an emoji) is one in VARCHAR2(n CHAR) and
+    /// CHAR(n CHAR), two in NVARCHAR2 and NCHAR – those count UTF-16 units (measured, Oracle 23; deep review 3.84.0 write path, A27).
+    /// </summary>
+    public static int LengthOf(ColumnInfo column, string text)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        ArgumentNullException.ThrowIfNull(text);
+        return LengthInBytes(column) ? System.Text.Encoding.UTF8.GetByteCount(text)
+            : IsNational(column.DataType) ? text.Length
+            : text.EnumerateRunes().Count();
+    }
+
+    /// <summary>
     /// CHAR and NCHAR: blank-padded to their length. Compared with padding (bound as CHAR), shown and looked up without it.
     /// </summary>
     public static bool IsFixedChar(string dataType) => dataType is "CHAR" or "NCHAR";

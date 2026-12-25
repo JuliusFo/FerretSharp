@@ -138,6 +138,7 @@ public class DmlBuilderTests
         var statements = DmlBuilder.Describe(Position, tracker.PendingOperations(), 3);
 
         Assert.Equal(["SELECT", "DELETE", "SELECT", "UPDATE", "INSERT"], statements.Select(s => s.Sql.Split(' ')[0]));
+        Assert.All(Position.Columns.Where(ChangeTracker.Comparable), c => Assert.Contains(OracleIdentifier.Quote(c.Name), statements[0].Sql)); // as the write locks it (R11 A2)
     }
 
     [Fact]

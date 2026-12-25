@@ -421,6 +421,10 @@
   <data name="Form_NewRowRemoved" xml:space="preserve">
     <value>The new row was removed.</value>
   </data>
+  <data name="Form_DraftLost" xml:space="preserve">
+    <value>The row of the form is no longer loaded – what was typed into {0} was not taken.</value>
+    <comment>{0}: the columns</comment>
+  </data>
   <data name="Form_RowNotLoaded" xml:space="preserve">
     <value>The row is no longer loaded – select a row in the grid.</value>
   </data>
