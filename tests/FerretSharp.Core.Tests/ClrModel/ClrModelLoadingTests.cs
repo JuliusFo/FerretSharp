@@ -1012,4 +1012,25 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         File.WriteAllText(Path.Combine(directory, assembly + ".deps.json"),
             $$"""{ "runtimeTarget": { "name": ".NETCoreApp,Version=v{{framework}}" }, "libraries": { "Microsoft.EntityFrameworkCore/8.0.0": {} } }""");
     }
+
+    /// <summary>
+    /// Found beside MS1: another DbContext of the same project keeps the watcher, which still asked for the link as it was when it
+    /// was made – no build was noticed any more.
+    /// </summary>
+    [Fact]
+    public async Task Builds_are_still_noticed_after_choosing_another_context_of_the_project()
+    {
+        WatchBuildsQuickly();
+        CustomersOf(() => ["KUNDE_ID"]);
+        await _connections.SaveAsync(_profile, null, Ct);
+        await LoadedAsync();
+        var other = _profile.ClrProject! with { ContextType = "Shop.OtherCtx" };
+        await _connections.SaveAsync(_profile with { ClrProject = other }, null, Ct);
+        await Wait.UntilAsync(() => _models.State is { Phase: ClrModelPhase.Loaded } state && state.Link == other, "the other context is loaded");
+        var first = _models.Mapping;
+
+        await BuildAsync(() => File.WriteAllTextAsync(_dll, "neuer Build", Ct));
+
+        await Wait.UntilAsync(() => _models.Mapping != first && _models.State.Phase == ClrModelPhase.Loaded, "the new build is read");
+    }
 }

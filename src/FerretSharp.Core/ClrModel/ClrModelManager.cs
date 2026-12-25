@@ -679,7 +679,8 @@ public sealed class ClrModelManager : IDisposable
     /// <summary>The watcher saw a finished build: reload the model (from the cache if the output is the same after all).</summary>
     private void OnBuildOutputChanged(ClrProjectLink link)
     {
-        if (!_active.IsConnected || CurrentLink != link)
+        // Another DbContext of the same project keeps the watcher: the build is the same, only the link it was made for is not.
+        if (!_active.IsConnected || CurrentLink is not { } current || current with { ContextType = link.ContextType } != link)
         {
             return;
         }
