@@ -1125,4 +1125,19 @@
   <data name="Usage_AloneNote" xml:space="preserve">
     <value>No solution (.sln, .slnx) with the linked project found: only the project itself was read. Uses in other projects are missing.</value>
   </data>
+  <data name="Report_SourceModelFailed" xml:space="preserve">
+    <value>C# model · as of {0} – loading it again failed</value>
+    <comment>{0}: time the model shown was loaded</comment>
+  </data>
+  <data name="Report_SourceUsageOutdated" xml:space="preserve">
+    <value>Code usage · as of {0} – out of date</value>
+    <comment>{0}: time the code index was built</comment>
+  </data>
+  <data name="Report_SourceUsageOutdatedTitle" xml:space="preserve">
+    <value>The model was built again, or another solution chosen: read the code again.</value>
+  </data>
+  <data name="Report_SourceUsageUncertain" xml:space="preserve">
+    <value>Code usage · as of {0} – incomplete</value>
+    <comment>{0}: time the code index was built</comment>
+  </data>
 </root>

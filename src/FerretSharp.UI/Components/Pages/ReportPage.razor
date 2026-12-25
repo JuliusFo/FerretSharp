@@ -83,6 +83,11 @@
             {
                 <span class="src"><span class="spinner small"></span> @TextFormat.Format(ModelViewText.Report_SourceModelLoading, State.Step ?? ModelViewText.Model_ReadingModel)</span>
             }
+            else if (State is { Phase: ClrModelPhase.Failed, Error: { } loadError })
+            {
+                @* The model before is kept: a green dot passed it for the current one (deep review 3.84.0 clr-model, MS6). *@
+                <span class="src warn" title="@loadError.Message"><span class="dot warn"></span> @TextFormat.Format(ModelViewText.Report_SourceModelFailed, Time(State.LoadedAt))</span>
+            }
             else if (State.Output is { IsStale: true })
             {
                 <span class="src warn" title="@ModelViewText.Report_SourceModelStaleTitle"><span class="dot warn"></span> @TextFormat.Format(ModelViewText.Report_SourceModelStale, Time(State.LoadedAt))</span>
@@ -91,9 +96,20 @@
             {
                 <span class="src"><span class="dot ok"></span> @TextFormat.Format(ModelViewText.Report_SourceModel, Time(State.LoadedAt))</span>
             }
-            @if (Usage.State is { Result: not null, BuiltAt: { } builtAt })
+            @if (Usage.State is { Result: { } usage, BuiltAt: { } builtAt } usageState)
             {
-                <span class="src"><span class="dot ok"></span> @TextFormat.Format(ModelViewText.Report_SourceUsage, Time(builtAt))</span>
+                @if (usageState.Phase is CodeUsagePhase.NotBuilt or CodeUsagePhase.Failed)
+                {
+                    <span class="src warn" title="@(usageState.Error ?? ModelViewText.Report_SourceUsageOutdatedTitle)"><span class="dot warn"></span> @TextFormat.Format(ModelViewText.Report_SourceUsageOutdated, Time(builtAt))</span>
+                }
+                else if (!usage.IsComplete)
+                {
+                    <span class="src warn" title="@string.Join("\n", CodeUsageRows.Uncertain(usage))"><span class="dot warn"></span> @TextFormat.Format(ModelViewText.Report_SourceUsageUncertain, Time(builtAt))</span>
+                }
+                else
+                {
+                    <span class="src"><span class="dot ok"></span> @TextFormat.Format(ModelViewText.Report_SourceUsage, Time(builtAt))</span>
+                }
             }
             else if (State.Link is not null)
             {
@@ -220,7 +236,10 @@
 
     private readonly ReportView _view = new();
     private DomModule? _dom;
+
+    /// <summary>The branch of the clone the project lives in (each database has its own clone, .claude/rules/clr-model.md), and that project.</summary>
     private string? _branch;
+    private string? _branchOf;
     private ReportPart? _scrollTo;
 
     /// <summary>The table "Mark as exception…" was clicked for; null while the dialog is closed.</summary>
@@ -284,12 +303,16 @@
         }
     }
 
-    /// <summary>The unused properties once the code index is read (<see cref="ModelReport.Unused"/>), computed once per index and mapping.</summary>
+    /// <summary>
+    /// The unused properties once the code index is read (<see cref="ModelReport.Unused"/>), computed once per index and mapping.
+    /// None from an index of the model before a build: from this list properties are deleted, and what the new code uses is
+    /// not in it (deep review 3.84.0 clr-model, MS5, MS6) – the tile offers to read it again.
+    /// </summary>
     private IReadOnlyList<UnusedProperty>? Unused
     {
         get
         {
-            if (Usage.State.Result is not { } result || State.Mapping is not { } mapping)
+            if (Usage.State.Result is not { } result || State.Mapping is not { } mapping || !ReferenceEquals(result.Index.Model, mapping.Model))
             {
                 return null;
             }
@@ -309,18 +332,7 @@
         Active.Changed += OnChanged;
         Usage.Changed += OnChanged;
         ExceptionSource.Changed += OnChanged;
-        if (State.Link?.ProjectFile is { } project)
-        {
-            // The branch of the clone the project lives in (each database has its own clone, .claude/rules/clr-model.md).
-            try
-            {
-                _branch = FerretSharp.Core.ClrModel.GitFolder.FindRoot(project) is { } root ? FerretSharp.Core.ClrModel.GitFolder.Branch(root) : null;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                _branch = null;
-            }
-        }
+        Fire(ReadBranchAsync);
 
         if (Shell.TakeReportPart() is { } part)
         {
@@ -368,7 +380,42 @@
         }
     }
 
-    private void OnChanged() => Fire(StateHasChanged);
+    private void OnChanged() => Fire(async () =>
+    {
+        StateHasChanged();
+        await ReadBranchAsync();
+    });
+
+    /// <summary>
+    /// The branch of the linked project, again when another one is linked, and never on the render thread: the clone may be on
+    /// a share that does not answer (deep review 3.84.0 clr-model, MS18; as review 3.44.0, A24).
+    /// </summary>
+    private async Task ReadBranchAsync()
+    {
+        var project = State.Link?.ProjectFile;
+        if (project == _branchOf)
+        {
+            return;
+        }
+
+        (_branchOf, _branch) = (project, null);
+        var branch = project is null ? null : await Task.Run(() =>
+        {
+            try
+            {
+                return FerretSharp.Core.ClrModel.GitFolder.FindRoot(project) is { } root ? FerretSharp.Core.ClrModel.GitFolder.Branch(root) : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
+        });
+        if (project == _branchOf)
+        {
+            _branch = branch;
+            StateHasChanged();
+        }
+    }
 
     private RenderFragment Tiles(ModelReport report, IReadOnlyList<UnusedProperty>? unused)
     {
