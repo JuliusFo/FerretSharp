@@ -23,6 +23,13 @@ public static class LinkCopy
 
     public static async Task CopyAsync(ShellState shell, DomModule dom, ConnectionProfile profile, TableLink link, bool rowsOnly = false)
     {
+        // Read back like the receiver does: over a limit (filters, values, length) only opening the link said so.
+        if (TableLink.Parse(link.ToUri()).Error is { } error)
+        {
+            shell.Notify(TextFormat.Format(ShellText.Link_NotCopied, error), level: NoticeLevel.Warning, on: new(profile.Id));
+            return;
+        }
+
         // The https form (ADR 0026, addendum): chats and tickets make only https clickable; the page opens ferretsharp://.
         if (await dom.CopyTextAsync(shell, link.ToWebUri()))
         {
