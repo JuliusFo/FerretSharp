@@ -158,6 +158,18 @@ public sealed class ModelFileTests : IDisposable
     [InlineData("set", "Kunde>(); Evil(); db.Set<Kunde")]
     [InlineData("path", "Adresse.Evil()")]
     [InlineData("skip", "Tags.Clear()")]
+    [InlineData("entity", "Kunde(); Evil()")]
+    [InlineData("context", "ShopContext(); Evil()")]
+    [InlineData("key", "Id, Evil()")]
+    [InlineData("navigation", "Firma!.Evil()")]
+    [InlineData("inverse", "Kunden.Clear()")]
+    [InlineData("member", "Aktiv | Evil()")]
+    [InlineData("value", "1\n+ Evil()")]
+    [InlineData("stored", "A\n}; Evil(); //")]
+    [InlineData("table", "KUNDEN\nEvil();")]
+    [InlineData("column", "STATUS\nEvil();")]
+    [InlineData("split", "KUNDEN_TEXT\nEvil();")]
+    [InlineData("branch", "release\u202Etset")]
     [InlineData("display", "\u202Egnunhaz")] // review 3.83.0, A32: shown as another name
     public async Task A_name_that_would_leave_the_generated_code_is_refused(string where, string value)
     {
@@ -167,7 +179,11 @@ public sealed class ModelFileTests : IDisposable
             "name" => property with { Name = value },
             "type" => property with { ClrType = value },
             "converter" => property with { Converter = value },
+            "column" => property with { Column = value },
             "display" => property with { Values = [new ValueMapping("Aktiv", "1", "A", value)] },
+            "member" => property with { Values = [new ValueMapping(value, "1", "A")] },
+            "value" => property with { Values = [new ValueMapping("Aktiv", value, "A")] },
+            "stored" => property with { Values = [new ValueMapping("Aktiv", "1", value)] },
             _ => property,
         };
         var entity = Model.Entities[0] with
@@ -175,17 +191,20 @@ public sealed class ModelFileTests : IDisposable
             Properties = [Model.Entities[0].Properties[0], bad], DbSet = where == "dbset" ? value : "Kunden", SetType = where == "set" ? value : null,
             OtherColumns = where == "path" ? [new(value, "X")] : null,
             SkipNavigations = [new SkipNavigationExport(where == "skip" ? value : "Tags", "Shop.Tag", null)],
+            ClrType = where == "entity" ? value : "Shop.Kunde", Table = where == "table" ? value : "KUNDEN", PrimaryKey = [where == "key" ? value : "KundeId"],
+            ForeignKeys = [new(["KundeId"], "Shop.Firma", ["FirmaId"], where == "navigation" ? value : "Firma", where == "inverse" ? value : "Kunden", false)],
+            SplitTables = [new SplitTableExport(where == "split" ? value : "KUNDEN_TEXT", null)],
         };
-        var model = Model with { Entities = [entity] };
+        var model = Model with { Entities = [entity], ContextType = where == "context" ? value : Model.ContextType };
         var path = _folder.Combine("fremd.json");
-        await ModelFile.WriteAsync(path, model, Origin, Ct); // as someone could write it by hand
+        await ModelFile.WriteAsync(path, model, where == "branch" ? Origin with { Branch = value } : Origin, Ct); // as someone could write it by hand
 
         var read = await ModelFile.ReadAsync(path, Ct);
 
         Assert.Null(read.Model);
         Assert.Contains("nicht enthalten darf", read.Error);
         Assert.DoesNotContain('\n', read.Error!);
-        Assert.Equal(read.Error, ModelFile.Problem(model)); // the export says the same before writing
+        Assert.Equal(where == "branch" ? null : read.Error, ModelFile.Problem(model)); // the export says the same of the model before writing
     }
 
     [Fact]

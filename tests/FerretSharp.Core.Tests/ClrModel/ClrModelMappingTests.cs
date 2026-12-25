@@ -190,10 +190,11 @@ public sealed class ClrModelMappingTests
         _columns["KUNDEN"] = ["ID", "ADRESSE_STRASSE", "Extra", "FREI"];
         _columns["V_KUNDEN"] = ["ID", "STRASSE"];
         _columns["KUNDEN_TEXT"] = ["KUNDE_ID", "NOTIZ"];
-        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table), new TableSummary(Owner, "V_KUNDEN", TableKind.View), new TableSummary(Owner, "KUNDEN_TEXT", TableKind.Table));
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table), new TableSummary(Owner, "V_KUNDEN", TableKind.View), new TableSummary(Owner, "KUNDEN_TEXT", TableKind.Table),
+            new TableSummary("STAMM", "KUNDEN_BILD", TableKind.Table, new SynonymInfo(Owner, "KUNDEN_BILD_SYN")));
         var kunde = Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")) with
         {
-            View = "V_KUNDEN", SplitTables = [new("KUNDEN_TEXT", null)],
+            View = "V_KUNDEN", SplitTables = [new("KUNDEN_TEXT", null), new("KUNDEN_BILD", "STAMM")],
             OtherColumns = [new("Adresse.Strasse", "ADRESSE_STRASSE", "STRASSE"), new("Extra", "EXTRA", "ID"), new("Adresse.Ort", "ADRESSE_ORT", "ID")],
         };
 
@@ -211,19 +212,23 @@ public sealed class ClrModelMappingTests
         Assert.Null(mapping.PropertyOf(table, "ADRESSE_STRASSE"));
         Assert.Null(mapping.OtherPathOf(table, "FREI"));
         Assert.Empty(ModelReport.Build(mapping, schema, ReportExceptions.Empty).Tables); // KUNDEN_TEXT needs no entity of its own
+        Assert.True(mapping.IsSplitTable(new TableRef("STAMM", "KUNDEN_BILD")));
     }
 
     [Fact]
     public async Task A_default_schema_or_an_explicit_one_is_looked_up_there_and_views_count_too()
     {
         _columns["V_UMSATZ"] = ["SUMME"];
-        var schema = await SchemaAsync(new TableSummary(Owner, "V_UMSATZ", TableKind.View));
+        var schema = await SchemaAsync(
+            new TableSummary(Owner, "V_UMSATZ", TableKind.View), new TableSummary("STAMM", "V_UMSATZ", TableKind.View, new SynonymInfo(Owner, "STAMM_UMSATZ")));
         var view = Entity("Shop.Umsatz", null, Prop("Summe", "SUMME")) with { View = "V_UMSATZ" };
+        var ofSchema = Entity("Shop.StammUmsatz", null, Prop("Summe", "SUMME")) with { View = "V_UMSATZ", ViewSchema = "STAMM" };
         var elsewhere = Entity("Shop.Fremd", "FREMD", Prop("Id", "ID")) with { Schema = "ANDERS" };
 
-        var mapping = await ClrModelMapping.BuildAsync(Model(view, elsewhere), schema, Ct);
+        var mapping = await ClrModelMapping.BuildAsync(Model(view, ofSchema, elsewhere), schema, Ct);
 
         Assert.Equal("Shop.Umsatz", mapping.EntityOf(new TableRef(Owner, "V_UMSATZ"))!.Entity.ClrType);
+        Assert.Equal("Shop.StammUmsatz", mapping.EntityOf(new TableRef("STAMM", "V_UMSATZ"))!.Entity.ClrType);
         Assert.Equal("Fremd: Tabelle ANDERS.FREMD gibt es nicht.", Assert.Single(mapping.Issues).Message);
     }
 
@@ -427,7 +432,7 @@ public sealed class ClrModelMappingTests
             new TableSummary(Owner, "V_MITARBEITER", TableKind.View), new TableSummary(Owner, "V_AUFTRAG", TableKind.View));
         _columns["V_MITARBEITER"] = ["ID"];
         var auftrag = Entity("Shop.Auftrag", "AUFTRAG", Prop("AuftragId", "AUFTRAG_ID"), Prop("BearbeiterId", "BEARBEITER_ID"))
-            with { View = "V_AUFTRAG", ForeignKeys = [Fk("Shop.Mitarbeiter", ["BearbeiterId"], ["Id"], "Bearbeiter")] };
+            with { View = "V_AUFTRAG", ForeignKeys = [Fk("Shop.Mitarbeiter", ["BearbeiterId"], ["Id"], "Bearbeiter"), Fk("Shop.Mitarbeiter", ["AuftragId"], ["Id"], null)] };
         // The principal is on a table and a view: relationships lead to its table.
         var mitarbeiter = Entity("Shop.Mitarbeiter", "MITARBEITER", Prop("Id", "ID")) with { View = "V_MITARBEITER" };
 
@@ -436,7 +441,9 @@ public sealed class ClrModelMappingTests
         Assert.Equal(
             [
                 ("Auftrag.Bearbeiter", "APP.V_AUFTRAG", "BEARBEITER_ID", "APP.MITARBEITER", "ID"),
+                ("Auftrag.AuftragId", "APP.V_AUFTRAG", "AUFTRAG_ID", "APP.MITARBEITER", "ID"), // without navigation: named by its properties
                 ("Auftrag.Bearbeiter", "APP.AUFTRAG", "BEARBEITER_ID", "APP.MITARBEITER", "ID"),
+                ("Auftrag.AuftragId", "APP.AUFTRAG", "AUFTRAG_ID", "APP.MITARBEITER", "ID"),
             ],
             mapping.ForeignKeys.Select(f => (f.Name, f.From.ToString(), string.Join(",", f.FromColumns), f.To.ToString(), string.Join(",", f.ToColumns))));
         Assert.All(mapping.ForeignKeys, f => Assert.Equal(FkSource.ClrModel, f.Source));
