@@ -383,6 +383,10 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     public Task<string?> GetNameTakenAsync(string owner, string name, CancellationToken cancellationToken) =>
         reader.GetNameTakenAsync(owner, name, cancellationToken);
 
+    /// <inheritdoc cref="ISchemaReader.GetExistingAsync"/>
+    public Task<IReadOnlyList<ExistingName>> GetExistingAsync(IReadOnlyCollection<TableRef> names, CancellationToken cancellationToken) =>
+        reader.GetExistingAsync(names, cancellationToken);
+
     // Object privileges (WP-71), not cached: the views read them again after each change.
 
     public Task<IReadOnlyList<ObjectGrant>> GetGrantsAsync(TableRef target, CancellationToken cancellationToken) =>

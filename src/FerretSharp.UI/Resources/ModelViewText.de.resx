@@ -117,6 +117,12 @@
   <data name="Model_EntitiesWithoutTableHint" xml:space="preserve">
     <value>Im Modell, aber nicht in der Datenbank – noch nicht angelegt, gelöscht oder in einem anderen Schema.</value>
   </data>
+  <data name="Model_EntitiesNotListed" xml:space="preserve">
+    <value>Entities auf Tabellen, die hier nicht aufgeführt sind</value>
+  </data>
+  <data name="Model_EntitiesNotListedHint" xml:space="preserve">
+    <value>Die Tabelle gibt es, aber die Liste enthält nur das Schema der Verbindung und die Ziele seiner Synonyme. Mit einem Synonym (nicht über einen DB-Link) steht sie darin.</value>
+  </data>
   <data name="Model_PropertiesWithoutColumn" xml:space="preserve">
     <value>Properties ohne Spalte</value>
   </data>
@@ -289,7 +295,7 @@
     <value>Kein laufendes Visual Studio hat die Solution offen: Die Datei ging in der zuletzt aktiven Instanz oder einer neuen auf.</value>
   </data>
   <data name="Usage_OpenedByType" xml:space="preserve">
-    <value>Die Datei liegt im Arbeits-Klon nicht an derselben Stelle: Geöffnet ist die Datei mit dem Typ, ohne Zeile.</value>
+    <value>Die Datei liegt nicht dort, wo der Build sie nennt: Geöffnet ist die Datei mit dem Typ, ohne Zeile.</value>
   </data>
   <data name="Usage_NoModel" xml:space="preserve">
     <value>Kein C#-Modell geladen</value>
@@ -923,5 +929,53 @@
   </data>
   <data name="Report_IntoProjectTitle" xml:space="preserve">
     <value>Ins Projekt übernehmen: Entity und Konfiguration an die Tabelle angleichen – Spaltenansicht mit der Vorschau</value>
+  </data>
+  <data name="Usage_NotChecked" xml:space="preserve">
+    <value>nicht geprüft</value>
+  </data>
+  <data name="Usage_NoGetterTitle" xml:space="preserve">
+    <value>Keine Property, die der Code nennen könnte (auf ein Feld oder einen Schlüssel gemappt): nur Zugriffe per String erreichen sie – nicht geprüft</value>
+  </data>
+  <data name="Usage_TypeNotReadTitle" xml:space="preserve">
+    <value>Die Entity, eine Basisklasse oder ein Interface von ihr liegt außerhalb der gelesenen Projekte: Verwendungen darüber sind nicht bekannt</value>
+  </data>
+  <data name="Usage_OtherModelTitle" xml:space="preserve">
+    <value>Das Modell wurde neu gebaut, der Code dafür noch nicht eingelesen</value>
+  </data>
+  <data name="Usage_UncertainStale" xml:space="preserve">
+    <value>Nicht sicher: Projekte, die das Modell nutzen können, wurden nach ihrem Build geändert (siehe Verwendung)</value>
+  </data>
+  <data name="Usage_UncertainAlone" xml:space="preserve">
+    <value>Nicht sicher: Ohne Solution ist nur das verknüpfte Projekt gelesen</value>
+  </data>
+  <data name="Usage_StaleNote" xml:space="preserve">
+    <value>Veraltet: {0} der Projekte, die das Modell nutzen können, wurden nach ihrem Build geändert. Neuere Verwendungen fehlen.</value>
+  </data>
+  <data name="Usage_AloneNote" xml:space="preserve">
+    <value>Keine Solution (.sln, .slnx) mit dem verknüpften Projekt gefunden: Nur das Projekt selbst ist gelesen. Verwendungen in anderen Projekten fehlen.</value>
+  </data>
+  <data name="Report_SourceModelFailed" xml:space="preserve">
+    <value>C#-Modell · Stand {0} – neu laden fehlgeschlagen</value>
+  </data>
+  <data name="Report_SourceUsageOutdated" xml:space="preserve">
+    <value>Verwendung im Code · Stand {0} – veraltet</value>
+  </data>
+  <data name="Report_SourceUsageOutdatedTitle" xml:space="preserve">
+    <value>Das Modell wurde neu gebaut oder eine andere Solution gewählt: den Code neu einlesen.</value>
+  </data>
+  <data name="Report_SourceUsageUncertain" xml:space="preserve">
+    <value>Verwendung im Code · Stand {0} – unvollständig</value>
+  </data>
+  <data name="Usage_DropNeededByEf" xml:space="preserve">
+    <value>Spalte {0} ({1}) wird im Code selbst nicht verwendet, aber EF Core braucht sie (Schlüssel, Concurrency-Token, Diskriminator oder Abfragefilter): Ohne sie scheitern Abfragen oder das Speichern zur Laufzeit.</value>
+  </data>
+  <data name="Usage_DropNotChecked" xml:space="preserve">
+    <value>Spalte {0} ({1}): keine Verwendung im Code gefunden, es kann aber eine geben. {2}.</value>
+  </data>
+  <data name="Usage_DropOther" xml:space="preserve">
+    <value>Spalte {0} ist als {1} gemappt: Ohne sie scheitern die Abfragen der Entity zur Laufzeit.</value>
+  </data>
+  <data name="Usage_RenameMapped" xml:space="preserve">
+    <value>Spalte {0} ({1}) wird umbenannt: Das Mapping im Projekt muss mitgehen.</value>
   </data>
 </root>

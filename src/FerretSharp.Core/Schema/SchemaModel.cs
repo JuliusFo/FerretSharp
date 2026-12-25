@@ -29,6 +29,10 @@ public sealed record TableRef(string Owner, string Name)
     public override string ToString() => $"{Owner}.{Name}";
 }
 
+/// <summary>A name a query can read from (<see cref="ISchemaReader.GetExistingAsync"/>).</summary>
+/// <param name="Target">What a synonym leads to; null for a table or view itself and for a synonym over a database link.</param>
+public sealed record ExistingName(TableRef Name, TableRef? Target);
+
 /// <summary>A private (owner = the browsed schema) or public synonym through which an object is reached.</summary>
 public sealed record SynonymInfo(string Owner, string Name)
 {
@@ -353,6 +357,13 @@ public interface ISchemaReader
     /// (ORA-00955); null if the name is free as far as the session can see.
     /// </summary>
     Task<string?> GetNameTakenAsync(string owner, string name, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Which of these names a table, view or synonym has that the session can use, listed by <see cref="GetTablesAsync"/> and
+    /// <see cref="GetSynonymTargetsAsync"/> or not. A public synonym comes with the owner <see cref="SynonymInfo.PublicOwner"/>, whatever
+    /// owner was asked for.
+    /// </summary>
+    Task<IReadOnlyList<ExistingName>> GetExistingAsync(IReadOnlyCollection<TableRef> names, CancellationToken cancellationToken);
 
     /// <summary>
     /// The object privileges on a table, view, sequence or PL/SQL unit (WP-71), the column grants of one privilege as one

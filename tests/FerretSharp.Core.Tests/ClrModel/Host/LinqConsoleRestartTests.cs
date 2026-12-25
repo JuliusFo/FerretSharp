@@ -30,7 +30,7 @@ public sealed class LinqConsoleRestartTests
     {
         private readonly Lock _lock = new();
         private readonly List<LinqConsoleState> _states = [];
-        private readonly List<(TaskCompletionSource<ILinqConsole> Start, CancellationToken Token)> _starts = [];
+        private readonly List<(TaskCompletionSource<ILinqConsole> Start, CancellationToken Token, Action<string> Report)> _starts = [];
 
         public ClrProjectLink? RunningLink { get; set; } = Link;
 
@@ -56,7 +56,7 @@ public sealed class LinqConsoleRestartTests
             }
         }
 
-        public (TaskCompletionSource<ILinqConsole> Start, CancellationToken Token) Start(int index)
+        public (TaskCompletionSource<ILinqConsole> Start, CancellationToken Token, Action<string> Report) Start(int index)
         {
             lock (_lock)
             {
@@ -80,7 +80,7 @@ public sealed class LinqConsoleRestartTests
             var start = new TaskCompletionSource<ILinqConsole>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_lock)
             {
-                _starts.Add((start, cancellationToken));
+                _starts.Add((start, cancellationToken, report));
             }
 
             report("Modell bauen");
@@ -153,6 +153,25 @@ public sealed class LinqConsoleRestartTests
         Assert.Equal(3, target.Changes);
     }
 
+    /// <summary>MS11: a missed build is loaded after a model that loads right now, not beside it.</summary>
+    [Fact]
+    public async Task A_missed_build_waits_for_a_model_being_loaded()
+    {
+        var target = new Target();
+        var restart = new LinqConsoleRestart(target);
+        var loading = State(ClrModelPhase.Loading);
+
+        Assert.False(restart.StartIfIdle(loading));
+        Assert.True(restart.IsWaiting);
+        restart.ModelChanged(loading, sameLink: true);
+        Assert.Equal(0, target.Started);
+
+        restart.ModelChanged(State(ClrModelPhase.Loaded), sameLink: true);
+        await target.WaitForStartsAsync(1);
+        target.Start(0).Start.SetResult(Console());
+        await restart.Running;
+    }
+
     [Fact]
     public async Task Another_link_after_the_reload_restarts_nothing()
     {
@@ -179,9 +198,11 @@ public sealed class LinqConsoleRestartTests
 
         restart.BuildChanged(State(ClrModelPhase.Loaded)); // a newer build
         Assert.True(first.Token.IsCancellationRequested);
+        var states = target.States.Count;
+        first.Report("Modell bauen"); // its host says one more step before it ends
+        Assert.Equal(states, target.States.Count);
         var late = Console();
         first.Start.TrySetResult(late);
-        var states = target.States.Count;
         restart.ModelChanged(State(ClrModelPhase.Loaded), sameLink: true);
         await target.WaitForStartsAsync(2);
         var fresh = Console();
@@ -204,6 +225,8 @@ public sealed class LinqConsoleRestartTests
         // The watcher missed a build again: the running restart takes the newest output anyway. Refused at once, not
         // "no second start within 50 ms" (review 3.40.0, C8).
         Assert.False(restart.StartIfIdle());
+        Assert.False(restart.StartIfIdle(State(ClrModelPhase.Loading)));
+        Assert.False(restart.IsWaiting); // nor one more after the model's load
 
         Assert.Equal(1, target.Started);
         Assert.False(target.Start(0).Token.IsCancellationRequested);
@@ -228,6 +251,12 @@ public sealed class LinqConsoleRestartTests
         Assert.Equal((LinqConsolePhase.Ready, ClrModelErrorKind.HostFailed, "Stack"), (state.Phase, state.Error?.Kind, state.Error?.Detail));
         Assert.Equal(TextFormat.Format(ClrModelText.NewBuildNotLoaded, "OnModelCreating kaputt"), state.Error?.Message);
         Assert.True(restart.FailedFor(Files));
+
+        restart.StartIfIdle();
+        await target.WaitForStartsAsync(2);
+        target.Start(1).Start.SetResult(Console());
+        await restart.Running;
+        Assert.False(restart.FailedFor(Files)); // it loads after all: a missed build is loaded again
     }
 
     [Fact]
@@ -266,16 +295,39 @@ public sealed class LinqConsoleRestartTests
         Assert.Equal(1, target.Started);
     }
 
-    [Fact]
-    public async Task Without_a_running_console_there_is_nothing_to_restart()
+    /// <summary>Also while the host still running is of a project no longer linked: the next start reads the one linked now.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Without_a_running_console_of_the_linked_project_there_is_nothing_to_restart(bool running)
     {
-        var target = new Target { RunningLink = null };
+        var target = new Target { RunningLink = running ? Link : null, ModelLink = running ? new ClrProjectLink("Other.csproj") : Link };
         var restart = new LinqConsoleRestart(target);
 
         restart.StartIfIdle();
-        await restart.Running;
+        await restart.Running.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, target.Started);
         Assert.Empty(target.States);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS3: a query right after a build saw the new files and started a restart at once, beside the
+    /// model host – and the end of the reload started the same one again.
+    /// </summary>
+    [Fact]
+    public async Task While_a_restart_waits_for_the_model_a_query_starts_none_of_its_own()
+    {
+        var target = new Target();
+        var restart = new LinqConsoleRestart(target);
+        restart.BuildChanged(State(ClrModelPhase.Loaded));
+
+        Assert.False(restart.StartIfIdle());
+
+        restart.ModelChanged(State(ClrModelPhase.Loaded), sameLink: true);
+        await target.WaitForStartsAsync(1);
+        target.Start(0).Start.SetResult(Console());
+        await restart.Running;
+        Assert.Single(target.Taken);
     }
 }

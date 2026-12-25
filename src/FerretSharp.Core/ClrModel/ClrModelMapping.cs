@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 
@@ -7,6 +8,12 @@ public enum MappingIssueKind
 {
     /// <summary>The entity's table or view is not in the schema (not created yet, dropped, other schema).</summary>
     EntityWithoutTable,
+
+    /// <summary>
+    /// The entity's table or view is in the database, but not in the list of the browsed schema (a grant without synonym, a synonym
+    /// over a database link): its queries work, FerretSharp shows no names and compares nothing.
+    /// </summary>
+    EntityNotListed,
 
     /// <summary>A property's column is not in the table.</summary>
     PropertyWithoutColumn,
@@ -40,12 +47,18 @@ public sealed class ClrModelMapping
 
     private readonly Dictionary<TableRef, IReadOnlyList<ColumnInfo>> _columns;
 
+    private readonly Dictionary<(TableRef Table, string Column), string> _others;
+
+    private readonly HashSet<TableRef> _split;
+
     private ClrModelMapping(
         ModelExport model, List<EntityMapping> entities, List<MappingIssue> issues, List<ColumnMismatch> mismatches,
-        Dictionary<TableRef, IReadOnlyList<ColumnInfo>> columns)
+        Dictionary<TableRef, IReadOnlyList<ColumnInfo>> columns, Dictionary<(TableRef, string), string> others, HashSet<TableRef> split)
     {
         Model = model;
         _columns = columns;
+        _others = others;
+        _split = split;
         Entities = entities;
         Issues = issues;
         ColumnMismatches = mismatches;
@@ -76,13 +89,11 @@ public sealed class ClrModelMapping
 
     public IReadOnlyList<MappingIssue> Issues { get; }
 
-    /// <summary>The entity of a table: the owning one if several share it (owned types, table splitting).</summary>
-    public EntityMapping? EntityOf(TableRef table) =>
-        _byTable.TryGetValue(table, out var entities) ? entities.FirstOrDefault(e => !e.Entity.IsOwned) ?? entities[0] : null;
+    /// <summary>The entity of a table: the one that stands for its rows if several share it (<see cref="Rank"/>).</summary>
+    public EntityMapping? EntityOf(TableRef table) => _byTable.GetValueOrDefault(table)?[0];
 
-    /// <summary>Every entity of a table, owning ones first (<see cref="EntityOf"/> is the first of them); empty without one.</summary>
-    public IEnumerable<EntityMapping> EntitiesOf(TableRef table) =>
-        _byTable.TryGetValue(table, out var entities) ? entities.OrderBy(e => e.Entity.IsOwned) : [];
+    /// <summary>Every entity of a table, <see cref="EntityOf"/> first, owned ones last; empty without one.</summary>
+    public IEnumerable<EntityMapping> EntitiesOf(TableRef table) => _byTable.GetValueOrDefault(table) ?? [];
 
     /// <summary>
     /// The columns of a mapped table or view as read when matching (WP-72: the report shows their types and writes property
@@ -123,7 +134,16 @@ public sealed class ClrModelMapping
             : null;
 
     /// <summary>
-    /// Matches every entity to its table or view (exact name; a synonym of the default schema; otherwise in another
+    /// What a column holds that no property of an entity maps, but EF does (<see cref="EntityExport.OtherColumns"/>):
+    /// <c>Adresse.Strasse</c> of a complex type; null for any other column.
+    /// </summary>
+    public string? OtherPathOf(TableRef table, string column) => _others.GetValueOrDefault((table, column));
+
+    /// <summary>A further table of an entity split over several (<see cref="EntityExport.SplitTables"/>): without entity of its own, but none is missing.</summary>
+    public bool IsSplitTable(TableRef table) => _split.Contains(table);
+
+    /// <summary>
+    /// Matches every entity to its table or view (exact name; a synonym of the browsed schema; otherwise in another
     /// letter case, reported) and every property to its column, and lists the differences – also of type, NULL, length
     /// and precision (<see cref="ColumnTypeCheck"/>).
     /// </summary>
@@ -135,56 +155,106 @@ public sealed class ClrModelMapping
         var issues = new List<MappingIssue>();
         var defaultOwner = model.DefaultSchema ?? schema.Owner;
 
-        var located = new List<(EntityExport Entity, TableSummary Table, Func<PropertyExport, string?> ColumnOf)>();
+        // A model file may hold very many entities: no search of all tables for each, and a newer load or a disconnect ends it
+        // (deep review 3.84.0 clr-model, MG-7).
+        var anyCase = new Dictionary<string, TableSummary>(StringComparer.OrdinalIgnoreCase);
+        foreach (var table in schema.Tables)
+        {
+            anyCase.TryAdd(table.Ref.ToString(), table);
+        }
+
+        var candidatesOf = new List<(EntityExport Entity, List<Candidate> Candidates)>();
         foreach (var entity in model.Entities)
         {
             // Queries use the view if the entity has one; a table beside it serves SaveChanges only. Conventions often give
-            // every entity a table name, also those on views – that table not existing is no difference worth reporting.
-            var candidates = new List<(string Name, string Owner, bool IsView, Func<PropertyExport, string?> ColumnOf)>();
+            // every entity a table name, also those on views – that table not existing is no difference worth reporting, a
+            // missing view is: every query fails, whatever the table (deep review 3.84.0 clr-model, MD8).
+            // Neither: keyless types on raw SQL, shared-type entities without a table – nothing to show.
+            var candidates = new List<Candidate>();
             if (entity.View is { } viewName)
             {
-                candidates.Add((viewName, entity.ViewSchema ?? defaultOwner, true, p => p.ViewColumn ?? p.Column));
+                candidates.Add(new(new TableRef(entity.ViewSchema ?? defaultOwner, viewName), true));
             }
 
             if (entity.Table is { } tableName)
             {
-                candidates.Add((tableName, entity.Schema ?? defaultOwner, false, p => p.Column));
+                candidates.Add(new(new TableRef(entity.Schema ?? defaultOwner, tableName), false));
             }
 
-            if (candidates.Count == 0)
-            {
-                continue; // keyless types on raw SQL, shared-type entities without a table: nothing to show
-            }
+            candidatesOf.Add((entity, candidates));
+        }
 
-            var found = 0;
-            foreach (var candidate in candidates)
+        // The further tables of an entity split over several; without them each of its queries fails, too (code review of R21, 10).
+        var splitTables = model.Entities.SelectMany(e => e.SplitTables ?? [], (e, s) => (Entity: e, Table: new Candidate(new TableRef(s.Schema ?? defaultOwner, s.Table), false)))
+            .DistinctBy(s => s.Table.Name).ToList();
+
+        // The list holds the browsed schema and the targets of its synonyms, one entry per object: what is missing there may exist
+        // all the same (deep review 3.84.0 clr-model, MD9). One question for all of them.
+        var unlisted = candidatesOf.Where(c => c.Candidates.Count > 0).Select(c => c.Candidates[0].Name).Concat(splitTables.Select(s => s.Table.Name))
+            .Where(n => Locate(schema, n) is null).ToHashSet();
+        Dictionary<TableRef, TableRef?> elsewhere = [];
+        if (unlisted.Count > 0)
+        {
+            try
             {
-                if (Locate(schema, candidate.Owner, candidate.Name, defaultOwner) is { } exact)
+                elsewhere = (await schema.GetExistingAsync(unlisted, cancellationToken)).DistinctBy(e => e.Name).ToDictionary(e => e.Name, e => e.Target);
+            }
+            catch (DatabaseException ex) when (!ex.IsConnectionLost)
+            {
+                // It only words an issue more exactly: without an answer the names count as missing, and the model is there all the
+                // same (code review of R21, 4). A lost connection ends the load, the columns could not be read either.
+            }
+        }
+
+        var located = new List<(EntityExport Entity, TableSummary Table, bool IsView)>();
+        foreach (var (entity, candidates) in candidatesOf)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                if ((Locate(schema, candidates[i].Name) ?? (i == 0 ? NotLocated(entity, candidates[i]) : null)) is { } table)
                 {
-                    located.Add((entity, exact, candidate.ColumnOf));
-                    found++;
+                    located.Add((entity, table, candidates[i].IsView));
                 }
             }
+        }
 
-            if (found > 0)
+        // An entity split over several tables reads the others with every query: they have an entity, but it is the one of the first –
+        // a property added for one of their columns would go there (deep review 3.84.0 clr-model, MD10).
+        var split = splitTables.Select(s => (Locate(schema, s.Table.Name) ?? NotLocated(s.Entity, s.Table))?.Ref).OfType<TableRef>().ToHashSet();
+
+        // What a name means that the list does not have: another synonym of a listed object, or an issue – with the table if only
+        // the letter case differs.
+        TableSummary? NotLocated(EntityExport entity, Candidate candidate)
+        {
+            var (name, isView) = candidate;
+            var exists = elsewhere.TryGetValue(name, out var target)
+                         || name.Owner == schema.Owner && elsewhere.TryGetValue(new TableRef(SynonymInfo.PublicOwner, name.Name), out target);
+            if (target is not null && schema.Find(target) is { } listed)
             {
-                continue;
+                return listed;
             }
 
-            var (name, owner, isView, columnOf) = candidates[0];
-            var caseOnly = schema.Tables.FirstOrDefault(t => string.Equals(t.Owner, owner, StringComparison.OrdinalIgnoreCase)
-                                                             && string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (caseOnly is null)
+            if (exists)
             {
-                issues.Add(new MappingIssue(MappingIssueKind.EntityWithoutTable, entity.Name, null, new TableRef(owner, name), null,
-                    TextFormat.Format(isView ? ClrModelText.EntityWithoutView : ClrModelText.EntityWithoutTable,
-                        ShortName(entity.ClrType), Qualified(owner, name, defaultOwner))));
-                continue;
+                issues.Add(new MappingIssue(MappingIssueKind.EntityNotListed, entity.Name, null, name, null,
+                    TextFormat.Format(ClrModelText.EntityNotListed, ShortName(entity.ClrType), Qualified(name, defaultOwner))));
+                return null;
             }
 
-            issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, null, caseOnly.Ref, null,
-                TextFormat.Format(isView ? ClrModelText.ViewCaseMismatch : ClrModelText.TableCaseMismatch, ShortName(entity.ClrType), name, caseOnly.Name)));
-            located.Add((entity, caseOnly, columnOf));
+            if (anyCase.GetValueOrDefault(name.ToString()) is { } table)
+            {
+                var sameOwner = table.Owner == name.Owner; // else the names may be the same (MD14)
+                issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, null, table.Ref, null,
+                    TextFormat.Format(isView ? ClrModelText.ViewCaseMismatch : ClrModelText.TableCaseMismatch, ShortName(entity.ClrType),
+                        sameOwner ? name.Name : name.ToString(), sameOwner ? table.Name : table.Ref.ToString())));
+                return table;
+            }
+
+            issues.Add(new MappingIssue(MappingIssueKind.EntityWithoutTable, entity.Name, null, name, null,
+                TextFormat.Format(isView ? ClrModelText.EntityWithoutView : ClrModelText.EntityWithoutTable,
+                    ShortName(entity.ClrType), Qualified(name, defaultOwner))));
+            return null;
         }
 
         // One query per schema for all columns: one per table took minutes for a large model over a VPN.
@@ -198,29 +268,40 @@ public sealed class ClrModelMapping
         progress?.Report(ClrModelText.StepCompare);
         var mismatches = new List<ColumnMismatch>();
         var columnsByTable = new Dictionary<TableRef, IReadOnlyList<ColumnInfo>>();
-        foreach (var group in located.GroupBy(l => l.Table.Ref))
+        var others = new Dictionary<(TableRef, string), string>();
+        foreach (var sharing in located.GroupBy(l => l.Table.Ref))
         {
-            var table = group.First().Table;
+            var names = sharing.Select(l => l.Entity.Name).ToHashSet(StringComparer.Ordinal);
+            var group = sharing.OrderBy(l => Rank(l.Entity, names)).ToList();
+            var table = group[0].Table;
             var columnInfos = columnsByOwner[table.Owner].GetValueOrDefault(table.Name) ?? [];
             columnsByTable[table.Ref] = columnInfos;
-            var columns = columnInfos.Select(c => c.Name).ToList();
+            var columns = new Dictionary<string, ColumnInfo>(StringComparer.Ordinal);
+            var columnsAnyCase = new Dictionary<string, ColumnInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (var column in columnInfos)
+            {
+                columns.TryAdd(column.Name, column);
+                columnsAnyCase.TryAdd(column.Name, column);
+            }
+
             var mapped = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (var (entity, _, columnOf) in group)
+            foreach (var (entity, _, isView) in group)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var properties = new Dictionary<string, PropertyExport>(StringComparer.Ordinal);
                 foreach (var property in entity.Properties)
                 {
-                    if (columnOf(property) is not { } modelColumn)
+                    if (ColumnIn(isView, property.Column, property.ViewColumn) is not { } modelColumn)
                     {
                         continue;
                     }
 
-                    var column = columns.FirstOrDefault(c => c == modelColumn);
-                    if (column is null && columns.FirstOrDefault(c => string.Equals(c, modelColumn, StringComparison.OrdinalIgnoreCase)) is { } caseOnly)
+                    var column = columns.GetValueOrDefault(modelColumn);
+                    if (column is null && columnsAnyCase.TryGetValue(modelColumn, out var caseOnly))
                     {
-                        issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, property.Name, table.Ref, caseOnly,
-                            TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), property.Name, modelColumn, caseOnly)));
+                        issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, property.Name, table.Ref, caseOnly.Name,
+                            TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), property.Name, modelColumn, caseOnly.Name)));
                         column = caseOnly;
                     }
 
@@ -231,11 +312,34 @@ public sealed class ClrModelMapping
                         continue;
                     }
 
-                    properties.TryAdd(column, property);
-                    mapped.Add(column);
+                    properties.TryAdd(column.Name, property);
+                    mapped.Add(column.Name);
                     // Views and materialized views are only read; SaveChanges writes to the entity's table.
-                    mismatches.AddRange(ColumnTypeCheck.Check(entity, property, table, columnInfos.First(c => c.Name == column),
-                        readOnly: table.Kind != TableKind.Table));
+                    mismatches.AddRange(ColumnTypeCheck.Check(entity, property, table, column, readOnly: table.Kind != TableKind.Table));
+                }
+
+                foreach (var other in entity.OtherColumns ?? [])
+                {
+                    if (ColumnIn(isView, other.Column, other.ViewColumn) is not { } name)
+                    {
+                        continue;
+                    }
+
+                    var column = columns.GetValueOrDefault(name) ?? columnsAnyCase.GetValueOrDefault(name);
+                    if (column is not null)
+                    {
+                        others.TryAdd((table.Ref, column.Name), other.Path);
+                        mapped.Add(column.Name);
+                    }
+
+                    if (!columns.ContainsKey(name))
+                    {
+                        issues.Add(column is null
+                            ? new MappingIssue(MappingIssueKind.PropertyWithoutColumn, entity.Name, other.Path, table.Ref, name,
+                                TextFormat.Format(ClrModelText.PropertyWithoutColumn, ShortName(entity.ClrType), other.Path, table.DisplayName, name))
+                            : new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, other.Path, table.Ref, column.Name,
+                                TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), other.Path, name, column.Name)));
+                    }
                 }
 
                 entities.Add(new EntityMapping(entity, table, properties));
@@ -246,7 +350,7 @@ public sealed class ClrModelMapping
             foreach (var column in columnInfos.Where(c => !mapped.Contains(c.Name)
                 && (!c.IsInvisible || (table.Kind == TableKind.Table && c.NeedsValue))).Select(c => c.Name))
             {
-                issues.Add(new MappingIssue(MappingIssueKind.ColumnWithoutProperty, group.First().Entity.Name, null, table.Ref, column,
+                issues.Add(new MappingIssue(MappingIssueKind.ColumnWithoutProperty, group[0].Entity.Name, null, table.Ref, column,
                     TextFormat.Format(ClrModelText.ColumnWithoutProperty, table.DisplayName, column, string.Join(", ", group.Select(g => ShortName(g.Entity.ClrType))))));
             }
         }
@@ -256,8 +360,21 @@ public sealed class ClrModelMapping
             .ThenBy(m => ShortName(m.Entity.ClrType), StringComparer.Ordinal)
             .ThenBy(m => m.Column.Position)
             .ToList();
-        return new ClrModelMapping(model, entities, issues, ordered, columnsByTable);
+        return new ClrModelMapping(model, entities, issues, ordered, columnsByTable, others, split);
     }
+
+    /// <summary>
+    /// Which entity stands for a table several share, the lowest first – the export has them by name, and <c>db.Autos</c> reads only
+    /// some of the vehicles (deep review 3.84.0 clr-model, MD1): the root of a hierarchy before its derived types, the entity with the key
+    /// before one that borrows it (table splitting) and one without; owned types last. By name among equals.
+    /// </summary>
+    /// <param name="sharing">The names of the table's entities.</param>
+    private static int Rank(EntityExport entity, HashSet<string> sharing) =>
+        entity.IsOwned ? 4
+        : entity.BaseType is { } root && sharing.Contains(root) ? 3
+        : entity.PrimaryKey.Count == 0 ? 2
+        : entity.ForeignKeys.Any(f => f.PrincipalEntity != entity.Name && sharing.Contains(f.PrincipalEntity) && f.Properties.SequenceEqual(entity.PrimaryKey, StringComparer.Ordinal)) ? 1
+        : 0;
 
     /// <summary>
     /// Every model foreign key whose properties all map to columns, from each table or view of the dependent entity to
@@ -312,31 +429,28 @@ public sealed class ClrModelMapping
     }
 
     /// <summary>
-    /// The object an unqualified name means in the default schema: own table or view, otherwise a synonym (private
-    /// before public, as Oracle resolves it). A qualified name in another schema must exist there.
+    /// The object a name means: a table or view of that schema, in the browsed one otherwise a synonym (private before
+    /// public, as Oracle resolves it; deep review 3.84.0 clr-model, MD12). A name in another schema must exist there: EF writes
+    /// the owner (<c>HasDefaultSchema</c> too), and the synonyms listed are those of the browsed schema.
     /// </summary>
-    private static TableSummary? Locate(SchemaCache schema, string owner, string name, string defaultOwner)
-    {
-        if (schema.Find(new TableRef(owner, name)) is { } own && own.Synonym is null)
-        {
-            return own;
-        }
+    private static TableSummary? Locate(SchemaCache schema, TableRef name) =>
+        schema.Find(name) ?? (name.Owner == schema.Owner ? schema.FindSynonym(name.Name) : null);
 
-        if (owner == defaultOwner && schema.Tables.FirstOrDefault(t => t.Synonym?.Name == name) is { } synonym)
-        {
-            return synonym;
-        }
+    /// <summary>A view or table an entity is mapped to.</summary>
+    private sealed record Candidate(TableRef Name, bool IsView);
 
-        return schema.Tables.FirstOrDefault(t => t.Owner == owner && t.Name == name);
-    }
+    /// <summary>The column that counts where the entity was found.</summary>
+    private static string? ColumnIn(bool view, string? column, string? viewColumn) => view ? viewColumn ?? column : column;
 
-    private static string Qualified(string owner, string name, string defaultOwner) => owner == defaultOwner ? name : $"{owner}.{name}";
+    private static string Qualified(TableRef name, string defaultOwner) => name.Owner == defaultOwner ? name.Name : name.ToString();
 
-    /// <summary><c>Shop.Entities.Kunde</c> → <c>Kunde</c>.</summary>
+    /// <summary><c>Shop.Entities.Kunde</c> → <c>Kunde</c>, <c>Shop.Audit`1+Line</c> → <c>Line</c>.</summary>
     public static string ShortName(string clrType)
     {
-        var generic = clrType.IndexOf('`', StringComparison.Ordinal);
-        var name = generic >= 0 ? clrType[..generic] : clrType;
-        return name[(name.LastIndexOfAny(['.', '+']) + 1)..];
+        var arguments = clrType.IndexOf('[', StringComparison.Ordinal); // an older export: Entry`1[[System.Int32, …]]
+        var name = arguments >= 0 ? clrType[..arguments] : clrType;
+        name = name[(name.LastIndexOfAny(['.', '+']) + 1)..];
+        var generic = name.IndexOf('`', StringComparison.Ordinal);
+        return generic >= 0 ? name[..generic] : name;
     }
 }

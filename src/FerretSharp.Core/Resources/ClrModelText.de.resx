@@ -21,6 +21,9 @@
   <data name="NotBuilt" xml:space="preserve">
     <value>Kein Build von {0} ({1}) gefunden – bitte das Projekt bauen.</value>
   </data>
+  <data name="ConfigurationInvalid" xml:space="preserve">
+    <value>Die Build-Konfiguration „{0}“ ist kein einfacher Name wie Debug oder Release.</value>
+  </data>
   <data name="FrameworkTooOld" xml:space="preserve">
     <value>{0} ist für .NET {1} gebaut – FerretSharp liest Modelle ab EF Core 8 (.NET 8).</value>
   </data>
@@ -116,6 +119,9 @@
   </data>
   <data name="EntityWithoutView" xml:space="preserve">
     <value>{0}: View {1} gibt es nicht.</value>
+  </data>
+  <data name="EntityNotListed" xml:space="preserve">
+    <value>{0}: {1} gibt es, steht aber nicht in der Tabellenliste dieser Verbindung – Abfragen gehen, FerretSharp zeigt dort keine C#-Namen und gleicht nicht ab.</value>
   </data>
   <data name="TableCaseMismatch" xml:space="preserve">
     <value>{0}: im Modell „{1}“, in der Datenbank „{2}“ – EF Core quotet Namen, Abfragen fänden die Tabelle so nicht.</value>
@@ -434,5 +440,8 @@
   </data>
   <data name="RelationDerivedEntity" xml:space="preserve">
     <value>{0} ist im C#-Modell ein abgeleiteter Typ: EF läse nur dessen Zeilen von {1}, das Grid liest alle</value>
+  </data>
+  <data name="ProjectElsewhere" xml:space="preserve">
+    <value>auf einem anderen Rechner, nicht gelesen</value>
   </data>
 </root>

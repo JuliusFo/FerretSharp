@@ -299,9 +299,9 @@ public static class CodeOriginFinder
                 }
             }
 
-            foreach (var property in entity.Properties.Where(p => ColumnOf(p) is not null))
+            foreach (var property in entity.Properties.Where(p => table.ColumnOf(entity, p) is not null))
             {
-                var column = ColumnOf(property)!;
+                var column = table.ColumnOf(entity, property)!;
                 var matches = table.Filters.Contains(column);
                 foreach (var use in index.ForProperty(entity, property.Name).Where(u => u.Use.Kind == CodeUseKind.Filter && IsApplication(u)))
                 {
@@ -333,12 +333,12 @@ public static class CodeOriginFinder
 
             if (dml && table.Set.Count > 0)
             {
-                foreach (var property in entity.Properties.Where(p => ColumnOf(p) is { } c && table.Set.Contains(c)))
+                foreach (var property in entity.Properties.Where(p => table.ColumnOf(entity, p) is { } c && table.Set.Contains(c)))
                 {
                     foreach (var use in index.ForProperty(entity, property.Name).Where(u => u.Use.Kind == CodeUseKind.Write && IsApplication(u)))
                     {
                         var method = MethodOf(methods, use);
-                        method.Written.Add((table.Name, ColumnOf(property)!));
+                        method.Written.Add((table.Name, table.ColumnOf(entity, property)!));
                         method.Add(use);
                     }
                 }
@@ -348,9 +348,17 @@ public static class CodeOriginFinder
 
     private static bool IsApplication(CodeUsage use) => !use.IsTest && !use.IsMapping;
 
-    /// <summary>The entity's navigations with the entity they lead to: its own foreign keys' and the inverse ones of others.</summary>
+    /// <summary>The entity's navigations with the entity they lead to: its own foreign keys', the inverse ones of others, many-to-many ones.</summary>
     private static IEnumerable<(string Navigation, EntityExport Target)> NavigationsOf(ModelExport model, EntityExport entity)
     {
+        foreach (var skip in entity.SkipNavigations ?? [])
+        {
+            if (model.Entities.FirstOrDefault(e => e.Name == skip.TargetEntity) is { } target)
+            {
+                yield return (skip.Name, target);
+            }
+        }
+
         foreach (var key in entity.ForeignKeys)
         {
             if (key.Navigation is { } navigation && model.Entities.FirstOrDefault(e => e.Name == key.PrincipalEntity) is { } principal)
@@ -379,19 +387,23 @@ public static class CodeOriginFinder
         return method;
     }
 
-    /// <summary>The column a property has in the statement: its table's, else its view's.</summary>
-    private static string? ColumnOf(PropertyExport property) => property.Column ?? property.ViewColumn;
-
     /// <param name="Set">The columns a DML statement sets in this table, its target.</param>
     private sealed record StatementTable(string Name, List<EntityExport> Entities, List<string> Filters, HashSet<string> Set)
     {
+        /// <summary>
+        /// The column a property has in this table – or view, whose columns may be named differently (deep review 3.84.0
+        /// clr-model, MD13: always the table's, so the filter of the right method counted as one the statement does not have).
+        /// </summary>
+        public string? ColumnOf(EntityExport entity, PropertyExport property) =>
+            entity.View == Name && entity.Table != Name ? property.ViewColumn ?? property.Column : property.Column ?? property.ViewColumn;
+
         public bool HasColumn(string column) =>
-            Entities.Any(e => e.Properties.Any(p => p.Column == column || p.ViewColumn == column));
+            Entities.Any(e => e.Properties.Any(p => ColumnOf(e, p) == column));
 
         /// <summary>Every filter column is a key: the primary key or a foreign key of one of its entities (a lazy load's shape).</summary>
         public bool FiltersOnlyByKeys =>
             Filters.Count > 0 && Filters.All(column => Entities.Any(e =>
-                e.Properties.Where(p => p.Column == column || p.ViewColumn == column)
+                e.Properties.Where(p => ColumnOf(e, p) == column)
                     .Any(p => e.PrimaryKey.Contains(p.Name) || e.ForeignKeys.Any(k => k.Properties.Contains(p.Name)))));
     }
 

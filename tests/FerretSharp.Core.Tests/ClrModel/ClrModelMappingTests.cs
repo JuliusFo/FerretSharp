@@ -1,6 +1,8 @@
 using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace FerretSharp.Core.Tests.ClrModel;
 
@@ -128,17 +130,105 @@ public sealed class ClrModelMappingTests
         Assert.Empty(mapping.Issues);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD1 (code-write, GD11): the export is sorted by name, and the first entity stood for the table –
+    /// <c>db.Autos</c> for all vehicles, with EF's discriminator it reads only the cars.
+    /// </summary>
+    [Fact]
+    public async Task The_root_of_a_hierarchy_stands_for_its_table()
+    {
+        _columns["FAHRZEUG"] = ["ID", "HALTER_ID", "LADUNG"];
+        _columns["HALTER"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "FAHRZEUG", TableKind.Table), new TableSummary(Owner, "HALTER", TableKind.Table));
+        EntityExport OfHierarchy(string name, string? baseType, params PropertyExport[] own) =>
+            Entity(name, "FAHRZEUG", [Prop("Id", "ID"), Prop("HalterId", "HALTER_ID"), .. own])
+                with { BaseType = baseType, PrimaryKey = ["Id"], ForeignKeys = [Fk("Shop.Halter", ["HalterId"], ["Id"], "Halter")] };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(
+            OfHierarchy("Shop.Auto", "Shop.Fahrzeug"), OfHierarchy("Shop.Fahrzeug", null), Entity("Shop.Halter", "HALTER", Prop("Id", "ID")) with { PrimaryKey = ["Id"] },
+            OfHierarchy("Shop.Lkw", "Shop.Fahrzeug", Prop("Ladung", "LADUNG"))), schema, Ct);
+
+        var table = new TableRef(Owner, "FAHRZEUG");
+        Assert.Equal("Shop.Fahrzeug", mapping.EntityOf(table)!.Entity.Name);
+        Assert.Equal(["Shop.Fahrzeug", "Shop.Auto", "Shop.Lkw"], mapping.EntitiesOf(table).Select(e => e.Entity.Name));
+        Assert.Equal("Ladung", mapping.PropertyOf(table, "LADUNG")!.Name);
+        Assert.Equal("Fahrzeug.Halter", Assert.Single(mapping.ForeignKeys).Name);
+        Assert.Empty(mapping.Issues);
+    }
+
+    /// <summary>The same with other entities beside the one that has the rows (MD1): a split table, a keyless type, an owned one.</summary>
+    [Theory]
+    [InlineData("split")]
+    [InlineData("keyless")]
+    [InlineData("owned")]
+    public async Task The_entity_that_has_the_rows_stands_for_its_table(string other)
+    {
+        _columns["KUNDEN"] = ["ID", "NOTIZ"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+        var beside = Entity("Shop.Akte", "KUNDEN", Prop("AkteId", "ID"), Prop("Notiz", "NOTIZ")) with
+        {
+            IsOwned = other == "owned",
+            PrimaryKey = other == "keyless" ? [] : ["AkteId"],
+            ForeignKeys = other == "keyless" ? [] : [Fk("Shop.Kunde", ["AkteId"], ["Id"], null)],
+        };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(beside, Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")) with { PrimaryKey = ["Id"] }), schema, Ct);
+
+        var table = new TableRef(Owner, "KUNDEN");
+        Assert.Equal("Shop.Kunde", mapping.EntityOf(table)!.Entity.Name);
+        Assert.Equal("Id", mapping.PropertyOf(table, "ID")!.Name); // the column both have: generated code sets only the entity's own
+        Assert.Equal("Notiz", mapping.PropertyOf(table, "NOTIZ")!.Name);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD10: the column of a complex type counted as one no property maps – with "an insert fails" for a
+    /// NOT NULL one – and a table an entity is split over as one without entity.
+    /// </summary>
+    [Fact]
+    public async Task Columns_mapped_without_a_property_of_the_entity_are_mapped()
+    {
+        _columns["KUNDEN"] = ["ID", "ADRESSE_STRASSE", "Extra", "FREI"];
+        _columns["V_KUNDEN"] = ["ID", "STRASSE"];
+        _columns["KUNDEN_TEXT"] = ["KUNDE_ID", "NOTIZ"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table), new TableSummary(Owner, "V_KUNDEN", TableKind.View), new TableSummary(Owner, "KUNDEN_TEXT", TableKind.Table),
+            new TableSummary("STAMM", "KUNDEN_BILD", TableKind.Table, new SynonymInfo(Owner, "KUNDEN_BILD_SYN")));
+        var kunde = Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")) with
+        {
+            View = "V_KUNDEN", SplitTables = [new("KUNDEN_TEXT", null), new("KUNDEN_BILD", "STAMM")],
+            OtherColumns = [new("Adresse.Strasse", "ADRESSE_STRASSE", "STRASSE"), new("Extra", "EXTRA", "ID"), new("Adresse.Ort", "ADRESSE_ORT", "ID")],
+        };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(kunde), schema, Ct);
+
+        var table = new TableRef(Owner, "KUNDEN");
+        Assert.Equal(
+            [
+                (MappingIssueKind.CaseMismatch, "Extra", "Extra"), (MappingIssueKind.PropertyWithoutColumn, "Adresse.Ort", "ADRESSE_ORT"),
+                (MappingIssueKind.ColumnWithoutProperty, null, "FREI"),
+            ],
+            mapping.Issues.Select(i => (i.Kind, i.Property, i.Column)));
+        Assert.Equal("Adresse.Strasse", mapping.OtherPathOf(table, "ADRESSE_STRASSE"));
+        Assert.Equal("Adresse.Strasse", mapping.OtherPathOf(new TableRef(Owner, "V_KUNDEN"), "STRASSE"));
+        Assert.Null(mapping.PropertyOf(table, "ADRESSE_STRASSE"));
+        Assert.Null(mapping.OtherPathOf(table, "FREI"));
+        Assert.Empty(ModelReport.Build(mapping, schema, ReportExceptions.Empty).Tables); // KUNDEN_TEXT needs no entity of its own
+        Assert.True(mapping.IsSplitTable(new TableRef("STAMM", "KUNDEN_BILD")));
+    }
+
     [Fact]
     public async Task A_default_schema_or_an_explicit_one_is_looked_up_there_and_views_count_too()
     {
         _columns["V_UMSATZ"] = ["SUMME"];
-        var schema = await SchemaAsync(new TableSummary(Owner, "V_UMSATZ", TableKind.View));
+        var schema = await SchemaAsync(
+            new TableSummary(Owner, "V_UMSATZ", TableKind.View), new TableSummary("STAMM", "V_UMSATZ", TableKind.View, new SynonymInfo(Owner, "STAMM_UMSATZ")));
         var view = Entity("Shop.Umsatz", null, Prop("Summe", "SUMME")) with { View = "V_UMSATZ" };
+        var ofSchema = Entity("Shop.StammUmsatz", null, Prop("Summe", "SUMME")) with { View = "V_UMSATZ", ViewSchema = "STAMM" };
         var elsewhere = Entity("Shop.Fremd", "FREMD", Prop("Id", "ID")) with { Schema = "ANDERS" };
 
-        var mapping = await ClrModelMapping.BuildAsync(Model(view, elsewhere), schema, Ct);
+        var mapping = await ClrModelMapping.BuildAsync(Model(view, ofSchema, elsewhere), schema, Ct);
 
         Assert.Equal("Shop.Umsatz", mapping.EntityOf(new TableRef(Owner, "V_UMSATZ"))!.Entity.ClrType);
+        Assert.Equal("Shop.StammUmsatz", mapping.EntityOf(new TableRef("STAMM", "V_UMSATZ"))!.Entity.ClrType);
         Assert.Equal("Fremd: Tabelle ANDERS.FREMD gibt es nicht.", Assert.Single(mapping.Issues).Message);
     }
 
@@ -179,10 +269,153 @@ public sealed class ClrModelMappingTests
         Assert.Equal("Alt: View V_ALT gibt es nicht.", Assert.Single(mapping.Issues).Message);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD8: EF reads through the view, so each query of the entity fails – the table beside it hid that.
+    /// </summary>
+    [Theory]
+    [InlineData(null, MappingIssueKind.EntityWithoutTable, "Kunde: View V_KUNDEN gibt es nicht.")]
+    [InlineData("v_kunden", MappingIssueKind.CaseMismatch, "„V_KUNDEN“, in der Datenbank „v_kunden“")]
+    public async Task A_missing_view_is_reported_although_the_table_beside_it_is_there(string? view, MappingIssueKind kind, string message)
+    {
+        _columns["KUNDEN"] = ["ID"];
+        _columns["v_kunden"] = ["ID"];
+        var schema = await SchemaAsync([new TableSummary(Owner, "KUNDEN", TableKind.Table), .. view is null ? Array.Empty<TableSummary>() : [new TableSummary(Owner, view, TableKind.View)]]);
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")) with { View = "V_KUNDEN" }), schema, Ct);
+
+        var issue = Assert.Single(mapping.Issues);
+        Assert.Equal(kind, issue.Kind);
+        Assert.Contains(message, issue.Message);
+        Assert.NotNull(mapping.EntityOf(new TableRef(Owner, "KUNDEN")));
+        Assert.Equal(view is not null, mapping.EntityOf(new TableRef(Owner, "v_kunden")) is not null);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD12: the first synonym of the name in the order of the list won, whatever Oracle resolves it to.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "STAMM")]
+    [InlineData("ALT", "ALT")]
+    [InlineData("NEU", null)] // EF writes "NEU"."KUNDE": the synonyms of the login do not count
+    public async Task A_private_synonym_goes_before_a_public_one_and_neither_counts_for_another_schema(string? defaultSchema, string? expected)
+    {
+        _columns["KUNDE"] = ["ID"];
+        var schema = await SchemaAsync(
+            new TableSummary("ALT", "KUNDE", TableKind.Table, new SynonymInfo("PUBLIC", "KUNDE")), new TableSummary("STAMM", "KUNDE", TableKind.Table, new SynonymInfo(Owner, "KUNDE")));
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(Entity("Shop.Kunde", "KUNDE", Prop("Id", "ID"))) with { DefaultSchema = defaultSchema }, schema, Ct);
+
+        Assert.Equal(expected, mapping.Entities.SingleOrDefault()?.Table.Owner);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD9: a table the login may read without a synonym "did not exist". One question for all names the
+    /// list does not have, none if it has them all.
+    /// </summary>
+    [Fact]
+    public async Task What_exists_but_is_not_listed_is_not_reported_as_missing()
+    {
+        _columns["KUNDE"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary("STAMM", "KUNDE", TableKind.Table, new SynonymInfo(Owner, "KUNDE")));
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns(
+            [new(new("STAMM", "LAND"), null), new(new("PUBLIC", "FERN"), null), new(new("PUBLIC", "KUNDE2"), new("STAMM", "KUNDE"))]);
+        var kunde = Entity("Shop.Kunde", "KUNDE", Prop("Id", "ID"));
+
+        await ClrModelMapping.BuildAsync(Model(kunde), schema, Ct);
+        await _reader.DidNotReceive().GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>());
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(
+            kunde, Entity("Shop.Land", "LAND") with { Schema = "STAMM" }, Entity("Shop.Fern", "FERN"), Entity("Shop.Zweitname", "KUNDE2", Prop("Id", "ID")), Entity("Shop.Weg", "WEG")), schema, Ct);
+
+        Assert.Equal(
+            [(MappingIssueKind.EntityNotListed, "Shop.Land"), (MappingIssueKind.EntityNotListed, "Shop.Fern"), (MappingIssueKind.EntityWithoutTable, "Shop.Weg")],
+            mapping.Issues.Select(i => (i.Kind, i.Entity)));
+        Assert.Contains("STAMM.LAND gibt es", mapping.Issues[0].Message);
+        Assert.Equal(["Shop.Kunde", "Shop.Zweitname"], mapping.EntitiesOf(new TableRef("STAMM", "KUNDE")).Select(e => e.Entity.Name)); // another synonym of a listed table
+        await _reader.Received(1).GetExistingAsync(Arg.Is<IReadOnlyCollection<TableRef>>(n => n.Count == 4), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Code review of R21, 10: a further table of a split entity that is not there breaks each of its queries (ORA-00942), and
+    /// nothing said so.
+    /// </summary>
+    [Fact]
+    public async Task A_missing_table_of_a_split_entity_is_reported_like_its_first()
+    {
+        _columns["ARTIKEL"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "ARTIKEL", TableKind.Table), new TableSummary(Owner, "Artikel_Bild", TableKind.Table));
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns([new(new("STAMM", "ARTIKEL_PREIS"), null)]);
+        var artikel = Entity("Shop.Artikel", "ARTIKEL", Prop("Id", "ID")) with
+        {
+            SplitTables = [new("ARTIKEL_TEXT", null), new("ARTIKEL_PREIS", "STAMM"), new("ARTIKEL_BILD", null)],
+        };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(artikel), schema, Ct);
+
+        Assert.Equal(
+            [
+                (MappingIssueKind.EntityWithoutTable, "Shop.Artikel", "ARTIKEL_TEXT"), (MappingIssueKind.EntityNotListed, "Shop.Artikel", "ARTIKEL_PREIS"),
+                (MappingIssueKind.CaseMismatch, "Shop.Artikel", "Artikel_Bild"),
+            ],
+            mapping.Issues.Select(i => (i.Kind, i.Entity, i.Table?.Name)));
+        Assert.True(mapping.IsSplitTable(new TableRef(Owner, "Artikel_Bild")));
+    }
+
+    /// <summary>
+    /// Code review of R21, 4: the question only words an issue more exactly, but its failure (a time limit, an error of the
+    /// dictionary) left the connection without a model. A lost connection still ends the load.
+    /// </summary>
+    [Fact]
+    public async Task A_model_is_matched_without_the_answer_whether_a_missing_table_exists_elsewhere()
+    {
+        _columns["KUNDEN"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+        var model = Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")), Entity("Shop.Weg", "WEG"));
+        var question = _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>());
+
+        question.ThrowsAsync(new DatabaseException("no answer"));
+        var mapping = await ClrModelMapping.BuildAsync(model, schema, Ct);
+        Assert.NotNull(mapping.EntityOf(new TableRef(Owner, "KUNDEN")));
+        Assert.Equal((MappingIssueKind.EntityWithoutTable, "Shop.Weg"), Assert.Single(mapping.Issues.Select(i => (i.Kind, i.Entity))));
+
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("gone", "ORA-03113"));
+        await Assert.ThrowsAsync<DatabaseException>(() => ClrModelMapping.BuildAsync(model, schema, Ct));
+    }
+
+    /// <summary>Deep review 3.84.0 clr-model, MD14: the message named the same name twice where only the schema differs.</summary>
+    [Fact]
+    public async Task A_schema_in_another_letter_case_is_named()
+    {
+        _columns["KUNDEN"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID"))) with { DefaultSchema = "app" }, schema, Ct);
+
+        Assert.Contains("„app.KUNDEN“, in der Datenbank „APP.KUNDEN“", Assert.Single(mapping.Issues).Message);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MG-7: a model file may hold very many entities; a newer load or a disconnect did not stop the
+    /// matching, which searched all tables for each.
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_load_stops_before_the_columns_are_read()
+    {
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ClrModelMapping.BuildAsync(Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID"))), schema, cancelled.Token));
+
+        await _reader.DidNotReceive().GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData("Shop.Entities.Kunde", "Kunde")]
     [InlineData("Shop.Outer+Inner", "Inner")]
     [InlineData("System.Collections.Generic.Dictionary`2", "Dictionary")]
+    [InlineData("Shop.Audit`1+Line", "Line")]
+    [InlineData("Shop.Entry`1[[System.Int32, System.Private.CoreLib, Version=8.0.0.0]]", "Entry")]
     public void Short_names_drop_the_namespace(string clrType, string expected) => Assert.Equal(expected, ClrModelMapping.ShortName(clrType));
 
     private static ForeignKeyExport Fk(string principal, string[] properties, string[] principalProperties, string? navigation) =>
@@ -199,7 +432,7 @@ public sealed class ClrModelMappingTests
             new TableSummary(Owner, "V_MITARBEITER", TableKind.View), new TableSummary(Owner, "V_AUFTRAG", TableKind.View));
         _columns["V_MITARBEITER"] = ["ID"];
         var auftrag = Entity("Shop.Auftrag", "AUFTRAG", Prop("AuftragId", "AUFTRAG_ID"), Prop("BearbeiterId", "BEARBEITER_ID"))
-            with { View = "V_AUFTRAG", ForeignKeys = [Fk("Shop.Mitarbeiter", ["BearbeiterId"], ["Id"], "Bearbeiter")] };
+            with { View = "V_AUFTRAG", ForeignKeys = [Fk("Shop.Mitarbeiter", ["BearbeiterId"], ["Id"], "Bearbeiter"), Fk("Shop.Mitarbeiter", ["AuftragId"], ["Id"], null)] };
         // The principal is on a table and a view: relationships lead to its table.
         var mitarbeiter = Entity("Shop.Mitarbeiter", "MITARBEITER", Prop("Id", "ID")) with { View = "V_MITARBEITER" };
 
@@ -208,7 +441,9 @@ public sealed class ClrModelMappingTests
         Assert.Equal(
             [
                 ("Auftrag.Bearbeiter", "APP.V_AUFTRAG", "BEARBEITER_ID", "APP.MITARBEITER", "ID"),
+                ("Auftrag.AuftragId", "APP.V_AUFTRAG", "AUFTRAG_ID", "APP.MITARBEITER", "ID"), // without navigation: named by its properties
                 ("Auftrag.Bearbeiter", "APP.AUFTRAG", "BEARBEITER_ID", "APP.MITARBEITER", "ID"),
+                ("Auftrag.AuftragId", "APP.AUFTRAG", "AUFTRAG_ID", "APP.MITARBEITER", "ID"),
             ],
             mapping.ForeignKeys.Select(f => (f.Name, f.From.ToString(), string.Join(",", f.FromColumns), f.To.ToString(), string.Join(",", f.ToColumns))));
         Assert.All(mapping.ForeignKeys, f => Assert.Equal(FkSource.ClrModel, f.Source));

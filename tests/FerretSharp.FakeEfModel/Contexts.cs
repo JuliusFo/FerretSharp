@@ -145,6 +145,51 @@ public class OwnClosedConnectionContext(DbContextOptions<OwnClosedConnectionCont
     protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Thing>().ToTable("THINGS");
 }
 
+public class Vehicle
+{
+    public int Id { get; set; }
+
+    public string Kind { get; set; } = "";
+
+    public int Tenant { get; set; }
+
+    public string Site { get; set; } = "";
+
+    public int Version { get; set; }
+
+    public int OwnerId { get; set; }
+
+    public Thing? Owner { get; set; }
+
+    public string Colour { get; set; } = "";
+
+    public List<Thing> Extras { get; set; } = [];
+}
+
+public class Truck : Vehicle
+{
+    public int Load { get; set; }
+}
+
+/// <summary>Columns EF Core reads itself (deep review 3.84.0 clr-model, MD3): token, discriminator, query filter.</summary>
+public class FilteredContext(DbContextOptions<FilteredContext> options) : DbContext(options)
+{
+    private readonly int _tenant = 1;
+
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Vehicle>(e =>
+        {
+            e.HasDiscriminator(v => v.Kind).HasValue<Vehicle>("V").HasValue<Truck>("T");
+            e.Property(v => v.Version).IsConcurrencyToken();
+            e.HasMany(v => v.Extras).WithMany().UsingEntity("VehicleExtra");
+            e.HasQueryFilter(v => v.Tenant == _tenant && EF.Property<string>(v, "Site") != "" && v.Owner!.Name != "");
+        });
+    }
+}
+
 /// <summary>Configures itself in <c>OnConfiguring</c>; there is no constructor taking options.</summary>
 public class SelfConfiguredContext : DbContext
 {
@@ -153,4 +198,115 @@ public class SelfConfiguredContext : DbContext
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseOracle(Unreachable.ConnectionString);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Thing>().ToTable("THINGS");
+}
+
+/// <summary>
+/// What a model can hold beside plain entities, for the export (deep review 3.84.0 clr-model, MD10, MD11, MD15): columns no
+/// property of the entity shows, entities whose CLR type says nothing, a conversion given by its target type.
+/// </summary>
+public class ShapesContext(DbContextOptions<ShapesContext> options) : DbContext(options)
+{
+    public DbSet<Article> Articles => Set<Article>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Article>(e =>
+        {
+            e.ToTable("ARTICLE");
+            e.SplitToTable("ARTICLE_TEXT", t =>
+            {
+                t.Property(a => a.Id).HasColumnName("ARTICLE_ID");
+                t.Property(a => a.Description);
+            });
+            e.Property(a => a.Id).HasColumnName("ID");
+            e.Property(a => a.Description).HasColumnName("DESCRIPTION");
+            e.ComplexProperty(a => a.Size, s =>
+            {
+                s.Property(p => p.Width).HasColumnName("SIZE_WIDTH");
+                s.ComplexProperty(p => p.Unit).Property(u => u.Code).HasColumnName("SIZE_UNIT");
+            });
+            e.Property<string?>("_note");
+            e.Property(a => a.Locked).HasConversion<string>();
+            e.Property(a => a.Sold).HasConversion<int>();
+            e.OwnsOne(a => a.Extra, o => o.ToJson("EXTRA"));
+            e.HasMany(a => a.Tags).WithMany(t => t.Articles).UsingEntity(j => j.ToTable("ARTICLE_TAG"));
+        });
+        modelBuilder.Entity<Entry<int>>().ToTable("ENTRY");
+        modelBuilder.Entity<Audit<int>.Line>().ToTable("AUDIT_LINE");
+        modelBuilder.Entity<Audit<int>.Change<string>>().ToTable("AUDIT_CHANGE");
+    }
+}
+
+public sealed class Article
+{
+    private string? _note;
+
+    public int Id { get; set; }
+
+    public string? Description { get; set; }
+
+    public bool Locked { get; set; }
+
+    public bool Sold { get; set; }
+
+    public bool Plain { get; set; }
+
+    public Dimensions Size { get; set; } = new();
+
+    public Extra Extra { get; set; } = new();
+
+    public List<Tag> Tags { get; } = [];
+
+    public void Remember(string? note) => _note = note ?? _note;
+}
+
+public sealed class Dimensions
+{
+    public int Width { get; set; }
+
+    public Unit Unit { get; set; } = new();
+}
+
+public sealed class Unit
+{
+    public string Code { get; set; } = "";
+}
+
+public sealed class Extra
+{
+    public string? Note { get; set; }
+}
+
+public sealed class Tag
+{
+    public int Id { get; set; }
+
+    public List<Article> Articles { get; } = [];
+}
+
+public sealed class Entry<T>
+{
+    public int Id { get; set; }
+
+    public T Value { get; set; } = default!;
+}
+
+/// <summary>Entities inside a generic class: generic types whose name may say nothing of it (code review of R21, 2).</summary>
+public static class Audit<TKey>
+{
+    public sealed class Line
+    {
+        public int Id { get; set; }
+
+        public TKey Key { get; set; } = default!;
+    }
+
+    public sealed class Change<TValue>
+    {
+        public int Id { get; set; }
+
+        public TKey Key { get; set; } = default!;
+
+        public TValue Value { get; set; } = default!;
+    }
 }

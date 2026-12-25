@@ -75,6 +75,31 @@ public sealed class SolutionAndBuilderTests : IDisposable
         Assert.False(BuildOutputLocator.FindAssembly(_folder.Combine("Missing", "Missing.csproj"), "Debug").IsBuilt);
     }
 
+    /// <summary>
+    /// After a change of the target framework the folder of the old one stays: its code said "unused" of what the new build uses. A
+    /// reference assembly (older SDKs wrote it below <c>bin</c>) has no code at all – nothing would be used.
+    /// </summary>
+    [Fact]
+    public void The_newest_assembly_with_code_is_read()
+    {
+        var project = Project("Shop/Shop.csproj");
+        var now = DateTime.UtcNow;
+        string Assembly(string folder, DateTime writtenAt)
+        {
+            var file = Path.Combine(Directory.CreateDirectory(_folder.Combine(["Shop", "bin", "Debug", .. folder.Split('/')])).FullName, "Shop.dll");
+            File.WriteAllText(file, "");
+            File.SetLastWriteTimeUtc(file, writtenAt);
+            return file;
+        }
+
+        Assembly("net8.0", now.AddHours(-2));
+        var newest = Assembly("net10.0", now.AddHours(-1));
+        Assembly("net10.0/ref", now);
+        Assembly("net9.0", now.AddHours(-3));
+
+        Assert.Equal(newest, BuildOutputLocator.FindAssembly(project, "Debug").Assembly);
+    }
+
     [Fact]
     public async Task The_builder_reads_each_assembly_once_and_takes_it_from_the_cache_by_mvid()
     {
@@ -102,6 +127,13 @@ public sealed class SolutionAndBuilderTests : IDisposable
         File.WriteAllText(file, File.ReadAllText(file).Replace("\"ReadEmail\"", "\"FromCache\"", StringComparison.Ordinal));
         var second = await builder.BuildAsync(link, _folder.Combine("Shop.slnx"), CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
         Assert.Contains(second.Index.ForProperty(customer, "Email"), u => u.Use.CallerMethod == "FromCache");
+
+        // Classified by an older FerretSharp (AssemblyUses.CurrentFormatVersion): read again.
+        var format = $"\"formatVersion\":{AssemblyUses.CurrentFormatVersion}";
+        Assert.Contains(format, File.ReadAllText(file), StringComparison.Ordinal);
+        File.WriteAllText(file, File.ReadAllText(file).Replace(format, $"\"formatVersion\":{AssemblyUses.CurrentFormatVersion - 1}", StringComparison.Ordinal));
+        var newer = await builder.BuildAsync(link, _folder.Combine("Shop.slnx"), CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(newer.Index.ForProperty(customer, "Email"), u => u.Use.CallerMethod == "FromCache");
 
         // Another set of solution assemblies, or a broken file: read again.
         File.WriteAllText(file, "{ broken");
@@ -236,6 +268,24 @@ public sealed class SolutionAndBuilderTests : IDisposable
         Assert.True(BuildOutputLocator.FindAssembly(computed, "Debug").IsTestProject);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD4: without a solution only the linked project is read. Entities in another project were
+    /// all "unused" then, with no hint that nothing using them had been looked at.
+    /// </summary>
+    [Fact]
+    public async Task Entities_of_a_project_that_was_not_read_are_never_unused()
+    {
+        var data = Project("Shop.Data/Shop.Data.csproj");
+        var dll = Built(data, "Shop.Data");
+        File.Copy(typeof(CodeUsageBuilder).Assembly.Location, dll, overwrite: true); // an assembly without the entities
+        File.SetLastWriteTimeUtc(dll, DateTime.UtcNow.AddHours(-1));
+
+        var result = await new CodeUsageBuilder(_folder.Combine("cache")).BuildAsync(new ClrProjectLink(data), null, CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(Assert.Single(result.Projects).Uses);
+        Assert.Empty(result.Index.Unused());
+    }
+
     [Fact]
     public async Task Without_a_project_defining_an_entity_type_every_project_not_built_is_missing()
     {
@@ -247,6 +297,47 @@ public sealed class SolutionAndBuilderTests : IDisposable
             CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
 
         Assert.Equal(["Shop.Data", "Tools"], result.Missing.Select(p => p.Name));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MG-4: a project on a foreign share was looked up there, which signs in on that machine
+    /// (every solution above the linked project is looked into). It is left alone, and its uses count as missing.
+    /// </summary>
+    [Fact]
+    public async Task A_project_on_another_machine_is_not_looked_up_but_missing()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "UNC paths are Windows paths.");
+        var data = Project("Shop.Data/Shop.Data.csproj");
+        Built(data, "Shop.Data");
+        var solution = _folder.Combine("Shop.slnx");
+        File.WriteAllText(solution, """<Solution><Project Path="Shop.Data/Shop.Data.csproj" /><Project Path="\\fremd.invalid\share\Web\Web.csproj" /></Solution>""");
+
+        Assert.Equal([data], SolutionFile.Projects(solution));
+        Assert.Equal([@"\\fremd.invalid\share\Web\Web.csproj"], SolutionFile.ProjectsElsewhere(solution));
+        var result = await new CodeUsageBuilder(_folder.Combine("cache")).BuildAsync(new ClrProjectLink(data), solution, CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
+        Assert.Equal(["Web"], result.Missing.Select(p => p.Name));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MG-3: an assembly name no file can have – here a path, which <c>EnumerateFiles</c> refuses
+    /// as a pattern – cost the index of the whole solution, not just that project.
+    /// </summary>
+    [Fact]
+    public async Task A_project_with_an_impossible_assembly_name_costs_only_itself()
+    {
+        var data = Project("Shop.Data/Shop.Data.csproj");
+        Built(data, "Shop.Data");
+        var odd = Project("Odd/Odd.csproj");
+        Directory.CreateDirectory(_folder.Combine("Odd", "bin", "Debug"));
+        File.WriteAllText(odd, $"<Project><PropertyGroup><AssemblyName>{_folder.Combine("elsewhere", "Odd")}</AssemblyName></PropertyGroup></Project>");
+        File.WriteAllText(_folder.Combine("Shop.slnx"), """<Solution><Project Path="Shop.Data/Shop.Data.csproj" /><Project Path="Odd/Odd.csproj" /></Solution>""");
+
+        var result = await new CodeUsageBuilder(_folder.Combine("cache")).BuildAsync(new ClrProjectLink(data), _folder.Combine("Shop.slnx"),
+            CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.Projects[0].Uses);
+        Assert.NotNull(result.Projects[1].Error);
+        Assert.Equal(["Odd"], result.Missing.Select(p => p.Name)); // not read: "unused" stays uncertain
     }
 
     [Fact]

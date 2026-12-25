@@ -78,7 +78,8 @@ internal static class AgentTools
             _ => null),
         new("column_usage",
             "Lists the methods of the linked .NET solution that read or write the property mapped to a column, read from the compiled code " +
-            "(file and line when a PDB is there). Projects that are not built are named: their uses are missing.",
+            "(file relative to the solution and line when a PDB is there). Projects that are not built are named: their uses are missing; " +
+            "a note says what else could not be seen. No uses does not mean that the column can be dropped.",
             $$"""{ "type": "object", "properties": { {{Connection}}, {{Table}}, "column": { "type": "string", "description": "The column's name in the database." } }, "required": ["connection", "table", "column"] }""",
             (a, ct) => Boxed(box.ColumnUsageAsync(a.Text("connection"), a.Text("table"), a.Text("column"), ct)),
             a => $"{a.Text("table")}.{a.Text("column")}"),

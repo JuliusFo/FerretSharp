@@ -92,6 +92,9 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>The tables of the fake schema; KUNDEN unless a test adds some before connecting.</summary>
     public IReadOnlyList<TableSummary> Tables { get; set; } = [Kunden];
 
+    /// <summary>What the login may read beside <see cref="Tables"/> (a grant without synonym); nothing unless a test says otherwise.</summary>
+    public IReadOnlyList<ExistingName> ExistingNames { get; set; } = [];
+
     /// <summary>The declared foreign keys of the fake schema; none unless a test adds some before connecting.</summary>
     public IReadOnlyList<ForeignKeyInfo> ForeignKeys { get; set; } = [];
 
@@ -462,6 +465,7 @@ internal sealed class TestApp : IAsyncDisposable
         reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(_ => ForeignKeys);
         // The columns of a schema, as a C# model maps them (WP-98): the structures its tables report – a table named twice
         // (a test that copies KundenDetails) takes the last, not a failure apart from the test.
+        reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns(_ => ExistingNames);
         reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async call =>
         {
             var owner = call.Arg<string>();

@@ -32,11 +32,12 @@ public sealed class ModelHostProcessTests : IDisposable
     private Task<LinqConsoleHost> StartAsync(string scenario, TimeSpan? start = null, TimeSpan? run = null, IProgress<string>? progress = null) =>
         StartAsync(scenario, NewWork(), start, run, progress);
 
-    private Task<LinqConsoleHost> StartAsync(string scenario, DirectoryInfo work, TimeSpan? start = null, TimeSpan? run = null, IProgress<string>? progress = null)
+    private Task<LinqConsoleHost> StartAsync(string scenario, DirectoryInfo work, TimeSpan? start = null, TimeSpan? run = null, IProgress<string>? progress = null,
+        CancellationToken? ct = null)
     {
         var pipe = "ferretsharp-test-" + Guid.NewGuid().ToString("N");
         return LinqConsoleHost.StartAsync(["exec", FakeHost, "--console", pipe, "--scenario", scenario], Path.GetDirectoryName(FakeHost)!, pipe, work, null, Output,
-            start ?? TimeSpan.FromSeconds(30), run ?? TimeSpan.FromSeconds(30), progress, Ct, _root.Path);
+            start ?? TimeSpan.FromSeconds(30), run ?? TimeSpan.FromSeconds(30), progress, ct ?? Ct, _root.Path);
     }
 
     [Fact]
@@ -50,7 +51,7 @@ public sealed class ModelHostProcessTests : IDisposable
 
         Assert.True(host.IsAlive);
         Assert.Equal("SELECT 1 FROM DUAL", Assert.Single(result.Commands).Sql);
-        Assert.Contains("Fake host starting", steps.All);
+        await Wait.UntilAsync(() => steps.All.Contains("Fake host starting"), "the step"); // the standard output comes on a thread of its own
 
         await host.DisposeAsync();
         Assert.False(host.IsAlive);
@@ -203,5 +204,23 @@ public sealed class ModelHostProcessTests : IDisposable
 
         var missing = Path.Combine(Path.GetDirectoryName(FakeHost)!, "Missing.dll");
         Assert.Equal(TextFormat.Format(ClrModelText.HostMissing, missing), (await ExportAsync("error", missing)).Error?.Message);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS10: a host still loading the project reads no requests. Cancelling its start asked it to end all
+    /// the same and waited two seconds for that. The stand-in would tell that it was asked.
+    /// </summary>
+    [Fact]
+    public async Task Cancelling_a_start_ends_the_host_without_asking_it_first()
+    {
+        var steps = new StepRecorder();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var start = StartAsync("never-ready", NewWork(), progress: steps, ct: cancel.Token);
+        await Wait.UntilAsync(() => steps.All.Contains("Fake host connected"), "the host is connected");
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+        Assert.DoesNotContain("Fake host asked to end", steps.All);
     }
 }

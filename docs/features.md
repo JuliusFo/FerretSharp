@@ -510,13 +510,17 @@ changes, and a new build is picked up automatically:
   the model or only in the database, and columns no code uses. Tiles with the counts, sections that fold, and what to do
   about each entry: create the entity or the constraint, copy the property or navigation code, or mark a table as meant
   to have no entity – in a file you can share through your repository (audit tables are left out by themselves).
+  Entities on tables that exist but are not in the connection's list have a group of their own, and the report says when
+  the model or the code usage is out of date.
   With a linked project, the entries the preview can bring into it have *Into project…* next to them. Computed from what
   is loaded: no query of its own.
 - **Usage in the code**: per column, the methods of your solution that read or write its property or query the table,
-  read from the compiled code – a click opens the line in Visual Studio. Properties no code uses are marked, and the
-  designer warns before dropping a column the code still uses. Uses open in your *work clone* of the connection group.
+  read from the compiled code – a click opens the line in Visual Studio. Properties no code uses are marked
+  – "not checked" where the entity or its base class is outside the projects read –, and the designer warns before
+  dropping a column the code still uses or EF Core itself needs. Uses open in your *work clone* of the connection group.
   Columns your code filters on (`Where`, `Any`, `First…`) without an index that starts with them are marked.
-  Projects not built are named; *Build projects* builds the solution and shows how many of its projects are done.
+  Projects not built or changed since their build are named; *Build projects* builds the solution and shows how many of
+  its projects are done.
 - **Designer changes into your project**: after the table designer ran its DDL, *Write to project* brings the entity
   along – a new column becomes a property and its configuration line, a changed length, precision or NULL adjusts what
   your project configures, a dropped column takes its property with it. A table without entity becomes new files where

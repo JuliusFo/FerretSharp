@@ -197,6 +197,60 @@ namespace FerretSharp.Core.Tests.ClrModel.UsageSamples
 
         private static IQueryable<Ticket> Apply(IQueryable<Ticket> tickets, Expression<Func<Ticket, bool>> condition) => tickets.Where(condition);
     }
+
+    /// <summary>
+    /// The context as services often get it, and code of the context that is no mapping (deep review 3.84.0 clr-model, MD3, MD6,
+    /// MD18): an entity of its own again.
+    /// </summary>
+    public interface IParcelContext
+    {
+        DbSet<Parcel> Parcels { get; }
+
+        DbSet<T> Set<T>() where T : class;
+    }
+
+    public class Parcel
+    {
+        public int Id { get; set; }
+
+        public string? Carrier { get; set; }
+
+        public string? Route { get; set; }
+
+        public int Tenant { get; set; }
+    }
+
+    public class ParcelContext : DbContext, IParcelContext
+    {
+        public DbSet<Parcel> Parcels => Set<Parcel>();
+
+        private readonly int _tenant = 1;
+
+        protected override void OnModelCreating(ModelBuilder builder) =>
+            builder.Entity<Parcel>(p => p.Property(x => x.Route).HasQueryFilter(x => x.Tenant == _tenant));
+
+        public IQueryable<Parcel> Shipped => Enumerable.Empty<Parcel>().AsQueryable().Where(p => p.Carrier != null);
+    }
+
+    public static class ParcelMapping
+    {
+        public static ModelBuilder MapParcels(this ModelBuilder builder) => builder.Entity<Parcel>(p => p.Property(x => x.Route));
+    }
+
+    public sealed class ParcelService(IParcelContext context)
+    {
+        public object All() => context.Parcels;
+
+        public object Rest() => context.Set<Parcel>();
+    }
+
+    /// <summary>Records (MD17): the compiler writes a PrintMembers reading every property, for a positional one also a Deconstruct.</summary>
+    public record Shipment
+    {
+        public string? Code { get; set; }
+    }
+
+    public record Stop(int Number, string Place);
 }
 
 // Stand-ins for EF Core's types, so the scanner sees the names it looks for without a package (net10.0 test project, EF 8
@@ -222,6 +276,8 @@ namespace Microsoft.EntityFrameworkCore
     public class EntityTypeBuilder<T> where T : class
     {
         public EntityTypeBuilder<T> Property<TProperty>(Expression<Func<T, TProperty>> property) => this;
+
+        public EntityTypeBuilder<T> HasQueryFilter(Expression<Func<T, bool>> filter) => this;
     }
 
     public interface IEntityTypeConfiguration<T> where T : class

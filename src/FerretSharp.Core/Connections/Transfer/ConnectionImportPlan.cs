@@ -81,6 +81,14 @@ public sealed class ImportRow
     public IReadOnlyList<string> LocalPaths => Candidate.Profile?.LocalPaths() ?? [];
 
     /// <summary>
+    /// <see cref="LocalPaths"/> as the preview shows them: the project with its build configuration – together they name the DLL
+    /// that runs (deep review 3.84.0 clr-model, MG-1).
+    /// </summary>
+    public IReadOnlyList<string> ShownPaths => Candidate.Profile?.ClrProject is { } project
+        ? [.. LocalPaths.Select(p => p == project.ProjectFile ? $"{p} ({project.Configuration})" : p)]
+        : LocalPaths;
+
+    /// <summary>
     /// Typed in the preview when the source had none (DBeaver without credentials). A user that makes the row a duplicate
     /// or a repeat of an earlier row deselects it – those are only imported when picked on purpose.
     /// </summary>

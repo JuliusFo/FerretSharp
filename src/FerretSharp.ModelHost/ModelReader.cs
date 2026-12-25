@@ -27,15 +27,25 @@ internal static class ModelReader
             }
         }
 
+        var filtered = FilterMembers.Of(model);
         var entities = model.GetEntityTypes()
             .OrderBy(e => e.Name, StringComparer.Ordinal)
-            .Select(e => ReadEntity(e) with { DbSet = e.HasSharedClrType ? null : dbSets.GetValueOrDefault(e.ClrType) })
+            .Select(e => ReadEntity(e, filtered) with { DbSet = e.HasSharedClrType ? null : dbSets.GetValueOrDefault(e.ClrType) })
             .ToList();
         return new ModelExport(ModelExport.CurrentFormatVersion, efVersion, contextType.FullName ?? contextType.Name, createdBy,
             model.GetDefaultSchema(), entities, CultureInfo.CurrentUICulture.Name);
     }
 
-    private static EntityExport ReadEntity(IEntityType entity)
+    /// <summary>
+    /// <c>FindDiscriminatorProperty()</c>, looked up by name: EF Core 10 moved it from <see cref="IEntityType"/> to its base
+    /// <see cref="ITypeBase"/>. The host is compiled against 8.0, and the runtime does not look for an interface's method in
+    /// the interface's bases – called directly, no model of a project on EF Core 10 loaded. Which members of EF the host may
+    /// name: <c>ModelHostReferencesTests</c>.
+    /// </summary>
+    private static readonly MethodInfo? FindDiscriminator = typeof(IEntityType).GetInterfaces().Prepend(typeof(IEntityType))
+        .Select(i => i.GetMethod("FindDiscriminatorProperty", Type.EmptyTypes)).FirstOrDefault(m => m is not null);
+
+    private static EntityExport ReadEntity(IEntityType entity, IReadOnlyCollection<(Type Type, string Member)> filtered)
     {
         var table = entity.GetTableName();
         var schema = entity.GetSchema();
@@ -48,7 +58,20 @@ internal static class ModelReader
             : null;
         StoreObjectIdentifier? viewStore = view is not null ? StoreObjectIdentifier.View(view, viewSchema) : null;
 
-        var properties = entity.GetProperties().Select(p => ReadProperty(p, store, viewStore)).ToList();
+        // What EF reads whatever the code does (deep review 3.84.0 clr-model, MD3): the token of every update, the column that
+        // tells derived types apart, and what the query filters name – a foreign key through its navigations, too.
+        var inFilters = filtered.Where(f => f.Type.IsAssignableFrom(entity.ClrType) || entity.ClrType.IsAssignableFrom(f.Type))
+            .Select(f => f.Member).ToHashSet(StringComparer.Ordinal);
+        var discriminator = TryGet(() => FindDiscriminator?.Invoke(entity, null));
+        bool NeededByEf(IProperty property) =>
+            property.IsConcurrencyToken || ReferenceEquals(property, discriminator) || inFilters.Contains(property.Name)
+            || property.GetContainingForeignKeys().Any(k =>
+                (k.DependentToPrincipal is { } navigation && filtered.Any(f => f.Member == navigation.Name && f.Type.IsAssignableFrom(k.DeclaringEntityType.ClrType)))
+                || (k.PrincipalToDependent is { } inverse && filtered.Any(f => f.Member == inverse.Name && f.Type.IsAssignableFrom(k.PrincipalEntityType.ClrType))));
+
+        var properties = entity.GetProperties()
+            .Select(p => ReadProperty(p, store, viewStore) with { NeededByEf = NeededByEf(p) ? true : null })
+            .ToList();
         var foreignKeys = entity.GetForeignKeys().Select(fk => new ForeignKeyExport(
             fk.Properties.Select(p => p.Name).ToList(),
             fk.PrincipalEntityType.Name,
@@ -57,9 +80,12 @@ internal static class ModelReader
             fk.PrincipalToDependent?.Name,
             fk.IsUnique)).ToList();
 
+        // The name says what the CLR type does not (deep review 3.84.0 clr-model, MD11): the join entity of a many-to-many is a
+        // Dictionary<string, object>, and the full name of a closed generic type holds the assembly names of its arguments.
+        var queriedByName = entity.HasSharedClrType && !entity.IsOwned();
         return new EntityExport(
             entity.Name,
-            entity.ClrType.FullName ?? entity.ClrType.Name,
+            entity.IsPropertyBag ? TypeLike(entity.Name) : FullName(entity.ClrType),
             entity.IsOwned(),
             entity.BaseType?.Name,
             table,
@@ -68,8 +94,56 @@ internal static class ModelReader
             viewSchema,
             properties,
             entity.FindPrimaryKey()?.Properties.Select(p => p.Name).ToList() ?? [],
-            foreignKeys);
+            foreignKeys,
+            OtherColumns: OtherColumns(entity, store, viewStore) is { Count: > 0 } others ? others : null,
+            SplitTables: SplitTables(entity) is { Count: > 0 } split ? split : null,
+            SetType: queriedByName || entity.ClrType.IsGenericType ? TypeName(entity.ClrType) : null,
+            IsSharedType: queriedByName,
+            SkipNavigations: entity.GetSkipNavigations().Select(n => new SkipNavigationExport(n.Name, n.TargetEntityType.Name, n.JoinEntityType?.Name)).ToList());
     }
+
+    /// <summary>
+    /// Columns of the entity's table that EF maps without a property of the entity (deep review 3.84.0 clr-model, MD10): those of its
+    /// complex types, and the one that holds an owned type as JSON.
+    /// </summary>
+    private static List<OtherColumnExport> OtherColumns(IEntityType entity, StoreObjectIdentifier? store, StoreObjectIdentifier? viewStore)
+    {
+        var columns = new List<OtherColumnExport>();
+        AddComplex(entity, "");
+        if (entity.FindAnnotation(RelationalAnnotationNames.ContainerColumnName)?.Value is string container)
+        {
+            columns.Add(new OtherColumnExport(entity.FindOwnership()?.PrincipalToDependent?.Name ?? TypeLike(entity.ClrType.Name), container, viewStore is null ? null : container));
+        }
+
+        return columns;
+
+        void AddComplex(ITypeBase type, string path)
+        {
+            foreach (var complex in type.GetComplexProperties())
+            {
+                var at = $"{path}{complex.Name}.";
+                columns.AddRange(complex.ComplexType.GetProperties().Select(p => new OtherColumnExport(
+                    at + p.Name, store is { } s ? p.GetColumnName(s) : p.GetColumnName(), viewStore is { } v ? p.GetColumnName(v) : null)));
+                AddComplex(complex.ComplexType, at);
+            }
+        }
+    }
+
+    /// <summary>The further tables and views of an entity split over several (<c>SplitToTable</c>, <c>SplitToView</c>).</summary>
+    private static List<SplitTableExport> SplitTables(IEntityType entity) =>
+        entity.GetMappingFragments(StoreObjectType.Table).Concat(entity.GetMappingFragments(StoreObjectType.View))
+            .Select(f => new SplitTableExport(f.StoreObject.Name, f.StoreObject.Schema))
+            .ToList();
+
+    /// <summary><c>Shop.Entry`1</c> for <c>Entry&lt;int&gt;</c>, as the compiled code names it too.</summary>
+    private static string FullName(Type type)
+    {
+        var definition = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
+        return definition.FullName ?? definition.Name;
+    }
+
+    /// <summary>An entity name for the place of a type name: a model file takes no other characters there.</summary>
+    private static string TypeLike(string name) => string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is '_' or '.' ? c : '_'));
 
     private static PropertyExport ReadProperty(IProperty property, StoreObjectIdentifier? store, StoreObjectIdentifier? viewStore)
     {
@@ -89,13 +163,15 @@ internal static class ModelReader
             property.Name,
             TypeName(underlying),
             property.IsNullable,
-            property.IsShadowProperty(),
+            // No C# property to read either: an indexer's (a join entity without a class) and one mapped to a field only.
+            property.PropertyInfo is null || property.IsIndexerProperty(),
             store is { } s ? property.GetColumnName(s) : property.GetColumnName(),
             TryGet(property.GetColumnType),
             userConverter is null ? null : TypeName(userConverter.GetType()),
             converter is null ? null : TypeName(converter.ProviderClrType),
             underlying.IsEnum && underlying.IsDefined(typeof(FlagsAttribute), false),
-            Values(underlying, userConverter, converter),
+            // A target type alone (HasConversion<string>()) is configured too, EF then picks the converter (deep review 3.84.0 clr-model, MD15).
+            Values(underlying, property.GetProviderClrType() is null ? userConverter : converter, converter),
             viewStore is { } v ? property.GetColumnName(v) : null,
             TryGetValue(property.GetMaxLength) ?? storeType?.Size,
             TryGetValue(property.GetPrecision) ?? storeType?.Precision,
@@ -117,7 +193,7 @@ internal static class ModelReader
     }
 
     /// <summary>Every enum member (and true/false of a converted bool) with the value the project stores for it.</summary>
-    private static List<ValueMapping>? Values(Type type, ValueConverter? userConverter, ValueConverter? converter)
+    private static List<ValueMapping>? Values(Type type, ValueConverter? configured, ValueConverter? converter)
     {
         if (type.IsEnum)
         {
@@ -133,10 +209,10 @@ internal static class ModelReader
                 .ToList();
         }
 
-        if (type == typeof(bool) && userConverter is not null)
+        if (type == typeof(bool) && configured is not null)
         {
-            return [new ValueMapping("false", "False", Provider(userConverter, false, () => false)),
-                    new ValueMapping("true", "True", Provider(userConverter, true, () => true))];
+            return [new ValueMapping("false", "False", Provider(configured, false, () => false)),
+                    new ValueMapping("true", "True", Provider(configured, true, () => true))];
         }
 
         return null;
@@ -220,8 +296,13 @@ internal static class ModelReader
             return type.Name;
         }
 
-        var name = type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)];
-        return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>";
+        // A type inside a generic one has the arguments of both and may take none itself, so its name has no backtick
+        // (code review of R21, 2: Audit<int>.Line ended the whole export).
+        var arguments = type.GetGenericArguments();
+        var outer = type.DeclaringType?.GetGenericArguments().Length ?? 0;
+        var tick = type.Name.IndexOf('`', StringComparison.Ordinal);
+        var own = tick < 0 ? type.Name : $"{type.Name[..tick]}<{string.Join(", ", arguments.Skip(outer).Select(TypeName))}>";
+        return outer == 0 ? own : $"{TypeName(type.DeclaringType!.MakeGenericType(arguments[..outer]))}.{own}";
     }
 
     private static readonly Dictionary<Type, string> Keywords = new()

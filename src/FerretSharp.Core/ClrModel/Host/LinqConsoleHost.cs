@@ -48,6 +48,9 @@ public sealed class LinqConsoleHost : ILinqConsole
     private readonly TimeSpan _runTimeout;
     private int _nextId;
     private bool _dead;
+
+    /// <summary>The host has loaded the project and reads requests.</summary>
+    private bool _ready;
     private int _disposed;
 
     private LinqConsoleHost(
@@ -118,6 +121,7 @@ public sealed class LinqConsoleHost : ILinqConsole
                     throw new ClrModelException(error.Kind, error.Message, error.Detail);
                 }
 
+                host._ready = true;
                 return host;
             }
             catch (Exception ex) when (ex is OperationCanceledException or IOException)
@@ -292,11 +296,12 @@ public sealed class LinqConsoleHost : ILinqConsole
 
         // Asked to end only between two requests. During one the writer may still be busy: it refused the shutdown with an
         // InvalidOperationException, which escaped before the kill, and the process ran on (flaky test, 2026-12-25). A host at
-        // work would not read it anyway.
+        // work would not read it anyway – nor one still loading the project: cancelling a start, or a restart a newer build
+        // supersedes, waited the two seconds for nothing (deep review 3.84.0 clr-model, MS10).
         var idle = _gate.Wait(0);
         try
         {
-            if (idle && IsAlive)
+            if (idle && _ready && IsAlive)
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                 await _writer.WriteLineAsync(JsonSerializer.Serialize(new LinqRequest(LinqProtocol.Shutdown, 0), LinqProtocol.JsonOptions).AsMemory(), timeout.Token);

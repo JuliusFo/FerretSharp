@@ -49,6 +49,19 @@ internal static class ModelFileCheck
         var at = entity.Name;
         var problem = Text(entity.Name, at) ?? TypeName(entity.ClrType, at) ?? TypeName(entity.BaseType, at) ?? Identifier(entity.DbSet, at)
                       ?? Text(entity.Table, at) ?? Text(entity.Schema, at) ?? Text(entity.View, at) ?? Text(entity.ViewSchema, at);
+        problem ??= TypeName(entity.SetType, at);
+        foreach (var other in entity.OtherColumns ?? [])
+        {
+            // A path of names (Adresse.Strasse).
+            problem ??= other is not { Path: not null } ? ClrModelText.ModelFileIncomplete
+                : other.Path.Split('.').Select(p => Identifier(p, at)).FirstOrDefault(p => p is not null) ?? Text(other.Column, at) ?? Text(other.ViewColumn, at);
+        }
+
+        foreach (var split in entity.SplitTables ?? [])
+        {
+            problem ??= split is not { Table: not null } ? ClrModelText.ModelFileIncomplete : Text(split.Table, at) ?? Text(split.Schema, at);
+        }
+
         foreach (var key in entity.PrimaryKey)
         {
             problem ??= Identifier(key ?? "", at);
@@ -65,6 +78,13 @@ internal static class ModelFileCheck
                 ? ClrModelText.ModelFileIncomplete
                 : key.Properties.Concat(key.PrincipalProperties).Select(p => Identifier(p ?? "", at)).FirstOrDefault(p => p is not null)
                   ?? Text(key.PrincipalEntity, at) ?? Identifier(key.Navigation, at) ?? Identifier(key.InverseNavigation, at);
+        }
+
+        foreach (var skip in entity.SkipNavigations ?? [])
+        {
+            problem ??= skip is not { Name: not null, TargetEntity: not null }
+                ? ClrModelText.ModelFileIncomplete
+                : Identifier(skip.Name, at) ?? Text(skip.TargetEntity, at) ?? Text(skip.JoinEntity, at);
         }
 
         return problem;

@@ -1971,4 +1971,7 @@
   <data name="Relation_NotReadable" xml:space="preserve">
     <value>{0} gibt es hier nicht, oder dir fehlen die Rechte darauf.</value>
   </data>
+  <data name="Inspector_NeededByEf" xml:space="preserve">
+    <value>Kein Code nutzt die Property selbst, aber EF Core braucht die Spalte (Schlüssel, Concurrency-Token, Diskriminator oder Abfragefilter).</value>
+  </data>
 </root>

@@ -13,13 +13,18 @@ internal static class Callers
         var method = reader.GetString(reader.GetMethodDefinition(methodHandle).Name);
         var written = Written(method);
         var type = typeHandle;
-        while (true)
+        for (var depth = 0; ; depth++)
         {
             var definition = reader.GetTypeDefinition(type);
             var name = reader.GetString(definition.Name);
             if (!name.StartsWith('<') || !definition.IsNested)
             {
                 break;
+            }
+
+            if (depth > TypeNames.MaxNesting)
+            {
+                throw new BadImageFormatException(); // a type that contains itself: this loop never ended (MG-6)
             }
 
             // <GetOffene>d__5 (async/iterator state machine) names the method; <>c and <>c__DisplayClass0_0 do not.

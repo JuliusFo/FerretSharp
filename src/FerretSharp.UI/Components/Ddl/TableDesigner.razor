@@ -223,6 +223,34 @@ else
         }
     }
 
+    /// <summary>
+    /// Reads the code usage index, for the warnings on dropping a column used in code – again after a build while the designer
+    /// is open (deep review 3.84.0 clr-model, MS6: a column used since then was dropped without one).
+    /// </summary>
+    private void EnsureUsage()
+    {
+        if (Models.Mapping?.EntityOf(Details.Table.Ref) is not null)
+        {
+            Fire(async () =>
+            {
+                if (!_disposed)
+                {
+                    await Usage.EnsureAsync(_cts.Token);
+                    StateHasChanged();
+                }
+            });
+        }
+    }
+
+    private void OnUsageChanged()
+    {
+        Fire(StateHasChanged);
+        if (Usage.State.Phase == CodeUsagePhase.NotBuilt)
+        {
+            EnsureUsage();
+        }
+    }
+
     private void OnRolloutChanged()
     {
         if (_source is not null)
@@ -374,14 +402,8 @@ else
         }
 
         _failure = Tab?.Designer?.Failure;
-        if (Models.Mapping?.EntityOf(Details.Table.Ref) is not null)
-        {
-            Fire(async () =>
-            {
-                await Usage.EnsureAsync(_cts.Token); // for the warnings on dropping a column used in code
-                StateHasChanged();
-            });
-        }
+        Usage.Changed += OnUsageChanged;
+        EnsureUsage();
 
         await LoadAsync(Tab?.Designer?.Draft);
         if (_designer is not null && (StartAt ?? (StartWithAudit ? DesignerSection.Audit : null)) is { } section)
@@ -1323,6 +1345,7 @@ else
     public void Dispose()
     {
         _disposed = true;
+        Usage.Changed -= OnUsageChanged;
         Rollout.Changed -= OnRolloutChanged;
         AuditTemplates.Changed -= OnTemplateAnswered;
         _cts.Cancel();

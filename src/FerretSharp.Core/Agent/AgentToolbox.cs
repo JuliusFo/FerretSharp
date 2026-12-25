@@ -110,7 +110,7 @@ public sealed partial class AgentToolbox(
         }
 
         limit = Math.Clamp(limit, 1, MaxObjects);
-        var tables = ObjectSearch.FindTables(schema.Tables, query, t => EntityName(c.Mapping, t));
+        var tables = ObjectSearch.FindTables(schema.Tables, query, t => EntityNames(c.Mapping, t));
         var units = ObjectSearch.FindPlSql(schema.PlSqlObjects, query);
         var found = tables.Count + units.Count;
         var objects = tables.Select(t => new AgentObject(Name(t.Ref), KindOf(t.Kind), SynonymOf(t.Synonym), EntityName(c.Mapping, t.Ref), t.IsInvalid))
@@ -249,8 +249,11 @@ public sealed partial class AgentToolbox(
         var columnName = mapping.ColumnsOf(summary.Ref).FirstOrDefault(x => string.Equals(x.Name, column.Trim(), StringComparison.OrdinalIgnoreCase))?.Name
                          ?? column.Trim();
         var entity = mapping.EntityOf(summary.Ref) ?? throw new AgentException($"{Name(summary.Ref)} has no entity in the C# model.");
-        var property = mapping.PropertyOf(summary.Ref, columnName)
-                       ?? throw new AgentException($"No property of {ClrModelMapping.ShortName(entity.Entity.ClrType)} maps the column {columnName}.");
+        if (!mapping.EntitiesOf(summary.Ref).Any(e => e.Properties.ContainsKey(columnName)))
+        {
+            throw new AgentException($"No property of {ClrModelMapping.ShortName(entity.Entity.ClrType)} maps the column {columnName}.");
+        }
+
         if (c.CodeUsage is null)
         {
             throw new AgentException($"The connection \"{c.Profile.Name}\" links a model file, not a project: code use needs the project.");
@@ -258,11 +261,53 @@ public sealed partial class AgentToolbox(
 
         var usage = await c.CodeUsage(cancellationToken)
                     ?? throw new AgentException("The code use could not be read (no solution found for the project, or it is not built).");
-        var uses = usage.Index.ForColumn(entity.Entity, property.Name);
+        var use = usage.Index.ForColumn(mapping, summary.Ref, columnName)!;
         return new AgentColumnUsage(
-            $"{Name(summary.Ref)}.{columnName}", ClrModelMapping.ShortName(entity.Entity.ClrType), property.Name,
-            List(uses, u => new AgentCodeUse($"{u.Use.CallerType}.{u.Use.CallerMethod}", CamelCase(u.Use.Kind.ToString()), u.Use.Document, u.Use.Line, u.IsTest, u.Via), MaxCodeUses),
-            [.. usage.Missing.Select(p => p.Name)]);
+            $"{Name(summary.Ref)}.{columnName}", ClrModelMapping.ShortName(use.Entity.ClrType), use.Property.Name,
+            List(use.Uses, u => new AgentCodeUse($"{u.Use.CallerType}.{u.Use.CallerMethod}", CamelCase(u.Use.Kind.ToString()), SourcePath(u.Use.Document, usage),
+                u.Use.Line, u.IsTest, u.Via), MaxCodeUses),
+            [.. usage.Missing.Select(p => p.Name)]) { Note = UsageNote(use, usage) };
+    }
+
+    /// <summary>An empty list must not read as "unused" where the code was not, or cannot be, seen (deep review 3.84.0 clr-model, MD2–MD5).</summary>
+    private static string? UsageNote(ColumnUse use, CodeUsageResult usage)
+    {
+        string?[] notes =
+        [
+            use.State switch
+            {
+                CodeUseState.TypeNotRead => "The entity, or a base class or interface of it, is outside the projects read: uses through it are not known.",
+                CodeUseState.NoGetter => "No property the code could name (shadow property or mapped to a field): only accesses by string reach it, they are not found.",
+                CodeUseState.OtherModel => "The model was built again since the code was read: newer uses may be missing.",
+                CodeUseState.Used when use.Property.NeededByEf == true => "EF Core itself reads the column (concurrency token, discriminator or query filter).",
+                _ => null,
+            },
+            usage.Solution is null ? "No solution found: only the linked project was read." : null,
+            usage.Stale is { Count: > 0 } stale ? $"Changed after their build, newer uses are missing: {string.Join(", ", stale.Select(p => p.Name))}." : null,
+        ];
+        return string.Join(' ', notes.OfType<string>()) is { Length: > 0 } note ? note : null;
+    }
+
+    /// <summary>
+    /// A source file as an agent gets it (deep review 3.84.0 outside-input, OA9): the PDB's path holds the folders of the
+    /// machine and so the Windows user's name, which agents never see. Relative to the folder of the solution (of the project
+    /// without one); outside of it the file name alone. A deterministic build's path (<c>/_/src/…</c>) names no one.
+    /// </summary>
+    internal static string? SourcePath(string? document, CodeUsageResult usage)
+    {
+        if (document is null || document.StartsWith("/_/", StringComparison.Ordinal))
+        {
+            return document;
+        }
+
+        var name = document[(document.LastIndexOfAny(['/', '\\']) + 1)..];
+        if ((usage.Solution ?? usage.Projects.FirstOrDefault()?.ProjectFile) is not { } root || !Path.IsPathFullyQualified(document) || !Path.IsPathFullyQualified(root))
+        {
+            return name;
+        }
+
+        var relative = Path.GetRelativePath(Path.GetDirectoryName(root)!, document);
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? name : relative.Replace('\\', '/');
     }
 
     private IReadOnlyList<AgentConnection> Released() =>
@@ -292,7 +337,12 @@ public sealed partial class AgentToolbox(
 
         if (matches.Count == 0 && dot < 0 && c.Mapping is { } mapping)
         {
-            matches = [.. schema.Tables.Where(t => mapping.EntityOf(t.Ref) is { } e && Same(ClrModelMapping.ShortName(e.Entity.ClrType), name))];
+            matches = [.. schema.Tables.Where(t => EntityName(mapping, t.Ref) is { } entity && Same(entity, name))];
+            if (matches.Count == 0)
+            {
+                // A derived or owned type: its rows are in the table another entity stands for (code review of R21, 6).
+                matches = [.. schema.Tables.Where(t => EntityNames(mapping, t.Ref).Any(e => Same(e, name)))];
+            }
         }
 
         // One name, several owners: the connection's own schema wins (as in the explorer), else the agent has to choose.
@@ -358,8 +408,12 @@ public sealed partial class AgentToolbox(
 
     private static string Cut(string text, int max) => text.Length > max ? text[..max] + "…" : text;
 
-    private static string? EntityName(ClrModelMapping? mapping, TableRef table) =>
-        mapping?.EntityOf(table) is { } entity ? ClrModelMapping.ShortName(entity.Entity.ClrType) : null;
+    /// <summary>The entity that stands for the table.</summary>
+    private static string? EntityName(ClrModelMapping? mapping, TableRef table) => EntityNames(mapping, table).FirstOrDefault();
+
+    /// <summary>Every entity on the table, the one that stands for it first.</summary>
+    private static IEnumerable<string> EntityNames(ClrModelMapping? mapping, TableRef table) =>
+        mapping?.EntitiesOf(table).Select(e => ClrModelMapping.ShortName(e.Entity.ClrType)) ?? [];
 
     private static string Name(TableRef table) => Name(table.Owner, table.Name);
 

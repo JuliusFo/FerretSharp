@@ -49,7 +49,19 @@ public sealed class CodeUsageRowsTests : IDisposable
         new(type, member, kind, "Shop.Services." + caller, "Run", @"C:\repo\src\Services\" + caller + ".cs", line);
 
     private static AssemblyUses Assembly(string name, bool isTest, params CodeUse[] uses) =>
-        new(AssemblyUses.CurrentFormatVersion, Guid.NewGuid(), name, [], isTest, true, [], uses);
+        new(AssemblyUses.CurrentFormatVersion, Guid.NewGuid(), name, [], isTest, true, isTest ? [] : Types, uses);
+
+    private static TypeLink Type(string name, string? baseType, params string[] properties) => new(name, baseType ?? "System.Object", [], properties, []);
+
+    private static readonly TypeLink[] Types =
+    [
+        Type("Shop.Kunde", null, "KundeId", "Name", "Email", "Auftraege", "Adresse"),
+        Type("Shop.Auftrag", null, "AuftragId", "KundeId", "Betrag", "Kunde"),
+        Type("Shop.Adresse", null, "Ort"),
+        Type("Shop.Fahrzeug", null, "Id", "Halter"),
+        Type("Shop.Auto", "Shop.Fahrzeug", "Sitze"),
+        Type("Shop.Lkw", "Shop.Fahrzeug", "Ladung"),
+    ];
 
     /// <summary>Kunde plus Auftrag with a foreign key to it, both navigations named (<c>Auftrag.Kunde</c>, <c>Kunde.Auftraege</c>).</summary>
     private static readonly ModelExport WithOrders = Model with
@@ -102,6 +114,107 @@ public sealed class CodeUsageRowsTests : IDisposable
         Assert.Equal((0, 1, true), (Counted(rows[2]), rows[2].Uses.Count, rows[2].Unused)); // only a test writes it
         Assert.Null(rows[3].Property);
         Assert.False(rows[3].Unused);
+    }
+
+    private static TableDetails Table(string name, params string[] columns) => new(new TableSummary(Owner, name, TableKind.Table),
+        [.. columns.Select((c, i) => new ColumnInfo(c, "VARCHAR2", 100, true, null, null, false, false, null, i + 1))], [columns[0]], [], false);
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD2: only the first entity of a table was asked, so a column of an owned type
+    /// (<c>kunde.Adresse.Ort</c>) or of another derived type read everywhere was "unused", and the designer dropped it without
+    /// a warning.
+    /// </summary>
+    [Fact]
+    public async Task A_column_is_used_through_every_entity_on_its_table()
+    {
+        EntityExport On(string table, string name, string? baseType, bool owned, params string[] properties) => new(name, "Shop." + name, owned, baseType, table, null, null, null,
+            [.. properties.Select(p => Property(p, p.ToUpperInvariant()))], ["Id"], []);
+        var model = Model with
+        {
+            Entities =
+            [
+                On("KUNDEN", "Adresse", null, true, "Id", "Ort"), On("KUNDEN", "Kunde", null, false, "Id", "Name"),
+                On("FAHRZEUG", "Auto", "Fahrzeug", false, "Id", "Halter", "Sitze"), On("FAHRZEUG", "Fahrzeug", null, false, "Id", "Halter"),
+                On("FAHRZEUG", "Lkw", "Fahrzeug", false, "Id", "Halter", "Ladung"),
+            ],
+        };
+        var (kunden, fahrzeug) = (Table("KUNDEN", "ID", "NAME", "ORT"), Table("FAHRZEUG", "ID", "HALTER", "SITZE", "LADUNG"));
+        var mapping = await MappingAsync(model, kunden, fahrzeug);
+        var index = CodeUsageIndex.Build(model,
+        [
+            Assembly("Shop", false, Use("Ort", "Etikett", 3, type: "Shop.Adresse"), Use("Ladung", "Fracht", 5, type: "Shop.Lkw"), Use("Halter", "Brief", 7, type: "Shop.Fahrzeug"),
+                Use("", "Fracht", 9, CodeUseKind.Query, "Shop.Lkw"), Use("", "Brief", 11, CodeUseKind.Query, "Shop.Fahrzeug")),
+        ]);
+
+        Assert.Equal([("ID", 0, false), ("NAME", 0, true), ("ORT", 1, false)],
+            CodeUsageRows.Columns(mapping, index, kunden).Select(r => (r.Column, r.Uses.Count, r.Unused)));
+        // HALTER is found through all three entities, and listed once, as the code names it.
+        var rows = CodeUsageRows.Columns(mapping, index, fahrzeug);
+        Assert.Equal([("ID", 0, false), ("HALTER", 1, false), ("SITZE", 0, true), ("LADUNG", 1, false)], rows.Select(r => (r.Column, r.Uses.Count, r.Unused)));
+        Assert.Null(rows[1].Uses[0].Via);
+        Assert.Equal(["Shop.Lkw", "Shop.Fahrzeug"], index.QueriesOf(mapping, fahrzeug.Table.Ref).Select(u => u.Use.Type).OrderDescending());
+
+        using (UiCulture.Use("en"))
+        {
+            Assert.Equal(["Column ORT (Ort) is used in the code at 1 places (Etikett.Run): the build breaks once the property is removed."],
+                CodeUsageRows.DropNotes(mapping, index, kunden.Table.Ref, [("ORT", null)]));
+        }
+    }
+
+    /// <summary>
+    /// Code review of R21, 3: a table that holds only an owned type (<c>OwnsMany</c>) showed no queries, though the navigation of
+    /// its owner loads it everywhere. Beside its owner an owned type still adds none.
+    /// </summary>
+    [Theory]
+    [InlineData("POSITIONEN", 1)]
+    [InlineData("KUNDEN", 0)]
+    public async Task A_table_of_an_owned_type_shows_the_navigations_that_load_it(string table, int expected)
+    {
+        var positionen = Table("POSITIONEN", "KUNDE_ID", "MENGE");
+        var model = Model with
+        {
+            Entities =
+            [
+                .. Model.Entities,
+                new EntityExport("Position", "Shop.Position", true, null, table, null, null, null, [Property("KundeId", "KUNDE_ID")], ["KundeId"],
+                    [new ForeignKeyExport(["KundeId"], "Kunde", ["KundeId"], null, "Positionen", false)]),
+            ],
+        };
+        var mapping = await MappingAsync(model, Kunden, positionen);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false, Use("Positionen", "Rechnung", 5))]);
+
+        Assert.Equal(expected, index.NavigationsTo(mapping, new TableRef(Owner, table)).Count);
+    }
+
+    /// <summary>MD2 for the report: a second entity on the table reads the column, so it is not offered as an unused one. Tests keep a property in the code.</summary>
+    [Fact]
+    public async Task The_report_lists_no_column_another_entity_on_the_table_uses()
+    {
+        var model = Model with
+        {
+            Entities = [.. Model.Entities, new EntityExport("Adresse", "Shop.Adresse", false, null, "KUNDEN", null, null, null, [Property("Ort", "NAME")], [], [])],
+        };
+        var mapping = await MappingAsync(model, Kunden);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false, Use("Ort", "Etikett", 3, type: "Shop.Adresse")), Assembly("Shop.Tests", true, Use("Email", "KundenTests", 30))]);
+
+        Assert.Equal(["Email", "Name"], index.Unused().Select(u => u.Property.Name).Order());
+        Assert.Equal([("Email", true)], ModelReport.Unused(mapping, index).Select(u => (u.Property.Name, u.UsedInTests)));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS5: after a build the new model is there before the index is read again (or for good, if
+    /// reading fails): a property the old index does not know was "unused".
+    /// </summary>
+    [Fact]
+    public async Task A_column_is_not_unused_by_an_index_of_another_build()
+    {
+        var mapping = await MappingAsync(Model, Kunden);
+        var older = CodeUsageIndex.Build(Model with { EfVersion = "8.0.0" }, [Assembly("Shop", false, Use("Name", "Export", 3))]);
+
+        var email = CodeUsageRows.Column(mapping, older, Kunden.Table.Ref, "EMAIL")!;
+
+        Assert.Equal((false, CodeUseState.OtherModel), (email.Unused, email.State));
+        Assert.Equal(CodeUseState.Used, CodeUsageRows.Column(mapping, older, Kunden.Table.Ref, "NAME")!.State);
     }
 
     [Fact]
@@ -194,6 +307,45 @@ public sealed class CodeUsageRowsTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Code review of R21, 12: a concurrency token, a column of a complex type and one whose uses the scan cannot see were
+    /// dropped without a word, though the columns view says it. Only a column that is surely unused has nothing to say.
+    /// </summary>
+    [Fact]
+    public async Task Dropping_a_column_only_ef_core_needs_or_nobody_checked_warns_too()
+    {
+        var model = Model with
+        {
+            Entities =
+            [
+                Model.Entities[0] with
+                {
+                    Properties = [Property("KundeId", "ID"), Property("Version", "VERSION") with { NeededByEf = true }, Property("_note", "NOTE") with { IsShadow = true }, Property("Email", "EMAIL")],
+                    OtherColumns = [new OtherColumnExport("Adresse.Ort", "ORT")],
+                },
+            ],
+        };
+        var table = Table("KUNDEN", "ID", "VERSION", "NOTE", "EMAIL", "ORT", "FREI");
+        var mapping = await MappingAsync(model, table);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false)]);
+
+        using (UiCulture.Use("en"))
+        {
+            Assert.Equal(
+            [
+                "Column VERSION (Version) is not used in the code itself, but EF Core needs it (key, concurrency token, discriminator or query filter): queries or saves fail at run time without it.",
+                "Column NOTE (_note): no use found in the code, but there may be one. " + ModelViewText.Usage_ShadowTitle + ".",
+                "Column ORT is mapped as Adresse.Ort: the queries of its entity fail at run time without it.",
+            ], CodeUsageRows.DropNotes(mapping, index, table.Table.Ref, table.Columns.Skip(1).Select(c => (c.Name, (string?)null))));
+            Assert.Equal(
+            [
+                "Column VERSION (Version) is renamed: its mapping in the project must follow.",
+                "Column ORT (Adresse.Ort) is renamed: its mapping in the project must follow.",
+                "Column EMAIL (Email) is renamed: its mapping in the project must follow.", // no code uses it, but EF Core names it in every query
+            ], CodeUsageRows.DropNotes(mapping, index, table.Table.Ref, [("VERSION", "V"), ("ORT", "O"), ("EMAIL", "MAIL"), ("FREI", "F")]));
+        }
+    }
+
     [Fact]
     public async Task A_foreign_key_column_counts_its_navigations_and_dropping_it_names_them()
     {
@@ -254,6 +406,15 @@ public sealed class CodeUsageRowsTests : IDisposable
         tests = tests with { Build = tests.Build! with { IsTestProject = true } };
         var complete = new CodeUsageResult("Shop.slnx", [shop, tools, tests], index);
         var incomplete = complete with { Projects = [.. complete.Projects, Project("Web", built: false)] };
+        // Deep review 3.84.0 clr-model, MD5 and MD4: sources newer than their build, or no solution at all, are as uncertain –
+        // but not a test project or one that cannot reach the model.
+        var read = shop.Uses!;
+        var changed = Project("Api", built: true, newer: "Changed.cs") with { Uses = read };
+        var stale = complete with
+        {
+            Projects = [.. complete.Projects, changed, changed with { ReachesModel = false }, changed with { Uses = read with { IsTest = true } }],
+        };
+        var alone = complete with { Solution = null };
 
         using (UiCulture.Use("en"))
         {
@@ -264,6 +425,10 @@ public sealed class CodeUsageRowsTests : IDisposable
 
             Assert.Equal(["Web"], incomplete.Missing.Select(p => p.Name));
             Assert.EndsWith("\n" + ModelViewText.Usage_UnusedUncertain, CodeUsageRows.UnusedTitle(incomplete), StringComparison.Ordinal);
+            Assert.Equal(changed, Assert.Single(stale.Stale));
+            Assert.EndsWith("\n" + ModelViewText.Usage_UncertainStale, CodeUsageRows.UnusedTitle(stale), StringComparison.Ordinal);
+            Assert.EndsWith("\n" + ModelViewText.Usage_UncertainAlone, CodeUsageRows.UnusedTitle(alone), StringComparison.Ordinal);
+            Assert.Equal([true, false, false, false], new[] { complete, incomplete, stale, alone }.Select(r => r.IsComplete));
         }
     }
 

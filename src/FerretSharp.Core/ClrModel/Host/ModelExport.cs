@@ -53,13 +53,25 @@ public sealed record ModelExport(
     string? Culture = null)
 {
     /// <summary>2: column facets of properties (3.10) – a cached model of version 1 is read again from the project.</summary>
-    public const int CurrentFormatVersion = 4; // 3: without ClrTypeFull (review 3.44.0, B6); 4: Culture (WP-64)
+    // 3: without ClrTypeFull (review 3.44.0, B6); 4: Culture (WP-64); 5: other columns, split tables, set type, NeededByEf, SkipNavigations (deep review 3.84.0)
+    public const int CurrentFormatVersion = 5;
 }
 
 /// <param name="Name">Entity name as EF knows it (for shared-type entities not the CLR name).</param>
-/// <param name="ClrType">Full CLR type name, e.g. <c>Shop.Entities.Kunde</c>.</param>
+/// <param name="ClrType">
+/// Full CLR type name, e.g. <c>Shop.Entities.Kunde</c>; <c>Shop.Entry`1</c> for a generic one. The entity's name for a join entity
+/// without a class (<c>ArtikelTag</c>, in C# a <c>Dictionary&lt;string, object&gt;</c>).
+/// </param>
 /// <param name="Table">Mapped table; null if mapped to a view only or not at all (keyless query types).</param>
 /// <param name="DbSet">Name of the context's <c>DbSet</c> property for the entity (<c>Kunden</c>); null without one (optional, added in 3.0).</param>
+/// <param name="OtherColumns">Columns of its table that EF maps without a property of the entity itself; null for none (optional).</param>
+/// <param name="SplitTables">Further tables or views of an entity split over several; null for none (optional).</param>
+/// <param name="SetType">
+/// The type in <c>db.Set&lt;…&gt;()</c> as C# writes it, where <paramref name="ClrType"/> does not say it (<c>Entry&lt;int&gt;</c>,
+/// <c>Dictionary&lt;string, object&gt;</c>); null otherwise (optional).
+/// </param>
+/// <param name="IsSharedType">Several entities may have the type: <c>db.Set&lt;…&gt;("Name")</c> asks for this one by its name (optional).</param>
+/// <param name="SkipNavigations">Its many-to-many navigations (<c>artikel.Tags</c>); null in a model file from before 3.85.</param>
 public sealed record EntityExport(
     string Name,
     string ClrType,
@@ -72,8 +84,27 @@ public sealed record EntityExport(
     IReadOnlyList<PropertyExport> Properties,
     IReadOnlyList<string> PrimaryKey,
     IReadOnlyList<ForeignKeyExport> ForeignKeys,
-    string? DbSet = null);
+    string? DbSet = null,
+    IReadOnlyList<OtherColumnExport>? OtherColumns = null,
+    IReadOnlyList<SplitTableExport>? SplitTables = null,
+    string? SetType = null,
+    bool IsSharedType = false,
+    IReadOnlyList<SkipNavigationExport>? SkipNavigations = null);
 
+/// <summary>A many-to-many navigation: it leads past the join table, whose entity has the foreign keys.</summary>
+/// <param name="JoinEntity">The entity of the join table; null if EF names none.</param>
+public sealed record SkipNavigationExport(string Name, string TargetEntity, string? JoinEntity);
+
+/// <param name="Path">What it holds: a property of a complex type (<c>Adresse.Strasse</c>), the navigation to an owned type stored as JSON.</param>
+/// <param name="Column">Column in the entity's table, as <see cref="PropertyExport.Column"/>.</param>
+/// <param name="ViewColumn">Column in the entity's view, if it is mapped to one.</param>
+public sealed record OtherColumnExport(string Path, string? Column, string? ViewColumn = null);
+
+/// <param name="Table">A table or view.</param>
+/// <param name="Schema">Null for the model's default schema.</param>
+public sealed record SplitTableExport(string Table, string? Schema);
+
+/// <param name="IsShadow">There is no C# property: a shadow property, one mapped to a field only, one of an indexer.</param>
 /// <param name="ClrType">C# type as written, without nullability: <c>int</c>, <c>string</c>, <c>AuftragStatus</c>.</param>
 /// <param name="Column">Column in the entity's table (in its view if it has no table).</param>
 /// <param name="Converter">Value converter type, e.g. <c>JaNeinConverter</c>; null without one.</param>
@@ -90,6 +121,10 @@ public sealed record EntityExport(
 /// Whether EF treats <see cref="Column"/> as nullable – unlike <see cref="Nullable"/> this includes table sharing
 /// (properties of derived types in a TPH table, optional owned types). Null if unknown.
 /// </param>
+/// <param name="NeededByEf">
+/// EF Core itself reads the column whatever the code does: a concurrency token, a discriminator, or named in a query filter
+/// (<c>HasQueryFilter</c>). Null = no, or not known (a model file from before 3.85).
+/// </param>
 public sealed record PropertyExport(
     string Name,
     string ClrType,
@@ -105,7 +140,8 @@ public sealed record PropertyExport(
     int? MaxLength = null,
     int? Precision = null,
     int? Scale = null,
-    bool? ColumnNullable = null);
+    bool? ColumnNullable = null,
+    bool? NeededByEf = null);
 
 /// <param name="Name">Enum member (<c>Offen</c>) or <c>true</c>/<c>false</c>.</param>
 /// <param name="ClrValue">The C# value, invariant: the enum's number, <c>True</c>/<c>False</c>.</param>

@@ -298,6 +298,9 @@
   <data name="Columns_NoProperty" xml:space="preserve">
     <value>Keine Property im C#-Modell</value>
   </data>
+  <data name="Columns_OtherProperty" xml:space="preserve">
+    <value>Teil eines Complex Type oder ein als JSON gespeichertes Objekt: EF Core ordnet die Spalte zu, FerretSharp zeigt ihre Werte wie gespeichert</value>
+  </data>
   <data name="Columns_EnumAsNumber" xml:space="preserve">
     <value>Enum als Zahl</value>
   </data>

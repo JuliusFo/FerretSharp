@@ -125,6 +125,65 @@ public sealed class ModelHostTests
         Assert.Contains(kategorie.Properties, p => p is { Name: "GeaendertAm", Column: "GEAENDERT_AM", Nullable: true });
     }
 
+    /// <summary>What the export left out or named by its CLR type only (deep review 3.84.0 clr-model, MD10, MD11, MD15).</summary>
+    [Fact]
+    public async Task Reads_what_an_entity_maps_beside_its_properties_and_entities_without_a_class()
+    {
+        var link = FakeEfModelLink("ShapesContext");
+        var result = await Runner().ReadModelAsync(link, BuildOutputLocator.Find(link), Ct);
+
+        Assert.Null(result.Error);
+        var model = result.Model!;
+        Assert.Null(ModelFile.Problem(model)); // one many-to-many without a class kept the whole model from being exported
+
+        // MD10: a complex type with one inside it, a second table, an owned type stored as JSON.
+        var article = model.Entities.Single(e => e.Name.EndsWith(".Article", StringComparison.Ordinal));
+        Assert.Equal([new OtherColumnExport("Size.Width", "SIZE_WIDTH"), new OtherColumnExport("Size.Unit.Code", "SIZE_UNIT")], article.OtherColumns!);
+        Assert.Equal([new SplitTableExport("ARTICLE_TEXT", null)], article.SplitTables!);
+        Assert.Equal((null, false), (article.SetType, article.IsSharedType));
+        var extra = model.Entities.Single(e => e.Name.EndsWith(".Extra", StringComparison.Ordinal));
+        Assert.Equal([new OtherColumnExport("Extra", "EXTRA")], extra.OtherColumns!);
+
+        // MD11: the join entity of a many-to-many and a closed generic type.
+        var join = model.Entities.Single(e => e.Table == "ARTICLE_TAG");
+        Assert.Equal(("ArticleTag", "ArticleTag", "Dictionary<string, object>", true), (join.Name, join.ClrType, join.SetType, join.IsSharedType));
+        Assert.All(join.Properties, p => Assert.True(p.IsShadow)); // read through an indexer: EF.Property, as for a shadow property
+        Assert.Equal("""db.Set<Dictionary<string, object>>("ArticleTag")""", LinqFilter.Source(join));
+        var entry = model.Entities.Single(e => e.Table == "ENTRY");
+        Assert.Equal(("FerretSharp.FakeEfModel.Entry`1", "Entry<int>", false), (entry.ClrType, entry.SetType, entry.IsSharedType));
+        Assert.Equal("db.Set<Entry<int>>()", LinqFilter.Source(entry));
+        // Inside a generic class (code review of R21, 2): the export ended with an exception.
+        Assert.Equal(["db.Set<Audit<int>.Change<string>>()", "db.Set<Audit<int>.Line>()"],
+            model.Entities.Where(e => e.Table?.StartsWith("AUDIT_", StringComparison.Ordinal) == true).OrderBy(e => e.Table).Select(e => LinqFilter.Source(e)));
+
+        // MD15: a target type is a configured conversion, a bool without one stays a number.
+        string? Values(string property) => article.Properties.Single(p => p.Name == property).Values is { } values ? string.Join(", ", values.Select(v => $"{v.Name}={v.ProviderValue}")) : null;
+        Assert.Equal(("false=0, true=1", "false=0, true=1", null), (Values("Locked"), Values("Sold"), Values("Plain")));
+        Assert.True(article.Properties.Single(p => p.Name == "_note").IsShadow); // mapped to a field: no C# property to read
+        Assert.False(article.Properties.Single(p => p.Name == "Locked").IsShadow);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD3: a tenant column only the query filter names, a concurrency token and a discriminator
+    /// were "unused" – without them every query or save fails.
+    /// </summary>
+    [Fact]
+    public async Task Columns_ef_core_reads_itself_are_marked()
+    {
+        var link = FakeEfModelLink("FilteredContext");
+        var result = await Runner().ReadModelAsync(link, BuildOutputLocator.Find(link), Ct);
+
+        Assert.Null(result.Error);
+        string[] Needed(string entity) => [.. result.Model!.Entities.Single(e => e.Name.EndsWith("." + entity, StringComparison.Ordinal)).Properties
+            .Where(p => p.NeededByEf == true).Select(p => p.Name).Order(StringComparer.Ordinal)];
+        Assert.Equal(["Kind", "OwnerId", "Site", "Tenant", "Version"], Needed("Vehicle"));
+        Assert.Equal(["Kind", "OwnerId", "Site", "Tenant", "Version"], Needed("Truck"));
+        Assert.Equal(["Name"], Needed("Thing"));
+        // MD16: the many-to-many navigation, with the entity of its join table.
+        var extras = Assert.Single(result.Model!.Entities.Single(e => e.Name.EndsWith(".Vehicle", StringComparison.Ordinal)).SkipNavigations!);
+        Assert.Equal(("Extras", "FerretSharp.FakeEfModel.Thing", "VehicleExtra"), (extras.Name, extras.TargetEntity, extras.JoinEntity));
+    }
+
     [Fact]
     public async Task An_unknown_context_type_is_reported()
     {

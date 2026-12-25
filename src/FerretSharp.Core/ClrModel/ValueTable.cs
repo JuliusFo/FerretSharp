@@ -22,7 +22,7 @@ public sealed record PresentedValue(string? Text, bool Unknown = false, string? 
 /// <summary>
 /// The values of an enum or converted bool property (<see cref="PropertyExport.Values"/>, computed with the project's own
 /// converters) by what the database stores: "2" → <c>Gewerbe</c>, 'J' → <c>true</c>. Numbers compare by value (2 = 2.0),
-/// CHAR values without their blank padding.
+/// CHAR values without their blank padding – one of blanks only keeps a single one, it is not empty.
 /// </summary>
 public sealed class ValueTable
 {
@@ -43,7 +43,7 @@ public sealed class ValueTable
         {
             if (mapping.ProviderValue is not { } provider || KeyOf(provider) is not { } key || !_byValue.TryAdd(key, mapping))
             {
-                continue; // a member stored as NULL, a value the column cannot hold, or an alias of another member
+                continue; // a member stored as NULL (or '', the same in Oracle), a value the column cannot hold, or an alias of another member
             }
 
             var option = new ValueOption(Shown(mapping), ValueText(key), IsBool ? Shown(mapping) : $"{Shown(mapping)} ({Format(key)})",
@@ -276,7 +276,10 @@ public sealed class ValueTable
             : ClrModelText.UnknownNotTrueOrFalseConverter
         : TextFormat.Format(ClrModelText.UnknownNotMember, Property.ClrType);
 
-    /// <summary>Lookup key: decimal for numbers, the text (CHAR without padding) otherwise.</summary>
+    /// <summary>
+    /// Lookup key: decimal for numbers, the text otherwise; also the option's value, so an empty text, which is NULL, has none. CHAR
+    /// without padding, but a blank for one of blanks only: as "" a member stored as a blank wrote NULL (deep review 3.84.0 clr-model, MD7).
+    /// </summary>
     private object? KeyOf(object? value) => value switch
     {
         null or DBNull => null,
@@ -285,7 +288,8 @@ public sealed class ValueTable
         BigNumber big => decimal.TryParse(big.Invariant, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : big.Invariant,
         string s when _category == ColumnCategory.Number =>
             decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null,
-        string s when OracleTypes.IsFixedChar(_column.DataType) => s.TrimEnd(' '),
+        "" => null,
+        string s when OracleTypes.IsFixedChar(_column.DataType) => s.TrimEnd(' ') is { Length: > 0 } trimmed ? trimmed : " ",
         string s => s,
         bool b => b ? 1m : 0m,
         _ => Convert.ToString(value, CultureInfo.InvariantCulture),

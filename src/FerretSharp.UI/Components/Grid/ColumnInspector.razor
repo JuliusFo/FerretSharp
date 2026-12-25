@@ -216,7 +216,7 @@
                     {
                         @if (uses.Count == 0)
                         {
-                            <div class="muted">@GridText.Inspector_Unused</div>
+                            <div class="muted">@(usage.Unused ? GridText.Inspector_Unused : usage.NotChecked ?? GridText.Inspector_NeededByEf)</div>
                         }
                         @foreach (var use in uses.Take(UsesShown))
                         {
@@ -331,10 +331,18 @@
             Fire(ReadAsync);
         }
 
-        // As the columns view: the code usage index is read when a view needs it, not on connecting.
+        EnsureUsage();
+    }
+
+    /// <summary>
+    /// As the columns view: the code usage index is read when a view needs it, not on connecting – and again after a build
+    /// while the panel is open (deep review 3.84.0 clr-model, MS6: the old places stayed without a hint).
+    /// </summary>
+    private void EnsureUsage()
+    {
         if (Usage.State.Phase == CodeUsagePhase.NotBuilt && Models.Mapping?.EntityOf(Details.Table.Ref) is not null)
         {
-            Fire(() => Usage.EnsureAsync(_lifetime.Token));
+            Fire(() => _disposed ? Task.CompletedTask : Usage.EnsureAsync(_lifetime.Token));
         }
     }
 
@@ -366,6 +374,7 @@
         if (!_disposed)
         {
             StateHasChanged();
+            EnsureUsage();
         }
     });
 

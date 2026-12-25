@@ -137,4 +137,29 @@ public sealed class BuildOutputWatcherTests : IDisposable
 
         Assert.Equal(0, Reports);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS1: a watcher that failed is replaced at the next load – but not one that failed at once, on a
+    /// share that refuses to watch: every new one would fail too, and the model be read again every few seconds.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 0, false)]
+    [InlineData(true, 0, true)]
+    [InlineData(false, 60, true)]
+    public async Task A_watcher_that_worked_before_it_failed_needs_replacing(bool afterAnEvent, int afterSeconds, bool replace)
+    {
+        using var watcher = Watch();
+        if (afterAnEvent)
+        {
+            await WriteAsync(watcher, Path.Combine(_folder.Path, "Shop.Data.dll"));
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(afterSeconds));
+        Assert.False(watcher.NeedsReplacing);
+
+        watcher.OnBroken();
+
+        Assert.Equal(replace, watcher.NeedsReplacing);
+        await ReportedAsync(); // something changed in any case
+    }
 }

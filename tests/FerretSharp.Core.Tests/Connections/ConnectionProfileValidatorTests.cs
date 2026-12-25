@@ -82,4 +82,28 @@ public class ConnectionProfileValidatorTests
         Assert.Contains("A.B.C.D", errors[ConnectionField.AgentHiddenColumns], StringComparison.Ordinal);
         Assert.Empty(ConnectionProfileValidator.Validate(TestProfiles.HostPort() with { AgentHiddenColumns = "*.EMAIL" }));
     }
+
+    /// <summary>Deep review 3.84.0 clr-model, MG-1: it becomes a folder name below <c>bin</c> and an argument of <c>dotnet build</c>.</summary>
+    [Theory]
+    [InlineData("Debug", true)]
+    [InlineData("Release EF 8.0_test-x64 (neu)", true)]
+    [InlineData(@"\\host\share\Debug", false)]
+    [InlineData("../../foreign", false)]
+    [InlineData("C:foreign", false)]
+    [InlineData("..", false)]
+    [InlineData("Debug;CustomAfterMicrosoftCommonTargets=x", false)]
+    [InlineData("Debug;Release", false)]
+    [InlineData("Debug,A=1", false)]
+    [InlineData("@args.rsp", false)]
+    [InlineData("-o", false)]
+    [InlineData("Debug ", false)]
+    [InlineData("Debug\u202E", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)] // "configuration": null in a file
+    public void The_build_configuration_of_the_project_is_a_plain_name(string? configuration, bool valid)
+    {
+        var profile = TestProfiles.HostPort() with { ClrProject = new Core.ClrModel.ClrProjectLink("Shop.Data.csproj", configuration!) };
+
+        Assert.Equal(valid, !ConnectionProfileValidator.Validate(profile).ContainsKey(ConnectionField.ClrProject));
+    }
 }

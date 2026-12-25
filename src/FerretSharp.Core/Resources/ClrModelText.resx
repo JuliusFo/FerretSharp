@@ -24,6 +24,10 @@
     <value>No build of {0} ({1}) found – build the project first.</value>
     <comment>{0} = assembly name, {1} = build configuration (Debug, Release)</comment>
   </data>
+  <data name="ConfigurationInvalid" xml:space="preserve">
+    <value>The build configuration “{0}” is not a plain name such as Debug or Release.</value>
+    <comment>{0} = the configuration as saved or imported</comment>
+  </data>
   <data name="FrameworkTooOld" xml:space="preserve">
     <value>{0} is built for .NET {1} – FerretSharp needs EF Core 8 (.NET 8) or later to read a model.</value>
     <comment>{0} = assembly name, {1} = .NET version (e.g. 6.0)</comment>
@@ -147,6 +151,10 @@
   <data name="EntityWithoutView" xml:space="preserve">
     <value>{0}: view {1} does not exist.</value>
     <comment>Mismatch C# model ↔ database. {0} = entity name, {1} = view name</comment>
+  </data>
+  <data name="EntityNotListed" xml:space="preserve">
+    <value>{0}: {1} exists, but is not in this connection’s list of tables – its queries work, FerretSharp shows no C# names there and does not compare it.</value>
+    <comment>Mismatch C# model ↔ database. {0} = entity name, {1} = table or view name</comment>
   </data>
   <data name="TableCaseMismatch" xml:space="preserve">
     <value>{0}: “{1}” in the model, “{2}” in the database – EF Core quotes names, so queries would not find the table.</value>
@@ -556,5 +564,8 @@
   <data name="RelationDerivedEntity" xml:space="preserve">
     <value>{0} is a derived type in the C# model: EF would read only its rows of {1}, the grid reads all</value>
     <comment>Why a relationship filter stays out of the LINQ; {0} = entity, {1} = table</comment>
+  </data>
+  <data name="ProjectElsewhere" xml:space="preserve">
+    <value>on another computer, not read</value>
   </data>
 </root>

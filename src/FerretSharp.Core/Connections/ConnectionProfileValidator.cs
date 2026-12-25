@@ -84,6 +84,10 @@ public static class ConnectionProfileValidator
         {
             errors[ConnectionField.ClrProject] = ConnectionText.ClrProjectNotCsproj;
         }
+        else if (profile.ClrProject is { } link && !ClrModel.ClrProjectLink.IsPlainConfiguration(link.Configuration))
+        {
+            errors[ConnectionField.ClrProject] = ClrModel.ClrProjectLink.ConfigurationProblem(link.Configuration);
+        }
 
         if (Agent.AgentHiddenColumns.Invalid(profile.AgentHiddenColumns) is { Count: > 0 } invalid)
         {

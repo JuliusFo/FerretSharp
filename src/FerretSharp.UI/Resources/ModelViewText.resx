@@ -142,6 +142,13 @@
   <data name="Model_EntitiesWithoutTableHint" xml:space="preserve">
     <value>In the model but not in the database – not created yet, dropped or in another schema.</value>
   </data>
+  <data name="Model_EntitiesNotListed" xml:space="preserve">
+    <value>Entities on tables not listed here</value>
+    <comment>Heading of an issue group</comment>
+  </data>
+  <data name="Model_EntitiesNotListedHint" xml:space="preserve">
+    <value>The table exists, but the list holds only the connection’s schema and the targets of its synonyms. With a synonym (not over a database link) it is listed.</value>
+  </data>
   <data name="Model_PropertiesWithoutColumn" xml:space="preserve">
     <value>Properties without column</value>
     <comment>Heading of an issue group</comment>
@@ -342,7 +349,7 @@
     <value>No running Visual Studio has the solution open: the file opened in the last active instance or a new one.</value>
   </data>
   <data name="Usage_OpenedByType" xml:space="preserve">
-    <value>The file is not at the same place in the work clone: opened the file declaring the type, without the line.</value>
+    <value>The file is not where the build names it: opened the file declaring the type, without the line.</value>
   </data>
   <data name="Usage_NoModel" xml:space="preserve">
     <value>No C# model loaded</value>
@@ -1092,5 +1099,61 @@
   </data>
   <data name="Report_IntoProjectTitle" xml:space="preserve">
     <value>Bring into project: entity and configuration in line with the table – the Columns view with the preview</value>
+  </data>
+  <data name="Usage_NotChecked" xml:space="preserve">
+    <value>not checked</value>
+  </data>
+  <data name="Usage_NoGetterTitle" xml:space="preserve">
+    <value>No property the code could name (mapped to a field or a key): only accesses by string reach it – not checked</value>
+  </data>
+  <data name="Usage_TypeNotReadTitle" xml:space="preserve">
+    <value>The entity, or a base class or interface of it, is outside the projects read: uses through it are not known</value>
+  </data>
+  <data name="Usage_OtherModelTitle" xml:space="preserve">
+    <value>The model was built again, the code has not been read for it yet</value>
+  </data>
+  <data name="Usage_UncertainStale" xml:space="preserve">
+    <value>Not certain: projects that can use the model changed after their build (see Usage)</value>
+  </data>
+  <data name="Usage_UncertainAlone" xml:space="preserve">
+    <value>Not certain: without a solution only the linked project was read</value>
+  </data>
+  <data name="Usage_StaleNote" xml:space="preserve">
+    <value>Out of date: {0} of the projects that can use the model changed after their build. Newer uses are missing.</value>
+    <comment>{0}: number of projects</comment>
+  </data>
+  <data name="Usage_AloneNote" xml:space="preserve">
+    <value>No solution (.sln, .slnx) with the linked project found: only the project itself was read. Uses in other projects are missing.</value>
+  </data>
+  <data name="Report_SourceModelFailed" xml:space="preserve">
+    <value>C# model · as of {0} – loading it again failed</value>
+    <comment>{0}: time the model shown was loaded</comment>
+  </data>
+  <data name="Report_SourceUsageOutdated" xml:space="preserve">
+    <value>Code usage · as of {0} – out of date</value>
+    <comment>{0}: time the code index was built</comment>
+  </data>
+  <data name="Report_SourceUsageOutdatedTitle" xml:space="preserve">
+    <value>The model was built again, or another solution chosen: read the code again.</value>
+  </data>
+  <data name="Report_SourceUsageUncertain" xml:space="preserve">
+    <value>Code usage · as of {0} – incomplete</value>
+    <comment>{0}: time the code index was built</comment>
+  </data>
+  <data name="Usage_DropNeededByEf" xml:space="preserve">
+    <value>Column {0} ({1}) is not used in the code itself, but EF Core needs it (key, concurrency token, discriminator or query filter): queries or saves fail at run time without it.</value>
+    <comment>{0}: column; {1}: its property</comment>
+  </data>
+  <data name="Usage_DropNotChecked" xml:space="preserve">
+    <value>Column {0} ({1}): no use found in the code, but there may be one. {2}.</value>
+    <comment>{0}: column; {1}: its property; {2}: why the code cannot tell, a sentence without its full stop</comment>
+  </data>
+  <data name="Usage_DropOther" xml:space="preserve">
+    <value>Column {0} is mapped as {1}: the queries of its entity fail at run time without it.</value>
+    <comment>{0}: column; {1}: path in the C# model, e.g. Address.Street</comment>
+  </data>
+  <data name="Usage_RenameMapped" xml:space="preserve">
+    <value>Column {0} ({1}) is renamed: its mapping in the project must follow.</value>
+    <comment>{0}: column; {1}: its property</comment>
   </data>
 </root>

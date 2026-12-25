@@ -192,7 +192,9 @@ public sealed class CodeEditorLauncher(ILogger<CodeEditorLauncher> logger) : ICo
             }
             catch (Exception ex) when (IsBusy(ex) && started.Elapsed < BusyLimit)
             {
-                cancellationToken.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(100));
+                // Not on the token's wait handle: a tab closed meanwhile has freed its source, and that threw instead of ending
+                // (deep review 3.84.0 clr-model, MS19).
+                Thread.Sleep(100);
                 cancellationToken.ThrowIfCancellationRequested();
             }
         }

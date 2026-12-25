@@ -5,6 +5,7 @@ using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using FerretSharp.Core.IO;
 
 namespace FerretSharp.Core.ClrModel;
 
@@ -24,6 +25,17 @@ public static class IlUsageScanner
     private const string TreeType = "System.Linq.Expressions.Expression";
 
     private const string ExpressionType = "System.Linq.Expressions.Expression`1";
+
+    private const string DbSetType = "Microsoft.EntityFrameworkCore.DbSet`1";
+
+    private const string EfNamespace = "Microsoft.EntityFrameworkCore.";
+
+    /// <summary>
+    /// What a method that maps takes. A list, not "every builder of EF": since EF Core 10 the lambda of an <c>ExecuteUpdate</c>
+    /// takes an <c>UpdateSettersBuilder</c>, and that one writes.
+    /// </summary>
+    private static readonly FrozenSet<string> ModelBuilders = FrozenSet.Create(StringComparer.Ordinal,
+        "ModelBuilder", "ModelConfigurationBuilder", "EntityTypeBuilder", "EntityTypeBuilder`1", "OwnedNavigationBuilder", "OwnedNavigationBuilder`2");
 
     private static readonly FrozenSet<short> Loads = new[]
     {
@@ -54,8 +66,8 @@ public static class IlUsageScanner
     /// </param>
     /// <exception cref="IOException">The assembly could not be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The assembly could not be read.</exception>
-    /// <exception cref="BadImageFormatException">The file is no .NET assembly.</exception>
-    public static AssemblyUses Scan(string assemblyPath, IReadOnlyCollection<string> solutionAssemblies)
+    /// <exception cref="BadImageFormatException">The file is no .NET assembly, or its metadata is broken.</exception>
+    public static AssemblyUses Scan(string assemblyPath, IReadOnlyCollection<string> solutionAssemblies, CancellationToken cancellationToken)
     {
         // The whole image in memory, shared: the build may replace the file while (or right after) it is read.
         using var stream = OpenExisting(assemblyPath);
@@ -81,7 +93,7 @@ public static class IlUsageScanner
             var assemblyName = reader.GetString(reader.GetAssemblyDefinition().Name);
             var solution = new HashSet<string>(solutionAssemblies, StringComparer.OrdinalIgnoreCase) { assemblyName };
             var scan = new Scanner(reader, pdbProvider?.GetMetadataReader(), assemblyName, solution);
-            scan.Run(pe);
+            scan.Run(pe, cancellationToken);
             return new AssemblyUses(
                 AssemblyUses.CurrentFormatVersion,
                 reader.GetGuid(reader.GetModuleDefinition().Mvid),
@@ -111,7 +123,7 @@ public static class IlUsageScanner
         OpenShared(path) ?? throw new FileNotFoundException(null, path);
 
     internal static FileStream? OpenShared(string path) =>
-        File.Exists(path) ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete) : null;
+        File.Exists(path) ? SharedFile.OpenRead(path) : null;
 
     private static bool IsTest(MetadataReader reader) =>
         reader.AssemblyReferences
@@ -129,7 +141,7 @@ public static class IlUsageScanner
 
         public HashSet<CodeUse> Uses { get; } = [];
 
-        public void Run(PEReader pe)
+        public void Run(PEReader pe, CancellationToken cancellationToken)
         {
             foreach (var typeHandle in reader.TypeDefinitions)
             {
@@ -138,18 +150,22 @@ public static class IlUsageScanner
                 var typeName = _names.Of(typeHandle).Name;
                 if (!typeName.Contains('<', StringComparison.Ordinal))
                 {
+                    var properties = type.GetProperties().Select(reader.GetPropertyDefinition).ToList();
                     Types.Add(new TypeLink(
                         typeName,
                         type.BaseType.IsNil ? null : _names.Of(type.BaseType).Name,
                         type.GetInterfaceImplementations()
                             .Select(i => _names.Of(reader.GetInterfaceImplementation(i).Interface).Name)
-                            .ToList()));
+                            .ToList(),
+                        properties.Select(p => reader.GetString(p.Name)).ToList(),
+                        properties.Where(IsVirtual).Select(p => reader.GetString(p.Name)).ToList()));
                 }
 
                 foreach (var methodHandle in type.GetMethods())
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var method = reader.GetMethodDefinition(methodHandle);
-                    if (method.RelativeVirtualAddress != 0)
+                    if (method.RelativeVirtualAddress != 0 && !IsPrintMembers(method))
                     {
                         ScanBody(pe.GetMethodBody(method.RelativeVirtualAddress).GetILContent(), typeHandle, methodHandle);
                     }
@@ -157,9 +173,34 @@ public static class IlUsageScanner
             }
         }
 
+        private bool IsVirtual(PropertyDefinition property)
+        {
+            var accessors = property.GetAccessors();
+            return Is(accessors.Getter) || Is(accessors.Setter);
+
+            bool Is(MethodDefinitionHandle accessor) =>
+                !accessor.IsNil && reader.GetMethodDefinition(accessor).Attributes.HasFlag(MethodAttributes.Virtual);
+        }
+
+        /// <summary>
+        /// The <c>PrintMembers</c> the compiler adds to a record (deep review 3.84.0 clr-model, MD17): it reads every property for
+        /// <c>ToString</c>, so none was ever "unused", and the place shown was one nobody wrote. Only this method: a record's
+        /// <c>Deconstruct</c> stands for code (<c>var (a, b) = …</c>), and other generated methods hold written code (lambdas).
+        /// </summary>
+        private bool IsPrintMembers(MethodDefinition method) =>
+            reader.StringComparer.Equals(method.Name, "PrintMembers")
+            && method.GetCustomAttributes().Select(a => reader.GetCustomAttribute(a).Constructor)
+                .Any(c => Method(c)?.Declaring.Name == "System.Runtime.CompilerServices.CompilerGeneratedAttribute");
+
+        /// <summary>The method takes one of EF's model builders: what it names is mapped, not used (MD18).</summary>
+        private bool Maps(MethodDefinitionHandle method) =>
+            _names.SignatureOf(reader.GetMethodDefinition(method)).ParameterTypes
+                .Any(p => p.Name.StartsWith(EfNamespace, StringComparison.Ordinal) && ModelBuilders.Contains(p.Name[(p.Name.LastIndexOf('.') + 1)..]));
+
         private void ScanBody(ImmutableArray<byte> il, TypeDefinitionHandle typeHandle, MethodDefinitionHandle methodHandle)
         {
             Caller? caller = null;
+            bool? maps = null;
             var points = (ImmutableArray<SequencePoint>?)null;
             // ExecuteUpdate(s => s.SetProperty(x => x.Email, …)) is an expression tree: the compiler names SetProperty
             // (ldtoken) before it builds the arguments, so the next getter named is the property written.
@@ -223,8 +264,10 @@ public static class IlUsageScanner
                     {
                         caller ??= Callers.Of(reader, typeHandle, methodHandle, _names);
                         points ??= SequencePoints(methodHandle);
+                        maps ??= Maps(methodHandle);
                         var (document, line) = Locate(points.Value, start);
-                        var use = new CodeUse(found.Type, found.Member, isSelector ? CodeUseKind.Write : found.Kind, caller.Type, caller.Method, document, line);
+                        var use = new CodeUse(found.Type, found.Member, isSelector ? CodeUseKind.Write : found.Kind, caller.Type, caller.Method, document, line,
+                            maps.Value ? true : null);
                         if (use.Kind == CodeUseKind.Expression && !onValue)
                         {
                             pending.Add(use);
@@ -245,7 +288,13 @@ public static class IlUsageScanner
                     else if (pending.Count > 0 && opCode.FlowControl == FlowControl.Call && method is { } taker && !BuildsTrees(taker)
                         && Signature(MetadataTokens.EntityHandle(token)) is { } signature)
                     {
-                        if (TakesTree(signature))
+                        if (TakesTree(signature) && taker.Name == "HasQueryFilter")
+                        {
+                            // Part of every query, not mapping (deep review 3.84.0 clr-model, MD3). No "Filter": that one is
+                            // for the queries the code writes itself, whose columns are looked up in the indexes.
+                            Flush(pending, CodeUseKind.Expression, inMapping: false);
+                        }
+                        else if (TakesTree(signature))
                         {
                             Flush(pending, IsFilter(taker) ? CodeUseKind.Filter : CodeUseKind.Expression);
                         }
@@ -266,11 +315,11 @@ public static class IlUsageScanner
             Flush(pending, CodeUseKind.Expression);
         }
 
-        private void Flush(List<CodeUse> pending, CodeUseKind kind)
+        private void Flush(List<CodeUse> pending, CodeUseKind kind, bool? inMapping = null)
         {
             foreach (var use in pending)
             {
-                Uses.Add(use with { Kind = kind });
+                Uses.Add(use with { Kind = kind, InMapping = inMapping ?? use.InMapping });
             }
 
             pending.Clear();
@@ -308,8 +357,8 @@ public static class IlUsageScanner
 
             return handle.Kind switch
             {
-                HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)handle).DecodeSignature(_names, null),
-                HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)handle).DecodeMethodSignature(_names, null),
+                HandleKind.MethodDefinition => _names.SignatureOf(reader.GetMethodDefinition((MethodDefinitionHandle)handle)),
+                HandleKind.MemberReference => _names.SignatureOf(reader.GetMemberReference((MemberReferenceHandle)handle)),
                 _ => null,
             };
         }
@@ -355,20 +404,25 @@ public static class IlUsageScanner
                 return Accessor(method.Declaring, method.Name, isToken);
             }
 
-            if (isToken || method.Name != "Set" || method.Declaring.Name != DbContextType)
+            // Also of an interface of the solution the context implements (IAppDbContext.Set<T>(), MD6).
+            var handle = MetadataTokens.EntityHandle(token);
+            if (isToken || method.Name != "Set"
+                || (method.Declaring.Name != DbContextType && !(IsOfSolution(method.Declaring) && Signature(handle)?.ReturnType.Name == DbSetType)))
             {
                 return null;
             }
 
-            var arguments = reader.GetMethodSpecification((MethodSpecificationHandle)MetadataTokens.EntityHandle(token)).DecodeSignature(_names, null);
-            return arguments is [{ IsDefined: true } entity] && solution.Contains(entity.Assembly!)
+            var arguments = _names.ArgumentsOf(reader.GetMethodSpecification((MethodSpecificationHandle)handle));
+            return arguments is [var entity] && IsOfSolution(entity)
                 ? (entity.Name, "", CodeUseKind.Query)
                 : null;
         }
 
+        private bool IsOfSolution(TypeName type) => type.Assembly is { } assembly && solution.Contains(assembly);
+
         private (string, string, CodeUseKind)? Accessor(TypeName type, string method, bool isToken)
         {
-            if (!type.IsDefined || !solution.Contains(type.Assembly!))
+            if (!IsOfSolution(type))
             {
                 return null;
             }
@@ -398,6 +452,56 @@ internal readonly record struct TypeName(string Name, string? Assembly)
 /// <summary>Full CLR names of types from definitions, references and signatures (generic instantiations by their definition).</summary>
 internal sealed partial class TypeNames(MetadataReader reader, string assemblyName) : ISignatureTypeProvider<TypeName, object?>
 {
+    /// <summary>
+    /// Types nested in each other, at most: no compiler gets near it, but a type that is its own container (a damaged or
+    /// obfuscated assembly) overflowed the stack, which ends the app (deep review 3.84.0 clr-model, MG-6).
+    /// </summary>
+    public const int MaxNesting = 100;
+
+    private int _nesting;
+
+    /// <summary>The levels of the signatures being decoded right now: a type in one may be a specification with its own.</summary>
+    private int _levels;
+
+    public MethodSignature<TypeName> SignatureOf(MethodDefinition method) =>
+        Decode(method.Signature, isType: false, () => method.DecodeSignature(this, null));
+
+    public MethodSignature<TypeName> SignatureOf(MemberReference method) =>
+        Decode(method.Signature, isType: false, () => method.DecodeMethodSignature(this, null));
+
+    public ImmutableArray<TypeName> ArgumentsOf(MethodSpecification method) =>
+        Decode(method.Signature, isType: false, () => method.DecodeSignature(this, null));
+
+    private TypeName Of(TypeSpecification type) => Decode(type.Signature, isType: true, () => type.DecodeSignature(this, null));
+
+    /// <summary>The only way to a <c>Decode…Signature</c>: the decoder itself has no limit (<see cref="SignatureNesting"/>).</summary>
+    private T Decode<T>(BlobHandle signature, bool isType, Func<T> decode)
+    {
+        var blob = reader.GetBlobReader(signature);
+        var levels = SignatureNesting.Of(ref blob, isType);
+        _levels += levels;
+        try
+        {
+            return _levels > SignatureNesting.Max ? throw new BadImageFormatException() : decode();
+        }
+        finally
+        {
+            _levels -= levels;
+        }
+    }
+
+    private TypeName Nested(EntityHandle outer)
+    {
+        try
+        {
+            return ++_nesting > MaxNesting ? throw new BadImageFormatException() : Of(outer);
+        }
+        finally
+        {
+            _nesting--;
+        }
+    }
+
     /// <summary>A <c>file class Helper</c> is emitted as <c>&lt;Helpers_cs&gt;F1A2B…__Helper</c>; shown as written.</summary>
     [System.Text.RegularExpressions.GeneratedRegex("^<[^>]*>F[0-9A-F]+__(.+)$")]
     private static partial System.Text.RegularExpressions.Regex FileLocal();
@@ -408,7 +512,7 @@ internal sealed partial class TypeNames(MetadataReader reader, string assemblyNa
         var name = FileLocal().Match(reader.GetString(type.Name)) is { Success: true } local ? local.Groups[1].Value : reader.GetString(type.Name);
         if (type.IsNested)
         {
-            return new TypeName(Of(type.GetDeclaringType()).Name + "+" + name, assemblyName);
+            return new TypeName(Nested(type.GetDeclaringType()).Name + "+" + name, assemblyName);
         }
 
         var ns = reader.GetString(type.Namespace);
@@ -419,7 +523,7 @@ internal sealed partial class TypeNames(MetadataReader reader, string assemblyNa
     {
         HandleKind.TypeDefinition => Of((TypeDefinitionHandle)handle),
         HandleKind.TypeReference => Of((TypeReferenceHandle)handle),
-        HandleKind.TypeSpecification => reader.GetTypeSpecification((TypeSpecificationHandle)handle).DecodeSignature(this, null),
+        HandleKind.TypeSpecification => Of(reader.GetTypeSpecification((TypeSpecificationHandle)handle)),
         _ => new TypeName("?", null),
     };
 
@@ -435,7 +539,7 @@ internal sealed partial class TypeNames(MetadataReader reader, string assemblyNa
         switch (scope.Kind)
         {
             case HandleKind.TypeReference:
-                var outer = Of((TypeReferenceHandle)scope);
+                var outer = Nested(scope);
                 return new TypeName(outer.Name + "+" + name, outer.Assembly);
             case HandleKind.AssemblyReference:
                 var ns = reader.GetString(type.Namespace);
@@ -453,7 +557,7 @@ internal sealed partial class TypeNames(MetadataReader reader, string assemblyNa
     public TypeName GetTypeFromReference(MetadataReader _, TypeReferenceHandle handle, byte rawTypeKind) => Of(handle);
 
     public TypeName GetTypeFromSpecification(MetadataReader _, object? context, TypeSpecificationHandle handle, byte rawTypeKind) =>
-        reader.GetTypeSpecification(handle).DecodeSignature(this, context);
+        Nested(handle);
 
     public TypeName GetGenericInstantiation(TypeName genericType, ImmutableArray<TypeName> typeArguments) => genericType;
 
@@ -504,13 +608,16 @@ internal static class IlOpCodes
         }
     }
 
+    /// <exception cref="BadImageFormatException">A <c>switch</c> with a count its method has no room for (MG-6): the scan went back, for ever.</exception>
     public static int OperandSize(OperandType type, ImmutableArray<byte> il, int offset) => type switch
     {
         OperandType.InlineNone => 0,
         OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
         OperandType.InlineVar => 2,
         OperandType.InlineI8 or OperandType.InlineR => 8,
-        OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il.AsSpan(offset, 4)),
+        OperandType.InlineSwitch => BitConverter.ToInt32(il.AsSpan(offset, 4)) is var count && count >= 0 && count <= il.Length / 4
+            ? 4 + 4 * count
+            : throw new BadImageFormatException(),
         _ => 4,
     };
 }

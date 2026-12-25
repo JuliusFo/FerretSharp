@@ -74,14 +74,37 @@ public static partial class BuildOutputLocator
         {
             return ex.Message;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return TextFormat.Format(ClrModelText.ProjectNotReadable, ex.Message);
         }
     }
 
+    /// <exception cref="ClrModelException">No build, or one that cannot be used; also a project file or deps.json that cannot be understood.</exception>
+    /// <exception cref="IOException">A file is being written right now, or the folder cannot be reached.</exception>
+    /// <exception cref="UnauthorizedAccessException">A file or folder may not be read.</exception>
     public static BuildOutput Find(ClrProjectLink link, bool checkSources = true)
     {
+        try
+        {
+            return Read(link, checkSources);
+        }
+        catch (Exception ex) when (ex is not (ClrModelException or IOException or UnauthorizedAccessException))
+        {
+            // Conflict marks in the project file, a deps.json of another shape: whatever XML, JSON or number did not fit. One
+            // place, so that every caller has the reason instead of an exception it does not know (deep review 3.84.0 clr-model,
+            // MG-3: the LINQ console stayed at "starting" and its tab broke).
+            throw new ClrModelException(ClrModelErrorKind.HostFailed, TextFormat.Format(ClrModelText.ProjectNotReadable, ex.Message));
+        }
+    }
+
+    private static BuildOutput Read(ClrProjectLink link, bool checkSources)
+    {
+        if (!ClrProjectLink.IsPlainConfiguration(link.Configuration))
+        {
+            throw new ClrModelException(ClrModelErrorKind.HostFailed, ClrProjectLink.ConfigurationProblem(link.Configuration));
+        }
+
         if (!File.Exists(link.ProjectFile))
         {
             throw new ClrModelException(ClrModelErrorKind.ProjectNotFound, TextFormat.Format(ClrModelText.ProjectFileNotFound, link.ProjectFile));
@@ -103,7 +126,7 @@ public static partial class BuildOutputLocator
         var assembly = Path.Combine(Path.GetDirectoryName(deps)!, assemblyName + ".dll");
         Version framework;
         bool efCore;
-        using (var stream = OpenShared(deps))
+        using (var stream = SharedFile.OpenRead(deps))
         using (var json = JsonDocument.Parse(stream))
         {
             framework = RuntimeTarget(json.RootElement);
@@ -138,7 +161,7 @@ public static partial class BuildOutputLocator
 
     private static ProjectInfo ReadProject(string projectFile)
     {
-        var document = XDocument.Load(projectFile);
+        var document = SharedFile.LoadXml(projectFile);
         var elements = document.Descendants().ToList();
         var assemblyName = elements.FirstOrDefault(e => e.Name.LocalName == "AssemblyName" && !string.IsNullOrWhiteSpace(e.Value))?.Value.Trim();
 
@@ -190,7 +213,7 @@ public static partial class BuildOutputLocator
             var path = reference.Contains("$(", StringComparison.Ordinal) || reference.Contains("@(", StringComparison.Ordinal)
                 ? null
                 : Path.GetFullPath(Path.Combine(projectDirectory, reference.Replace('\\', Path.DirectorySeparatorChar)));
-            if (path is not null && File.Exists(path))
+            if (path is not null && GitFolder.Followed(path, projectDirectory) && File.Exists(path)) // no sign-in elsewhere (MG-4)
             {
                 resolved.Add(path);
             }
@@ -216,7 +239,7 @@ public static partial class BuildOutputLocator
 
             try
             {
-                return XDocument.Load(file).Descendants().Any(e => e.Name.LocalName == "ProjectReference");
+                return SharedFile.LoadXml(file).Descendants().Any(e => e.Name.LocalName == "ProjectReference");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
             {
@@ -268,9 +291,17 @@ public static partial class BuildOutputLocator
         return new ProjectBuild(projectFile, assemblyName, assembly, builtAt, newer, references, project.IsTestProject, referencesUnknown);
     }
 
-    /// <summary><c>bin/&lt;Configuration&gt;</c>, or an artifacts layout (<c>UseArtifactsOutput</c>) further up.</summary>
+    /// <summary>
+    /// <c>bin/&lt;Configuration&gt;</c>, or an artifacts layout (<c>UseArtifactsOutput</c>) further up; none for a configuration
+    /// that is no plain name.
+    /// </summary>
     private static IEnumerable<string> OutputDirectories(string projectDirectory, string projectName, string configuration)
     {
+        if (!ClrProjectLink.IsPlainConfiguration(configuration))
+        {
+            yield break; // MG-1: as a path it led out of bin
+        }
+
         yield return Path.Combine(projectDirectory, "bin", configuration);
         for (var directory = new DirectoryInfo(projectDirectory); directory is not null; directory = directory.Parent)
         {
@@ -286,6 +317,48 @@ public static partial class BuildOutputLocator
                 yield break;
             }
         }
+    }
+
+    /// <summary>
+    /// The folder to watch for the next build. With an <paramref name="output"/>: all of <c>bin/&lt;Configuration&gt;</c> – only the
+    /// folder read, and a build for another target framework beside it went unnoticed (deep review 3.84.0 clr-model, MS17) –, or
+    /// the output folder in another layout. Without one: the project's folder, or the one <c>artifacts</c> will be in.
+    /// </summary>
+    internal static string WatchedFolder(ClrProjectLink link, BuildOutput? output)
+    {
+        var project = Path.GetDirectoryName(Path.GetFullPath(link.ProjectFile))!;
+        if (output is null)
+        {
+            return ArtifactsRoot(project) ?? project;
+        }
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(output.DepsFile))!;
+        var bin = Path.Combine(project, "bin", link.Configuration);
+        var relative = Path.GetRelativePath(bin, directory);
+        return Path.IsPathRooted(relative) || relative.StartsWith("..", StringComparison.Ordinal) ? directory : bin;
+    }
+
+    /// <summary>The folder of the <c>Directory.Build.props</c> above the project that says <c>UseArtifactsOutput</c>; null without one.</summary>
+    private static string? ArtifactsRoot(string projectDirectory)
+    {
+        for (var directory = new DirectoryInfo(projectDirectory); directory is not null; directory = directory.Parent)
+        {
+            var file = Path.Combine(directory.FullName, "Directory.Build.props");
+            try
+            {
+                if (File.Exists(file) && SharedFile.LoadXml(file).Descendants()
+                        .Any(e => e.Name.LocalName == "UseArtifactsOutput" && e.Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return directory.FullName;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+            {
+                // not known: the project's folder, as without it
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The deps.json lists <c>Microsoft.EntityFrameworkCore</c>; without it the host cannot load any EF type.</summary>
@@ -310,13 +383,10 @@ public static partial class BuildOutputLocator
     }
 
     /// <summary>
-    /// Opens a file that a build or restore may be writing right now without getting in its way: <c>File.OpenRead</c> denies
-    /// writers while the file is open, so a <c>dotnet build</c> rewriting it at that moment would fail.
+    /// From <c>obj/project.assets.json</c>, also on a share: the restore on this computer wrote it, so NuGet has been there already – a
+    /// company's <c>globalPackagesFolder</c>, a user profile on a server. Left out, the helper process did not find EF Core.
+    /// Otherwise what the user set or the default folder.
     /// </summary>
-    private static FileStream OpenShared(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-
-    /// <summary>From <c>obj/project.assets.json</c>; otherwise <c>NUGET_PACKAGES</c> or the user's default folder.</summary>
     private static IReadOnlyList<string> PackageFolders(string projectDirectory)
     {
         var assets = Path.Combine(projectDirectory, "obj", "project.assets.json");
@@ -324,7 +394,7 @@ public static partial class BuildOutputLocator
         {
             try
             {
-                using var stream = OpenShared(assets);
+                using var stream = SharedFile.OpenRead(assets);
                 using var json = JsonDocument.Parse(stream);
                 if (json.RootElement.TryGetProperty("packageFolders", out var folders))
                 {
@@ -347,14 +417,17 @@ public static partial class BuildOutputLocator
         return Directory.Exists(fallback) ? [fallback] : [];
     }
 
-    /// <summary>The project and the projects it references (entities often live in another project).</summary>
+    /// <summary>
+    /// The project and the projects it references (entities often live in another project). Not one on a share the project is
+    /// not on: every load signed in there (code review of R21, 9).
+    /// </summary>
     private static IEnumerable<string> SourceDirectories(string projectDirectory, ProjectInfo project)
     {
         yield return projectDirectory;
         foreach (var reference in project.ProjectReferences)
         {
             var path = Path.GetFullPath(Path.Combine(projectDirectory, reference.Replace('\\', Path.DirectorySeparatorChar)));
-            if (Path.GetDirectoryName(path) is { } directory && Directory.Exists(directory))
+            if (GitFolder.Followed(path, projectDirectory) && Path.GetDirectoryName(path) is { } directory && Directory.Exists(directory))
             {
                 yield return directory;
             }

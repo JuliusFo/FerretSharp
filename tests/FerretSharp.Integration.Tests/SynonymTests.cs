@@ -103,6 +103,28 @@ public class SynonymTests(OracleContainerFixture oracle) : IAsyncLifetime
     public async Task A_name_is_taken_by_any_object_of_the_synonym_s_namespace(string? owner, string name, string? taken) =>
         Assert.Equal(taken, await Reader.GetNameTakenAsync(owner ?? _owner, name, Ct));
 
+    /// <summary>What a query can read, listed or not (deep review 3.84.0 clr-model, MD9): without a grant or a target it cannot.</summary>
+    [Fact]
+    public async Task Existing_names_are_what_a_query_can_read()
+    {
+        TableRef[] own = [.. new[] { "KUNDEN", "S_PRODUKT", "FERRET_KATEGORIE", "FERRET_KUNDEN", "S_LINK", "S_GEHEIM", "S_WEG", "FS_FREIER_NAME" }.Select(n => new TableRef(_owner, n))];
+        TableRef[] others = [new(Other, "PRODUKT"), new(Other, "V_PRODUKT"), new(Other, "GEHEIM"), .. Enumerable.Range(0, 1200).Select(i => new TableRef(Other, "FEHLT_" + i))];
+
+        var existing = await Reader.GetExistingAsync([.. own, .. others], Ct);
+
+        Assert.Equal(
+            new ExistingName[]
+            {
+                new(new(_owner, "KUNDEN"), null), new(new(_owner, "S_PRODUKT"), new(Other, "PRODUKT")), new(new("PUBLIC", "FERRET_KATEGORIE"), new(Other, "KATEGORIE")),
+                new(new("PUBLIC", "FERRET_KUNDEN"), new(_owner, "KUNDEN")), new(new(_owner, "S_LINK"), null), new(new(Other, "PRODUKT"), null), new(new(Other, "V_PRODUKT"), null),
+            }.ToHashSet(),
+            existing.ToHashSet());
+        Assert.Equal(7, existing.Count);
+
+        // One statement asks for several schemas (code review of R21, 4): what is there under the other's name was not asked for.
+        Assert.Empty(await Reader.GetExistingAsync([new(_owner, "V_PRODUKT"), new(Other, "KUNDEN")], Ct));
+    }
+
     [Fact]
     public async Task A_synonym_is_created_and_dropped_through_the_schema_path_and_a_missing_privilege_is_ORA_01031()
     {

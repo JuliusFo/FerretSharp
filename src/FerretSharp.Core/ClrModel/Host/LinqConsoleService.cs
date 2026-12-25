@@ -161,7 +161,8 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
             var console = await EnsureAsync(cancellationToken);
             try
             {
-                return await console.RunAsync(code, variables, cancellationToken);
+                // Off the caller's thread, as everything of the host: a cancelled run ends the process and waits for that.
+                return await Task.Run(() => console.RunAsync(code, variables, cancellationToken));
             }
             finally
             {
@@ -198,7 +199,7 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
 
             try
             {
-                return await console.CompleteAsync(code, variables, section, offset, CancellationToken.None);
+                return await Task.Run(() => console.CompleteAsync(code, variables, section, offset, CancellationToken.None));
             }
             catch (ClrModelException)
             {
@@ -224,12 +225,7 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
             ClrModelText.NoProjectLinked);
         if (_console is { IsAlive: true } running && _consoleLink == link)
         {
-            if (IsNewerBuild(running))
-            {
-                // The watcher missed the build (or could not watch): load it in the background, this run takes the old one.
-                _restart.StartIfIdle();
-            }
-
+            await LoadNewerBuildAsync(running); // the watcher missed it (or could not watch); this run takes the old one
             return running;
         }
 
@@ -250,12 +246,15 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
             {
                 // Ready just as the connection closed (R4a): kept, the host ran on until FerretSharp ended, holding its copy
                 // of the build output.
-                await console.DisposeAsync();
+                await EndAsync(console);
                 throw new OperationCanceledException();
             }
 
             (_console, _consoleLink, _consoleFiles) = (console, link, files);
             Set(new LinqConsoleState(LinqConsolePhase.Ready));
+            // A build during the start: nobody listened (no console ran yet), and the first run computed with the old one
+            // (deep review 3.84.0 clr-model, MS11).
+            await LoadNewerBuildAsync(console);
             return console;
         }
         catch (ClrModelException ex)
@@ -300,6 +299,19 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
     internal static ClrModelException StartError(Exception ex) =>
         ex as ClrModelException ?? new ClrModelException(ClrModelErrorKind.HostFailed, TextFormat.Format(ClrModelText.ConsoleNotStarted, ex.Message));
 
+    /// <summary>
+    /// Starts the restart in the background if the build changed since the host started; a model being loaded comes first (one
+    /// model host at a time, ADR 0016). Looks on the pool: it lists the output folder, and opening a LINQ tab asks on the UI
+    /// thread – on a share that does not answer until its timeout (deep review 3.84.0 clr-model, MS8).
+    /// </summary>
+    private async Task LoadNewerBuildAsync(ILinqConsole console)
+    {
+        if (await Task.Run(() => IsNewerBuild(console)) && !_restart.StartIfIdle(_models.State))
+        {
+            OnModelsChanged(); // the load it was to wait for may have ended just now
+        }
+    }
+
     /// <summary>The build output differs from the one the host was started from (and from one that failed to load).</summary>
     private bool IsNewerBuild(ILinqConsole console)
     {
@@ -338,9 +350,12 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
         _consoleFiles = null;
         if (console is not null)
         {
-            await console.DisposeAsync();
+            await EndAsync(console);
         }
     }
+
+    /// <summary>Ends a host on the pool: it waits for the process, up to two seconds in one go – disconnecting does this on the UI thread (MS9).</summary>
+    private static Task EndAsync(ILinqConsole console) => Task.Run(async () => await console.DisposeAsync());
 
     /// <summary>
     /// The model manager reports every loading step. A load after a build that has ended starts the waiting restart; a

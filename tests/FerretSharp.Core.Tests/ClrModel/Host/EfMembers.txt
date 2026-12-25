@@ -1,0 +1,152 @@
+# Types and members of EF Core that FerretSharp.ModelHost names (ModelHostReferencesTests), each of them there with the
+# same signature in Microsoft.EntityFrameworkCore.Relational 8.0.0, 9.0.23 and 10.0.16. Add a line only after comparing it
+# with the packages; how: the remarks of the test class.
+Microsoft.EntityFrameworkCore.DbContext
+Microsoft.EntityFrameworkCore.DbContext.Dispose() : Void
+Microsoft.EntityFrameworkCore.DbContext.get_Database() : Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade
+Microsoft.EntityFrameworkCore.DbContextOptions
+Microsoft.EntityFrameworkCore.DbContextOptions.get_Extensions() : System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsExtension>
+Microsoft.EntityFrameworkCore.DbContextOptionsBuilder
+Microsoft.EntityFrameworkCore.DbContextOptionsBuilder..ctor(Microsoft.EntityFrameworkCore.DbContextOptions) : Void
+Microsoft.EntityFrameworkCore.DbContextOptionsBuilder.AddInterceptors(Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[]) : Microsoft.EntityFrameworkCore.DbContextOptionsBuilder
+Microsoft.EntityFrameworkCore.DbContextOptionsBuilder.get_Options() : Microsoft.EntityFrameworkCore.DbContextOptions
+Microsoft.EntityFrameworkCore.DbContextOptionsBuilder`1
+Microsoft.EntityFrameworkCore.DbContextOptions`1
+Microsoft.EntityFrameworkCore.DbSet`1
+Microsoft.EntityFrameworkCore.Design.IDesignTimeDbContextFactory`1
+Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData
+Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEventData
+Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor..ctor() : Void
+Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor.NonQueryExecuting(System.Data.Common.DbCommand, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<Int32>) : Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<Int32>
+Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor.NonQueryExecutingAsync(System.Data.Common.DbCommand, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<Int32>, System.Threading.CancellationToken) : System.Threading.Tasks.ValueTask`1<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<Int32>>
+Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor.ReaderExecuting(System.Data.Common.DbCommand, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<System.Data.Common.DbDataReader>) : Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<System.Data.Common.DbDataReader>
+Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor.ReaderExecutingAsync(System.Data.Common.DbCommand, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<System.Data.Common.DbDataReader>, System.Threading.CancellationToken) : System.Threading.Tasks.ValueTask`1<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<System.Data.Common.DbDataReader>>
+Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor.ScalarExecuting(System.Data.Common.DbCommand, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<Object>) : Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<Object>
+Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor.ScalarExecutingAsync(System.Data.Common.DbCommand, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<Object>, System.Threading.CancellationToken) : System.Threading.Tasks.ValueTask`1<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<Object>>
+Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
+Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor..ctor() : Void
+Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor.ConnectionClosing(System.Data.Common.DbConnection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult) : Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult
+Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor.ConnectionClosingAsync(System.Data.Common.DbConnection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult) : System.Threading.Tasks.ValueTask`1<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult>
+Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor.ConnectionOpening(System.Data.Common.DbConnection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult) : Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult
+Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor.ConnectionOpeningAsync(System.Data.Common.DbConnection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult, System.Threading.CancellationToken) : System.Threading.Tasks.ValueTask`1<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult>
+Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData
+Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData.get_Context() : Microsoft.EntityFrameworkCore.DbContext
+Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor
+Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult
+Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult.Suppress() : static Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult
+Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1
+Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1.SuppressWithResult(!0) : static Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult`1<!0>
+Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId
+Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuting Microsoft.Extensions.Logging.EventId
+Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.ConnectionOpening Microsoft.Extensions.Logging.EventId
+Microsoft.EntityFrameworkCore.EF
+Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
+Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService``1(Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure`1<System.IServiceProvider>) : static !!0
+Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension
+Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension.get_Interceptors() : System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>
+Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade
+Microsoft.EntityFrameworkCore.Infrastructure.IAnnotation
+Microsoft.EntityFrameworkCore.Infrastructure.IAnnotation.get_Value() : Object
+Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions
+Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions.FindExtension``1() : !!0
+Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsBuilderInfrastructure
+Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsExtension
+Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure`1
+Microsoft.EntityFrameworkCore.Infrastructure.IReadOnlyAnnotatable
+Microsoft.EntityFrameworkCore.Infrastructure.IReadOnlyAnnotatable.FindAnnotation(String) : Microsoft.EntityFrameworkCore.Infrastructure.IAnnotation
+Microsoft.EntityFrameworkCore.Infrastructure.RelationalOptionsExtension
+Microsoft.EntityFrameworkCore.Infrastructure.RelationalOptionsExtension.WithConnection(System.Data.Common.DbConnection) : Microsoft.EntityFrameworkCore.Infrastructure.RelationalOptionsExtension
+Microsoft.EntityFrameworkCore.Infrastructure.RelationalOptionsExtension.WithConnectionString(String) : Microsoft.EntityFrameworkCore.Infrastructure.RelationalOptionsExtension
+Microsoft.EntityFrameworkCore.Metadata.IComplexProperty
+Microsoft.EntityFrameworkCore.Metadata.IComplexProperty.get_ComplexType() : Microsoft.EntityFrameworkCore.Metadata.IComplexType
+Microsoft.EntityFrameworkCore.Metadata.IComplexType
+Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel
+Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel.get_Model() : Microsoft.EntityFrameworkCore.Metadata.IModel
+Microsoft.EntityFrameworkCore.Metadata.IEntityType
+Microsoft.EntityFrameworkCore.Metadata.IEntityType.FindOwnership() : Microsoft.EntityFrameworkCore.Metadata.IForeignKey
+Microsoft.EntityFrameworkCore.Metadata.IEntityType.FindPrimaryKey() : Microsoft.EntityFrameworkCore.Metadata.IKey
+Microsoft.EntityFrameworkCore.Metadata.IEntityType.GetForeignKeys() : System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Metadata.IForeignKey>
+Microsoft.EntityFrameworkCore.Metadata.IEntityType.GetProperties() : System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Metadata.IProperty>
+Microsoft.EntityFrameworkCore.Metadata.IEntityType.GetSkipNavigations() : System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Metadata.ISkipNavigation>
+Microsoft.EntityFrameworkCore.Metadata.IEntityType.get_BaseType() : Microsoft.EntityFrameworkCore.Metadata.IEntityType
+Microsoft.EntityFrameworkCore.Metadata.IEntityTypeMappingFragment
+Microsoft.EntityFrameworkCore.Metadata.IForeignKey
+Microsoft.EntityFrameworkCore.Metadata.IForeignKey.get_DeclaringEntityType() : Microsoft.EntityFrameworkCore.Metadata.IEntityType
+Microsoft.EntityFrameworkCore.Metadata.IForeignKey.get_DependentToPrincipal() : Microsoft.EntityFrameworkCore.Metadata.INavigation
+Microsoft.EntityFrameworkCore.Metadata.IForeignKey.get_PrincipalEntityType() : Microsoft.EntityFrameworkCore.Metadata.IEntityType
+Microsoft.EntityFrameworkCore.Metadata.IForeignKey.get_PrincipalKey() : Microsoft.EntityFrameworkCore.Metadata.IKey
+Microsoft.EntityFrameworkCore.Metadata.IForeignKey.get_PrincipalToDependent() : Microsoft.EntityFrameworkCore.Metadata.INavigation
+Microsoft.EntityFrameworkCore.Metadata.IForeignKey.get_Properties() : System.Collections.Generic.IReadOnlyList`1<Microsoft.EntityFrameworkCore.Metadata.IProperty>
+Microsoft.EntityFrameworkCore.Metadata.IKey
+Microsoft.EntityFrameworkCore.Metadata.IKey.get_Properties() : System.Collections.Generic.IReadOnlyList`1<Microsoft.EntityFrameworkCore.Metadata.IProperty>
+Microsoft.EntityFrameworkCore.Metadata.IModel
+Microsoft.EntityFrameworkCore.Metadata.IModel.GetEntityTypes() : System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Metadata.IEntityType>
+Microsoft.EntityFrameworkCore.Metadata.INavigation
+Microsoft.EntityFrameworkCore.Metadata.IProperty
+Microsoft.EntityFrameworkCore.Metadata.IProperty.GetContainingForeignKeys() : System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Metadata.IForeignKey>
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType.GetQueryFilter() : System.Linq.Expressions.LambdaExpression
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType.IsOwned() : Boolean
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityTypeMappingFragment
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityTypeMappingFragment.get_StoreObject() : Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyForeignKey
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyForeignKey.get_IsUnique() : Boolean
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyModel
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty.FindTypeMapping() : Microsoft.EntityFrameworkCore.Storage.CoreTypeMapping
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty.GetMaxLength() : System.Nullable`1<Int32>
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty.GetPrecision() : System.Nullable`1<Int32>
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty.GetProviderClrType() : System.Type
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty.GetScale() : System.Nullable`1<Int32>
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty.GetValueConverter() : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty.get_IsConcurrencyToken() : Boolean
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty.get_IsNullable() : Boolean
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyPropertyBase
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyPropertyBase.IsIndexerProperty() : Boolean
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyPropertyBase.get_ClrType() : System.Type
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyPropertyBase.get_Name() : String
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyPropertyBase.get_PropertyInfo() : System.Reflection.PropertyInfo
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyTypeBase
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyTypeBase.get_ClrType() : System.Type
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyTypeBase.get_HasSharedClrType() : Boolean
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyTypeBase.get_IsPropertyBag() : Boolean
+Microsoft.EntityFrameworkCore.Metadata.IReadOnlyTypeBase.get_Name() : String
+Microsoft.EntityFrameworkCore.Metadata.ISkipNavigation
+Microsoft.EntityFrameworkCore.Metadata.ISkipNavigation.get_JoinEntityType() : Microsoft.EntityFrameworkCore.Metadata.IEntityType
+Microsoft.EntityFrameworkCore.Metadata.ISkipNavigation.get_TargetEntityType() : Microsoft.EntityFrameworkCore.Metadata.IEntityType
+Microsoft.EntityFrameworkCore.Metadata.ITypeBase
+Microsoft.EntityFrameworkCore.Metadata.ITypeBase.GetComplexProperties() : System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Metadata.IComplexProperty>
+Microsoft.EntityFrameworkCore.Metadata.ITypeBase.GetProperties() : System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Metadata.IProperty>
+Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier
+Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.Table(String, String) : static Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier
+Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.View(String, String) : static Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier
+Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.get_Name() : String
+Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.get_Schema() : String
+Microsoft.EntityFrameworkCore.Metadata.StoreObjectType
+Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions
+Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade) : static System.Data.Common.DbConnection
+Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.SetConnectionString(Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade, String) : static Void
+Microsoft.EntityFrameworkCore.RelationalEntityTypeExtensions
+Microsoft.EntityFrameworkCore.RelationalEntityTypeExtensions.GetMappingFragments(Microsoft.EntityFrameworkCore.Metadata.IEntityType, Microsoft.EntityFrameworkCore.Metadata.StoreObjectType) : static System.Collections.Generic.IEnumerable`1<Microsoft.EntityFrameworkCore.Metadata.IEntityTypeMappingFragment>
+Microsoft.EntityFrameworkCore.RelationalEntityTypeExtensions.GetSchema(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType) : static String
+Microsoft.EntityFrameworkCore.RelationalEntityTypeExtensions.GetTableName(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType) : static String
+Microsoft.EntityFrameworkCore.RelationalEntityTypeExtensions.GetViewName(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType) : static String
+Microsoft.EntityFrameworkCore.RelationalEntityTypeExtensions.GetViewSchema(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType) : static String
+Microsoft.EntityFrameworkCore.RelationalModelExtensions
+Microsoft.EntityFrameworkCore.RelationalModelExtensions.GetDefaultSchema(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyModel) : static String
+Microsoft.EntityFrameworkCore.RelationalPropertyExtensions
+Microsoft.EntityFrameworkCore.RelationalPropertyExtensions.FindRelationalTypeMapping(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty) : static Microsoft.EntityFrameworkCore.Storage.RelationalTypeMapping
+Microsoft.EntityFrameworkCore.RelationalPropertyExtensions.GetColumnName(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty) : static String
+Microsoft.EntityFrameworkCore.RelationalPropertyExtensions.GetColumnName(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty, Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier&) : static String
+Microsoft.EntityFrameworkCore.RelationalPropertyExtensions.GetColumnType(Microsoft.EntityFrameworkCore.Metadata.IProperty) : static String
+Microsoft.EntityFrameworkCore.RelationalPropertyExtensions.IsColumnNullable(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty, Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier&) : static Boolean
+Microsoft.EntityFrameworkCore.Storage.CoreTypeMapping
+Microsoft.EntityFrameworkCore.Storage.CoreTypeMapping.get_Converter() : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter
+Microsoft.EntityFrameworkCore.Storage.RelationalTypeMapping
+Microsoft.EntityFrameworkCore.Storage.RelationalTypeMapping.get_Precision() : System.Nullable`1<Int32>
+Microsoft.EntityFrameworkCore.Storage.RelationalTypeMapping.get_Scale() : System.Nullable`1<Int32>
+Microsoft.EntityFrameworkCore.Storage.RelationalTypeMapping.get_Size() : System.Nullable`1<Int32>
+Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter
+Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter.get_ConvertToProvider() : System.Func`2<Object, Object>
+Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter.get_ProviderClrType() : System.Type

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FerretSharp.Core.IO;
+using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.ClrModel;
 
@@ -28,6 +29,16 @@ public sealed record CodeUsageResult(string? Solution, IReadOnlyList<CodeUsagePr
     /// </summary>
     public IReadOnlyList<CodeUsageProject> Missing =>
         Projects.Where(p => p.ReachesModel && p.Uses is null && p.Build is not { IsTestProject: true }).ToList();
+
+    /// <summary>
+    /// As <see cref="Missing"/>, projects read from a build older than their sources (a pull without a build): what was
+    /// written since is not seen (deep review 3.84.0 clr-model, MD5; ADR 0030 calls them out of date, not unused).
+    /// </summary>
+    public IReadOnlyList<CodeUsageProject> Stale =>
+        Projects.Where(p => p.ReachesModel && p.Uses is { IsTest: false } && p.Build is { IsStale: true, IsTestProject: false }).ToList();
+
+    /// <summary>All code that could use the model was read as it is now: "unused" needs no caveat.</summary>
+    public bool IsComplete => Solution is not null && Missing.Count == 0 && Stale.Count == 0;
 }
 
 /// <summary>
@@ -58,6 +69,10 @@ public partial class CodeUsageBuilder(string cacheDirectory, TimeProvider? time 
         var projects = solution is null ? [Path.GetFullPath(link.ProjectFile)] : SolutionFile.Projects(solution);
         var builds = projects.Select(p => Locate(p, link.Configuration)).ToList();
         var solutionAssemblies = builds.Select(b => b.Build?.AssemblyName).OfType<string>().ToList();
+
+        // Not looked at, but part of the solution: their uses are missing.
+        builds.AddRange((solution is null ? [] : SolutionFile.ProjectsElsewhere(solution))
+            .Select(p => new CodeUsageProject(p, null, null, ClrModelText.ProjectElsewhere)));
 
         var read = new CodeUsageProject[builds.Count];
         await Parallel.ForAsync(0, builds.Count, new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) },
@@ -109,8 +124,10 @@ public partial class CodeUsageBuilder(string cacheDirectory, TimeProvider? time 
         {
             return new CodeUsageProject(project, BuildOutputLocator.FindAssembly(project, configuration), null, null);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        catch (Exception ex)
         {
+            // One odd project file (no XML, an assembly name no file can have; deep review 3.84.0 clr-model, MG-3) costs that
+            // project, not the index.
             return new CodeUsageProject(project, null, null, ex.Message);
         }
     }
@@ -131,7 +148,7 @@ public partial class CodeUsageBuilder(string cacheDirectory, TimeProvider? time 
                 return project with { Uses = cached };
             }
 
-            var uses = IlUsageScanner.Scan(assembly, solutionAssemblies);
+            var uses = IlUsageScanner.Scan(assembly, solutionAssemblies, cancellationToken);
             await SaveAsync(cacheFile, uses, cancellationToken);
             return project with { Uses = uses };
         }

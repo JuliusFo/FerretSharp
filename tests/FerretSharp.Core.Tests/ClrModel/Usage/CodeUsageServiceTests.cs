@@ -14,6 +14,7 @@ public sealed class CodeUsageServiceTests : IAsyncDisposable
     private readonly IModelHostRunner _runner = Substitute.For<IModelHostRunner>();
     private readonly ActiveConnection _active;
     private readonly ConnectionManager _connections;
+    private readonly IConnectionStore _store = Substitute.For<IConnectionStore>();
     private readonly ClrModelManager _models;
     private readonly CodeUsageService _usage;
     private readonly ConnectionProfile _profile;
@@ -38,9 +39,8 @@ public sealed class CodeUsageServiceTests : IAsyncDisposable
 
         var secrets = new InMemorySecretStore();
         secrets.SetPassword(_profile.Id, "pw");
-        var store = Substitute.For<IConnectionStore>();
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([_profile]));
-        _connections = new ConnectionManager(store, secrets);
+        _store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([_profile]));
+        _connections = new ConnectionManager(_store, secrets);
         var connector = FakeDatabase.Connector(FakeDatabase.Connection(FakeDatabase.Reader()));
         var workspaces = new WorkspaceManager(new InMemoryWorkspaceStore(), _connections, connector);
         _active = new ActiveConnection(_connections, connector, new RecentConnections(_folder.Combine("recent.json")), workspaces);
@@ -88,6 +88,22 @@ public sealed class CodeUsageServiceTests : IAsyncDisposable
         Assert.NotSame(first, await _usage.EnsureAsync(Ct));
     }
 
+    /// <summary>"Unused" was uncertain because of it: once it is built elsewhere, the index is not current any more.</summary>
+    [Fact]
+    public async Task A_project_built_for_the_first_time_is_read()
+    {
+        Directory.CreateDirectory(_folder.Combine("Shop.Web"));
+        File.WriteAllText(_folder.Combine("Shop.Web", "Shop.Web.csproj"), """<Project><ItemGroup><ProjectReference Include="../Shop.Data/Shop.Data.csproj" /></ItemGroup></Project>""");
+        File.WriteAllText(_folder.Combine("Other.slnx"), """<Solution><Project Path="Shop.Data/Shop.Data.csproj" /><Project Path="Shop.Web/Shop.Web.csproj" /></Solution>""");
+        File.Delete(_folder.Combine("Other.sln"));
+        await ConnectAsync();
+        Assert.Equal(["Shop.Web"], (await _usage.EnsureAsync(Ct))!.Missing.Select(p => p.Name));
+
+        File.Copy(_dll, Path.Combine(Directory.CreateDirectory(_folder.Combine("Shop.Web", "bin", "Debug", "net8.0")).FullName, "Shop.Web.dll"));
+
+        Assert.Empty((await _usage.EnsureAsync(Ct))!.Missing);
+    }
+
     [Fact]
     public async Task Of_several_solutions_the_first_is_read_until_another_is_chosen_for_the_connection()
     {
@@ -101,6 +117,23 @@ public sealed class CodeUsageServiceTests : IAsyncDisposable
         Assert.Equal(_folder.Combine("Shop.slnx"), _connections.Profiles.Single().CodeSolution);
         Assert.Equal(_folder.Combine("Shop.slnx"), _usage.State.Result!.Solution);
         Assert.Same(_usage.State.Result, await _usage.EnsureAsync(Ct));
+
+        // Gone (another branch): "read again" notices, and the choice left with the connection does not stand in the way.
+        File.Delete(_folder.Combine("Shop.slnx"));
+        Assert.Equal(_folder.Combine("Other.sln"), (await _usage.RefreshAsync(Ct))?.Solution);
+    }
+
+    /// <summary>Review 3.44.0, A22: the connections' file is locked – the choice is read all the same, and the view says that it was not saved.</summary>
+    [Fact]
+    public async Task A_solution_that_cannot_be_saved_with_the_connection_is_read_all_the_same()
+    {
+        await ConnectAsync();
+        _store.SaveAsync(Arg.Any<ConnectionsFile>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new IOException("connections.json is locked")));
+
+        Assert.Equal("connections.json is locked", await _usage.SelectSolutionAsync(_folder.Combine("Shop.slnx"), Ct));
+
+        Assert.Equal(_folder.Combine("Shop.slnx"), _usage.State.Result!.Solution);
+        Assert.Equal(CodeUsagePhase.Ready, _usage.State.Phase);
     }
 
     /// <summary>A builder that waits for the test, then builds or throws (the failure paths of the service).</summary>
@@ -150,6 +183,76 @@ public sealed class CodeUsageServiceTests : IAsyncDisposable
         Assert.Same(before, result!.Index.Model);
         Assert.Equal(CodeUsagePhase.NotBuilt, usage.State.Phase); // views showing it build it again
         Assert.Same(_models.Mapping!.Model, (await usage.EnsureAsync(Ct))!.Index.Model);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS5: whoever asked while the index of the model before was still being read got that one –
+    /// an agent then reported no use of a property the build had just added, with nothing missing.
+    /// </summary>
+    [Fact]
+    public async Task Asked_for_while_the_index_of_the_model_before_is_read_the_new_one_is_awaited()
+    {
+        await ConnectAsync();
+        var builder = new GatedBuilder(_folder.Combine("cache2"));
+        using var usage = new CodeUsageService(_models, _active, _connections, builder);
+        _ = usage.EnsureAsync(Ct);
+        await builder.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await _models.LoadAsync();
+
+        var asked = usage.EnsureAsync(Ct);
+        builder.Release.SetResult();
+
+        Assert.Same(_models.Mapping!.Model, (await asked)!.Index.Model);
+        Assert.Equal(CodeUsagePhase.Ready, usage.State.Phase);
+    }
+
+    /// <summary>MS5: another project linked while the index of the first is read – its result must not stand for the new one.</summary>
+    [Fact]
+    public async Task An_index_of_a_project_no_longer_linked_is_dropped()
+    {
+        await ConnectAsync();
+        var builder = new GatedBuilder(_folder.Combine("cache2"));
+        using var usage = new CodeUsageService(_models, _active, _connections, builder);
+        var building = usage.EnsureAsync(Ct);
+        await builder.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        await _connections.SaveAsync(_profile with { ClrProject = null }, null, Ct);
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.None, "the model to go");
+        builder.Release.SetResult();
+
+        Assert.Null(await building);
+        Assert.Equal(CodeUsageState.None, usage.State);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS7: the error of "Build projects" stayed after the projects were built elsewhere, and
+    /// under another project linked later.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_failed_build_of_the_solution_is_over_once_built_elsewhere_or_another_project_is_linked(bool builtElsewhere)
+    {
+        await ConnectAsync();
+        await _usage.EnsureAsync(Ct);
+        _runner.BuildSolutionAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<IProgress<SolutionBuildProgress>?>(), Arg.Any<CancellationToken>())
+            .Returns(new DotNetRun(1, "error CS1002"));
+        await _usage.BuildSolutionAsync(Ct);
+        await _usage.RefreshAsync(Ct);
+        Assert.NotNull(_usage.LastSolutionBuild); // read again, but nothing was built since
+
+        if (builtElsewhere)
+        {
+            File.SetLastWriteTimeUtc(_dll, DateTime.UtcNow.AddSeconds(5));
+            await _usage.EnsureAsync(Ct);
+        }
+        else
+        {
+            await _connections.SaveAsync(_profile with { ClrProject = null }, null, Ct);
+            await Wait.UntilAsync(() => _usage.State.Phase == CodeUsagePhase.None, "the model to go");
+        }
+
+        Assert.Null(_usage.LastSolutionBuild);
     }
 
     /// <summary>
