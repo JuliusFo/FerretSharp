@@ -13,15 +13,24 @@ function onFocus(e) {
   if (recent.length > REMEMBERED) recent.shift();
 }
 
-/** Given up by a click beside everything: a box opened after that gives the focus back to nobody. A window left keeps it. */
+/**
+ * Given up by a click beside everything: a box opened after that gives the focus back to nobody. A window left keeps it. Chromium
+ * reports a removed element alike, still connected at that moment – so decided once the page is drawn: a menu whose entry opens
+ * a dialog in the same render lost the cell it was opened on (second code review R25, N1).
+ */
 function onBlur(e) {
-  if (!e.relatedTarget && e.target.isConnected && !e.target.disabled && document.hasFocus()) recent = [];
+  const element = e.target;
+  if (e.relatedTarget || !document.hasFocus()) return;
+  queueMicrotask(() => {
+    const active = document.activeElement;
+    if (element.isConnected && !element.matches(':disabled') && (!active || active === document.body)) recent = [];
+  });
 }
 
 /** Where an entry is now: the element itself, or for a cell drawn anew the one the grid still marks as focused. */
 function placeOf(entry) {
   const element = entry.element.isConnected ? entry.element : entry.grid?.isConnected ? entry.grid.querySelector('.ag-cell-focus') : null;
-  return element && element.getClientRects().length > 0 && !element.disabled ? element : null;
+  return element && element.getClientRects().length > 0 && !element.matches(':disabled') ? element : null;
 }
 
 /** The dialog box on top, if one is open (dom.js openDialog gives the z-index); of equal ones the last in the page. */
@@ -63,13 +72,16 @@ export function returnFocus(box) {
 
 /**
  * The key that closed the box is still down: its repeats would go to the element that has the focus again – Enter pressed "Write"
- * once more, and with it the question just closed (code review R25, K1). They end with the key, or with another one.
+ * once more, and with it the question just closed (code review R25, K1). Only keys that close something; they end with the key,
+ * or with another one.
  */
 let returned = false;
+const closingKeys = ['Enter', ' ', 'Escape'];
 
 function onHeldKey(e) {
   if (!returned) return;
   if (e.type === 'keydown' && e.repeat) {
+    if (!closingKeys.includes(e.key)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
   } else {
@@ -106,6 +118,16 @@ function onKey(e) {
   items[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+/**
+ * A table row clicked with the mouse does not keep the focus: rows that change places while a list fills (the app statements) are
+ * focused anew by Blazor, and the browser scrolled back to the clicked one (second code review R25, N2). The keyboard's own click
+ * is not trusted and keeps it.
+ */
+function onClick(e) {
+  const row = e.isTrusted && e.target instanceof Element ? e.target.closest('tr[data-enter]') : null;
+  if (row && document.activeElement === row) row.blur();
+}
+
 /** The index a key goes to from `at`, null for a key that does not move; the ends stay. */
 export function neighbor(items, at, key, axis) {
   const [back, forward] = axis === 'x' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
@@ -124,6 +146,7 @@ export function install() {
   document.addEventListener('keydown', onHeldKey, true);
   document.addEventListener('keyup', onHeldKey, true);
   document.addEventListener('keydown', onKey);
+  document.addEventListener('click', onClick);
 }
 
 export function uninstall() {
@@ -132,6 +155,7 @@ export function uninstall() {
   document.removeEventListener('keydown', onHeldKey, true);
   document.removeEventListener('keyup', onHeldKey, true);
   document.removeEventListener('keydown', onKey);
+  document.removeEventListener('click', onClick);
   recent = [];
   returned = false;
 }

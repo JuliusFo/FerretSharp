@@ -73,7 +73,7 @@
                 <option value="@((int)interval.TotalSeconds)">@TextFormat.Format(GridText.Watch_Interval, (int)interval.TotalSeconds)</option>
             }
         </select>
-        <span title="@GridText.Watch_CountsTitle">@TextFormat.Format(GridText.Watch_Counts, watch.Rows.NewRows, watch.Rows.GoneRows, watch.Rows.ChangedCells)</span>
+        <span class="footer-text" title="@GridText.Watch_CountsTitle">@TextFormat.Format(GridText.Watch_Counts, watch.Rows.NewRows, watch.Rows.GoneRows, watch.Rows.ChangedCells)</span>
         <button class="status-btn" @onclick="() => Lifecycle.StopWatch(Tab)">@GridText.Watch_Stop</button>
     }
     else if (Tab.WatchEnd is { } end)

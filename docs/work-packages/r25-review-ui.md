@@ -27,5 +27,14 @@ Erster Durchgang über `e98341be`: kein S, 2× M, 8× K, alle behoben (`b5ad0a95
 | 9 | K | Die FK-Spalte konnte „C#“ bzw. „vermutet“ verdrängen | Reihenfolge |
 | 10 | K | `docs/features.md` nannte „Relations“ und die Tasten für Tabs nicht | ergänzt |
 
+Zweiter Durchgang über `b5ad0a95`: 1× M (Rückfall), 3× K, alle behoben.
+
+| # | Schwere | Befund | Behoben durch |
+|---|---|---|---|
+| N1 | M | Öffnet ein Menüeintrag einen Dialog („Wert setzen“), ging der Fokus danach wieder verloren (durch Fix 6): Chromium meldet `focusout` auch beim Entfernen, das Element ist dann noch verbunden. In der App nachgestellt | entschieden wird erst nach dem Zeichnen (`queueMicrotask`) |
+| N2 | K | App-Statements: Blazor fokussiert eine verschobene Zeile neu, der Browser rollt zu ihr zurück. Das Fokussieren gesehen, das Rollen nicht | ein Mausklick lässt den Fokus nicht auf der Zeile |
+| N3 | K | Ein Knopf in einem gesperrten `fieldset` galt als benutzbar | `:disabled` |
+| N4 | K | Eine Pfeiltaste, gedrückt während sich das Menü schloss, wiederholte sich nicht | nur Enter, Leertaste und Esc |
+
 ## Nicht geprüft
 - Vorleseprogramme; Bildschirme mit verschiedener Skalierung nebeneinander (125 % nur nachgestellt).

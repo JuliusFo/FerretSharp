@@ -18,6 +18,7 @@ class FakeElement {
   closest(selector) { return this.inside[selector] ?? null; }
   getClientRects() { return this.isConnected ? [{}] : []; }
   querySelector() { return this.focused ?? this.modal ?? null; }
+  matches() { return this.disabled; }
   addEventListener() {}
   focus() { page.activeElement = this; }
   dispatchEvent(event) { this.clicks.push(event.detail); }
@@ -32,7 +33,16 @@ let backdrops;
 const drawn = () => observers.forEach(callback => callback());
 const focus = element => { element.focus(); listeners.focusin({ target: element }); };
 /** A box closed: it left the page, and the focus fell to the page with it. */
-const close = box => { box.isConnected = false; page.activeElement = page.body; drawn(); };
+const close = async (box, inTheSameRender = () => {}) => {
+  // Chromium reports the focus lost while the element is still connected.
+  const lost = page.activeElement;
+  page.activeElement = page.body;
+  if (lost === box || box.contains(lost)) listeners.focusout({ target: lost, relatedTarget: null });
+  for (const gone of [box, ...box.children]) gone.isConnected = false;
+  inTheSameRender();
+  drawn();
+  await null;
+};
 
 beforeEach(() => {
   uninstallIfNeeded();
@@ -59,19 +69,19 @@ function uninstallIfNeeded() {
   if (globalThis.document) uninstall();
 }
 
-test('the focus goes back to where it was when the box closes', () => {
+test('the focus goes back to where it was when the box closes', async () => {
   const cell = new FakeElement();
   const box = new FakeElement();
   focus(cell);
   returnFocus(box);
   focus(box);
 
-  close(box);
+  await close(box);
 
   assert.equal(page.activeElement, cell);
 });
 
-test('a field of the dialog that had the focus first is not taken for the opener', () => {
+test('a field of the dialog that had the focus first is not taken for the opener', async () => {
   const cell = new FakeElement();
   const [box, field] = [new FakeElement(), new FakeElement()];
   box.children.push(field);
@@ -79,12 +89,12 @@ test('a field of the dialog that had the focus first is not taken for the opener
   focus(field);
   returnFocus(box);
 
-  close(box);
+  await close(box);
 
   assert.equal(page.activeElement, cell);
 });
 
-test('whoever moved the focus meanwhile keeps it', () => {
+test('whoever moved the focus meanwhile keeps it', async () => {
   const [cell, box, other] = [new FakeElement(), new FakeElement(), new FakeElement()];
   focus(cell);
   returnFocus(box);
@@ -96,7 +106,7 @@ test('whoever moved the focus meanwhile keeps it', () => {
   assert.equal(page.activeElement, other);
 });
 
-test('a cell the grid drew anew is found again by its focus mark', () => {
+test('a cell the grid drew anew is found again by its focus mark', async () => {
   const grid = new FakeElement();
   const cell = new FakeElement({ '.ag-root-wrapper': grid });
   const box = new FakeElement();
@@ -105,30 +115,47 @@ test('a cell the grid drew anew is found again by its focus mark', () => {
   cell.isConnected = false;
   grid.focused = new FakeElement();
 
-  close(box);
+  await close(box);
 
   assert.equal(page.activeElement, grid.focused);
 });
 
-test('a dialog opened from a menu gives the focus to what the menu was opened on', () => {
+test('a dialog opened from a menu gives the focus to what the menu was opened on', async () => {
   const [cell, dialog] = [new FakeElement(), new FakeElement()];
   const entry = new FakeElement({ '.ctx-menu': new FakeElement() });
   focus(cell);
   focus(entry);
   returnFocus(dialog);
 
-  close(dialog);
+  await close(dialog);
 
   assert.equal(page.activeElement, cell);
 });
 
-test('a field that opens its list on focus is left alone', () => {
+test('a dialog that a menu entry opens in the same render gives the focus back to the cell', async () => {
+  const [cell, menu, entry] = [new FakeElement(), new FakeElement(), new FakeElement({ '.ctx-menu': {} })];
+  menu.children.push(entry);
+  focus(cell);
+  returnFocus(menu);
+  focus(entry);
+  let box;
+  await close(menu, () => { box = dialog(60); });
+  returnFocus(box);
+  focus(box);
+  backdrops = [];
+
+  await close(box);
+
+  assert.equal(page.activeElement, cell);
+});
+
+test('a field that opens its list on focus is left alone', async () => {
   const picker = new FakeElement({ '[data-focus-opens]': new FakeElement() });
   const box = new FakeElement();
   focus(picker);
   returnFocus(box);
 
-  close(box);
+  await close(box);
 
   assert.equal(page.activeElement, page.body);
 });
@@ -142,7 +169,7 @@ function dialog(level, ...inside) {
   return box;
 }
 
-test('with a dialog still open below, a disabled opener gives the focus to that dialog, not behind it', () => {
+test('with a dialog still open below, a disabled opener gives the focus to that dialog, not behind it', async () => {
   const [cell, run, confirmation] = [new FakeElement(), new FakeElement(), new FakeElement()];
   const below = dialog(60, run);
   focus(cell);
@@ -150,41 +177,44 @@ test('with a dialog still open below, a disabled opener gives the focus to that 
   returnFocus(confirmation);
   run.disabled = true;
 
-  close(confirmation);
+  await close(confirmation);
 
   assert.equal(page.activeElement, below);
 });
 
-test('the dialog on top is the one with the highest level, not the last in the page', () => {
+test('the dialog on top is the one with the highest level, not the last in the page', async () => {
   const late = dialog(61);
   dialog(60);
 
   assert.equal(topDialog(), late);
 });
 
-test('a focus given up by a click beside everything is not brought back', () => {
+test('a focus given up by a click beside everything is not brought back', async () => {
   const [field, box] = [new FakeElement(), new FakeElement()];
   focus(field);
+  page.activeElement = page.body;
   listeners.focusout({ target: field, relatedTarget: null });
+  await null;
   returnFocus(box);
 
-  close(box);
+  await close(box);
 
   assert.equal(page.activeElement, page.body);
 });
 
-test('the key that closed the box does not repeat into the element that has the focus again', () => {
+test('the key that closed the box does not repeat into the element that has the focus again', async () => {
   const [write, box] = [new FakeElement(), new FakeElement()];
   focus(write);
   returnFocus(box);
-  close(box);
+  await close(box);
   const held = more => {
-    const event = { type: 'keydown', repeat: true, stopped: false, preventDefault() {}, stopImmediatePropagation() { this.stopped = true; }, ...more };
+    const event = { type: 'keydown', key: 'Enter', repeat: true, stopped: false, preventDefault() {}, stopImmediatePropagation() { this.stopped = true; }, ...more };
     listeners.heldKey(event);
     return event.stopped;
   };
 
   assert.equal(held(), true);
+  assert.equal(held({ key: 'ArrowDown' }), false); // pressed while the box went: it moves on
   assert.equal(held(), true);
   listeners.keyup({ type: 'keyup' });
   assert.equal(held(), false);
@@ -196,7 +226,7 @@ const press = (target, key, more = {}) => {
   return event;
 };
 
-test('Enter and Space click a row with the detail it asks for, once while the key is held', () => {
+test('Enter and Space click a row with the detail it asks for, once while the key is held', async () => {
   const row = new FakeElement();
   row.dataset.enter = '2';
 
@@ -207,7 +237,7 @@ test('Enter and Space click a row with the detail it asks for, once while the ke
   assert.deepEqual(row.clicks, [2, 2]);
 });
 
-test('a key of a button or a field inside the row, or with a modifier, is not the row\'s', () => {
+test('a key of a button or a field inside the row, or with a modifier, is not the row\'s', async () => {
   const [row, button] = [new FakeElement(), new FakeElement()];
   row.dataset.enter = '1';
 
@@ -216,7 +246,19 @@ test('a key of a button or a field inside the row, or with a modifier, is not th
   assert.deepEqual(row.clicks, []);
 });
 
-test('the arrow keys stop at the ends and follow the direction of the list', () => {
+test('a table row clicked with the mouse gives the focus up, the click of Enter keeps it', async () => {
+  const row = new FakeElement();
+  row.inside['tr[data-enter]'] = row;
+  row.blur = () => { page.activeElement = page.body; };
+  focus(row);
+
+  listeners.click({ isTrusted: false, target: row });
+  assert.equal(page.activeElement, row);
+  listeners.click({ isTrusted: true, target: row });
+  assert.equal(page.activeElement, page.body);
+});
+
+test('the arrow keys stop at the ends and follow the direction of the list', async () => {
   const items = ['a', 'b', 'c'];
   assert.equal(neighbor(items, 0, 'ArrowRight', 'x'), 1);
   assert.equal(neighbor(items, 2, 'ArrowRight', 'x'), 2);
