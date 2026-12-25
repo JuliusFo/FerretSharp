@@ -1,32 +1,54 @@
 # Backlog: Tests und Werkzeuge
 
+## Testlücken und wacklige Tests
+
 - Testlücken nach der Coverage-Reparatur (2026-10-14, `docs/work-packages/small-coverage.md`): `ShellState` (rund 130 ungetestete Zeilen), `PresentationService`, `TableTab`, der Konsolen-Teil von `ClrActivityLog`.
-- Struktur (aus R5b, bewusst nicht gemacht): `DisplayName` an `TableSummary`/`PlSqlObjectSummary` (Synonym oder echter Name) umbenennen – rund 35 Dateien; `ValueMapping.DisplayName` steckt im Exportformat des ModelHost. `TabFooter` und `ResultFooter` als eine Komponente (seit R5b gleich formatiert, Inhalte verschieden).
-- Rendern: Jede Zellbearbeitung rendert jeden besuchten Tab aller Verbindungen (R5b gemessen: ~0,07 ms je Tab und Bearbeitung, bei 26 Tabs ~2 ms). Falls es mit sehr vielen Tabs spürbar wird: `ShouldRender` an `TabFrame` mit einem Schlüssel je Tab (aktiv, `StructureVersion`, `Mode`, Schreibbarkeit, Änderungszähler am `ChangeTracker`) – Vorsicht bei Zurück/Vor und einem von außen geänderten Modus (`r5b-structure.md`).
-- Kontrast der Warnfarben im hellen Modus: `--warn` auf Weiß 3,5:1, PK-Plakette 3,2:1 (R5b hat nur den Dunkelmodus angehoben, hell blieb unverändert; R8 hat `--warn-text` für Text auf der Warnfläche, die Plakette nicht).
 - Aus R8 (Review 3.54.0) offen: Tests für `StoppedByForm`, das Abschalten des automatischen Neuverbindens während des Wartens, das Beenden in `ConnectionHub.StopIdleLinqHostsAsync` (die Auswahl `LinqIdle` ist getestet), die Fehlerzweige von `ConnectionGroups.RenameAsync`, die Sonderfälle des `SubgraphCopyPlanner` (Zeilenzyklus, keine Tabelle, nicht kopierbare Spalte, NULL im Unique-Key) und den Zielwechsel von `SubgraphCopyDraft` (C5); ein Import-Zip, dessen Header die Größe falsch angibt (C2).
-- Aus R8 offen: die Rechtsklick-Menüs der Spaltenansicht und der Tab-Leiste als `ContextMenuHost` – er bräuchte Zugriff auf das Element des offenen Menüs und einen Hook beim Schließen (B2).
-- Aus R8 offen (C12): mit echter Maus noch nicht geprüft – Filterzeilen ziehen, Spaltenwahl Klick/Ctrl/Shift, Sortierköpfe, `ValuePicker`, Datensatzdiagramm, Kopie in eine andere Verbindung mit Fortschritt (A2).
-- E2E für den DDL-Vorschlag des Schema-Vergleichs: Die Beispiel-DB hat nur ein Schema; eine Option in `New-SampleDb.ps1` für weitere Benutzer mit abweichenden Tabellen gäbe vergleichbare Seiten ohne Handarbeit (in `small-compare-ddl-selection` per sysdba-Skript im Container von Hand angelegt).
-- Web-Host (`FerretSharp.DevHost`, Blazor Server) mit Fake-Daten, um die UI im Browser mit Hot Reload zu entwickeln und automatisiert zu prüfen.
-- NuGet-Lockfiles (Review WP-96, vorher schon da): Es gibt kein `packages.lock.json`, Restores sind nicht an Hashes gebunden (gilt für alle Pakete). Mit `RestorePackagesWithLockFile` und `--locked-mode` in der CI wären die transitiven Pakete samt Hash festgehalten. Nutzen mäßig (Versionen auf nuget.org sind unveränderlich und signiert, CPM legt die direkten fest), Aufwand spürbar: Lockfile je Projekt bei jedem Paket-Update mitpflegen, die App (`net10.0-windows`) wird nur unter Windows wiederhergestellt (Linux-Job), der ModelHost läuft auf .NET 8. Zu entscheiden: welche Projekte, `--locked-mode` in CI und Release.
 - Testlücken und langsame Tests (R9, C6-Rest, C12, C13): `ExplainActualAsync` mit `AS OF` (Fix #7 von WP-78) und der Abbruch des Zurücksetzens ohne Test; langsame Tests (OOB-Test mit `LEVEL <= 100`, `LinqFilterGroupTests` mit ModelHost je Fall, `ServerLoadTests` per `command.Cancel()`, volles Excel-Blatt); ungetroffene Zweige in `DataDiffTab`, Persistenz des Diff-Tabs, `ProjectCodeChange.ForNewEntity`, `ReadSessionData`.
-- E2E (R9, C15): der Ziehgriff des Wege-Panels (`RelationPathsPanel`) mit echter Maus; die Auswahl in „Weg zu …“ nahm die Eingabe per CDP nicht an. Der Griff des Abfrage-Panels ist geprüft (460 → 580 px, gespeichert).
-- Regeln (R9, D2-Rest): `Core/Relations`, `Core/AppTrace` und das Projekt AppTrace haben keine eigene Regel.
-- README (R9, D8): weitere Bilder: Synonyme, Rechte, Skripte, Tab-Leiste, „Weg zu …“ als eigenes Bild, Serverlast mit Code-Zuordnung (braucht eine Lösung mit Abfragen im Code); Idee: ein kurzes GIF (5–8 s) einer Kette von FK-Sprüngen mit Alt+← zurück. Aufnahme wie in `e2e-testing.md` › README-Screenshots (Bilder ohne fremde Prozesse oder echte Hosts).
-- Absturzschutz (R9, A2): der Pfad „zweiter Absturz binnen 2 min → native Frage“ ist nur im Code geprüft, nicht im E2E (die Frage blockiert die Testinstanz).
-- Struktur (R9, B4-Rest): Erkennung von BOM und Kodierung bleibt bei Skripten (ANSI erlaubt) und C#-Dateien (abgelehnt) getrennt.
-- Struktur (R10, B8, wahlweise): die An/Aus-Logik von `McpPipeServer` mit injizierbarer Listener-Fabrik nach `UI/State` ziehen und testen; heute kein Fehler bekannt.
-- Struktur (R10, B6-Rest, wahlweise): `ConnectionKindInfo` heißt seit WP-103 nach der Umgebung, nicht nach der Art – Umbenennung in `EnvironmentInfo`.
 - Testlücke (R10, C2-Rest): Beim Annehmen eines Agenten-Vorschlags ist der Zweig „Tab weg nach dem Lesen“ (endet still) ohne Test.
 - Testlücken (R23): Kein Test prüft, dass `GridContextMenu` die Zahl der nicht mehr geladenen Zeilen an „Link auf diese Zeilen“ übergibt (OL6), und keiner den Registry-Zugriff von `ProtocolRegistration` (OL10; bräuchte ein Testprojekt für `FerretSharp.App`).
 - Testlücken (R10, C6-Rest): Razor-Anbindungen ohne Komponententest laut Protokollen – R9 A1c/A7, WP-89, WP-90, WP-92, WP-94, WP-97, WP-105, WP-39. Nur dort einen bUnit-Test, wo die Komponente selbst entscheidet (`ui-component-tests.md`).
-- Flackernder Test (R10, C1): Das Flackern von `AppTraceSourceTests` (Cursor verdrängt) ließ sich einzeln nicht nachstellen; der Test liest den Cursor jetzt, solange die App ihre Session hält – im vollen Lauf beobachten.
-- Struktur (R12, Rest des Struktur-Reviews; Entscheidung des Nutzers 2026-12-08: nur, wenn ein Schritt den Bereich ohnehin anfasst; Einzelheiten je Nummer in `docs/reviews/review-3.76.0-structure.md`): A24 `create`-Closure in `grid.js` zerlegen; A25 `MonacoEditor.TryReplaceTextAsync`; A26 Klick außerhalb des Grids beendet die Zelleingabe (Verdacht, echte Maus); A27 `OracleDataEditor.InOwnSavepointAsync`; A28 `OracleLiteral.Of`; A29 `SharedUserJsonFile<T>`; A30 Kleinkram; B22-Rest Typvergleiche außerhalb von `OracleTypes`.
-- Regeln kürzen (Review 3.83.0, D4): `oracle.md`, `mcp.md`, `ddl.md`, `connections.md`, `app-host.md`, `ui-monaco.md` nach dem Muster vom 2026-12-22 (eine Anweisung je Punkt, Geschichte ins Protokoll); geschätzt 20–25 KB weniger. Eigene Session, weil jeder Satz gegen Code und Protokoll geprüft werden muss.
-- README-Bilder veraltet (Review 3.83.0, D11): `query-builder-light/dark.png` zeigt das Panel vor WP-97, dem Zellmenü in `grid-*.png` und `fk-navigation-*.png` fehlen „Filtern“ (WP-106) und Markdown (WP-107).
 - Testlücken (Review 3.83.0, C4): R12 A6 (Workspace beginnt zwischen Prüfung und Übernahme zu schreiben, gescheitertes Lesen: `WorkspaceLifecycle.PendingImport`), R11 A13 (Session während des Schreibens aufgegeben), `QueryNodeEditor` mit einer Bedingung in einer Gruppe.
-- Kleine Kopien ohne Abweichung (Review 3.83.0, B4 und B5): `AuditGroupTemplates` heißt nach einem von drei Nutzern, sein Block steht dreimal im Markup; `KindText(CompareKind)` zweimal; Adresse + „(TNS)“ fünfmal; Lade-Gerüst `GrantListView`/`SynonymListView`.
-- Beispiel-Solution (Rest aus WP-123): LinqKit in `samples/` aufnehmen, damit die LINQ-Konsole den Code aus dem Diagramm mit `Invoke`/`Expand` (ADR 0040) wirklich ausführt; heute nur über den Text geprüft.
-- Unter Last wacklig (Tiefen-Review 3.83.0 Schema-Vergleich, C12, letzter Rest): `SessionLifetimeTests.A_cancelled_read_that_only_waited…`. In 40 Läufen unter Last nicht nachgestellt (`fix-flaky-tests.md`).
 - Testlücken Schreibweg (R24): ein Rundlauf-Test für alle Zelleditoren von `grid.js` (öffnen, nichts ändern, schließen: keine Änderung) – heute nur von Hand im Browser geprüft.
+- Flackernder Test (R10, C1): Das Flackern von `AppTraceSourceTests` (Cursor verdrängt) ließ sich einzeln nicht nachstellen; der Test liest den Cursor jetzt, solange die App ihre Session hält – im vollen Lauf beobachten.
+- Unter Last wacklig (Tiefen-Review 3.83.0 Schema-Vergleich, C12, letzter Rest): `SessionLifetimeTests.A_cancelled_read_that_only_waited…`. In 40 Läufen unter Last nicht nachgestellt (`fix-flaky-tests.md`).
+
+## E2E und echte Maus
+
+- Aus R8 offen (C12): mit echter Maus noch nicht geprüft – Filterzeilen ziehen, Spaltenwahl Klick/Ctrl/Shift, Sortierköpfe, `ValuePicker`, Datensatzdiagramm, Kopie in eine andere Verbindung mit Fortschritt (A2).
+- E2E (R9, C15): der Ziehgriff des Wege-Panels (`RelationPathsPanel`) mit echter Maus; die Auswahl in „Weg zu …“ nahm die Eingabe per CDP nicht an. Der Griff des Abfrage-Panels ist geprüft (460 → 580 px, gespeichert).
+- E2E für den DDL-Vorschlag des Schema-Vergleichs: Die Beispiel-DB hat nur ein Schema; eine Option in `New-SampleDb.ps1` für weitere Benutzer mit abweichenden Tabellen gäbe vergleichbare Seiten ohne Handarbeit (in `small-compare-ddl-selection` per sysdba-Skript im Container von Hand angelegt).
+- Absturzschutz (R9, A2): der Pfad „zweiter Absturz binnen 2 min → native Frage“ ist nur im Code geprüft, nicht im E2E (die Frage blockiert die Testinstanz).
+
+## Struktur und Kleines
+
+Umbauten ohne sichtbare Wirkung: am ehesten, wenn ein Schritt den Bereich ohnehin anfasst.
+
+- Struktur (R12, Rest des Struktur-Reviews; Entscheidung des Nutzers 2026-12-08: nur, wenn ein Schritt den Bereich ohnehin anfasst; Einzelheiten je Nummer in `docs/reviews/review-3.76.0-structure.md`): A24 `create`-Closure in `grid.js` zerlegen; A25 `MonacoEditor.TryReplaceTextAsync`; A26 Klick außerhalb des Grids beendet die Zelleingabe (Verdacht, echte Maus); A27 `OracleDataEditor.InOwnSavepointAsync`; A28 `OracleLiteral.Of`; A29 `SharedUserJsonFile<T>`; A30 Kleinkram; B22-Rest Typvergleiche außerhalb von `OracleTypes`.
+- Struktur (aus R5b, bewusst nicht gemacht): `DisplayName` an `TableSummary`/`PlSqlObjectSummary` (Synonym oder echter Name) umbenennen – rund 35 Dateien; `ValueMapping.DisplayName` steckt im Exportformat des ModelHost. `TabFooter` und `ResultFooter` als eine Komponente (seit R5b gleich formatiert, Inhalte verschieden).
+- Aus R8 offen: die Rechtsklick-Menüs der Spaltenansicht und der Tab-Leiste als `ContextMenuHost` – er bräuchte Zugriff auf das Element des offenen Menüs und einen Hook beim Schließen (B2).
+- Struktur (R9, B4-Rest): Erkennung von BOM und Kodierung bleibt bei Skripten (ANSI erlaubt) und C#-Dateien (abgelehnt) getrennt.
+- Struktur (R10, B8, wahlweise): die An/Aus-Logik von `McpPipeServer` mit injizierbarer Listener-Fabrik nach `UI/State` ziehen und testen; heute kein Fehler bekannt.
+- Struktur (R10, B6-Rest, wahlweise): `ConnectionKindInfo` heißt seit WP-103 nach der Umgebung, nicht nach der Art – Umbenennung in `EnvironmentInfo`.
+- Kleine Kopien ohne Abweichung (Review 3.83.0, B4 und B5): `AuditGroupTemplates` heißt nach einem von drei Nutzern, sein Block steht dreimal im Markup; `KindText(CompareKind)` zweimal; Adresse + „(TNS)“ fünfmal; Lade-Gerüst `GrantListView`/`SynonymListView`.
+- Rendern: Jede Zellbearbeitung rendert jeden besuchten Tab aller Verbindungen (R5b gemessen: ~0,07 ms je Tab und Bearbeitung, bei 26 Tabs ~2 ms). Falls es mit sehr vielen Tabs spürbar wird: `ShouldRender` an `TabFrame` mit einem Schlüssel je Tab (aktiv, `StructureVersion`, `Mode`, Schreibbarkeit, Änderungszähler am `ChangeTracker`) – Vorsicht bei Zurück/Vor und einem von außen geänderten Modus (`r5b-structure.md`).
+- Kontrast der Warnfarben im hellen Modus: `--warn` auf Weiß 3,5:1, PK-Plakette 3,2:1 (R5b hat nur den Dunkelmodus angehoben, hell blieb unverändert; R8 hat `--warn-text` für Text auf der Warnfläche, die Plakette nicht).
+
+## Doku und Bilder
+
+- README-Bilder (zusammengelegt am 2026-12-25):
+  - Veraltet (Review 3.83.0, D11): `query-builder-light/dark.png` zeigt das Panel vor WP-97, dem Zellmenü in `grid-*.png` und `fk-navigation-*.png` fehlen „Filtern“ (WP-106) und Markdown (WP-107).
+  - Weitere Bilder (R9, D8): Synonyme, Rechte, Skripte, Tab-Leiste, „Weg zu …“ als eigenes Bild, Serverlast mit Code-Zuordnung (braucht eine Lösung mit Abfragen im Code); Idee: ein kurzes GIF (5–8 s) einer Kette von FK-Sprüngen mit Alt+← zurück. Aufnahme wie in `e2e-testing.md` › README-Screenshots (Bilder ohne fremde Prozesse oder echte Hosts).
+- Regeln (R9, D2-Rest): `Core/Relations`, `Core/AppTrace` und das Projekt AppTrace haben keine eigene Regel.
+- Regeln kürzen (Review 3.83.0, D4): `oracle.md`, `mcp.md`, `ddl.md`, `connections.md`, `app-host.md`, `ui-monaco.md` nach dem Muster vom 2026-12-22 (eine Anweisung je Punkt, Geschichte ins Protokoll); geschätzt 20–25 KB weniger. Eigene Session, weil jeder Satz gegen Code und Protokoll geprüft werden muss.
+
+## Werkzeuge
+
+- Web-Host (`FerretSharp.DevHost`, Blazor Server) mit Fake-Daten, um die UI im Browser mit Hot Reload zu entwickeln und automatisiert zu prüfen.
+- Beispiel-Solution (Rest aus WP-123): LinqKit in `samples/` aufnehmen, damit die LINQ-Konsole den Code aus dem Diagramm mit `Invoke`/`Expand` (ADR 0040) wirklich ausführt; heute nur über den Text geprüft.
+
+## Entscheidung offen
+
+Braucht eine Antwort des Nutzers.
+
+- NuGet-Lockfiles (Review WP-96, vorher schon da): Es gibt kein `packages.lock.json`, Restores sind nicht an Hashes gebunden (gilt für alle Pakete). Mit `RestorePackagesWithLockFile` und `--locked-mode` in der CI wären die transitiven Pakete samt Hash festgehalten. Nutzen mäßig (Versionen auf nuget.org sind unveränderlich und signiert, CPM legt die direkten fest), Aufwand spürbar: Lockfile je Projekt bei jedem Paket-Update mitpflegen, die App (`net10.0-windows`) wird nur unter Windows wiederhergestellt (Linux-Job), der ModelHost läuft auf .NET 8. Zu entscheiden: welche Projekte, `--locked-mode` in CI und Release.
