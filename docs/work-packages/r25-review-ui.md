@@ -10,5 +10,22 @@ Die Befunde des Reviews an der laufenden App (`docs/reviews/review-3.84.0-ui.md`
 ## Farben
 - `--faint` und `--muted` in beiden Themes, hell dazu `--accent`, `--danger`, `--clr`, `--warn`, `--key`, `--green-text`. `ContrastTests` rechnet die Tokens auf ihren Flächen nach.
 
+## Code-Review (unabhängiger Reviewer)
+
+Erster Durchgang über `e98341be`: kein S, 2× M, 8× K, alle behoben (`b5ad0a95`).
+
+| # | Schwere | Befund | Behoben durch |
+|---|---|---|---|
+| 1 | M | Schließt ein Dialog über einem anderen und ist der Knopf dahinter inzwischen gesperrt (Ausführen nach der DDL-Bestätigung), lag der Fokus hinter dem offenen Dialog | `returnFocus` entscheidet beim Schließen und bleibt im obersten Dialog (`topDialog`) |
+| 2 | M | Eine lange Fehlermeldung in der Fußzeile schob „Details“ aus dem Bild (durch die eine Zeile, L2) | Die Meldung kürzt sich, die Knöpfe bleiben |
+| 3 | K | Gehaltenes Enter schloss den Dialog und drückte dann „Schreiben“ immer wieder | Wiederholungen derselben Taste gelten nach der Rückgabe nicht mehr |
+| 4 | K | ← → konnte auf einen Tab unter den angehefteten gehen | `scroll-margin-left` in Breite der angehefteten (`data-covers`) |
+| 5 | K | App-Statements: Während der Aufnahme wechselte die fokussierte Zeile ihren Inhalt | `@key` |
+| 6 | K | Wer den Fokus durch einen Klick daneben aufgegeben hatte, bekam ihn nach einem Dialog zurück | `focusout` ohne Ziel leert das Gedächtnis |
+| 7 | K | Ein `await` mehr zwischen Zeichnen und Fokus des Suchfelds | ein Aufruf, `openPopover` |
+| 8 | K | Ctrl+F in Dialogen nahm den letzten in der Seite, nicht den obersten | `topDialog` |
+| 9 | K | Die FK-Spalte konnte „C#“ bzw. „vermutet“ verdrängen | Reihenfolge |
+| 10 | K | `docs/features.md` nannte „Relations“ und die Tasten für Tabs nicht | ergänzt |
+
 ## Nicht geprüft
-- Bildschirmskalierung über 100 %, Vorleseprogramme, eigene Fenster für Tabs (Satelliten) mit der Tastatur.
+- Vorleseprogramme; Bildschirme mit verschiedener Skalierung nebeneinander (125 % nur nachgestellt).
