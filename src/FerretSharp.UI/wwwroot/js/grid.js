@@ -9,7 +9,7 @@ import {
   ALTGR_FOLLOWS, TypedText, isAltGrChar, isAltGrKey, isDigits, optionsOf, pickLabel, pickTyped, startKeyOf, typedCharOf,
 } from './cellTyping.js';
 import { blankEdges } from './cellText.js';
-import { failedShownAgain, rowCountAfter } from './gridBlocks.js';
+import { failedShownAgain, rowCountAfter, visibleIn } from './gridBlocks.js';
 import { sortBadgeOf, sortsDescendingAlone } from './gridSort.js';
 
 const grids = new Map();
@@ -639,9 +639,22 @@ function cellWithMarkedText() {
 const ROW_HEIGHT = 30;
 const BLOCK_SIZE = 500;
 
-/** First row at the top of the viewport (getFirstDisplayedRowIndex would include the render buffer). */
-function firstVisibleRow(api) {
-  return Math.floor(api.getVerticalPixelRange().top / ROW_HEIGHT);
+/**
+ * First and last row in view, below the header and the new rows pinned at the top (visibleIn); null while none show.
+ * getFirstDisplayedRowIndex would include the render buffer.
+ */
+function shownRows(elementId) {
+  const element = document.getElementById(elementId);
+  const view = element?.querySelector('.ag-grid-viewport')?.getBoundingClientRect();
+  if (!view) return null;
+  const head = element.querySelector('.ag-grid-pinned-top-rows') ?? element.querySelector('.ag-header');
+  const rows = [...element.querySelectorAll('.ag-row[row-index]')]
+    .filter(row => /^\d+$/.test(row.getAttribute('row-index'))) // t-0: a new row at the top
+    .map(row => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return { index: Number(row.getAttribute('row-index')), top, bottom };
+    });
+  return visibleIn(rows, head?.getBoundingClientRect().bottom ?? view.top, view.bottom);
 }
 
 /** Pinned columns in display order (primary key first); .NET drops the always pinned primary key. */
@@ -678,9 +691,8 @@ export function create(elementId, dotnet, columns, options) {
 
   // AG Grid never asks for a failed block again, and can only refresh all of them. Not while a cell is edited: the refresh draws it anew.
   async function retryShownAgain() {
-    const top = firstVisibleRow(api);
-    const bottom = Math.floor(api.getVerticalPixelRange().bottom / ROW_HEIGHT);
-    if (!retryFailed || !failedShownAgain(failed, top, bottom, BLOCK_SIZE) || api.getEditingCells().length > 0) return;
+    const shown = shownRows(elementId);
+    if (!retryFailed || !shown || !failedShownAgain(failed, shown.first, shown.last, BLOCK_SIZE) || api.getEditingCells().length > 0) return;
     failed.clear();
     await dotnet.invokeMethodAsync('OnFailedShown');
     if (!api.isDestroyed()) api.refreshInfiniteCache();
@@ -1475,7 +1487,8 @@ export function create(elementId, dotnet, columns, options) {
       edit.finally(() => pendingEdits.delete(edit));
     },
     onBodyScrollEnd: () => {
-      if (scrollReport) dotnet.invokeMethodAsync('OnScrolled', firstVisibleRow(api)).catch(callFailed);
+      const shown = scrollReport ? shownRows(elementId) : null;
+      if (shown) dotnet.invokeMethodAsync('OnScrolled', shown.first).catch(callFailed);
       retryShownAgain().catch(callFailed);
     },
     onCellFocused,
@@ -1580,11 +1593,7 @@ function flashWatched(api, nodes) {
 export function visibleRows(elementId) {
   const api = grids.get(elementId);
   if (!api || document.visibilityState === 'hidden') return null;
-  const count = api.getDisplayedRowCount();
-  const range = api.getVerticalPixelRange();
-  const first = Math.floor(range.top / ROW_HEIGHT);
-  const last = Math.min(count - 1, Math.ceil(range.bottom / ROW_HEIGHT) - 1);
-  return count === 0 || last < first ? null : { first, last };
+  return shownRows(elementId);
 }
 
 /** Redraws loaded rows after delete/revert from the context menu: [{ rowIndex, row }]. */
@@ -1715,7 +1724,7 @@ export function jumpToColumn(elementId, colId) {
   api.ensureColumnVisible(colId, 'middle');
   const rows = api.getDisplayedRowCount();
   focusControls.get(elementId)?.forgetKey();
-  if (rows > 0) api.setFocusedCell(Math.min(firstVisibleRow(api), rows - 1), colId);
+  if (rows > 0) api.setFocusedCell(Math.min(shownRows(elementId)?.first ?? 0, rows - 1), colId);
   // The grid renders the newly visible columns after the scroll.
   setTimeout(() => {
     api.flashCells({ columns: [colId] });

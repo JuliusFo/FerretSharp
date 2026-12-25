@@ -24,3 +24,13 @@ export function failedShownAgain(failed, first, last, blockSize) {
   }
   return again;
 }
+
+/**
+ * The first and last row that shows between top and bottom, from the rows AG Grid has drawn; null if none does. Not
+ * scrollTop ÷ row height: with very many rows (over a million) the scroll area is shorter than its rows, and that gave a row far away.
+ * rows: [{ index, top, bottom }], with those AG Grid draws beyond the edge; a pixel over it is rounding, no row.
+ */
+export function visibleIn(rows, top, bottom) {
+  const shown = rows.filter(r => r.bottom - top > 1 && bottom - r.top > 1).map(r => r.index);
+  return shown.length === 0 ? null : { first: Math.min(...shown), last: Math.max(...shown) };
+}
