@@ -218,10 +218,67 @@ public sealed class IlUsageScannerTests
 
     /// <summary>MG-6: a type reference that is its own scope overflowed the stack, which ends the whole app.</summary>
     [Fact]
-    public void A_type_reference_within_itself_is_a_broken_image()
+    public void A_type_reference_within_itself_is_a_broken_image() =>
+        AssertBroken(Derived(metadata => metadata.AddTypeReference(MetadataTokens.TypeReferenceHandle(1), default, metadata.GetOrAddString("Self"))));
+
+    /// <summary>
+    /// Code review of R21, 7: the decoder of .NET calls itself for every level of a signature and overflowed the stack, too –
+    /// also over several signatures that lead into each other.
+    /// </summary>
+    [Theory]
+    [InlineData(100_000, false)]
+    [InlineData(250, true)]
+    public void A_signature_nested_too_deep_is_a_broken_image(int levels, bool withinItself) =>
+        AssertBroken(Derived(metadata =>
+        {
+            var signature = new BlobBuilder();
+            signature.WriteBytes((byte)SignatureTypeCode.SZArray, levels);
+            if (withinItself)
+            {
+                signature.WriteByte((byte)SignatureTypeCode.OptionalModifier); // the only place the decoder takes a specification
+                signature.WriteCompressedInteger(CodedIndex.TypeDefOrRefOrSpec(MetadataTokens.TypeSpecificationHandle(1)));
+            }
+
+            signature.WriteByte((byte)SignatureTypeCode.Int32);
+            return metadata.AddTypeSpecification(metadata.GetOrAddBlob(signature));
+        }));
+
+    /// <summary>The levels are read as the decoder reads them: every signature of .NET's core library to its last byte, none near the limit.</summary>
+    [Fact]
+    public void Signatures_a_compiler_writes_are_read_exactly()
+    {
+        using var pe = new PEReader(File.OpenRead(typeof(object).Assembly.Location));
+        var reader = pe.GetMetadataReader();
+        var deepest = 0;
+        void Read(BlobHandle signature, bool isType)
+        {
+            var blob = reader.GetBlobReader(signature);
+            deepest = Math.Max(deepest, SignatureNesting.Of(ref blob, isType));
+            Assert.Equal(0, blob.RemainingBytes);
+        }
+
+        foreach (var method in reader.MethodDefinitions)
+        {
+            Read(reader.GetMethodDefinition(method).Signature, isType: false);
+        }
+
+        for (var row = 1; row <= reader.GetTableRowCount(TableIndex.TypeSpec); row++)
+        {
+            Read(reader.GetTypeSpecification(MetadataTokens.TypeSpecificationHandle(row)).Signature, isType: true);
+        }
+
+        for (var row = 1; row <= reader.GetTableRowCount(TableIndex.MethodSpec); row++)
+        {
+            Read(reader.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(row)).Signature, isType: false);
+        }
+
+        Assert.InRange(deepest, 3, 30);
+    }
+
+    private static void AssertBroken(byte[] image)
     {
         var path = Path.Combine(Path.GetTempPath(), $"ferret-loop-{Guid.NewGuid():N}.dll");
-        File.WriteAllBytes(path, SelfScopedReference());
+        File.WriteAllBytes(path, image);
         try
         {
             Assert.Throws<BadImageFormatException>(() => IlUsageScanner.Scan(path, [], TestContext.Current.CancellationToken));
@@ -232,16 +289,16 @@ public sealed class IlUsageScannerTests
         }
     }
 
-    /// <summary>An assembly with one type deriving from a type reference whose resolution scope is that reference itself.</summary>
-    private static byte[] SelfScopedReference()
+    /// <summary>An assembly with one type deriving from the type <paramref name="baseType"/> adds.</summary>
+    private static byte[] Derived(Func<MetadataBuilder, EntityHandle> baseType)
     {
         var metadata = new MetadataBuilder();
         metadata.AddModule(0, metadata.GetOrAddString("Loop.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
         metadata.AddAssembly(metadata.GetOrAddString("Loop"), new Version(1, 0), default, default, 0, System.Reflection.AssemblyHashAlgorithm.None);
-        var self = metadata.AddTypeReference(MetadataTokens.TypeReferenceHandle(1), default, metadata.GetOrAddString("Self"));
+        var parent = baseType(metadata);
         var (field, method) = (MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         metadata.AddTypeDefinition(default, default, metadata.GetOrAddString("<Module>"), default, field, method);
-        metadata.AddTypeDefinition(System.Reflection.TypeAttributes.Public, default, metadata.GetOrAddString("Child"), self, field, method);
+        metadata.AddTypeDefinition(System.Reflection.TypeAttributes.Public, default, metadata.GetOrAddString("Child"), parent, field, method);
         var image = new BlobBuilder();
         new ManagedPEBuilder(PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata), new BlobBuilder()).Serialize(image);
         return image.ToArray();
