@@ -1303,10 +1303,13 @@ public sealed partial class ShellState
     /// <summary>A table of another schema that the cache does not know, as opened by name (an FK jump); null in the browsed schema.</summary>
     /// <remarks>
     /// A saved tab on a table of another schema that no synonym reaches was opened by name and is restored the same way
-    /// (review 3.40.0, A5) – before, it was dropped on every start. A table of the browsed schema that is gone stays dropped.
+    /// (review 3.40.0, A5) – before, it was dropped on every start. A table of the browsed schema that is gone stays dropped –
+    /// and so does a tab without a name: a kind of tab only a newer version knows, saved as <see cref="LinqTabState.NoTable"/>.
     /// </remarks>
     internal static TableSummary? OpenedByName(TableRef table, SchemaCache schema) =>
-        string.Equals(table.Owner, schema.Owner, StringComparison.Ordinal) ? null : new TableSummary(table.Owner, table.Name, TableKind.Table);
+        string.IsNullOrEmpty(table.Owner) || string.IsNullOrEmpty(table.Name) || string.Equals(table.Owner, schema.Owner, StringComparison.Ordinal)
+            ? null
+            : new TableSummary(table.Owner, table.Name, TableKind.Table);
 
     private void RemoveWhere(Guid connectionId, Predicate<WorkspaceTab> predicate) => Set(() =>
     {

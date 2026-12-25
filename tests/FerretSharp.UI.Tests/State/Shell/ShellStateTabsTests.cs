@@ -128,6 +128,7 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
             [
                 new TabState(new TableRef("STAMMDATEN", "LAENDER"), TabMode.Data, [], [], []),
                 new TabState(new TableRef(TestApp.Kunden.Owner, "GELOESCHT"), TabMode.Data, [], [], []),
+                new TabState(LinqTabState.NoTable, TabMode.Data, [], [], []), // a kind of tab a newer version saved: no table without a name
             ],
         };
 
