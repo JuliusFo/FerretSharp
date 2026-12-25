@@ -249,6 +249,47 @@ public sealed class SolutionAndBuilderTests : IDisposable
         Assert.Equal(["Shop.Data", "Tools"], result.Missing.Select(p => p.Name));
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MG-4: a project on a foreign share was looked up there, which signs in on that machine
+    /// (every solution above the linked project is looked into). It is left alone, and its uses count as missing.
+    /// </summary>
+    [Fact]
+    public async Task A_project_on_another_machine_is_not_looked_up_but_missing()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "UNC paths are Windows paths.");
+        var data = Project("Shop.Data/Shop.Data.csproj");
+        Built(data, "Shop.Data");
+        var solution = _folder.Combine("Shop.slnx");
+        File.WriteAllText(solution, """<Solution><Project Path="Shop.Data/Shop.Data.csproj" /><Project Path="\\fremd.invalid\share\Web\Web.csproj" /></Solution>""");
+
+        Assert.Equal([data], SolutionFile.Projects(solution));
+        Assert.Equal([@"\\fremd.invalid\share\Web\Web.csproj"], SolutionFile.ProjectsElsewhere(solution));
+        var result = await new CodeUsageBuilder(_folder.Combine("cache")).BuildAsync(new ClrProjectLink(data), solution, CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
+        Assert.Equal(["Web"], result.Missing.Select(p => p.Name));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MG-3: an assembly name no file can have – here a path, which <c>EnumerateFiles</c> refuses
+    /// as a pattern – cost the index of the whole solution, not just that project.
+    /// </summary>
+    [Fact]
+    public async Task A_project_with_an_impossible_assembly_name_costs_only_itself()
+    {
+        var data = Project("Shop.Data/Shop.Data.csproj");
+        Built(data, "Shop.Data");
+        var odd = Project("Odd/Odd.csproj");
+        Directory.CreateDirectory(_folder.Combine("Odd", "bin", "Debug"));
+        File.WriteAllText(odd, $"<Project><PropertyGroup><AssemblyName>{_folder.Combine("elsewhere", "Odd")}</AssemblyName></PropertyGroup></Project>");
+        File.WriteAllText(_folder.Combine("Shop.slnx"), """<Solution><Project Path="Shop.Data/Shop.Data.csproj" /><Project Path="Odd/Odd.csproj" /></Solution>""");
+
+        var result = await new CodeUsageBuilder(_folder.Combine("cache")).BuildAsync(new ClrProjectLink(data), _folder.Combine("Shop.slnx"),
+            CodeUsageIndexTests.Model(), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.Projects[0].Uses);
+        Assert.NotNull(result.Projects[1].Error);
+        Assert.Equal(["Odd"], result.Missing.Select(p => p.Name)); // not read: "unused" stays uncertain
+    }
+
     [Fact]
     public async Task Cache_files_unused_for_thirty_days_are_removed()
     {

@@ -5,6 +5,7 @@ using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using FerretSharp.Core.IO;
 
 namespace FerretSharp.Core.ClrModel;
 
@@ -54,8 +55,8 @@ public static class IlUsageScanner
     /// </param>
     /// <exception cref="IOException">The assembly could not be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The assembly could not be read.</exception>
-    /// <exception cref="BadImageFormatException">The file is no .NET assembly.</exception>
-    public static AssemblyUses Scan(string assemblyPath, IReadOnlyCollection<string> solutionAssemblies)
+    /// <exception cref="BadImageFormatException">The file is no .NET assembly, or its metadata is broken.</exception>
+    public static AssemblyUses Scan(string assemblyPath, IReadOnlyCollection<string> solutionAssemblies, CancellationToken cancellationToken)
     {
         // The whole image in memory, shared: the build may replace the file while (or right after) it is read.
         using var stream = OpenExisting(assemblyPath);
@@ -81,7 +82,7 @@ public static class IlUsageScanner
             var assemblyName = reader.GetString(reader.GetAssemblyDefinition().Name);
             var solution = new HashSet<string>(solutionAssemblies, StringComparer.OrdinalIgnoreCase) { assemblyName };
             var scan = new Scanner(reader, pdbProvider?.GetMetadataReader(), assemblyName, solution);
-            scan.Run(pe);
+            scan.Run(pe, cancellationToken);
             return new AssemblyUses(
                 AssemblyUses.CurrentFormatVersion,
                 reader.GetGuid(reader.GetModuleDefinition().Mvid),
@@ -111,7 +112,7 @@ public static class IlUsageScanner
         OpenShared(path) ?? throw new FileNotFoundException(null, path);
 
     internal static FileStream? OpenShared(string path) =>
-        File.Exists(path) ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete) : null;
+        File.Exists(path) ? SharedFile.OpenRead(path) : null;
 
     private static bool IsTest(MetadataReader reader) =>
         reader.AssemblyReferences
@@ -129,7 +130,7 @@ public static class IlUsageScanner
 
         public HashSet<CodeUse> Uses { get; } = [];
 
-        public void Run(PEReader pe)
+        public void Run(PEReader pe, CancellationToken cancellationToken)
         {
             foreach (var typeHandle in reader.TypeDefinitions)
             {
@@ -148,6 +149,7 @@ public static class IlUsageScanner
 
                 foreach (var methodHandle in type.GetMethods())
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var method = reader.GetMethodDefinition(methodHandle);
                     if (method.RelativeVirtualAddress != 0)
                     {
@@ -398,6 +400,26 @@ internal readonly record struct TypeName(string Name, string? Assembly)
 /// <summary>Full CLR names of types from definitions, references and signatures (generic instantiations by their definition).</summary>
 internal sealed partial class TypeNames(MetadataReader reader, string assemblyName) : ISignatureTypeProvider<TypeName, object?>
 {
+    /// <summary>
+    /// Types nested in each other, at most: no compiler gets near it, but a type that is its own container (a damaged or
+    /// obfuscated assembly) overflowed the stack, which ends the app (deep review 3.84.0 clr-model, MG-6).
+    /// </summary>
+    public const int MaxNesting = 100;
+
+    private int _nesting;
+
+    private TypeName Nested(EntityHandle outer)
+    {
+        try
+        {
+            return ++_nesting > MaxNesting ? throw new BadImageFormatException() : Of(outer);
+        }
+        finally
+        {
+            _nesting--;
+        }
+    }
+
     /// <summary>A <c>file class Helper</c> is emitted as <c>&lt;Helpers_cs&gt;F1A2B…__Helper</c>; shown as written.</summary>
     [System.Text.RegularExpressions.GeneratedRegex("^<[^>]*>F[0-9A-F]+__(.+)$")]
     private static partial System.Text.RegularExpressions.Regex FileLocal();
@@ -408,7 +430,7 @@ internal sealed partial class TypeNames(MetadataReader reader, string assemblyNa
         var name = FileLocal().Match(reader.GetString(type.Name)) is { Success: true } local ? local.Groups[1].Value : reader.GetString(type.Name);
         if (type.IsNested)
         {
-            return new TypeName(Of(type.GetDeclaringType()).Name + "+" + name, assemblyName);
+            return new TypeName(Nested(type.GetDeclaringType()).Name + "+" + name, assemblyName);
         }
 
         var ns = reader.GetString(type.Namespace);
@@ -435,7 +457,7 @@ internal sealed partial class TypeNames(MetadataReader reader, string assemblyNa
         switch (scope.Kind)
         {
             case HandleKind.TypeReference:
-                var outer = Of((TypeReferenceHandle)scope);
+                var outer = Nested(scope);
                 return new TypeName(outer.Name + "+" + name, outer.Assembly);
             case HandleKind.AssemblyReference:
                 var ns = reader.GetString(type.Namespace);
@@ -453,7 +475,7 @@ internal sealed partial class TypeNames(MetadataReader reader, string assemblyNa
     public TypeName GetTypeFromReference(MetadataReader _, TypeReferenceHandle handle, byte rawTypeKind) => Of(handle);
 
     public TypeName GetTypeFromSpecification(MetadataReader _, object? context, TypeSpecificationHandle handle, byte rawTypeKind) =>
-        reader.GetTypeSpecification(handle).DecodeSignature(this, context);
+        Nested(handle);
 
     public TypeName GetGenericInstantiation(TypeName genericType, ImmutableArray<TypeName> typeArguments) => genericType;
 
@@ -504,13 +526,16 @@ internal static class IlOpCodes
         }
     }
 
+    /// <exception cref="BadImageFormatException">A <c>switch</c> with a count its method has no room for (MG-6): the scan went back, for ever.</exception>
     public static int OperandSize(OperandType type, ImmutableArray<byte> il, int offset) => type switch
     {
         OperandType.InlineNone => 0,
         OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
         OperandType.InlineVar => 2,
         OperandType.InlineI8 or OperandType.InlineR => 8,
-        OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il.AsSpan(offset, 4)),
+        OperandType.InlineSwitch => BitConverter.ToInt32(il.AsSpan(offset, 4)) is var count && count >= 0 && count <= il.Length / 4
+            ? 4 + 4 * count
+            : throw new BadImageFormatException(),
         _ => 4,
     };
 }

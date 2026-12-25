@@ -8,7 +8,7 @@ public sealed class CodeUsageIndexTests
 {
     private const string Samples = "FerretSharp.Core.Tests.ClrModel.UsageSamples.";
 
-    private static readonly Lazy<AssemblyUses> Scanned = new(() => IlUsageScanner.Scan(typeof(Customer).Assembly.Location, []));
+    private static readonly Lazy<AssemblyUses> Scanned = new(() => IlUsageScanner.Scan(typeof(Customer).Assembly.Location, [], CancellationToken.None));
 
     internal static PropertyExport Property(string name, string? column, bool shadow = false) =>
         new(name, "string", true, shadow, column, null, null, null, false, null);

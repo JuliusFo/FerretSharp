@@ -138,7 +138,7 @@ public static partial class BuildOutputLocator
 
     private static ProjectInfo ReadProject(string projectFile)
     {
-        var document = XDocument.Load(projectFile);
+        var document = SharedFile.LoadXml(projectFile);
         var elements = document.Descendants().ToList();
         var assemblyName = elements.FirstOrDefault(e => e.Name.LocalName == "AssemblyName" && !string.IsNullOrWhiteSpace(e.Value))?.Value.Trim();
 
@@ -190,7 +190,7 @@ public static partial class BuildOutputLocator
             var path = reference.Contains("$(", StringComparison.Ordinal) || reference.Contains("@(", StringComparison.Ordinal)
                 ? null
                 : Path.GetFullPath(Path.Combine(projectDirectory, reference.Replace('\\', Path.DirectorySeparatorChar)));
-            if (path is not null && File.Exists(path))
+            if (path is not null && GitFolder.Followed(path, projectDirectory) && File.Exists(path)) // no sign-in elsewhere (MG-4)
             {
                 resolved.Add(path);
             }
@@ -216,7 +216,7 @@ public static partial class BuildOutputLocator
 
             try
             {
-                return XDocument.Load(file).Descendants().Any(e => e.Name.LocalName == "ProjectReference");
+                return SharedFile.LoadXml(file).Descendants().Any(e => e.Name.LocalName == "ProjectReference");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
             {

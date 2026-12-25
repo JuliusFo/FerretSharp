@@ -121,7 +121,7 @@ public static partial class WorkCloneMapping
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (declaration.IsMatch(File.ReadAllText(file)))
+                if (declaration.IsMatch(SharedFile.ReadAllText(file)))
                 {
                     return file;
                 }

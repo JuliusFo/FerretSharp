@@ -1,3 +1,5 @@
+using FerretSharp.Core.IO;
+
 namespace FerretSharp.Core.ClrModel;
 
 /// <summary>
@@ -35,7 +37,7 @@ public static class GitFolder
                 return null;
             }
 
-            var head = File.ReadAllText(Path.Combine(git, "HEAD")).Trim();
+            var head = SharedFile.ReadAllText(Path.Combine(git, "HEAD")).Trim();
             const string reference = "ref: refs/heads/";
             if (head.StartsWith(reference, StringComparison.Ordinal))
             {
@@ -64,7 +66,7 @@ public static class GitFolder
                 return null;
             }
 
-            var head = File.ReadAllText(Path.Combine(git, "HEAD")).Trim();
+            var head = SharedFile.ReadAllText(Path.Combine(git, "HEAD")).Trim();
             const string reference = "ref: ";
             if (!head.StartsWith(reference, StringComparison.Ordinal))
             {
@@ -77,7 +79,7 @@ public static class GitFolder
                 return null; // only a ref below the git folder: no other file, no share
             }
             var common = File.Exists(Path.Combine(git, "commondir"))
-                ? Path.GetFullPath(Path.Combine(git, File.ReadAllText(Path.Combine(git, "commondir")).Trim()))
+                ? Path.GetFullPath(Path.Combine(git, SharedFile.ReadAllText(Path.Combine(git, "commondir")).Trim()))
                 : git;
             if (!Followed(common, root))
             {
@@ -89,12 +91,12 @@ public static class GitFolder
                 var file = Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar));
                 if (File.Exists(file))
                 {
-                    return Short(File.ReadAllText(file).Trim());
+                    return Short(SharedFile.ReadAllText(file).Trim());
                 }
 
                 var packed = Path.Combine(folder, "packed-refs");
                 if (File.Exists(packed)
-                    && File.ReadLines(packed).Select(l => l.Split(' ')).FirstOrDefault(p => p.Length == 2 && p[1] == name) is { } line)
+                    && SharedFile.ReadLines(packed).Select(l => l.Split(' ')).FirstOrDefault(p => p.Length == 2 && p[1] == name) is { } line)
                 {
                     return Short(line[0]);
                 }
@@ -125,7 +127,7 @@ public static class GitFolder
         }
 
         const string prefix = "gitdir:";
-        var line = File.ReadLines(git).FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
+        var line = SharedFile.ReadLines(git).FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
         if (line is null)
         {
             return null;
@@ -141,9 +143,15 @@ public static class GitFolder
     }
 
     /// <summary>A folder a working copy's files point to is read only if it is no share, or on the share the working copy is on.</summary>
-    private static bool Followed(string folder, string root) =>
+    internal static bool Followed(string folder, string root) =>
         !IsShare(folder) || string.Equals(Path.GetPathRoot(folder), Path.GetPathRoot(Path.GetFullPath(root)), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A path on another machine (UNC, also with forward slashes): touching it signs in there over SMB (NTLM).</summary>
-    public static bool IsShare(string path) => path is ['/' or '\\', '/' or '\\', ..]; // Windows takes /\host too (code review of WP-45)
+    /// <summary>
+    /// A path on another machine (UNC, also with forward slashes): touching it signs in there over SMB (NTLM). Also every path
+    /// with the prefix of the NT namespace (<c>\??\UNC\host\…</c>, deep review 3.84.0 clr-model, MG-4): Windows takes it, and
+    /// no project names a local file that way.
+    /// </summary>
+    public static bool IsShare(string path) =>
+        path is ['/' or '\\', '/' or '\\', ..] // Windows takes /\host too (code review of WP-45)
+            or ['/' or '\\', '?', '?', '/' or '\\', ..];
 }

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FerretSharp.Core.IO;
+using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.ClrModel;
 
@@ -59,6 +60,10 @@ public partial class CodeUsageBuilder(string cacheDirectory, TimeProvider? time 
         var builds = projects.Select(p => Locate(p, link.Configuration)).ToList();
         var solutionAssemblies = builds.Select(b => b.Build?.AssemblyName).OfType<string>().ToList();
 
+        // Not looked at, but part of the solution: their uses are missing.
+        builds.AddRange((solution is null ? [] : SolutionFile.ProjectsElsewhere(solution))
+            .Select(p => new CodeUsageProject(p, null, null, ClrModelText.ProjectElsewhere)));
+
         var read = new CodeUsageProject[builds.Count];
         await Parallel.ForAsync(0, builds.Count, new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) },
             async (i, ct) => read[i] = await ReadAsync(builds[i], solutionAssemblies, ct));
@@ -109,8 +114,10 @@ public partial class CodeUsageBuilder(string cacheDirectory, TimeProvider? time 
         {
             return new CodeUsageProject(project, BuildOutputLocator.FindAssembly(project, configuration), null, null);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        catch (Exception ex)
         {
+            // One odd project file (no XML, an assembly name no file can have; deep review 3.84.0 clr-model, MG-3) costs that
+            // project, not the index.
             return new CodeUsageProject(project, null, null, ex.Message);
         }
     }
@@ -131,7 +138,7 @@ public partial class CodeUsageBuilder(string cacheDirectory, TimeProvider? time 
                 return project with { Uses = cached };
             }
 
-            var uses = IlUsageScanner.Scan(assembly, solutionAssemblies);
+            var uses = IlUsageScanner.Scan(assembly, solutionAssemblies, cancellationToken);
             await SaveAsync(cacheFile, uses, cancellationToken);
             return project with { Uses = uses };
         }

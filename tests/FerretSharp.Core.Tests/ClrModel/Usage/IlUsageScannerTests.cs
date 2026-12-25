@@ -1,3 +1,7 @@
+using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Tests.ClrModel.UsageSamples;
 
@@ -8,7 +12,7 @@ public sealed class IlUsageScannerTests
 {
     private const string Samples = "FerretSharp.Core.Tests.ClrModel.UsageSamples.";
 
-    private static readonly Lazy<AssemblyUses> Scanned = new(() => IlUsageScanner.Scan(typeof(Customer).Assembly.Location, []));
+    private static readonly Lazy<AssemblyUses> Scanned = new(() => IlUsageScanner.Scan(typeof(Customer).Assembly.Location, [], CancellationToken.None));
 
     private static AssemblyUses Uses => Scanned.Value;
 
@@ -197,9 +201,55 @@ public sealed class IlUsageScannerTests
     {
         var gone = Path.Combine(Path.GetTempPath(), $"ferret-gone-{Guid.NewGuid():N}.dll");
 
-        Assert.Throws<FileNotFoundException>(() => IlUsageScanner.Scan(gone, []));
+        Assert.Throws<FileNotFoundException>(() => IlUsageScanner.Scan(gone, [], TestContext.Current.CancellationToken));
         Assert.Throws<FileNotFoundException>(() => IlUsageScanner.ReadMvid(gone));
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MG-6: a <c>switch</c> with a negative count moved the scan backwards, for ever; no
+    /// compiler writes one, a damaged or obfuscated assembly may hold it.
+    /// </summary>
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(-2)]
+    [InlineData(int.MaxValue)]
+    public void A_switch_with_an_impossible_count_is_a_broken_image(int count) =>
+        Assert.Throws<BadImageFormatException>(() => IlOpCodes.OperandSize(OperandType.InlineSwitch, [.. BitConverter.GetBytes(count)], 0));
+
+    /// <summary>MG-6: a type reference that is its own scope overflowed the stack, which ends the whole app.</summary>
+    [Fact]
+    public void A_type_reference_within_itself_is_a_broken_image()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ferret-loop-{Guid.NewGuid():N}.dll");
+        File.WriteAllBytes(path, SelfScopedReference());
+        try
+        {
+            Assert.Throws<BadImageFormatException>(() => IlUsageScanner.Scan(path, [], TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>An assembly with one type deriving from a type reference whose resolution scope is that reference itself.</summary>
+    private static byte[] SelfScopedReference()
+    {
+        var metadata = new MetadataBuilder();
+        metadata.AddModule(0, metadata.GetOrAddString("Loop.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
+        metadata.AddAssembly(metadata.GetOrAddString("Loop"), new Version(1, 0), default, default, 0, System.Reflection.AssemblyHashAlgorithm.None);
+        var self = metadata.AddTypeReference(MetadataTokens.TypeReferenceHandle(1), default, metadata.GetOrAddString("Self"));
+        var (field, method) = (MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+        metadata.AddTypeDefinition(default, default, metadata.GetOrAddString("<Module>"), default, field, method);
+        metadata.AddTypeDefinition(System.Reflection.TypeAttributes.Public, default, metadata.GetOrAddString("Child"), self, field, method);
+        var image = new BlobBuilder();
+        new ManagedPEBuilder(PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata), new BlobBuilder()).Serialize(image);
+        return image.ToArray();
+    }
+
+    [Fact]
+    public void A_cancelled_scan_ends() =>
+        Assert.ThrowsAny<OperationCanceledException>(() => IlUsageScanner.Scan(typeof(Customer).Assembly.Location, [], new CancellationToken(canceled: true)));
 
     [Fact]
     public void Types_carry_base_type_and_interfaces_for_inheritance()
@@ -223,6 +273,6 @@ public sealed class IlUsageScannerTests
         Assert.Equal(["FerretSharp.Core.Tests"], Uses.SolutionAssemblies);
         // Core's own types are another assembly: not kept unless named as part of the solution.
         Assert.DoesNotContain(Uses.Uses, u => u.Type.StartsWith("FerretSharp.Core.ClrModel.", StringComparison.Ordinal));
-        Assert.Contains(IlUsageScanner.Scan(path, ["FerretSharp.Core"]).Uses, u => u.Type.StartsWith("FerretSharp.Core.", StringComparison.Ordinal) && !u.Type.StartsWith("FerretSharp.Core.Tests", StringComparison.Ordinal));
+        Assert.Contains(IlUsageScanner.Scan(path, ["FerretSharp.Core"], TestContext.Current.CancellationToken).Uses, u => u.Type.StartsWith("FerretSharp.Core.", StringComparison.Ordinal) && !u.Type.StartsWith("FerretSharp.Core.Tests", StringComparison.Ordinal));
     }
 }

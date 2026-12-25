@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using System.Xml.Linq;
+using FerretSharp.Core.IO;
 
 namespace FerretSharp.Core.ClrModel;
 
@@ -31,28 +31,40 @@ public static partial class SolutionFile
         return [];
     }
 
-    /// <summary>The full paths of the solution's projects that exist (solution folders and missing projects left out).</summary>
+    /// <summary>
+    /// The full paths of the solution's projects that exist (solution folders and missing projects left out, also those on
+    /// another machine: <see cref="ProjectsElsewhere"/>).
+    /// </summary>
     /// <exception cref="IOException">The solution could not be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The solution could not be read.</exception>
     /// <exception cref="System.Xml.XmlException">An <c>.slnx</c> is no XML.</exception>
-    public static IReadOnlyList<string> Projects(string solutionFile)
+    public static IReadOnlyList<string> Projects(string solutionFile) =>
+        [.. Named(solutionFile).Where(p => GitFolder.Followed(p, solutionFile)).Where(File.Exists)];
+
+    /// <summary>
+    /// The projects named on a share the solution is not on (deep review 3.84.0 clr-model, MG-4): looking whether they exist
+    /// would sign in on that machine, and every solution above the linked project is looked into. Not read, but known.
+    /// </summary>
+    /// <inheritdoc cref="Projects" path="/exception"/>
+    public static IReadOnlyList<string> ProjectsElsewhere(string solutionFile) =>
+        [.. Named(solutionFile).Where(p => !GitFolder.Followed(p, solutionFile))];
+
+    private static IEnumerable<string> Named(string solutionFile)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(solutionFile))!;
         var paths = solutionFile.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)
-            ? XDocument.Load(solutionFile).Descendants()
+            ? SharedFile.LoadXml(solutionFile).Descendants()
                 .Where(e => e.Name.LocalName == "Project")
                 .Select(e => (string?)e.Attribute("Path"))
                 .OfType<string>()
-            : File.ReadLines(solutionFile)
+            : SharedFile.ReadLines(solutionFile)
                 .Select(l => ProjectLine().Match(l))
                 .Where(m => m.Success)
                 .Select(m => m.Groups["path"].Value);
         return paths
             .Where(p => p.EndsWith("proj", StringComparison.OrdinalIgnoreCase))
             .Select(p => Path.GetFullPath(Path.Combine(directory, p.Replace('\\', Path.DirectorySeparatorChar))))
-            .Where(File.Exists)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+            .Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
     private static IEnumerable<string> Candidates(string directory)

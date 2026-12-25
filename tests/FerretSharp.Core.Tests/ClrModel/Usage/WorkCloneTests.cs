@@ -33,6 +33,7 @@ public sealed class WorkCloneTests : IDisposable
     [InlineData("//host/share/x.cs", true)]
     [InlineData(@"/\host\share\x.cs", true)]
     [InlineData(@"\/host/share/x.cs", true)]
+    [InlineData(@"\??\UNC\host\share\x.cs", true)] // the prefix of the NT namespace (deep review 3.84.0 clr-model, MG-4)
     [InlineData(@"C:\src\x.cs", false)]
     [InlineData("/_/src/x.cs", false)]
     [InlineData("/", false)]
@@ -55,6 +56,34 @@ public sealed class WorkCloneTests : IDisposable
         // Review 3.44.0, A31: a share the working copy is not on is not followed (a sign-in to a foreign host every few seconds).
         Write("unpacked/.git", @"gitdir: \\fremd.invalid\share\meta" + "\n");
         Assert.Null(GitFolder.Branch(_folder.Combine("unpacked")));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MG-5: read with <c>FileShare.Read</c>, a file another program has open for writing (Git,
+    /// Visual Studio) could not be read – and that program could not replace it while it was read.
+    /// </summary>
+    [Fact]
+    public void Files_of_a_clone_are_read_while_another_program_writes_them()
+    {
+        var clone = Clone("dev-db", "dev");
+        var solution = Write("dev-db/Shop.sln", """Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shop.Data", "src\Shop.Data\Shop.Data.csproj", "{22222222-2222-2222-2222-222222222222}" """);
+        var xml = Write("dev-db/Shop.slnx", """<Solution><Project Path="src/Shop.Data/Shop.Data.csproj" /></Solution>""");
+        var project = Path.Combine(clone, "src", "Shop.Data", "Shop.Data.csproj");
+        var source = Path.Combine(clone, "src", "Shop.Data", "Customer.cs");
+        string[] files = [Path.Combine(clone, ".git", "HEAD"), solution, xml, project, source];
+        var writers = files.Select(f => new FileStream(f, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete)).ToList();
+        try
+        {
+            Assert.Equal("dev", GitFolder.Branch(clone));
+            Assert.Equal([project], SolutionFile.Projects(solution));
+            Assert.Equal([project], SolutionFile.Projects(xml));
+            Assert.False(BuildOutputLocator.FindAssembly(project, "Debug").IsBuilt);
+            Assert.Equal(source, WorkCloneMapping.FindTypeFile(clone, "Shop.Customer", TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            writers.ForEach(w => w.Dispose());
+        }
     }
 
     [Fact]
