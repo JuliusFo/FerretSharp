@@ -6,6 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
+| [3.84.0-code-write](review-3.84.0-code-write.md) | 2026-12-25 | Tiefen-Review C#-Code erzeugen und ins Projekt schreiben, drei Agenten nach Blickwinkel | [R22](../work-packages/r22-review-code-write.md) | – |
 | [3.84.0-clr-model](review-3.84.0-clr-model.md) | 2026-12-25 | Tiefen-Review C#-Modell und Verwendung im Code, drei Agenten nach Blickwinkel | [R21](../work-packages/r21-review-clr-model.md) | – |
 | [3.83.0-copy-export-restore](review-3.83.0-copy-export-restore.md) | 2026-12-24 | Tiefen-Review Kopieren, Export, Datenvergleich und Wiederherstellen, fünf Agenten nach Blickwinkel | [R20](../work-packages/r20-review-copy-export-restore.md) | 3.84.0 |
 | [3.83.0-schema-compare-audit](review-3.83.0-schema-compare-audit.md) | 2026-12-24 | Tiefen-Review Schema-Vergleich und Audit, fünf Agenten nach Blickwinkel | [R19](../work-packages/r19-review-schema-compare-audit.md) | 3.84.0 |
@@ -39,3 +40,4 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 | `schema-compare-audit` – Schema-Vergleich und Audit | 2026-12-24 | [3.83.0-schema-compare-audit](review-3.83.0-schema-compare-audit.md) |
 | `copy-export-restore` – Kopieren, Export, Datenvergleich und Wiederherstellen | 2026-12-24 | [3.83.0-copy-export-restore](review-3.83.0-copy-export-restore.md) |
 | `clr-model` – C#-Modell und Verwendung im Code | 2026-12-25 | [3.84.0-clr-model](review-3.84.0-clr-model.md) |
+| `code-write` – C#-Code erzeugen und ins Projekt schreiben | 2026-12-25 | [3.84.0-code-write](review-3.84.0-code-write.md) |

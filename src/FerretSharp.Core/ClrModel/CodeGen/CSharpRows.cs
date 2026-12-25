@@ -7,7 +7,7 @@ namespace FerretSharp.Core.ClrModel;
 /// <summary>
 /// Rows as C# (WP-15): object initializers of the entity (<c>var kunde = new Kunde { … };</c>, several rows as a list with a
 /// collection expression) or an EF Core seed (<c>builder.HasData(…)</c>). Values through <see cref="CSharpCode"/>; NULL
-/// values are left out, navigations are never set (their FK properties are). Columns without a property and values
+/// values are left out (with a comment where the property is not nullable), navigations are never set (their FK properties are). Columns without a property and values
 /// without a C# form become comments, and the warnings name them. Object initializers leave out what the database fills
 /// itself and refuses a value for – identity GENERATED ALWAYS (ORA-32795), virtual columns –, as "Copy as INSERT" does;
 /// a seed keeps them (<c>HasData</c> needs the key).
@@ -116,18 +116,31 @@ public static class CSharpRows
         StringBuilder text, TablePresentation presentation, RowData row, string indent, bool seed, Notes notes, bool withGenerated)
     {
         var inner = indent + Indent;
+        // An anonymous object has nothing to require (CS9035 otherwise; deep review 3.84.0 code-write, GD19).
+        var required = new List<string>(seed ? [] : presentation.Entity!.Entity.RequiredMembers ?? []);
         text.Append(indent).Append("{\r\n");
         for (var i = 0; i < presentation.Details.Columns.Count; i++)
         {
             var raw = row.Values[i];
-            if (raw is null or DBNull)
+            var column = presentation.Details.Columns[i];
+            if (!withGenerated && (column.IdentityAlways || column.IsVirtual))
             {
                 continue;
             }
 
-            var column = presentation.Details.Columns[i];
-            if (!withGenerated && (column.IdentityAlways || column.IsVirtual))
+            if (raw is null or DBNull)
             {
+                // The object holds 0 or "" then, and a seed writes that (deep review 3.84.0 code-write, GD5).
+                if (presentation.IsEntityProperty(i) && presentation.PropertyOf(i) is { Nullable: false } never)
+                {
+                    text.Append(inner).Append(CSharpCode.Comment($"{never.Name}: {ClrModelText.NullNotNullable}")).Append("\r\n");
+                    notes.Add(never.Name, ClrModelText.NullNotNullable);
+                }
+                else if (presentation.IsEntityProperty(i) && presentation.PropertyOf(i) is { } optional && required.Remove(optional.Name))
+                {
+                    text.Append(inner).Append(CSharpCode.Identifier(optional.Name)).Append(" = null,\r\n");
+                }
+
                 continue;
             }
 
@@ -164,7 +177,16 @@ public static class CSharpRows
                 continue;
             }
 
-            text.Append(inner).Append(CSharpCode.Identifier(property.Name)).Append(" = ").Append(value.Code).Append(",\r\n");
+            // An anonymous object keeps the literal's own type, and EF takes no int for a long (deep review 3.84.0 code-write, GD7; measured).
+            var cast = seed && property.ClrType is "long" or "short" or "byte" or "sbyte" or "ushort" or "uint" or "ulong" or "double" ? $"({property.ClrType})" : "";
+            required.Remove(property.Name);
+            text.Append(inner).Append(CSharpCode.Identifier(property.Name)).Append(" = ").Append(cast).Append(value.Code).Append(",\r\n");
+        }
+
+        foreach (var name in required)
+        {
+            text.Append(inner).Append(CSharpCode.Comment($"{name}: {ClrModelText.NoteRequiredMember}")).Append("\r\n");
+            notes.Add(name, ClrModelText.NoteRequiredMember);
         }
 
         text.Append(indent).Append('}');

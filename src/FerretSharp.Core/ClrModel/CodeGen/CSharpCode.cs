@@ -11,7 +11,8 @@ namespace FerretSharp.Core.ClrModel;
 /// <summary>A C# expression for a value, or why there is none.</summary>
 /// <param name="Code">The expression (<c>Kundenart.Gewerbe</c>, <c>1234.5m</c>); null if the value has none.</param>
 /// <param name="Problem">Why there is no expression, for a comment in the generated code.</param>
-public sealed record CSharpValue(string? Code, string? Problem = null)
+/// <param name="Note">What an expression there is does not cover (a filter's rows with NULL), for a comment too.</param>
+public sealed record CSharpValue(string? Code, string? Problem = null, string? Note = null)
 {
     public static CSharpValue Fails(string problem) => new(null, problem);
 }
@@ -71,15 +72,34 @@ public static class CSharpCode
     /// <summary>
     /// A line comment. A value from the database, a filter or a quoted name may hold a line break (in C# also U+0085, U+2028
     /// and U+2029), and what follows it was code – run by whoever opens the filter in the LINQ console (review 3.83.0, A1).
+    /// Characters that hide (<see cref="Hides"/>) are shown as a dot.
     /// </summary>
-    public static string Comment(string text) => "// " + text.ReplaceLineEndings(" ");
+    public static string Comment(string text)
+    {
+        var line = text.ReplaceLineEndings(" ");
+        return "// " + string.Concat(line.Select((c, i) => c != '\t' && Hides(line, i) ? '·' : c));
+    }
 
-    /// <summary>A regular string literal; control characters and line breaks as escapes.</summary>
+    /// <summary>
+    /// A character that makes code read as something else than it is, or does not survive the file (deep review 3.84.0 code-write,
+    /// GG2): a control character, a line separator, any format character (writing direction, no width, a soft hyphen, tags – code
+    /// review of R22, finding 8), half of a pair. The two joiners stay: emojis and some scripts need them to be read.
+    /// </summary>
+    private static bool Hides(string text, int at)
+    {
+        var c = text[at];
+        var start = at > 0 && char.IsSurrogatePair(text[at - 1], c) ? at - 1 : at;
+        return ModelFileCheck.IsUnsafe(c)
+               || c is not ('\u200C' or '\u200D') && CharUnicodeInfo.GetUnicodeCategory(text, start) is UnicodeCategory.Format or UnicodeCategory.Surrogate;
+    }
+
+    /// <summary>A regular string literal; control characters, line breaks and what else hides (<see cref="Hides"/>) as escapes.</summary>
     public static string String(string value)
     {
         var text = new StringBuilder(value.Length + 2).Append('"');
-        foreach (var c in value)
+        for (var i = 0; i < value.Length; i++)
         {
+            var c = value[i];
             text.Append(c switch
             {
                 '"' => "\\\"",
@@ -88,7 +108,7 @@ public static class CSharpCode
                 '\t' => "\\t",
                 '\r' => "\\r",
                 '\n' => "\\n",
-                _ when char.IsControl(c) || c is (char)0x2028 or (char)0x2029 => $"\\u{(int)c:X4}",
+                _ when Hides(value, i) => $"\\u{(int)c:X4}",
                 _ => c.ToString(),
             });
         }
@@ -146,7 +166,7 @@ public static class CSharpCode
             "double" => Floating(raw, "double", ""),
             "float" => Floating(raw, "float", "f"),
             "DateTime" => raw is DateTime dt ? DateTimeLiteral(dt) : null,
-            "DateOnly" => raw is DateTime date ? $"new DateOnly({date.Year}, {date.Month}, {date.Day})" : null,
+            "DateOnly" => raw is DateTime date && date.TimeOfDay == TimeSpan.Zero ? $"new DateOnly({date.Year}, {date.Month}, {date.Day})" : null,
             "TimeOnly" => raw is DateTime time ? TimeOnlyLiteral(time.TimeOfDay) : raw is TimeSpan ts ? TimeOnlyLiteral(ts) : null,
             "DateTimeOffset" => raw switch
             {
@@ -210,7 +230,8 @@ public static class CSharpCode
     {
         decimal d => d,
         int or long or short or byte => Convert.ToDecimal(raw, CultureInfo.InvariantCulture),
-        BigNumber big => decimal.TryParse(big.Invariant, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null,
+        // Only the exact value: decimal.TryParse rounds what it cannot hold and calls that a success (deep review 3.84.0 code-write, GD12).
+        BigNumber big => ExactNumber.Of(ExactNumber.Trimmed(big.Invariant)) is decimal exact ? exact : null,
         double d when double.IsFinite(d) && Math.Abs(d) < 7.9e28 => (decimal)d,
         float f when float.IsFinite(f) && Math.Abs(f) < 7.9e28f => (decimal)f,
         _ => null,
@@ -229,6 +250,9 @@ public static class CSharpCode
         float f when float.IsInfinity(f) => f > 0 ? $"{type}.PositiveInfinity" : $"{type}.NegativeInfinity",
         double d => d.ToString("R", CultureInfo.InvariantCulture) + suffix,
         float f => f.ToString("R", CultureInfo.InvariantCulture) + suffix,
+        BigNumber big => suffix.Length == 0 // rounds by nature, like the property
+            ? Floating(double.Parse(big.Invariant, CultureInfo.InvariantCulture), type, suffix)
+            : Floating(float.Parse(big.Invariant, CultureInfo.InvariantCulture), type, suffix),
         _ => Number(raw) is { } n ? n.ToString(CultureInfo.InvariantCulture) + suffix : null,
     };
 
@@ -238,7 +262,7 @@ public static class CSharpCode
     {
         '\'' => "'\\''",
         '\\' => "'\\\\'",
-        _ when char.IsControl(c) => $"'\\u{(int)c:X4}'",
+        _ when Hides(c.ToString(), 0) => $"'\\u{(int)c:X4}'",
         _ => $"'{c}'",
     };
 

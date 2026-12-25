@@ -136,4 +136,136 @@ public sealed class EntityCodeTests
     [InlineData("ZEN", "Zen")] // too short to lose the ending
     public async Task Entity_names_follow_the_projects_plural_pattern(string table, string name) =>
         Assert.Equal(name, EntityCode.SuggestName((await MappingAsync()).Model, table));
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD9: a foreign key column under another name than elsewhere got the type of its precision
+    /// (<c>long</c> for NUMBER(10)) while the key is an <c>int</c> – EF Core refuses that relationship when it builds the model
+    /// (measured), and with it the whole context.
+    /// </summary>
+    [Fact]
+    public async Task A_foreign_key_property_takes_the_type_of_the_key_it_references()
+    {
+        var mapping = await MappingAsync();
+        var table = Auftrag with { Columns = [.. Auftrag.Columns, Col("RECHNUNGSKUNDE_ID", "NUMBER", precision: 10, scale: 0, position: 7)] };
+        var second = ToKunde with { Name = "FK_AUFTRAG_RKUNDE", FromColumns = ["RECHNUNGSKUNDE_ID"] };
+
+        var code = EntityCode.Write(mapping, table, [ToKunde, second], "Auftrag");
+
+        Assert.Contains("public int? RechnungskundeId { get; set; }", code.Entity, StringComparison.Ordinal);
+        Assert.Contains("HasForeignKey(x => x.RechnungskundeId);", code.Configuration, StringComparison.Ordinal);
+    }
+
+    /// <summary>GD9: a key type the column cannot hold leaves no relationship EF accepts – no navigation, and a note why.</summary>
+    [Fact]
+    public async Task Without_a_common_type_with_the_key_there_is_no_navigation()
+    {
+        var mapping = await MappingAsync(kunde: e => e with { Properties = [.. e.Properties.Select(p => p.Name == "KundeId" ? p with { ClrType = "Guid" } : p)] });
+
+        var code = EntityCode.Write(mapping, Auftrag, [ToKunde], "Auftrag");
+
+        Assert.DoesNotContain("HasOne", code.Configuration, StringComparison.Ordinal);
+        Assert.DoesNotContain("public Kunde", code.Entity, StringComparison.Ordinal);
+        Assert.Contains("FK_AUFTRAG_KUNDE: KundeId (int) passt nicht zum Schlüssel Kunde.KundeId (Guid) – keine Navigation, EF Core braucht denselben Typ.", code.Notes);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD20: a foreign key to a unique key whose column has no property lost its
+    /// <c>HasPrincipalKey</c> – EF joined to the primary key, another row.
+    /// </summary>
+    [Fact]
+    public async Task A_foreign_key_to_a_column_without_property_gets_no_navigation()
+    {
+        var mapping = await MappingAsync();
+        var table = Auftrag with { Columns = [.. Auftrag.Columns, Col("KUNDE_CODE", "VARCHAR2", 10, position: 7)] };
+        var byCode = new ForeignKeyInfo("FK_AUFTRAG_CODE", table.Table.Ref, ["KUNDE_CODE"], Kunden.Table.Ref, ["LEGACY_CODE"], FkSource.Declared);
+
+        var code = EntityCode.Write(mapping, table, [byCode], "Auftrag");
+
+        Assert.DoesNotContain("HasOne", code.Configuration, StringComparison.Ordinal);
+        Assert.Contains("FK_AUFTRAG_CODE verweist auf KUNDEN.LEGACY_CODE, die keine Property hat: keine Navigation.", code.Notes);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD10: a table of another schema was mapped without it – EF read the connection's schema
+    /// (ORA-00942, or another table of that name). A synonym of the own schema is found without one, under its own name.
+    /// </summary>
+    [Fact]
+    public async Task A_table_of_another_schema_is_mapped_with_it()
+    {
+        var mapping = await MappingAsync();
+        TableDetails Lager(TableKind kind, SynonymInfo? synonym = null) => new(new TableSummary("ERP", "LAGER", kind, synonym),
+            [Col("LAGER_ID", "NUMBER", precision: 9, scale: 0, nullable: false)], ["LAGER_ID"], [], false);
+
+        Assert.Contains("builder.ToTable(\"LAGER\", \"ERP\");", EntityCode.Write(mapping, Lager(TableKind.Table), [], "Lager").Configuration, StringComparison.Ordinal);
+        Assert.Contains("builder.ToView(\"LAGER\", \"ERP\");", EntityCode.Write(mapping, Lager(TableKind.View), [], "Lager").Configuration, StringComparison.Ordinal);
+        Assert.Contains("builder.ToTable(\"LAGERORT\");",
+            EntityCode.Write(mapping, Lager(TableKind.Table, new SynonymInfo(Owner, "LAGERORT")), [], "Lager").Configuration, StringComparison.Ordinal);
+    }
+
+    /// <summary>GD10: also where the project names its tables by convention – the convention knows no schema.</summary>
+    [Fact]
+    public async Task A_table_of_another_schema_is_named_under_a_convention_too()
+    {
+        var mapping = await MappingAsync(extra:
+            [.. Enumerable.Range(1, 60).Select(i => new EntityExport($"Shop.E{i}", $"Shop.E{i}", false, null, $"E{i}", null, null, null, [], [], []))]);
+        var lager = new TableDetails(new TableSummary("ERP", "LAGER", TableKind.Table), [Col("LAGER_ID", "NUMBER", precision: 9, scale: 0, nullable: false)], ["LAGER_ID"], [], false);
+        var own = lager with { Table = lager.Table with { Owner = Owner } };
+
+        Assert.DoesNotContain("ToTable", EntityCode.Write(mapping, own, [], "Lager").Configuration, StringComparison.Ordinal);
+        Assert.Contains("builder.ToTable(\"LAGER\", \"ERP\");", EntityCode.Write(mapping, lager, [], "Lager").Configuration, StringComparison.Ordinal);
+    }
+
+    /// <summary>GD9: a property copied on its own fits the key too, and a navigation whose property has another type is only a reason.</summary>
+    [Fact]
+    public async Task A_copied_property_takes_the_type_of_its_key_and_a_navigation_that_cannot_be_says_why()
+    {
+        var column = Col("KUNDEN_REF", "NUMBER", precision: 10, scale: 0);
+        var reference = new ForeignKeyInfo("FK_KUNDEN_REF", Kunden.Table.Ref, ["KUNDEN_REF"], Kunden.Table.Ref, ["KUNDE_ID"], FkSource.Declared);
+        var mapping = await MappingAsync(kunden: [.. Kunden.Columns, column]);
+        var mapped = await MappingAsync(kunden: [.. Kunden.Columns, column], kunde: e => e with
+        {
+            Properties = [.. e.Properties, new PropertyExport("KundenRef", "long", true, false, "KUNDEN_REF", null, null, null, false, null)],
+        });
+
+        Assert.Contains("public int? KundenRef { get; set; }", EntityCode.Property(mapping, mapping.EntityOf(Kunden.Table.Ref)!, column, [reference]), StringComparison.Ordinal);
+        Assert.Contains("HasForeignKey(x => x.KundenRef);", EntityCode.Navigation(mapping, reference, [reference])!, StringComparison.Ordinal);
+        Assert.Equal("// Kunde\n// FK_KUNDEN_REF: KundenRef (long) passt nicht zum Schlüssel Kunde.KundeId (int) – keine Navigation, EF Core braucht denselben Typ.",
+            EntityCode.Navigation(mapped, reference, [reference]));
+    }
+
+    /// <summary>
+    /// A foreign key over two columns to a unique key: each column takes the type of its own key column, and
+    /// <c>HasPrincipalKey</c> names them – without it EF joins to the primary key, another row.
+    /// </summary>
+    [Fact]
+    public async Task A_foreign_key_to_a_unique_key_of_two_columns_names_it_and_takes_the_type_of_each()
+    {
+        var mapping = await MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name == "MandantId" ? p with { ClrType = "long", IsShadow = false } : p)],
+        });
+        var table = Auftrag with { Columns = [.. Auftrag.Columns, Col("MANDANT_NR", "NUMBER", precision: 5, scale: 0, nullable: false, position: 7)] };
+        var unique = ToKunde with { FromColumns = ["KUNDE_ID", "MANDANT_NR"], ToColumns = ["KUNDE_ID", "MANDANT_ID"] };
+
+        var code = EntityCode.Write(mapping, table, [unique], "Auftrag");
+
+        Assert.Contains("public long MandantNr { get; set; }", code.Entity, StringComparison.Ordinal);
+        Assert.Contains("HasForeignKey(x => new { x.KundeId, x.MandantNr }).HasPrincipalKey(x => new { x.KundeId, x.MandantId });", code.Configuration, StringComparison.Ordinal);
+    }
+
+    /// <summary>A key of a type of its own (<c>KundenNr</c>): the foreign key's property needs its converter as well as its type.</summary>
+    [Fact]
+    public async Task A_foreign_key_property_takes_the_converter_of_the_key()
+    {
+        var mapping = await MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name == "KundeId" ? p with { ClrType = "KundenNr", Converter = "KundenNrConverter", ProviderClrType = "int" } : p)],
+        });
+        var table = Auftrag with { Columns = [.. Auftrag.Columns, Col("BESTELLER", "NUMBER", precision: 9, scale: 0, position: 7)] };
+
+        var code = EntityCode.Write(mapping, table, [ToKunde with { FromColumns = ["BESTELLER"] }], "Auftrag");
+
+        Assert.Contains("public KundenNr? Besteller { get; set; }", code.Entity, StringComparison.Ordinal);
+        Assert.Contains("builder.Property(x => x.Besteller).HasConversion<KundenNrConverter>();", code.Configuration, StringComparison.Ordinal);
+    }
 }

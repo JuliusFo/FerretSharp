@@ -17,6 +17,9 @@ public enum FileWriteOutcome
     Skipped,
 
     Failed,
+
+    /// <summary>Written, then another file of the plan failed, and this one could not be put back: it is left changed.</summary>
+    NotRestored,
 }
 
 /// <param name="Message">Why it was not written; null if it was.</param>
@@ -30,7 +33,7 @@ public sealed record FileWriteResult(string Relative, FileWriteOutcome Outcome, 
 /// work clone, no link on the way (a junction or symbolic link could lead out of it), a changed file still with the bytes
 /// it was analysed with, a new file not there yet. Only then are the files written, each into a temporary file beside it
 /// first and moved over (<see cref="AtomicFile.WriteInUserFolderAsync{T}"/>; a new file without replacing one that came
-/// up meanwhile). Nothing is built and nothing committed.
+/// up meanwhile). If one fails all the same, those written before it are put back. Nothing is built and nothing committed.
 /// </summary>
 public static class CodeChangeWriter
 {
@@ -50,42 +53,92 @@ public static class CodeChangeWriter
                 : new FileWriteResult(f.Relative, FileWriteOutcome.Skipped, CodeEditText.Write_Skipped))];
         }
 
-        var results = new List<FileWriteResult>();
+        var written = new List<(FileChange File, byte[]? Before, byte[] Hash)>();
         foreach (var file in plan.Files)
         {
             // Cancelling counts until the first file is written, then the plan is written whole: closing the view stopped it
             // between two files – a property without its configuration (review 3.70.0, A8).
-            var token = results.Count == 0 ? cancellationToken : CancellationToken.None;
+            var token = written.Count == 0 ? cancellationToken : CancellationToken.None;
             token.ThrowIfCancellationRequested();
+            FileWriteResult? failed = null;
             try
             {
                 var bytes = file.Format.Encode(file.NewText);
-                if (file.IsNew)
+                var before = file.IsNew ? null : await File.ReadAllBytesAsync(file.Path, token);
+                if (before is not null && !SHA256.HashData(before).AsSpan().SequenceEqual(file.Original!.Hash))
                 {
-                    await AtomicFile.CreateInUserFolderAsync(file.Path, async (stream, ct) =>
-                    {
-                        await stream.WriteAsync(bytes, ct);
-                        return true;
-                    }, token);
-                    results.Add(new FileWriteResult(file.Relative, FileWriteOutcome.Created));
+                    failed = new FileWriteResult(file.Relative, FileWriteOutcome.Changed, CodeEditText.Write_ChangedMeanwhile); // since the check of all
                 }
                 else
                 {
-                    await AtomicFile.WriteInUserFolderAsync(file.Path, async (stream, ct) =>
-                    {
-                        await stream.WriteAsync(bytes, ct);
-                        return true;
-                    }, token);
-                    results.Add(new FileWriteResult(file.Relative, FileWriteOutcome.Written));
+                    await PutAsync(file.Path, bytes, file.IsNew, token);
+                    written.Add((file, before, SHA256.HashData(bytes)));
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                results.Add(new FileWriteResult(file.Relative, FileWriteOutcome.Failed, ex.Message));
+                failed = new FileWriteResult(file.Relative, FileWriteOutcome.Failed, ex.Message);
+            }
+
+            if (failed is not null)
+            {
+                var left = await PutBackAsync(written);
+                return [.. plan.Files.Select(f => f == file ? failed
+                    : left.TryGetValue(f, out var why) ? new FileWriteResult(f.Relative, FileWriteOutcome.NotRestored, TextFormat.Format(CodeEditText.Write_NotRestored, why))
+                    : new FileWriteResult(f.Relative, FileWriteOutcome.Skipped, CodeEditText.Write_Skipped))];
             }
         }
 
-        return results;
+        return [.. written.Select(w => new FileWriteResult(w.File.Relative, w.File.IsNew ? FileWriteOutcome.Created : FileWriteOutcome.Written))];
+    }
+
+    private static Task<bool> PutAsync(string path, byte[] bytes, bool create, CancellationToken cancellationToken)
+    {
+        async Task<bool> Write(Stream stream, CancellationToken ct)
+        {
+            await stream.WriteAsync(bytes, ct);
+            return true;
+        }
+
+        return create
+            ? AtomicFile.CreateInUserFolderAsync(path, Write, cancellationToken)
+            : AtomicFile.WriteInUserFolderAsync(path, Write, cancellationToken);
+    }
+
+    /// <summary>
+    /// A file failed although all could be written a moment before (a virus scanner holds it, the disk is full): the ones written
+    /// get their old bytes back, a new one goes – only if they still are what was written, never over a change of someone else's.
+    /// A part of a plan left there was not completed by a second one: the property was in the class already, its configuration
+    /// stayed missing (deep review 3.84.0 code-write, GW-3).
+    /// </summary>
+    /// <returns>The files that could not be put back, and why.</returns>
+    private static async Task<Dictionary<FileChange, string>> PutBackAsync(List<(FileChange File, byte[]? Before, byte[] Hash)> written)
+    {
+        var left = new Dictionary<FileChange, string>(ReferenceEqualityComparer.Instance);
+        foreach (var (file, before, hash) in Enumerable.Reverse(written))
+        {
+            try
+            {
+                if (!SHA256.HashData(await File.ReadAllBytesAsync(file.Path)).AsSpan().SequenceEqual(hash))
+                {
+                    left[file] = CodeEditText.Write_ChangedAgain;
+                }
+                else if (before is null)
+                {
+                    File.Delete(file.Path);
+                }
+                else
+                {
+                    await PutAsync(file.Path, before, create: false, CancellationToken.None);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                left[file] = ex.Message;
+            }
+        }
+
+        return left;
     }
 
     /// <summary>Why a file may not be written now; null if it may.</summary>

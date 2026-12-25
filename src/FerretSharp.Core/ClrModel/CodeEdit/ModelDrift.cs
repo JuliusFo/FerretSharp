@@ -208,22 +208,23 @@ public sealed class ModelDrift
                     changes.Add(new ColumnChange(ColumnChangeKind.Dropped, row.Property!.Column!, ModelColumn(row.Property, null), null));
                     break;
                 case DriftKind.Facets:
-                    changes.Add(new ColumnChange(ColumnChangeKind.Facets, row.Column!.Name, ModelColumn(row.Property!, row.Column), Target(row.Property!, row.Column, ReadOnly)));
+                    changes.Add(new ColumnChange(ColumnChangeKind.Facets, row.Column!.Name, ModelColumn(row.Property!, row.Column), Target(row.Property!, row.Column, Check(row))));
                     break;
                 case DriftKind.Type:
-                    changes.Add(new ColumnChange(ColumnChangeKind.TypeChanged, row.Column!.Name, ModelColumn(row.Property!, row.Column), Target(row.Property!, row.Column, ReadOnly)));
+                    changes.Add(new ColumnChange(ColumnChangeKind.TypeChanged, row.Column!.Name, ModelColumn(row.Property!, row.Column), Target(row.Property!, row.Column, Check(row))));
                     break;
                 case DriftKind.Rename:
                     // Under the old name: the plan finds the property through the model's column (EntityCodeChanges.PropertyOf).
                     var old = row.Property!.Column!;
                     var before = ModelColumn(row.Property, row.Column) with { Name = old };
-                    changes.Add(new ColumnChange(ColumnChangeKind.Renamed, old, before, Target(row.Property, row.Column!, ReadOnly)));
-                    var check = ColumnTypeCheck.Check(Entity.Entity, row.Property, Entity.Table, row.Column!, readOnly: ReadOnly).ToList();
+                    var check = Check(row);
+                    var target = Target(row.Property, row.Column!, check);
+                    changes.Add(new ColumnChange(ColumnChangeKind.Renamed, old, before, target));
                     // A type change the preview would not preselect (a bool without converter on a text column: a converter
                     // forgotten) does not come along with a rename either – only the column name is written (review WP-104).
                     if (KindOf(row.Property, row.Column!, check, ReadOnly) is { Checked: true, Kind: var kind })
                     {
-                        changes.Add(new ColumnChange(kind == DriftKind.Type ? ColumnChangeKind.TypeChanged : ColumnChangeKind.Facets, old, before, Target(row.Property, row.Column!, ReadOnly)));
+                        changes.Add(new ColumnChange(kind == DriftKind.Type ? ColumnChangeKind.TypeChanged : ColumnChangeKind.Facets, old, before, target));
                     }
 
                     break;
@@ -231,6 +232,8 @@ public sealed class ModelDrift
         }
 
         return changes;
+
+        List<ColumnMismatch> Check(DriftRow row) => ColumnTypeCheck.Check(Entity.Entity, row.Property!, Entity.Table, row.Column!, readOnly: ReadOnly).ToList();
     }
 
     /// <summary>
@@ -358,17 +361,34 @@ public sealed class ModelDrift
         // Only where the model's facets differ from the column's: a hint like "BYTE semantics" changes no number in the code.
         return mismatches.Any(m => m.Kind is ColumnMismatchKind.Length or ColumnMismatchKind.Precision
                                    || m is { Kind: ColumnMismatchKind.Nullability, Severity: not MismatchSeverity.Hint })
-               && ColumnChanges.FacetsDiffer(ModelColumn(property, column), Target(property, column, readOnly))
+               && ColumnChanges.FacetsDiffer(ModelColumn(property, column), Target(property, column, mismatches))
             ? (DriftKind.Facets, true)
             : null;
     }
 
     /// <summary>
-    /// The column the code is brought to: as the table has it; on a view with the model's NULL – Oracle reports outer-joined
-    /// view columns as nullable, a length or type change must not bring a question mark along (review WP-104).
+    /// The column the code is brought to: the table's facets where the check reported them, the model's else – the row names a
+    /// length too long, not the <c>?</c> of a string, which is no difference on Oracle (deep review 3.84.0 code-write, GD16). So a
+    /// view keeps the model's NULL: Oracle reports outer-joined view columns as nullable, only a hint (review WP-104).
     /// </summary>
-    private static ColumnInfo Target(PropertyExport property, ColumnInfo column, bool readOnly) =>
-        readOnly ? column with { Nullable = property.ColumnNullable ?? property.Nullable } : column;
+    private static ColumnInfo Target(PropertyExport property, ColumnInfo column, IReadOnlyList<ColumnMismatch> mismatches)
+    {
+        var model = ModelColumn(property, column);
+        bool Reported(ColumnMismatchKind kind) => mismatches.Any(m => m.Kind == kind);
+        if (mismatches.Any(m => m is { Kind: ColumnMismatchKind.Type, Severity: MismatchSeverity.Error }))
+        {
+            return mismatches[0].Table.Kind != TableKind.Table ? column with { Nullable = model.Nullable } : column; // another type: nothing of the model's fits it, and the check looked no further
+        }
+
+        var (length, number) = (Reported(ColumnMismatchKind.Length), Reported(ColumnMismatchKind.Precision));
+        return column with
+        {
+            Nullable = mismatches.Any(m => m is { Kind: ColumnMismatchKind.Nullability, Severity: not MismatchSeverity.Hint }) ? column.Nullable : model.Nullable,
+            Length = length ? column.Length : model.Length,
+            Precision = number ? column.Precision : model.Precision,
+            Scale = number ? column.Scale : model.Scale,
+        };
+    }
 
     /// <summary>The column as the model describes it: configured length, precision and scale, EF's NULL; the rest as the table has it.</summary>
     private static ColumnInfo ModelColumn(PropertyExport property, ColumnInfo? column)

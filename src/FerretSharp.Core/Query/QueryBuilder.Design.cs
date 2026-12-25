@@ -47,15 +47,18 @@ public static partial class QueryBuilder
     /// </summary>
     public static bool JoinsInner(QueryNode node, Func<TableRef, TableDetails> detailsOf)
     {
-        if (node.From is null || node.IsChosenChild)
-        {
-            return true;
-        }
+        return node.From is null || node.IsChosenChild || (IsGuaranteed(node, detailsOf) && JoinsInner(node.From, detailsOf));
+    }
 
-        var from = detailsOf(node.From.Table);
+    /// <summary>
+    /// Whether every row of the node before has a row in the parent <paramref name="node"/>: the constraint is enabled and validated,
+    /// its columns are NOT NULL.
+    /// </summary>
+    public static bool IsGuaranteed(QueryNode node, Func<TableRef, TableDetails> detailsOf)
+    {
+        var from = detailsOf(node.From!.Table);
         return node.Relation!.Enforced
-               && node.Relation.FromColumns.All(c => from.Columns.FirstOrDefault(column => column.Name == c) is { Nullable: false })
-               && JoinsInner(node.From, detailsOf);
+               && node.Relation.FromColumns.All(c => from.Columns.FirstOrDefault(column => column.Name == c) is { Nullable: false });
     }
 
     /// <summary>

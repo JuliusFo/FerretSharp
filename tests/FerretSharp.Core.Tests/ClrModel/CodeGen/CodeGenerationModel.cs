@@ -43,14 +43,8 @@ internal static class CodeGenerationModel
     private static PropertyExport Property(string name, string type, string column, bool nullable = false) =>
         new(name, type, nullable, false, column, null, null, null, false, null);
 
-    /// <param name="dropped">A column the database no longer has (the model laid over the schema after DDL, WP-41).</param>
-    /// <param name="kunden">The columns KUNDEN has in the database, if not those of <see cref="Kunden"/> (WP-104: drift).</param>
-    /// <param name="extra">More entities of the model (WP-104: a second entity on KUNDEN).</param>
-    /// <param name="viewColumns">The columns of V_KUNDEN, if not only KUNDE_ID (review WP-104: NULL on a view).</param>
-    /// <param name="kunde">Changes the entity Kunde (WP-104: a configured length).</param>
-    public static async Task<ClrModelMapping> MappingAsync(
-        string? dbSet = "Kunden", string? dropped = null, IReadOnlyList<ColumnInfo>? kunden = null, IReadOnlyList<EntityExport>? extra = null,
-        Func<EntityExport, EntityExport>? kunde = null, IReadOnlyList<ColumnInfo>? viewColumns = null)
+    /// <summary>The schema <see cref="MappingAsync"/> lays the model over, for another model (parameters as there).</summary>
+    public static async Task<SchemaCache> SchemaAsync(string? dropped = null, IReadOnlyList<ColumnInfo>? kunden = null, IReadOnlyList<ColumnInfo>? viewColumns = null)
     {
         var reader = Substitute.For<ISchemaReader>();
         reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<TableSummary>)[Kunden.Table, View.Table, Termine.Table]);
@@ -65,7 +59,19 @@ internal static class CodeGenerationModel
             });
         var schema = new SchemaCache(reader, Owner);
         await schema.LoadAsync(TestContext.Current.CancellationToken);
+        return schema;
+    }
 
+    /// <param name="dropped">A column the database no longer has (the model laid over the schema after DDL, WP-41).</param>
+    /// <param name="kunden">The columns KUNDEN has in the database, if not those of <see cref="Kunden"/> (WP-104: drift).</param>
+    /// <param name="extra">More entities of the model (WP-104: a second entity on KUNDEN).</param>
+    /// <param name="viewColumns">The columns of V_KUNDEN, if not only KUNDE_ID (review WP-104: NULL on a view).</param>
+    /// <param name="kunde">Changes the entity Kunde (WP-104: a configured length).</param>
+    public static async Task<ClrModelMapping> MappingAsync(
+        string? dbSet = "Kunden", string? dropped = null, IReadOnlyList<ColumnInfo>? kunden = null, IReadOnlyList<EntityExport>? extra = null,
+        Func<EntityExport, EntityExport>? kunde = null, IReadOnlyList<ColumnInfo>? viewColumns = null)
+    {
+        var schema = await SchemaAsync(dropped, kunden, viewColumns);
         var kundeEntity = new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
             [
                 Property("KundeId", "int", "KUNDE_ID"),

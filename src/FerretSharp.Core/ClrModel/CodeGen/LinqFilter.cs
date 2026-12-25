@@ -48,12 +48,17 @@ public static partial class LinqFilter
         }
 
         var list = filters as IReadOnlyList<FilterCondition> ?? filters.ToList();
-        var (conditions, skipped, taken, _) = Terms(presentation, list, property => Member(Parameter, property), optionalGuard: null, parameters: null, relations: relations);
+        var (conditions, skipped, taken, _, notes) = Terms(presentation, list, property => Member(Parameter, property), optionalGuard: null, parameters: null, relations: relations);
 
         var text = new System.Text.StringBuilder();
         foreach (var line in skipped)
         {
             text.Append(CSharpCode.Comment(TextFormat.Format(ClrModelText.FilterSkippedComment, line))).Append("\r\n");
+        }
+
+        foreach (var note in notes)
+        {
+            text.Append(CSharpCode.Comment(note)).Append("\r\n");
         }
 
         var indent = source is null ? "" : "    ";
@@ -75,7 +80,7 @@ public static partial class LinqFilter
         }
 
         return new ExportText(text.ToString().TrimEnd(), taken,
-            skipped.Select(s => TextFormat.Format(ClrModelText.FilterSkipped, s)).ToList());
+            [.. skipped.Select(s => TextFormat.Format(ClrModelText.FilterSkipped, s)), .. notes]);
     }
 
     /// <summary>
@@ -95,13 +100,15 @@ public static partial class LinqFilter
     /// </param>
     /// <param name="relations">For relation filters (WP-80), which start at the entity <see cref="Parameter"/>.</param>
     /// <param name="negated">The caller negates the conditions: each is guarded against NULL like in a NOT group.</param>
+    /// <param name="joinedLeft">The members hang on a navigation that may be null: EF takes every column for nullable, whatever its property says.</param>
     internal static LinqTerms Terms(
         TablePresentation presentation, IReadOnlyList<FilterCondition> filters, Func<PropertyExport, string> memberOf, string? optionalGuard,
-        IReadOnlyList<string?>? parameters, Func<string, string>? unique = null, LinqRelations? relations = null, bool negated = false)
+        IReadOnlyList<string?>? parameters, Func<string, string>? unique = null, LinqRelations? relations = null, bool negated = false, bool joinedLeft = false)
     {
         var conditions = new List<string>();
         var skipped = new List<string>();
         var declared = new List<LinqParameter>();
+        var notes = new List<string>();
         var taken = 0;
         foreach (var term in FilterGroups.Terms(filters))
         {
@@ -112,9 +119,14 @@ public static partial class LinqFilter
                 var own = new List<LinqParameter>();
                 var result = filters[i].Relation is { } relation
                     ? RelationCode(presentation, relation, relations)
-                    : Condition(presentation, filters[i], memberOf, optionalGuard, guarded, parameters?[i], own, unique);
+                    : Condition(presentation, filters[i], memberOf, optionalGuard, guarded, parameters?[i], own, unique, joinedLeft || optionalGuard is not null);
                 return (Filter: filters[i], Result: result, Parameters: own);
             }).ToList();
+            if (results.All(r => r.Result.Code is not null))
+            {
+                notes.AddRange(results.Select(r => r.Result.Note).OfType<string>());
+            }
+
             if (term.Group is not { } group)
             {
                 var (filter, result, own) = results[0];
@@ -144,7 +156,7 @@ public static partial class LinqFilter
             }
         }
 
-        return new LinqTerms(conditions, skipped, taken, declared);
+        return new LinqTerms(conditions, skipped, taken, declared, notes);
     }
 
     /// <summary><c>x.Name</c>, or <c>EF.Property&lt;T&gt;(x, "Name")</c> for a shadow property, on <paramref name="target"/>.</summary>
@@ -223,7 +235,7 @@ public static partial class LinqFilter
     /// <param name="declared">Receives the parameters the condition uses.</param>
     private static CSharpValue Condition(
         TablePresentation presentation, FilterCondition filter, Func<PropertyExport, string> memberOf, string? optionalGuard, bool inNotGroup,
-        string? parameter, List<LinqParameter> declared, Func<string, string>? unique)
+        string? parameter, List<LinqParameter> declared, Func<string, string>? unique, bool joinedLeft)
     {
         var index = presentation.Details.IndexOf(filter.Column);
         if (index < 0)
@@ -243,13 +255,26 @@ public static partial class LinqFilter
 
         var column = presentation.Details.Columns[index];
         var values = presentation.ValuesOf(index);
-        var builder = new ConditionBuilder(property, values, column, memberOf(property), parameter, declared, unique);
-        return builder.Build(filter, inNotGroup, optionalGuard);
+
+        // The column holds NULL, the model says it never does – and EF believes the model: "== null" becomes 0 = 1, "!= null" goes, "!="
+        // and a NOT lose the rows with NULL (deep review 3.84.0 code-write, GD5; measured with EF Core 8).
+        var hidesNull = column.Nullable && !(property.ColumnNullable ?? property.Nullable) && !joinedLeft;
+        if (hidesNull && filter.Op is FilterOperator.IsNull or FilterOperator.IsNotNull)
+        {
+            return CSharpValue.Fails(TextFormat.Format(ClrModelText.FilterPropertyNeverNull, property.Name));
+        }
+
+        var builder = new ConditionBuilder(property, values, column, memberOf(property), optionalGuard, parameter, declared, unique);
+        var result = builder.Build(filter, inNotGroup);
+        return hidesNull && result.Code is not null && filter.Op == FilterOperator.NotEquals != inNotGroup
+            ? result with { Note = TextFormat.Format(ClrModelText.FilterNullRowsMissing, FilterText.Row(filter), property.Name) }
+            : result;
     }
 
+    /// <param name="optionalGuard">The optional navigation the member hangs on; it guards a property that is not nullable itself.</param>
     /// <param name="parameter">Writes the value as this parameter instead of a literal (WP-69).</param>
     private sealed class ConditionBuilder(
-        PropertyExport property, ValueTable? values, ColumnInfo column, string m, string? parameter = null, List<LinqParameter>? declared = null,
+        PropertyExport property, ValueTable? values, ColumnInfo column, string m, string? optionalGuard, string? parameter = null, List<LinqParameter>? declared = null,
         Func<string, string>? unique = null)
     {
         private readonly ColumnCategory _category = ColumnCategories.Of(column);
@@ -258,13 +283,18 @@ public static partial class LinqFilter
 
         private bool IsBool => property.ClrType == "bool";
 
+        /// <summary>
+        /// What is null where the column has no value: the member, or the optional parent a property that is not nullable hangs on – after
+        /// the LEFT JOIN its column is NULL too (deep review 3.84.0 code-write, GD4). Null if there always is one.
+        /// </summary>
+        private string? Absent => property.Nullable ? m : optionalGuard;
+
         /// <summary>A date column compared as DateTime/DateTimeOffset: a date without time means the whole day.</summary>
         private bool ByDay => _category is ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone
                               && property.ClrType is "DateTime" or "DateTimeOffset";
 
         /// <param name="guardNull">In a NOT group; "≠" needs no guard: EF and the grid both count NULL as "not equal".</param>
-        /// <param name="optionalGuard">The optional navigation the member hangs on; it guards a property that is not nullable itself.</param>
-        public CSharpValue Build(FilterCondition filter, bool guardNull, string? optionalGuard = null)
+        public CSharpValue Build(FilterCondition filter, bool guardNull)
         {
             var result = Build(filter);
             var nullable = property.Nullable || property.ClrType is "string" or "byte[]";
@@ -331,7 +361,10 @@ public static partial class LinqFilter
                 $"new {TablePresentation.ClrTypeText(property)}[] {{ {string.Join(", ", texts.Select(Literal))} }}.Contains({m})");
         }
 
-        /// <summary><c>x.Gesperrt</c>, <c>!x.Gesperrt</c>; nullable bools compare with == / != (NULL counts as "not equal").</summary>
+        /// <summary>
+        /// <c>x.Gesperrt</c>, <c>!x.Gesperrt</c>; where the value may be missing with == / != (NULL counts as "not equal"): EF
+        /// translates a bare <c>!</c> with NULL for a converted bool, without it for a plain one (GD4, measured).
+        /// </summary>
         private CSharpValue BoolCondition(FilterCondition filter)
         {
             if (filter.Op is not (FilterOperator.Equals or FilterOperator.NotEquals))
@@ -340,7 +373,7 @@ public static partial class LinqFilter
             }
 
             var value = Literal(filter.Values[0]);
-            if (property.Nullable)
+            if (Absent is not null)
             {
                 return new CSharpValue($"{m} {Symbol(filter.Op)} {value}");
             }
@@ -375,9 +408,9 @@ public static partial class LinqFilter
                 DateComparison.LessOrEqual => CompareCode("<=", bound(range.From)),
                 DateComparison.Between => $"{m} >= {bound(range.From)} && {m} <= {To()}",
                 DateComparison.Within => $"{m} >= {bound(range.From)} && {m} < {To()}",
-                DateComparison.Outside => $"({m} < {bound(range.From)} || {m} >= {To()}{(property.Nullable ? $" || {m} == null" : "")})",
-                DateComparison.Before => property.Nullable ? $"({m} < {bound(range.From)} || {m} == null)" : $"{m} < {bound(range.From)}",
-                DateComparison.Any => property.Nullable ? $"{m} != null" : "true",
+                DateComparison.Outside => $"({m} < {bound(range.From)} || {m} >= {To()}{(Absent is { } absent ? $" || {absent} == null" : "")})",
+                DateComparison.Before => Absent is { } absent ? $"({m} < {bound(range.From)} || {absent} == null)" : $"{m} < {bound(range.From)}",
+                DateComparison.Any => Absent is { } absent ? $"{absent} != null" : "true",
                 DateComparison.None => "false",
                 _ => throw new InvalidOperationException($"Unhandled comparison {range.Comparison}."),
             };
@@ -414,6 +447,17 @@ public static partial class LinqFilter
                 return CSharpValue.Fails(ClrModelText.ParameterNotForDays);
             }
 
+            // EF binds the text as NVARCHAR2, which Oracle compares without padding the shorter side: 'AB' found no 'AB   ' of a
+            // CHAR(5) (deep review 3.84.0 code-write, GD-V1; measured). The values of a list stand in the SQL as literals.
+            var padded = OracleTypes.IsFixedChar(column.DataType) && column.Length != 1
+                         && filter.Op is not (FilterOperator.In or FilterOperator.Contains or FilterOperator.StartsWith or FilterOperator.EndsWith);
+            if (padded && (IsString ? filter.Values.Any(string.IsNullOrWhiteSpace)
+                    : property.Values?.Any(v => v.ProviderValue is { } stored && stored.Length < column.Length) == true))
+            {
+                return CSharpValue.Fails(ClrModelText.ParameterNotForPadding);
+            }
+
+            string Side(string name) => padded && IsString ? $"{name}.TrimEnd()" : name;
             var day = ByDay && Date(filter.Values[0]).DateOnly;
             switch (filter.Op)
             {
@@ -441,7 +485,7 @@ public static partial class LinqFilter
                     var to = Declare(name + "To", type, Literal(filter.Values[1]));
                     return new CSharpValue(ByDay
                         ? DayCode(DateRange.Of(filter.Op, Date(filter.Values[0]), Date(filter.Values[1]))!.Value, bound => Expression(bound.Value == 0 ? from : to, bound), parens: false)
-                        : $"{CompareCode(">=", from)} && {CompareCode("<=", to)}");
+                        : $"{CompareCode(">=", Side(from), Side(m))} && {CompareCode("<=", Side(to), Side(m))}");
             }
 
             var value = Declare(name, type, Literal(filter.Values[0]));
@@ -454,7 +498,7 @@ public static partial class LinqFilter
 
             if (!day)
             {
-                return new CSharpValue(CompareCode(Symbol(filter.Op), value));
+                return new CSharpValue(CompareCode(Symbol(filter.Op), Side(value), Side(m)));
             }
 
             var range = DateRange.Of(filter.Op, Date(filter.Values[0])) ?? throw NotForDates(filter.Op);
@@ -470,12 +514,17 @@ public static partial class LinqFilter
         };
 
         /// <summary><c>x.Wert &gt; 5</c>; strings through <c>string.Compare</c> (EF translates it to the plain comparison).</summary>
-        private string Compare(string symbol, string text) => CompareCode(symbol, Literal(text));
+        private string Compare(string symbol, string text) => CompareCode(symbol, Operand(Literal(text)));
 
-        private string CompareCode(string symbol, string value) =>
+        /// <summary>A combination of flags in parentheses: <c>==</c> binds tighter than <c>|</c> (CS0019, deep review 3.84.0 code-write, GD2).</summary>
+        private string Operand(string literal) =>
+            values is not null && literal.Contains(" | ", StringComparison.Ordinal) ? $"({literal})" : literal;
+
+        /// <param name="member">The member's side if it is not the bare member (without the padding of a CHAR).</param>
+        private string CompareCode(string symbol, string value, string? member = null) =>
             IsString && symbol is not ("==" or "!=")
-                ? $"string.Compare({m}, {value}) {symbol} 0"
-                : $"{m} {symbol} {value}";
+                ? $"string.Compare({member ?? m}, {value}) {symbol} 0"
+                : $"{member ?? m} {symbol} {value}";
 
         private string DateLiteral(FilterDate day) => Literal(day.Bound);
 
@@ -523,4 +572,6 @@ public sealed record LinqParameter(string Name, string Type, string Value);
 /// <summary>Filters as C# conditions (<see cref="LinqFilter.Terms"/>).</summary>
 /// <param name="Skipped">The filters without a C# form, with the reason.</param>
 /// <param name="Taken">How many filter rows the conditions hold.</param>
-internal sealed record LinqTerms(IReadOnlyList<string> Conditions, IReadOnlyList<string> Skipped, int Taken, IReadOnlyList<LinqParameter> Parameters);
+/// <param name="Notes">Which rows of the grid the conditions do not find, one sentence each.</param>
+internal sealed record LinqTerms(
+    IReadOnlyList<string> Conditions, IReadOnlyList<string> Skipped, int Taken, IReadOnlyList<LinqParameter> Parameters, IReadOnlyList<string> Notes);

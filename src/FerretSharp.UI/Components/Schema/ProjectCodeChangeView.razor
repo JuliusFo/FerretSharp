@@ -29,7 +29,7 @@
         }
         @if (!Preview)
         {
-            <button type="button" class="btn primary" disabled="@(_replanPending || change is not { CanWrite: true })" title="@SchemaViewText.CodeChange_WriteTitle"
+            <button type="button" class="btn primary" disabled="@(_replanPending || IsStale || change is not { CanWrite: true })" title="@SchemaViewText.CodeChange_WriteTitle"
                     @onclick="WriteAsync">@SchemaViewText.CodeChange_Write</button>
         }
         @if (OnDismiss.HasDelegate)
@@ -96,6 +96,10 @@
         case CodeChangeStage.Failed:
             <p class="hint small bad">@Icons.Warning @change.Error</p>
             break;
+    }
+    @if (change is { TargetChanged: true })
+    {
+        <p class="code-change-problem">@Icons.Warning @SchemaViewText.CodeChange_TargetChanged</p>
     }
     @if (plan is not null)
     {
@@ -303,13 +307,24 @@
     private void OnModelChanged() => Fire(() =>
     {
         // A written change stays with its results: the model reloads after the user's build, "Reload" plans again.
-        if (_change?.Stage is not (CodeChangeStage.Planning or CodeChangeStage.Writing or CodeChangeStage.Written) && Models.Mapping is not null && _mapping != Models.Mapping)
+        // One that is being planned is compared when the plan is there (Replan).
+        if (_change?.Stage is not (CodeChangeStage.Planning or CodeChangeStage.Writing or CodeChangeStage.Written) && IsStale)
         {
             Replan(0);
         }
     });
 
+    /// <summary>The model was read or laid over the schema anew since the plan was started.</summary>
+    private bool IsStale => Models.Mapping is { } current && _mapping != current;
+
+    /// <summary>The projects linked to the connections of the group, as they are now.</summary>
+    private List<string> LinkedProjects() =>
+        Connections.Profiles.Where(p => ConnectionSearch.SameGroupKey(p.Group, Active.Profile?.Group)).Select(p => p.ClrProject?.ProjectFile).OfType<string>().ToList();
+
     private ClrModelMapping? _mapping;
+
+    /// <summary>Tests: <see cref="ProjectCodeChange.Reading"/> of the next plans.</summary>
+    internal Action? Reading { get; set; }
 
     /// <summary>Starts a new plan after <paramref name="delayMs"/>; a plan still running is cancelled.</summary>
     private void Replan(double delayMs)
@@ -331,8 +346,7 @@
         var work = _work = new CancellationTokenSource();
         var token = work.Token;
         var group = Active.Profile?.Group;
-        var linked = Connections.Profiles.Where(p => ConnectionSearch.SameGroupKey(p.Group, group)).Select(p => p.ClrProject?.ProjectFile).OfType<string>().ToList();
-        var change = new ProjectCodeChange(mapping, Models.State.Link, Clones.ActiveFor(group), linked, Effective);
+        var change = new ProjectCodeChange(mapping, Models.State.Link, Clones.ActiveFor(group), LinkedProjects(), Effective) { Reading = Reading };
         change.Changed += () => InvokeAsync(StateHasChanged);
         Fire(async () =>
         {
@@ -350,20 +364,25 @@
             (_change, _mapping) = (change, mapping);
             StateHasChanged();
             await change.PlanAsync(token);
+            if (_change == change && IsStale)
+            {
+                Replan(0); // the model changed while the clone was read: this plan is against the old one (deep review 3.84.0 code-write, GW-4)
+            }
         });
     }
 
     private Task WriteAsync() => GuardAsync(async () =>
     {
-        if (!_replanPending && _change is { CanWrite: true } change)
+        if (!_replanPending && !IsStale && _change is { CanWrite: true } change)
         {
-            await change.WriteAsync(_lifetime.Token);
+            await change.WriteAsync(_lifetime.Token, LinkedProjects());
             if (change.Results is { Count: > 0 } results && results.All(r => r.Succeeded))
             {
                 await OnWritten.InvokeAsync();
             }
 
-            if (_replanAfterWrite)
+            // The target had changed: it planned anew itself, and the model may have changed while that ran (code review of R22, finding 5).
+            if (_replanAfterWrite || _change == change && change.Stage == CodeChangeStage.Planned && IsStale)
             {
                 _replanAfterWrite = false;
                 Replan(0);

@@ -2037,7 +2037,7 @@
     <value>Ins Projekt schreiben</value>
   </data>
   <data name="CodeChange_WriteTitle" xml:space="preserve">
-    <value>Schreibt die Dateien in den Arbeits-Klon – nur, wenn sie seit der Vorschau unverändert sind. Nichts wird gebaut oder committet.</value>
+    <value>Schreibt die Dateien in den Arbeits-Klon – nur, wenn sie seit der Vorschau unverändert sind. Offene Dateien vorher in Visual Studio speichern. Nichts wird gebaut oder committet.</value>
   </data>
   <data name="CodeChange_Dismiss" xml:space="preserve">
     <value>Ausblenden</value>
@@ -2457,5 +2457,8 @@
   </data>
   <data name="Audit_IssueNotWritable" xml:space="preserve">
     <value>nimmt keine Werte an – die DML scheitert</value>
+  </data>
+  <data name="CodeChange_TargetChanged" xml:space="preserve">
+    <value>Der Arbeits-Klon steht auf einem anderen Branch als in der Vorschau, oder eine Verbindung verknüpft ihn jetzt: Nichts wurde geschrieben. Bitte die neue Vorschau prüfen.</value>
   </data>
 </root>

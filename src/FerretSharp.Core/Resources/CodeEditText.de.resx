@@ -40,7 +40,7 @@
     <value>Den Typ {0} gibt es im Arbeits-Klon schon.</value>
   </data>
   <data name="Note_Unreadable" xml:space="preserve">
-    <value>{0} wurde nicht gelesen (größer als 2 MB oder weder UTF-8 noch UTF-16).</value>
+    <value>{0} wurde nicht gelesen (größer als 2 MB, weder UTF-8 noch UTF-16 oder in einem anderen Programm geöffnet).</value>
   </data>
   <data name="Note_Renamed" xml:space="preserve">
     <value>{0} → {1}: {2} behält seinen Namen; samt Verwendungen umbenennen geht in Visual Studio (Ctrl+R, R).</value>
@@ -49,7 +49,7 @@
     <value>{0} ist jetzt {1}: den Typ von {2} ({3}) bitte von Hand prüfen.</value>
   </data>
   <data name="Note_OtherEntities" xml:space="preserve">
-    <value>{0} bilden diese Tabelle ebenfalls ab – geändert wird nur {1}.</value>
+    <value>Diese Tabelle bilden auch ab: {0} – geändert wird nur {1}.</value>
   </data>
   <data name="Note_AlreadyDeclared" xml:space="preserve">
     <value>{1} deklariert {0} schon – es wird nicht noch einmal angelegt. Nach deinem Build kennt das Modell es.</value>
@@ -67,7 +67,7 @@
     <value>{0}: {1} fasst eventuell nicht jeden Wert von {2} – EF liest die Spalte als {3}.</value>
   </data>
   <data name="Note_DeclaredElsewhere" xml:space="preserve">
-    <value>{0} ist nicht in {1} selbst deklariert (Basisklasse?) – bitte von Hand entfernen.</value>
+    <value>{0} ist nicht in {1} deklariert: schon entfernt – oder in einer Basisklasse, dann bitte dort von Hand entfernen.</value>
   </data>
   <data name="Note_StillNamed" xml:space="preserve">
     <value>{0} steht noch in {1}, Zeile {2}: {3}</value>
@@ -134,5 +134,38 @@
   </data>
   <data name="Note_StoreTypeByHand" xml:space="preserve">
     <value>{0}: Der Speichertyp in {1}, Zeile {2} (HasColumnType oder [Column(TypeName)]) nennt noch den alten Typ – bitte von Hand auf {3} setzen.</value>
+  </data>
+  <data name="Problem_DeviceName" xml:space="preserve">
+    <value>{0} ist unter Windows der Name eines Geräts – keine Datei kann so heißen. Bitte einen anderen Entity-Namen wählen.</value>
+  </data>
+  <data name="Problem_NoBody" xml:space="preserve">
+    <value>{0} hat keinen Rumpf in geschweiften Klammern – nichts wird geschrieben. Bitte zuerst ergänzen.</value>
+  </data>
+  <data name="Write_NotRestored" xml:space="preserve">
+    <value>Geschrieben, bevor eine andere Datei scheiterte, und nicht zurückgesetzt: {0} – bitte von Hand zurücknehmen, z. B. mit Git.</value>
+  </data>
+  <data name="Write_ChangedAgain" xml:space="preserve">
+    <value>sie hat sich inzwischen wieder geändert</value>
+  </data>
+  <data name="Note_OtherConfigurations" xml:space="preserve">
+    <value>{0} wird auch in {1} konfiguriert – ob das zu {2} gehört, ist nicht klar: Dort wird nichts geändert, bitte prüfen.</value>
+  </data>
+  <data name="FileAndLine" xml:space="preserve">
+    <value>{0}, Zeile {1}</value>
+  </data>
+  <data name="Note_OtherForm" xml:space="preserve">
+    <value>{0} wird in {1}, Zeile {2} in einer Form konfiguriert, die FerretSharp nicht ändert – bitte von Hand prüfen: {3}</value>
+  </data>
+  <data name="Note_SwitchedOff" xml:space="preserve">
+    <value>{0} steht auch in {1}, Zeile {2}, in Code, den #if hier abschaltet – bitte dort von Hand prüfen.</value>
+  </data>
+  <data name="Note_NullDeclaredElsewhere" xml:space="preserve">
+    <value>{0} ist nicht in {1} selbst deklariert (Basisklasse?) – dort bitte von Hand prüfen, ob der Typ ein ? braucht oder verliert.</value>
+  </data>
+  <data name="Problem_SeveralProjects" xml:space="preserve">
+    <value>{0} ist in mehreren Projekten des Arbeits-Klons deklariert ({1}) – unklar, welches das Modell meint. Nichts wird geschrieben.</value>
+  </data>
+  <data name="Note_OtherClone" xml:space="preserve">
+    <value>{0} ist ein eigener Git-Klon unterhalb des Arbeits-Klons: Seine Dateien werden nicht gelesen.</value>
   </data>
 </root>

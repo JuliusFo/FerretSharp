@@ -32,6 +32,33 @@ public sealed class CodeProjectTests : IDisposable
         Assert.Empty(CodeProject.Of(_folder.Path, _folder.Combine("loose"))!);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GG7: the scan skips links so that nothing outside the clone is read; a project file or
+    /// Directory.Build.props that is one was opened. Not read now: what it says is not known.
+    /// </summary>
+    [Theory]
+    [InlineData("App.csproj")]
+    [InlineData("Directory.Build.props")]
+    public void A_project_file_that_is_a_link_is_not_read(string name)
+    {
+        var target = Write("outside.xml", "<Project><PropertyGroup><Nullable>enable</Nullable></PropertyGroup></Project>");
+        Directory.CreateDirectory(_folder.Combine("clone"));
+        try
+        {
+            File.CreateSymbolicLink(_folder.Combine("clone", name), target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("Creating a symbolic link needs developer mode or admin rights on Windows.");
+        }
+
+        Assert.Null(CodeProject.Nullable(_folder.Combine("clone"), _folder.Combine("clone")));
+        if (name == "App.csproj")
+        {
+            Assert.Null(CodeProject.Of(_folder.Combine("clone"), _folder.Combine("clone")));
+        }
+    }
+
     /// <summary>An old project lists its files: a new file needs an entry. Found by a text search before, a comment counted.</summary>
     [Theory]
     [InlineData("<Project Sdk=\"Microsoft.NET.Sdk\"></Project>", true)]

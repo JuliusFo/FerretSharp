@@ -186,3 +186,24 @@ Entry points easily missed (review 3.84.0): `BeginReconnect` (raises `Changed` o
 6. Files from outside (model file, build output, solution, PDB, Git folder) cannot run code beyond what linking a project means, reach paths elsewhere, or break the app when damaged.
 
 **Angles** (proposal, not confirmed): MD data (1, 3), MS state (2, 5), MG guards (4, 6; outside sources: model file, deps.json and runtimeconfig, answers of the helper process, solution and project files, assemblies and PDBs, `.git`, settings of work clones), MT tests.
+
+## code-write (C#-Code erzeugen und ins Projekt schreiben)
+
+**Bounds** (proposal, not confirmed): *Generated:* rows as C# objects and `HasData`, filters and relationship filters as LINQ, the query from the relationship diagram, an entity or property from a table – from the command to the text on the clipboard, in the LINQ console or in a preview. *Written:* from a column, table or mismatch through the plan of changes, preview and diff to the files in the work clone, and what happens when something changed meanwhile. Including the report page as the place where mismatches start. Not part: reading the model and the usage (clr-model), running LINQ (sql-run), DDL.
+
+**Start at:** `CSharpCode`, `CSharpRows`, `LinqFilter`, `QueryCode`, `QueryCodeStyle`, `EntityCode`, `PropertyCode`; `CodeTarget`, `CodeProject`, `ProjectStyle`, `CodeFile`, `CodeScan`, `EntityCodeChanges`, `ConfigurationSites`, `NewEntityCode`, `ColumnChanges`, `ModelDrift`, `LineDiff`, `CodeChangePlan`, `CodeChangeWriter`; `ModelReport`, `ReportExceptionSource`; in the UI `ProjectCodeChange`, `ProjectCodeChangeView`, `QueryDesignEditor`, `QueryDesignPanel`, `LinqMenu`, `ReportPage`.
+
+**Read first:** rules `code-edit.md`, `clr-model.md`; ADRs 0040, 0050 and those `code-edit.md` names; protocols of WP-15, WP-23, WP-41, WP-69, WP-98, WP-104.
+
+Entry points easily missed (review 3.84.0): the object menu into the LINQ console (`ObjectMenuFacts.LinqOf`), "read a child once" in the diagram, the designer's C# tab (preview only, `TableDesigner.PropertyLines`), the entity preview after a new table, copying suggestions (`PropertySuggestions`), `WorkCloneDialog` as the source of the target, writing the file of report exceptions.
+
+**Size:** about 8,300 lines in full plus named members of the shared files (2026-12-25).
+
+**Invariants** (proposal, not confirmed):
+1. Generated code compiles in the user's project (or says what is missing) and means exactly what the grid, filter or diagram showed: the same rows, values, NULLs and order; what cannot be expressed is left out visibly, never changed silently.
+2. No text from the database, a filter, a name or a model file becomes code: literals, identifiers and comments are escaped for their place.
+3. Only the files and lines the preview showed are written, exactly so, only in the chosen work clone, and only while they are as they were when it was made. Encoding, line ends and everything else in the file stay. All or nothing, and an error leaves no half-written file.
+4. What the tool does not understand (partial classes, other styles, attributes, several contexts) is refused or named, never overwritten or doubled.
+5. A mismatch is reported only where model and database really differ in what the project configured, and the change offered for it removes it.
+
+**Angles** (proposal, not confirmed): GD data and meaning (1, 5), GW writing and state (3, 4), GG guards (2, 3 paths; outside sources: names and values from the database, filter text, model file, source files of the project), GT tests.

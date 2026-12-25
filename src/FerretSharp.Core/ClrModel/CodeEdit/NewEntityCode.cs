@@ -1,4 +1,5 @@
 using System.Text;
+using FerretSharp.Core.IO;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using Microsoft.CodeAnalysis;
@@ -19,11 +20,12 @@ public static class NewEntityCode
 {
     private const string ConfigurationInterface = "IEntityTypeConfiguration";
 
-    /// <summary>The identifiers a scan must find files by: every entity of the model, the context, converters and the new name.</summary>
+    /// <summary>The identifiers a scan must find files by: every entity of the model, the context, converters, enums and the new name.</summary>
     public static IReadOnlyList<string> Words(ModelExport model, string name) =>
     [
         .. model.Entities.Select(e => ClrModelMapping.ShortName(e.ClrType)),
         .. model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>().Select(ConverterName),
+        .. EnumsOf(model).Select(OutermostType),
         ClrModelMapping.ShortName(model.ContextType), ConfigurationInterface, name, name + "Configuration",
     ];
 
@@ -37,15 +39,22 @@ public static class NewEntityCode
         ArgumentNullException.ThrowIfNull(scan);
         var model = mapping.Model;
         name = name.Trim();
-        if (!SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None)
+        if (!QueryCodeBuilder.IsName(name))
         {
-            // It becomes the class, the file and the DbSet: no syntax error later, but a reason now (review WP-41).
+            // It becomes the class, the file and the DbSet: no syntax error later, but a reason now (review WP-41). Stricter than C#,
+            // which ignores an invisible character: beside Kunde it was a second Kunde (deep review 3.84.0 code-write, GG3).
             return new CodeChangePlan(scan.Root, [], [], [TextFormat.Format(CodeEditText.Problem_InvalidName, name)]);
+        }
+
+        if (SuggestedFileName.Of(name) != name)
+        {
+            return new CodeChangePlan(scan.Root, [], [], [TextFormat.Format(CodeEditText.Problem_DeviceName, name)]);
         }
 
         var suggestion = EntityCode.Write(mapping, table, outgoing, name);
         name = suggestion.Name;
         var notes = suggestion.Notes.Where(n => n != TextFormat.Format(ClrModelText.EntityDbSet, name)).ToList();
+        notes.AddRange(scan.Unreadable.Select(f => TextFormat.Format(CodeEditText.Note_Unreadable, f))); // the context may be in there (GW-7)
         var problems = new List<string>();
         var edits = new FileEdits(scan.Root);
 
@@ -56,6 +65,7 @@ public static class NewEntityCode
             .ToList();
         if (entitySites.Count == 0)
         {
+            notes.AddRange(scan.OtherClones.Select(c => TextFormat.Format(CodeEditText.Note_OtherClone, c)));
             return new CodeChangePlan(scan.Root, [], notes, [CodeEditText.Problem_NoEntityFolder]);
         }
 
@@ -67,7 +77,7 @@ public static class NewEntityCode
                 .Select(c => (File: f, Node: (SyntaxNode)c)))
             .ToList();
         var contextParts = scan.TypesNamed(model.ContextType);
-        if (CodeScan.Ambiguous(contextParts) is { } ambiguous)
+        if (scan.Ambiguous(contextParts) is { } ambiguous)
         {
             problems.Add(ambiguous);
         }
@@ -98,11 +108,30 @@ public static class NewEntityCode
 
         var style = ProjectStyle.Of(scan, model, entityPlace.Folder);
 
-        // The entity.
-        var principals = outgoing.Select(f => mapping.EntityOf(f.To)?.Entity).OfType<EntityExport>().Distinct().ToList();
+        // The entity. Only the navigations it has: a foreign key EF cannot map has none, and nothing to say about its other side
+        // (code review of R22, finding 7).
+        var principals = suggestion.Principals;
         var entityUsings = principals.Select(p => NamespaceOf(p.ClrType)).Where(n => n.Length > 0 && n != entityPlace.Namespace);
+        var enumUsings = new List<string>();
+        foreach (var type in EnumsOf(model).Where(t => suggestion.Entity.Contains($"public {t} ", StringComparison.Ordinal) || suggestion.Entity.Contains($"public {t}? ", StringComparison.Ordinal)))
+        {
+            // Not in CodeScan.Types, which are the types with members. A nested one (Kunde.Art) is seen where its class is.
+            var declared = scan.Files.SelectMany(f => f.Root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+                .Where(d => d.Identifier.ValueText == OutermostType(type) && d.Parent is not TypeDeclarationSyntax)
+                .Select(d => string.Join('.', d.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(n => n.Name.ToString())))
+                .Distinct().ToList();
+            if (declared is [var only])
+            {
+                enumUsings.Add(only);
+            }
+            else
+            {
+                notes.Add(TextFormat.Format(CodeEditText.Note_ConverterNamespace, type));
+            }
+        }
+
         var entityText = style.NullableReferences ? suggestion.Entity : WithoutReferenceNullability(suggestion.Entity, principals);
-        edits.Create(Created(scan.Root, entityFile, entityPlace, entityUsings, style.GlobalUsings, entityText));
+        edits.Create(Created(scan.Root, entityFile, entityPlace, [.. entityUsings, .. enumUsings.Where(n => n.Length > 0 && n != entityPlace.Namespace)], style.GlobalUsings, entityText));
 
         // The configuration: EF Core, the entity's namespace, the converters it names.
         var converters = model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>()
@@ -250,7 +279,7 @@ public static class NewEntityCode
 
         var oldType = ((GenericNameSyntax)last.Type).TypeArgumentList.Arguments[0].ToString();
         var text = part.File.File.Text;
-        var start = FileEdits.LineStart(text, last.SpanStart);
+        var start = last.SpanStart; // not the start of its line: another DbSet may stand before it there (GW-2)
         // The last DbSet's text with the name and the entity exchanged – also in its body (=> Set<Kunde>()), but only where a
         // type is written, not in a string of an attribute (review WP-41): modifiers, accessors, initializer stay as they are.
         var types = last.DescendantNodes().OfType<TypeSyntax>().Where(t => t.ToString() == oldType).ToList();
@@ -265,7 +294,7 @@ public static class NewEntityCode
             copy = copy[..(span.Start - start)] + replacement + copy[(span.End - start)..];
         }
 
-        edits.Insert(part.File, FileEdits.LineEnd(text, last.Span.End), copy + part.File.File.Format.NewLine);
+        edits.InsertAfter(part.File, last, copy);
         AddUsing(scan, edits, part.File, last, entityNamespace);
     }
 
@@ -315,9 +344,7 @@ public static class NewEntityCode
         }
 
         var file = onModelCreating.c.File;
-        var text = file.File.Text;
-        var line = $"{FileEdits.IndentAt(text, registered.SpanStart)}{access.Expression}.ApplyConfiguration(new {configName}());{file.File.Format.NewLine}";
-        edits.Insert(file, FileEdits.LineEnd(text, registered.Span.End), line);
+        edits.InsertAfter(file, registered, $"{access.Expression}.ApplyConfiguration(new {configName}());");
         AddUsing(scan, edits, file, method, configNamespace);
     }
 
@@ -333,11 +360,11 @@ public static class NewEntityCode
         var line = $"using {ns};{file.File.Format.NewLine}";
         if (file.Root.Usings.LastOrDefault() is { } last)
         {
-            edits.Insert(file, FileEdits.LineEnd(text, last.Span.End), line);
+            edits.InsertOnce(file, FileEdits.LineEnd(text, last.Span.End), line); // entity and configuration may need the same one (GW-15)
         }
         else
         {
-            edits.Insert(file, 0, line + file.File.Format.NewLine);
+            edits.InsertOnce(file, 0, line + file.File.Format.NewLine);
         }
     }
 
@@ -352,6 +379,13 @@ public static class NewEntityCode
 
         return text;
     }
+
+    /// <summary>The enums of the model's properties, as code writes them: <c>Kundenart</c>, <c>Kunde.Art</c>.</summary>
+    internal static IEnumerable<string> EnumsOf(ModelExport model) =>
+        model.Entities.SelectMany(e => e.Properties).Where(p => p.Values is not null && p.ClrType != "bool").Select(p => p.ClrType).Distinct(StringComparer.Ordinal);
+
+    /// <summary><c>Kunde.Art</c> → <c>Kunde</c>.</summary>
+    private static string OutermostType(string type) => type.Split('.')[0];
 
     private static string NamespaceOf(string clrType) =>
         clrType.LastIndexOf('.') is var dot and > 0 && !clrType[..dot].Contains('+', StringComparison.Ordinal) ? clrType[..dot] : "";

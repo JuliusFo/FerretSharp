@@ -158,6 +158,7 @@ public sealed class ModelFileTests : IDisposable
     [InlineData("set", "Kunde>(); Evil(); db.Set<Kunde")]
     [InlineData("path", "Adresse.Evil()")]
     [InlineData("skip", "Tags.Clear()")]
+    [InlineData("required", "Id\n}; Evil(); //")] // deep review 3.84.0 code-write, GD19
     [InlineData("entity", "Kunde(); Evil()")]
     [InlineData("context", "ShopContext(); Evil()")]
     [InlineData("key", "Id, Evil()")]
@@ -190,7 +191,7 @@ public sealed class ModelFileTests : IDisposable
         {
             Properties = [Model.Entities[0].Properties[0], bad], DbSet = where == "dbset" ? value : "Kunden", SetType = where == "set" ? value : null,
             OtherColumns = where == "path" ? [new(value, "X")] : null,
-            SkipNavigations = [new SkipNavigationExport(where == "skip" ? value : "Tags", "Shop.Tag", null)],
+            RequiredMembers = where == "required" ? [value] : null, SkipNavigations = [new SkipNavigationExport(where == "skip" ? value : "Tags", "Shop.Tag", null)],
             ClrType = where == "entity" ? value : "Shop.Kunde", Table = where == "table" ? value : "KUNDEN", PrimaryKey = [where == "key" ? value : "KundeId"],
             ForeignKeys = [new(["KundeId"], "Shop.Firma", ["FirmaId"], where == "navigation" ? value : "Firma", where == "inverse" ? value : "Kunden", false)],
             SplitTables = [new SplitTableExport(where == "split" ? value : "KUNDEN_TEXT", null)],

@@ -568,4 +568,52 @@
   <data name="ProjectElsewhere" xml:space="preserve">
     <value>on another computer, not read</value>
   </data>
+  <data name="PropertyDefaultComputed" xml:space="preserve">
+    <value>The database computes the default ({0}), so it stays in the configuration: with {1} EF Core leaves the value to the database, any other value is stored as set.</value>
+    <comment>Note on generated C# for a NOT NULL column. {0}: the default as the database has it, e.g. "APP"."SEQ"."NEXTVAL"; {1}: the C# default, e.g. false or 0</comment>
+  </data>
+  <data name="PropertyDefaultLeftOut" xml:space="preserve">
+    <value>Database default {0} is not in the configuration: EF Core would store it instead of {1} too. If new objects should start with it, give the property that value as initializer.</value>
+    <comment>Note on generated C# for a NOT NULL column. {0}: the default as the database has it, e.g. 'J'; {1}: the C# default, e.g. false or 0</comment>
+  </data>
+  <data name="PropertyLikeKey" xml:space="preserve">
+    <value>Type like {0}, the key this column references.</value>
+    <comment>Note on generated C#. {0}: entity and property, e.g. Kunde.KundeId</comment>
+  </data>
+  <data name="EntityKeyTypeDiffers" xml:space="preserve">
+    <value>{0}: {1} ({2}) does not fit the key {3} ({4}) – no navigation, EF Core needs the same type.</value>
+    <comment>Note on generated C#. {0}: foreign key name; {1}: property and {2} its C# type; {3}: entity and property it references, {4} its C# type</comment>
+  </data>
+  <data name="EntityKeyNoProperty" xml:space="preserve">
+    <value>{0} references {1}, which has no property: no navigation.</value>
+    <comment>Note on generated C#. {0}: foreign key name; {1}: table and column it references</comment>
+  </data>
+  <data name="FilterPropertyNeverNull" xml:space="preserve">
+    <value>{0} is not nullable in the C# model, EF does not ask the column for NULL</value>
+    <comment>Reason a filter "is NULL" is left out of generated LINQ code. {0}: property</comment>
+  </data>
+  <data name="FilterNullRowsMissing" xml:space="preserve">
+    <value>{0}: {1} is not nullable in the C# model – the rows with NULL, which the grid shows, are missing.</value>
+    <comment>Comment in generated LINQ code and warning. {0}: the filter, e.g. UMSATZ ≠ 5; {1}: property</comment>
+  </data>
+  <data name="NullNotNullable" xml:space="preserve">
+    <value>NULL, but the property is not nullable</value>
+    <comment>Comment in generated C# objects behind the property name, and reason in the warning</comment>
+  </data>
+  <data name="ParameterNotForPadding" xml:space="preserve">
+    <value>A CHAR column is padded with blanks, and this value cannot be compared without them as a parameter – untick “as parameter”.</value>
+    <comment>Why a condition on a CHAR column (an enum shorter than the column, or a value of blanks only) cannot become a parameter of generated LINQ code</comment>
+  </data>
+  <data name="QueryMayLoseRows" xml:space="preserve">
+    <value>{0}: {1} is required in the C# model, but no enabled and validated constraint guarantees it – EF leaves out rows without {1}, which the SQL shows.</value>
+    <comment>Note on a query built in the relationship diagram. {0}: the tables along the path, e.g. AUFTRAG → KUNDE; {1}: navigation property</comment>
+  </data>
+  <data name="QueryOrderNoProperty" xml:space="preserve">
+    <value>{0}: column {1} of the order has no property – the C# code may choose another row than the SQL.</value>
+    <comment>Note on a query built in the relationship diagram. {0}: the tables along the path, e.g. AUFTRAG → POSITION; {1}: column name</comment>
+  </data>
+  <data name="NoteRequiredMember" xml:space="preserve">
+    <value>required, set it by hand</value>
+    <comment>Comment in generated C# objects behind a member with the C# keyword "required" the row has no value for, and reason in the warning</comment>
+  </data>
 </root>

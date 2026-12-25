@@ -47,7 +47,7 @@
     <comment>{0}: full type name</comment>
   </data>
   <data name="Note_Unreadable" xml:space="preserve">
-    <value>{0} was not read (larger than 2 MB, or neither UTF-8 nor UTF-16).</value>
+    <value>{0} was not read (larger than 2 MB, neither UTF-8 nor UTF-16, or open in another program).</value>
     <comment>{0}: file path below the work clone</comment>
   </data>
   <data name="Note_Renamed" xml:space="preserve">
@@ -59,7 +59,7 @@
     <comment>{0}: column; {1}: new Oracle type; {2}: property; {3}: its C# type</comment>
   </data>
   <data name="Note_OtherEntities" xml:space="preserve">
-    <value>{0} also map this table – only {1} is changed.</value>
+    <value>Also mapped to this table: {0} – only {1} is changed.</value>
     <comment>{0}: list of entity names; {1}: the entity that is changed</comment>
   </data>
   <data name="Note_AlreadyDeclared" xml:space="preserve">
@@ -83,7 +83,7 @@
     <comment>{0}: property; {1}: its C# type; {2}: new Oracle type; {3}: the C# type EF reads</comment>
   </data>
   <data name="Note_DeclaredElsewhere" xml:space="preserve">
-    <value>{0} is not declared in {1} itself (a base class?) – remove it by hand.</value>
+    <value>{0} is not declared in {1}: removed already – or in a base class, then remove it there by hand.</value>
     <comment>{0}: property; {1}: entity</comment>
   </data>
   <data name="Note_StillNamed" xml:space="preserve">
@@ -104,7 +104,7 @@
   </data>
   <data name="Note_ConverterNamespace" xml:space="preserve">
     <value>The namespace of {0} is not known – add its using by hand.</value>
-    <comment>{0}: converter type name</comment>
+    <comment>{0}: name of a converter or enum</comment>
   </data>
   <data name="Note_ContextNotFound" xml:space="preserve">
     <value>The DbContext {0} is not in the work clone – add a DbSet&lt;{1}&gt; and register the configuration by hand.</value>
@@ -167,5 +167,49 @@
   <data name="Note_StoreTypeByHand" xml:space="preserve">
     <value>{0}: the store type in {1}, line {2} (HasColumnType or [Column(TypeName)]) still names the old type – set it to {3} by hand.</value>
     <comment>{0}: property; {1}: file; {2}: line; {3}: the new Oracle type</comment>
+  </data>
+  <data name="Problem_DeviceName" xml:space="preserve">
+    <value>{0} is the name of a device on Windows – no file can be named after it. Choose another entity name.</value>
+    <comment>{0}: the entity name as typed, e.g. Aux</comment>
+  </data>
+  <data name="Problem_NoBody" xml:space="preserve">
+    <value>{0} has no body in braces – nothing is written. Add one first.</value>
+    <comment>{0}: full type name</comment>
+  </data>
+  <data name="Write_NotRestored" xml:space="preserve">
+    <value>Written before another file failed, and not put back: {0} – undo it by hand, e.g. with Git.</value>
+    <comment>{0}: why (a message of the system or Write_ChangedAgain)</comment>
+  </data>
+  <data name="Write_ChangedAgain" xml:space="preserve">
+    <value>it changed again meanwhile</value>
+    <comment>Part of a sentence (Write_NotRestored)</comment>
+  </data>
+  <data name="Note_OtherConfigurations" xml:space="preserve">
+    <value>{0} is also configured in {1} – whether that belongs to {2} is not clear: nothing is changed there, please check it.</value>
+    <comment>{0}: entity; {1}: list of files with their line (FileAndLine); {2}: the DbContext</comment>
+  </data>
+  <data name="FileAndLine" xml:space="preserve">
+    <value>{0}, line {1}</value>
+    <comment>{0}: file; {1}: line</comment>
+  </data>
+  <data name="Note_OtherForm" xml:space="preserve">
+    <value>{0} is configured in {1}, line {2} in a form FerretSharp does not change – please check it by hand: {3}</value>
+    <comment>{0}: property; {1}: file; {2}: line; {3}: the code</comment>
+  </data>
+  <data name="Note_SwitchedOff" xml:space="preserve">
+    <value>{0} is also named in {1}, line {2}, in code #if switches off here – please check it by hand.</value>
+    <comment>{0}: property; {1}: file; {2}: line</comment>
+  </data>
+  <data name="Note_NullDeclaredElsewhere" xml:space="preserve">
+    <value>{0} is not declared in {1} itself (a base class?) – please check there by hand whether its type gets or loses a ?.</value>
+    <comment>{0}: property; {1}: entity</comment>
+  </data>
+  <data name="Problem_SeveralProjects" xml:space="preserve">
+    <value>{0} is declared in several projects of the work clone ({1}) – it is not known which one the model means. Nothing is written.</value>
+    <comment>{0}: full type name; {1}: the files</comment>
+  </data>
+  <data name="Note_OtherClone" xml:space="preserve">
+    <value>{0} is a Git clone of its own below the work clone: its files are not read.</value>
+    <comment>{0}: folder below the work clone</comment>
   </data>
 </root>

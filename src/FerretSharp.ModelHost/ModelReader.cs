@@ -99,7 +99,17 @@ internal static class ModelReader
             SplitTables: SplitTables(entity) is { Count: > 0 } split ? split : null,
             SetType: queriedByName || entity.ClrType.IsGenericType ? TypeName(entity.ClrType) : null,
             IsSharedType: queriedByName,
-            SkipNavigations: entity.GetSkipNavigations().Select(n => new SkipNavigationExport(n.Name, n.TargetEntityType.Name, n.JoinEntityType?.Name)).ToList());
+            SkipNavigations: entity.GetSkipNavigations().Select(n => new SkipNavigationExport(n.Name, n.TargetEntityType.Name, n.JoinEntityType?.Name)).ToList(),
+            RequiredMembers: RequiredMembers(entity.ClrType));
+    }
+
+    /// <summary>The members with the keyword <c>required</c> – by name: a project for an older framework brings the attribute itself.</summary>
+    private static List<string>? RequiredMembers(Type type)
+    {
+        var members = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.CustomAttributes.Any(a => a.AttributeType.FullName == "System.Runtime.CompilerServices.RequiredMemberAttribute"))
+            .Select(p => p.Name).ToList();
+        return members.Count > 0 ? members : null;
     }
 
     /// <summary>
@@ -161,7 +171,7 @@ internal static class ModelReader
 
         return new PropertyExport(
             property.Name,
-            TypeName(underlying),
+            PropertyTypeName(underlying),
             property.IsNullable,
             // No C# property to read either: an indexer's (a join entity without a class) and one mapped to a field only.
             property.PropertyInfo is null || property.IsIndexerProperty(),
@@ -266,6 +276,13 @@ internal static class ModelReader
             return null;
         }
     }
+
+    /// <summary>
+    /// A property's type as code outside its class writes it: <c>Kunde.Art</c> for an enum inside Kunde (deep review 3.84.0 code-write,
+    /// GD14). Only here – a type a script of the LINQ console declares is nested in the compiler's own class.
+    /// </summary>
+    private static string PropertyTypeName(Type type) =>
+        type is { IsNested: true, IsGenericType: false, DeclaringType: { IsGenericType: false } outer } ? $"{PropertyTypeName(outer)}.{type.Name}" : TypeName(type);
 
     /// <summary>C# spelling: keywords for built-in types, generic arguments, arrays.</summary>
     internal static string TypeName(Type type)

@@ -237,6 +237,63 @@ public sealed class ModelDriftTests
         Assert.Contains("HasMaxLength(80)", TextOf(plan, "Configurations.cs"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD16: a row names one difference, the change took the whole column – the <c>?</c> of a string
+    /// that only got shorter went, a shorter configured length nobody reported grew with a NULL change.
+    /// </summary>
+    [Theory]
+    [InlineData(100, true, false, 200, true, "string? Name { get; set; }", "HasMaxLength(200)", "string? Name { get; set; }", "HasMaxLength(100)")]
+    [InlineData(40, false, true, 20, false, "string Name { get; set; } = \"\";", "HasMaxLength(20).IsRequired()", "string? Name { get; set; } = \"\";", "HasMaxLength(20)")]
+    [InlineData(40, false, true, 20, false, "string Name { get; set; } = \"\";", "HasColumnType(\"VARCHAR2(20)\").IsRequired()", "string? Name { get; set; } = \"\";", "HasColumnType(\"VARCHAR2(20)\")")]
+    public async Task Only_what_the_row_reports_is_changed(
+        int length, bool charSemantics, bool nullable, int configured, bool modelNullable, string declared, string statement, string expected, string expectedStatement)
+    {
+        var columns = Columns(c => c.Name == "NAME" ? c with { Length = length, CharSemantics = charSemantics, Nullable = nullable } : c);
+        var mapping = await MappingAsync(kunden: columns, kunde: k => k with { Properties = [.. k.Properties.Select(p => p.Name == "Name" ? p with { MaxLength = configured, Nullable = modelNullable } : p)] });
+        var entity = $"namespace Shop;\n\npublic class Kunde\n{{\n    public {declared}\n    public string? Notiz {{ get; set; }}\n}}\n";
+        var configurations = EntityCodeChangesTests.Configurations.Replace("HasMaxLength(100).IsRequired()", statement, StringComparison.Ordinal);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ModelDrift.Of(mapping, Kunden.Table.Ref)!.Changes(DriftChoice.Default), Scan(entity, configurations));
+
+        Assert.Equal((entity.Replace(declared, expected, StringComparison.Ordinal), configurations.Replace(statement, expectedStatement, StringComparison.Ordinal)),
+            (plan.Files.SingleOrDefault(f => f.Relative.EndsWith("Kunde.cs", StringComparison.Ordinal))?.NewText ?? entity,
+             plan.Files.SingleOrDefault(f => f.Relative.EndsWith("Configurations.cs", StringComparison.Ordinal))?.NewText ?? configurations));
+    }
+
+    /// <summary>GD16: an identity column is never NULL in the database, the model's int? there is no difference – a type that grows keeps it.</summary>
+    [Fact]
+    public async Task A_type_that_no_longer_holds_the_column_keeps_a_question_mark_nobody_reported()
+    {
+        var columns = Columns(c => c.Name == "KUNDE_ID" ? c with { Precision = 12, IsIdentity = true } : c);
+        var mapping = await MappingAsync(kunden: columns, kunde: k => k with { Properties = [.. k.Properties.Select(p => p.Name == "KundeId" ? p with { Nullable = true } : p)] });
+        var entity = EntityCodeChangesTests.Entity.Replace("public int KundeId", "public int? KundeId", StringComparison.Ordinal);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ModelDrift.Of(mapping, Kunden.Table.Ref)!.Changes(DriftChoice.Default), Scan(entity));
+
+        Assert.Equal(entity.Replace("public int? KundeId", "public long? KundeId", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write (GD, for GW): a type replaced and NULL allowed in one go – the type got its <c>?</c>,
+    /// [Required] and IsRequired() stayed, and the difference came back after the build. Attributes of one list that all go take it along.
+    /// </summary>
+    [Theory]
+    [InlineData("    [Required, MaxLength(100)]\n", "")]
+    [InlineData("    [Display(Name = \"x\"), Required, MaxLength(100)]\n", "    [Display(Name = \"x\")]\n")]
+    [InlineData("    [Required, Display(Name = \"x\"), MaxLength(100)]\n", "    [Display(Name = \"x\")]\n")]
+    public async Task A_replaced_type_that_allows_NULL_is_no_longer_required(string attributes, string left)
+    {
+        var columns = Columns(c => c.Name == "NAME" ? c with { DataType = "NUMBER", Length = null, CharSemantics = false, Precision = 5, Scale = 0, Nullable = true } : c);
+        var entity = EntityCodeChangesTests.Entity.Replace("    [MaxLength(100)]\n", attributes, StringComparison.Ordinal);
+
+        var plan = await PlanAsync(columns, scan: Scan(entity));
+
+        Assert.True(plan.CanWrite, string.Join("\n", plan.Problems));
+        Assert.Equal(EntityCodeChangesTests.Entity.Replace("    [MaxLength(100)]\n", left, StringComparison.Ordinal)
+            .Replace("public string Name { get; set; } = \"\";", "public int? Name { get; set; }", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
+        Assert.Contains("        b.Property(k => k.Name);\n", TextOf(plan, "Configurations.cs"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Another_type_replaces_the_property_type_with_initializer_and_calls_of_the_old_type()
     {

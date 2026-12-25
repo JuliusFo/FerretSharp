@@ -87,7 +87,7 @@ internal static class CodeProject
                 var props = Path.Combine(current, "Directory.Build.props");
                 if (File.Exists(props))
                 {
-                    return NullableSetting(File.ReadAllText(props))?.Value;
+                    return CodeScan.IsLink(props) ? null : NullableSetting(File.ReadAllText(props))?.Value;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -137,5 +137,13 @@ internal static class CodeProject
         }, false);
     }
 
-    private static string[] ProjectFiles(string folder) => Directory.GetFiles(folder, "*.csproj");
+    /// <exception cref="IOException">
+    /// The folder cannot be read, or one of them is a link: as with the C# files, nothing outside the clone is read through it (deep
+    /// review 3.84.0 code-write, GG7) – what it says is not known then.
+    /// </exception>
+    private static string[] ProjectFiles(string folder)
+    {
+        var files = Directory.GetFiles(folder, "*.csproj");
+        return files.Any(CodeScan.IsLink) ? throw new IOException("A project file is a link.") : files;
+    }
 }

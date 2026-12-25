@@ -41,8 +41,12 @@ public abstract record CodeChangeRequest
                 return new ForTable(before, [], renames);
             }
 
+            // A name an earlier rename gave up is another, new column now – if that rename ran: its target is there (deep review
+            // 3.84.0 code-write, GW-8: "A → B, new A, A → X" became A → X, and the property read the new column).
+            bool TakenOver(string column) => earlier.Renames.TryGetValue(column, out var to) && before.Columns.Any(c => c.Name == to);
+
             var chained = earlier.Renames.ToDictionary(r => r.Key, r => renames.GetValueOrDefault(r.Value, r.Value), StringComparer.Ordinal);
-            foreach (var (from, to) in renames.Where(r => !earlier.Renames.Values.Contains(r.Key, StringComparer.Ordinal)))
+            foreach (var (from, to) in renames.Where(r => !earlier.Renames.Values.Contains(r.Key, StringComparer.Ordinal) && !TakenOver(r.Key)))
             {
                 chained[from] = to;
             }
@@ -105,6 +109,7 @@ public enum CodeChangeStage
 public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? link, string? workClone, IReadOnlyList<string> linkedProjects, CodeChangeRequest request)
 {
     private readonly Lock _lock = new();
+    private IReadOnlyList<string> _linkedProjects = linkedProjects;
 
     public CodeChangeStage Stage { get; private set; } = CodeChangeStage.Planning;
 
@@ -123,7 +128,16 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
     /// <summary>Planned, something to write and nothing against it.</summary>
     public bool CanWrite => Stage == CodeChangeStage.Planned && Plan is { CanWrite: true };
 
+    /// <summary>
+    /// The work clone was another target when writing than in the preview (<see cref="WriteAsync"/>): nothing was written, the plan is
+    /// a new one to look at.
+    /// </summary>
+    public bool TargetChanged { get; private set; }
+
     public event Action? Changed;
+
+    /// <summary>Tests: called off the caller's thread when the work clone is about to be read (to hold a plan while something else changes).</summary>
+    internal Action? Reading { get; init; }
 
     /// <summary>Reads the work clone and plans the change; the file system is read off the caller's thread.</summary>
     public async Task PlanAsync(CancellationToken cancellationToken)
@@ -140,19 +154,20 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
             // The file system and git off the render thread – a linked clone may lie on a share (review WP-41).
             var (stage, fit, plan, target) = await Task.Run(async () =>
             {
+                Reading?.Invoke();
                 var fits = WorkCloneMapping.Check(link.ProjectFile, workClone);
                 if (fits != WorkCloneFit.Fits)
                 {
                     return (CodeChangeStage.WorkCloneDoesNotFit, fits, (CodeChangePlan?)null, (CodeTargetCheck?)null);
                 }
 
-                if (IsLinkedClone(workClone, linkedProjects.Append(link.ProjectFile)))
+                if (IsLinkedClone(workClone, _linkedProjects.Append(link.ProjectFile)))
                 {
                     return (CodeChangeStage.WorkCloneIsLinked, fits, null, null);
                 }
 
                 var planned = Planned(cancellationToken);
-                var checkedTarget = planned.Files.Count > 0 ? await CodeTarget.CheckAsync(planned, linkedProjects, cancellationToken) : null;
+                var checkedTarget = planned.Files.Count > 0 ? await CodeTarget.CheckAsync(planned, _linkedProjects, cancellationToken) : null;
                 return (CodeChangeStage.Planned, fits, planned, checkedTarget);
             }, cancellationToken);
             (Fit, Plan, Target) = (fit, plan, target);
@@ -165,8 +180,13 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
         }
     }
 
-    /// <summary>Writes the planned files; a refused file is in <see cref="Results"/>, nothing else of the plan then.</summary>
-    public async Task WriteAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes the planned files; a refused file is in <see cref="Results"/>, nothing else of the plan then. A work clone that is on
+    /// another branch than shown, or a connection's linked clone by now, is planned anew instead (<see cref="TargetChanged"/>; deep
+    /// review 3.84.0 code-write, GW-9: the target was checked only when planning).
+    /// </summary>
+    /// <param name="linkedNow">The projects linked to the connections of the group now; null for those of the plan.</param>
+    public async Task WriteAsync(CancellationToken cancellationToken, IReadOnlyList<string>? linkedNow = null)
     {
         lock (_lock)
         {
@@ -178,9 +198,18 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
             Stage = CodeChangeStage.Writing;
         }
 
+        TargetChanged = false;
+        _linkedProjects = linkedNow ?? _linkedProjects;
         Changed?.Invoke();
         try
         {
+            if (await Task.Run(() => IsLinkedClone(workClone!, _linkedProjects.Append(link!.ProjectFile)) || GitFolder.Branch(Plan!.Root) != Target?.Branch, cancellationToken))
+            {
+                TargetChanged = true;
+                await PlanAsync(cancellationToken);
+                return;
+            }
+
             Results = await Task.Run(() => CodeChangeWriter.WriteAsync(Plan!, cancellationToken), cancellationToken);
             Set(CodeChangeStage.Written);
         }
@@ -194,9 +223,8 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
     /// <summary>The folder is the working copy of one of the linked projects (the same Git root).</summary>
     internal static bool IsLinkedClone(string workClone, IEnumerable<string> linkedProjects)
     {
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(GitFolder.FindRoot(workClone) ?? workClone));
-        return linkedProjects.Select(GitFolder.FindRoot).OfType<string>()
-            .Any(r => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(r)), root, StringComparison.OrdinalIgnoreCase));
+        var root = GitFolder.FindRoot(workClone) ?? workClone;
+        return linkedProjects.Select(GitFolder.FindRoot).OfType<string>().Any(r => Core.IO.UserFolderPaths.SameFolder(r, root));
     }
 
     private CodeChangePlan Planned(CancellationToken cancellationToken)
@@ -209,7 +237,7 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
                     return new CodeChangePlan(workClone!, [], [], [Core.Resources.CodeEditText.Problem_NoEntity]);
                 }
 
-                var scan = CodeScan.Read(workClone!, EntityCodeChanges.Words(entity), cancellationToken);
+                var scan = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, entity), cancellationToken);
                 return EntityCodeChanges.Plan(mapping, table.Before.Table.Ref, table.Changes, scan);
             case CodeChangeRequest.ForDrift drifted:
                 if (ModelDrift.Of(mapping, drifted.Table) is not { } drift)
@@ -217,7 +245,7 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
                     return new CodeChangePlan(workClone!, [], [], [Core.Resources.CodeEditText.Problem_NoEntity]);
                 }
 
-                var words = CodeScan.Read(workClone!, EntityCodeChanges.Words(drift.Entity.Entity), cancellationToken);
+                var words = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, drift.Entity.Entity), cancellationToken);
                 return EntityCodeChanges.Plan(mapping, drifted.Table, drift.Changes(drifted.Choice), words);
             case CodeChangeRequest.ForNewEntity created:
                 var name = created.Name.Trim().Length > 0 ? created.Name.Trim() : EntityCode.SuggestName(mapping.Model, created.Table.Table.Name);

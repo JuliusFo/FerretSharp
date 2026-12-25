@@ -550,6 +550,18 @@ public class QueryCodeTests
         }
     }
 
+    /// <summary>A step without navigation over two columns compares both: over the first alone it read another parent's row.</summary>
+    [Fact]
+    public async Task A_step_through_the_context_compares_every_column_of_the_relationship()
+    {
+        var relation = new ForeignKeyInfo("FK_AUFTRAG_POSITION", Auftrag.Table.Ref, ["KUNDE_ID", "NR"], Position.Table.Ref, ["AUFTRAG_ID", "POS_NR"], FkSource.Declared);
+        var state = QueryDesignState.Empty.Add([], Up(relation)).Update([Up(relation)], n => Columns(n, "MENGE"));
+
+        var code = QueryCodeBuilder.Build(QueryDesign.Resolve(Auftrag.Table.Ref, state, new RelationGraph([relation])), await MappingAsync(), t => Tables[t], QueryCodeOptions.For("Auftrag"));
+
+        Assert.Contains(".Where(p => p.AuftragId == a.KundeId && p.PosNr == a.Nr).FirstOrDefault()", code.Code, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("string", "int")]
     [InlineData("double", "decimal")] // no == between them (CS0019, review WP-98)
@@ -624,5 +636,93 @@ public class QueryCodeTests
                 "“nicht gültig!” is not a C# name – Nr is used instead.",
             ], code.Notes);
         }
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD3 (measured): EF joins a required navigation INNER. Without a constraint that guarantees
+    /// the parent the SQL joins LEFT and shows the order without its customer, the C# leaves it out – a note says so, only
+    /// where the step is read, and not behind an optional parent (EF joins LEFT from there on).
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public async Task A_required_parent_no_constraint_guarantees_is_named(bool enforced, bool read, bool named)
+    {
+        var graph = new RelationGraph([AuftragKunde with { Enforced = enforced }]);
+        var state = QueryDesignState.Empty.Update([], n => Columns(n, "NR"))
+            .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => read ? Columns(n, "NAME") : n);
+
+        using (UiCulture.Use("en"))
+        {
+            var code = QueryCodeBuilder.Build(QueryDesign.Resolve(Auftrag.Table.Ref, state, graph), await MappingAsync(), t => Tables[t], QueryCodeOptions.For("Auftrag"));
+
+            Assert.Equal(named
+                ? ["AUFTRAG → KUNDE: Kunde is required in the C# model, but no enabled and validated constraint guarantees it – EF leaves out rows without Kunde, which the SQL shows."]
+                : [], code.Notes);
+        }
+    }
+
+    /// <summary>Deep review 3.84.0 code-write, GD6: an order by a column without property fell away unsaid – the C# chose another child than the SQL.</summary>
+    [Fact]
+    public async Task An_order_the_c_sharp_code_cannot_have_is_named()
+    {
+        var state = QueryDesignState.Empty.Add([], Down(PositionAuftrag))
+            .Update(PositionPath, n => Columns(n, "MENGE") with { Sorts = [new SortSpec("ARTIKEL_ID", true), new SortSpec("MENGE", false), new SortSpec("POS_NR", true)] });
+
+        using (UiCulture.Use("en"))
+        {
+            var code = await BuildAsync(state, change: e =>
+                [.. e.Select(x => x.Name != "Shop.AuftragPosition" ? x : x with { Properties = [.. x.Properties.Where(p => p.Name != "ArtikelId")], ForeignKeys = [x.ForeignKeys[0]] })]);
+
+            Assert.Contains(".OrderBy(p => p.Menge).ThenByDescending(p => p.PosNr).ThenBy(p => p.AuftragId)", code.Code, StringComparison.Ordinal);
+            Assert.Equal(["AUFTRAG → POSITION: column ARTIKEL_ID of the order has no property – the C# code may choose another row than the SQL."], code.Notes);
+        }
+    }
+
+    /// <summary>Deep review 3.84.0 code-write, GD18: a parameter named as the lambda of a step through the context does not compile (CS0136).</summary>
+    [Fact]
+    public async Task A_parameter_gives_way_to_the_lambda_of_a_step_through_the_context()
+    {
+        var state = QueryDesignState.Empty
+            .Update([], n => Columns(n, "NR") with { Filters = [new QueryFilter(FilterCondition.Of("NR", FilterOperator.Equals, "5"), "k")] })
+            .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => n with { Filters = [new QueryFilter(FilterCondition.Of("UMSATZ", FilterOperator.Gt, "0"))] });
+
+        var code = await BuildAsync(state, change: NoNavigations);
+
+        Assert.Contains(
+            "Filter(ShopContext db, int k2) => a =>\r\n        a.Nr == k2\r\n        && db.Kunden.Where(k => k.Id == a.KundeId).FirstOrDefault()!.Umsatz > 0m;",
+            code.Code, StringComparison.Ordinal);
+    }
+
+    /// <summary>GD18: the model has <c>@event</c> as <c>event</c> – as a value of the root it is a name of its own and needs the <c>@</c> everywhere.</summary>
+    [Fact]
+    public async Task A_value_named_by_a_keyword_gets_its_at()
+    {
+        var state = QueryDesignState.Empty.Update([], n => Columns(n, "NR"));
+
+        var code = await BuildAsync(state, change: e =>
+            [.. e.Select(x => x.Name != "Shop.Auftrag" ? x : x with { Properties = [.. x.Properties.Select(p => p.Name == "Nr" ? p with { Name = "event" } : p)] })]);
+
+        Assert.Contains("    @event = a.@event,", code.Code, StringComparison.Ordinal);
+        Assert.Contains("public int @event { get; init; }", code.Code, StringComparison.Ordinal);
+    }
+
+    /// <summary>Deep review 3.84.0 code-write, GG4: a placeholder in a condition's value was filled in like one of the template – another literal.</summary>
+    [Fact]
+    public async Task A_placeholder_in_a_value_is_no_placeholder()
+    {
+        var state = QueryDesignState.Empty.Add([], Up(AuftragKunde)).Add([Up(AuftragKunde)], Down(AuftragKunde))
+            .Update([Up(AuftragKunde), Down(AuftragKunde)], n => Columns(n, "NR"));
+        state = state.Add([Up(AuftragKunde), Down(AuftragKunde)], Up(AuftragBearbeiter)).Update([Up(AuftragKunde), Down(AuftragKunde), Up(AuftragBearbeiter)],
+            n => n with { Filters = [new QueryFilter(FilterCondition.Of("NAME", FilterOperator.Equals, "a{Property}b"))] });
+
+        var code = await BuildAsync(state, QueryCodeOptions.For("Auftrag") with
+        {
+            LinqKit = false, Template = new QueryLineTemplate("Map<{Entity}, {Dto}>()", ".Bind({Expression}, d => d.{Property})", ".Build();"),
+        });
+
+        Assert.Contains("== \"a{Property}b\"", code.Code, StringComparison.Ordinal);
+        Assert.Contains(", d => d.FirstAuftragNr)", code.Code.Replace("KundeFirst", "First", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 }

@@ -67,6 +67,11 @@ internal static class ModelFileCheck
             problem ??= Identifier(key ?? "", at);
         }
 
+        foreach (var member in entity.RequiredMembers ?? [])
+        {
+            problem ??= Identifier(member ?? "", at);
+        }
+
         foreach (var property in entity.Properties)
         {
             problem ??= Property(property, at);
@@ -132,7 +137,7 @@ internal static class ModelFileCheck
     /// </summary>
     private static string? Text(string? text, string at) => text is null || !text.Any(IsUnsafe) ? null : Invalid(text, at);
 
-    private static bool IsUnsafe(char c) => char.IsControl(c)
+    internal static bool IsUnsafe(char c) => char.IsControl(c)
         || c is '\u061C' or '\u200E' or '\u200F' or (>= '\u2028' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
 
     private static string Invalid(string value, string at) => TextFormat.Format(ClrModelText.ModelFileInvalidName, Shown(value), Shown(at));

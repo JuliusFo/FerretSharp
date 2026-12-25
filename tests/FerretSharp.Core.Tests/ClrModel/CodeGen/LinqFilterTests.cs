@@ -252,4 +252,160 @@ public sealed class LinqFilterTests
     [Fact]
     public void Without_an_entity_there_is_nothing_to_generate() =>
         Assert.Equal(ClrModelText.NoEntity, LinqFilter.Unavailable(TablePresentation.Plain(CodeGenerationModel.Kunden))); // the reason, not any text (review 3.54.0, C9)
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD2: <c>==</c> binds tighter than <c>|</c> – <c>x.Rechte == A | B</c> does not compile
+    /// (CS0019). In a list and as a parameter's value a combination needs no parentheses.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.Equals, new[] { "3" }, "x.Kundenart == (Kundenart.Privat | Kundenart.Gewerbe)")]
+    [InlineData(FilterOperator.NotEquals, new[] { "3" }, "x.Kundenart != (Kundenart.Privat | Kundenart.Gewerbe)")]
+    [InlineData(FilterOperator.Between, new[] { "1", "3" }, "x.Kundenart >= Kundenart.Privat && x.Kundenart <= (Kundenart.Privat | Kundenart.Gewerbe)")]
+    [InlineData(FilterOperator.In, new[] { "1", "3" }, "new Kundenart[] { Kundenart.Privat, Kundenart.Privat | Kundenart.Gewerbe }.Contains(x.Kundenart)")]
+    public async Task A_combination_of_flags_is_compared_in_parentheses(FilterOperator op, string[] values, string expected)
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "Kundenart" ? p : p with { IsFlagsEnum = true, Values = [.. p.Values!.Take(2)] })],
+        });
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside);
+
+        Assert.Equal($".Where(x => {expected})", LinqFilter.Build(presentation, [new FilterCondition("KUNDENART", op, values)]).Text);
+    }
+
+    /// <summary>GD2: a text holding " | " is no combination.</summary>
+    [Fact]
+    public async Task A_text_with_a_bar_stays_as_it_is() =>
+        Assert.Equal(".Where(x => x.Name == \"A | B\")", await WhereAsync(FilterCondition.Of("NAME", FilterOperator.Equals, "A | B")));
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD4: over an optional parent every column may be NULL, whatever its property says – the SQL of
+    /// the diagram keeps the row without a parent for "≠" and leaves it out for "=" and "≤ 31.12.9999". Measured with EF Core
+    /// 8.0.34: <c>!a.Kunde!.Gesperrt</c> takes a converted bool's missing row in, a plain one's not; with == and != both are right.
+    /// </summary>
+    [Theory]
+    [InlineData("ERSTELLT_AM", FilterOperator.NotEquals, "01.10.2026",
+        "(a.Kunde!.ErstelltAm < new DateTime(2026, 10, 1) || a.Kunde!.ErstelltAm >= new DateTime(2026, 10, 2) || a.Kunde == null)")]
+    [InlineData("ERSTELLT_AM", FilterOperator.NotEquals, "31.12.9999", "(a.Kunde!.ErstelltAm < new DateTime(9999, 12, 31) || a.Kunde == null)")]
+    [InlineData("ERSTELLT_AM", FilterOperator.Lte, "31.12.9999", "a.Kunde != null")]
+    [InlineData("GESPERRT", FilterOperator.NotEquals, "J", "a.Kunde!.Gesperrt != true")]
+    [InlineData("GESPERRT", FilterOperator.NotEquals, "N", "a.Kunde!.Gesperrt != false")]
+    [InlineData("GESPERRT", FilterOperator.Equals, "N", "a.Kunde!.Gesperrt == false")]
+    [InlineData("GEPRUEFT", FilterOperator.NotEquals, "J", "a.Kunde!.Geprueft != true")]
+    public async Task Over_an_optional_parent_a_condition_minds_the_row_without_one(string column, FilterOperator op, string value, string expected)
+    {
+        var terms = LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(), [FilterCondition.Of(column, op, value)],
+            property => LinqFilter.Member("a.Kunde!", property), "a.Kunde", null);
+
+        Assert.Equal(expected, Assert.Single(terms.Conditions));
+    }
+
+    /// <summary>GD4: the same as a parameter.</summary>
+    [Fact]
+    public async Task Over_an_optional_parent_a_day_as_parameter_keeps_the_row_without_one()
+    {
+        var terms = LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(), [FilterCondition.Of("ERSTELLT_AM", FilterOperator.NotEquals, "01.10.2026")],
+            property => LinqFilter.Member("a.Kunde!", property), "a.Kunde", ["tag"]);
+
+        Assert.Equal("(a.Kunde!.ErstelltAm < tag.Date || a.Kunde!.ErstelltAm >= tag.Date.AddDays(1) || a.Kunde == null)", Assert.Single(terms.Conditions));
+    }
+
+    /// <summary>KUNDEN as the database has it, with a property that is not nullable on the nullable UMSATZ.</summary>
+    private static async Task<ExportText> DriftedAsync(params FilterCondition[] filters)
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "Umsatz" ? p : p with { Nullable = false })],
+        });
+        return LinqFilter.Build(TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside), filters);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD5: the column allows NULL, the property does not. EF Core 8 takes the model's word for it
+    /// (measured): <c>== null</c> becomes <c>0 = 1</c>, <c>!= null</c> disappears – both stay out, visibly.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.IsNull, "UMSATZ ist NULL")]
+    [InlineData(FilterOperator.IsNotNull, "UMSATZ ist nicht NULL")]
+    public async Task Is_null_on_a_property_that_is_not_nullable_stays_out(FilterOperator op, string row)
+    {
+        var result = await DriftedAsync(new FilterCondition("UMSATZ", op, []), FilterCondition.Of("KUNDE_ID", FilterOperator.Equals, "1"));
+
+        Assert.Equal(
+            $"// Nicht übernommen: {row}: Umsatz ist im C#-Modell nicht nullbar, EF fragt die Spalte nicht nach NULL\r\n.Where(x => x.KundeId == 1)", result.Text);
+        Assert.Single(result.Warnings);
+    }
+
+    /// <summary>GD5: "≠" and a NOT group keep the condition, but say that the rows with NULL are missing; other conditions lose none.</summary>
+    [Theory]
+    [InlineData(FilterOperator.NotEquals, null, true)]
+    [InlineData(FilterOperator.Gt, null, false)]
+    [InlineData(FilterOperator.NotEquals, FilterGroupKind.Any, true)]
+    [InlineData(FilterOperator.Gt, FilterGroupKind.None, true)]
+    [InlineData(FilterOperator.NotEquals, FilterGroupKind.None, false)]
+    public async Task Rows_with_null_that_ef_leaves_out_are_named(FilterOperator op, FilterGroupKind? group, bool named)
+    {
+        var filter = FilterCondition.Of("UMSATZ", op, "5") with { Group = group is { } kind ? new FilterGroup(1, kind) : null };
+
+        var result = await DriftedAsync(filter);
+
+        Assert.Contains(".Where(x => ", result.Text, StringComparison.Ordinal);
+        Assert.Equal(1, result.Rows);
+        Assert.Equal(named, result.Text.StartsWith("// UMSATZ ", StringComparison.Ordinal));
+        Assert.Equal(named, result.Warnings.SingleOrDefault()?.Contains("die Zeilen mit NULL", StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>GD5: EF knows that a derived type's column in a shared table, or one behind an optional parent, may be NULL.</summary>
+    [Fact]
+    public async Task What_ef_takes_for_nullable_is_asked_for_null()
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "Umsatz" ? p : p with { Nullable = false, ColumnNullable = true })],
+        });
+        var isNull = new FilterCondition("UMSATZ", FilterOperator.IsNull, []);
+
+        Assert.Equal(".Where(x => x.Umsatz == null)",
+            LinqFilter.Build(TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside), [isNull]).Text);
+        Assert.Equal("a.Kunde!.ErstelltAm == null", Assert.Single(LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(),
+            [isNull with { Column = "ERSTELLT_AM" }], p => LinqFilter.Member("a.Kunde!", p), "a.Kunde", null).Conditions));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD-V1 (measured): EF binds a string parameter as NVARCHAR2, and Oracle compares that without
+    /// padding the shorter side – <c>x.Code == code</c> found no 'AB   ' in a CHAR(5), the literal does. A list goes into the SQL as literals.
+    /// </summary>
+    [Theory]
+    [InlineData(FilterOperator.Equals, new[] { "ab" }, "x.Name.TrimEnd() == p.TrimEnd()")]
+    [InlineData(FilterOperator.NotEquals, new[] { "ab" }, "x.Name.TrimEnd() != p.TrimEnd()")]
+    [InlineData(FilterOperator.Lte, new[] { "ab" }, "string.Compare(x.Name.TrimEnd(), p.TrimEnd()) <= 0")]
+    [InlineData(FilterOperator.Between, new[] { "a", "b" }, "string.Compare(x.Name.TrimEnd(), pFrom.TrimEnd()) >= 0 && string.Compare(x.Name.TrimEnd(), pTo.TrimEnd()) <= 0")]
+    [InlineData(FilterOperator.In, new[] { "a", "b" }, "p.Contains(x.Name)")]
+    public async Task A_parameter_on_a_char_column_is_compared_without_the_padding(FilterOperator op, string[] values, string expected)
+    {
+        var terms = LinqFilter.Terms(await CharNameAsync(), [new FilterCondition("NAME", op, values)], property => LinqFilter.Member("x", property), null, ["p"]);
+
+        Assert.Equal(expected, Assert.Single(terms.Conditions));
+    }
+
+    /// <summary>GD-V1: a text of blanks only has nothing left without them, and an enum's text cannot be trimmed: no parameter then.</summary>
+    [Fact]
+    public async Task What_cannot_be_compared_without_the_padding_is_no_parameter()
+    {
+        LinqTerms Terms(TablePresentation presentation, string column, string value) =>
+            LinqFilter.Terms(presentation, [FilterCondition.Of(column, FilterOperator.Equals, value)], property => LinqFilter.Member("x", property), null, ["p"]);
+        var presentation = await CharNameAsync("STATUS");
+
+        Assert.Contains("CHAR", Assert.Single(Terms(await CharNameAsync(), "NAME", " ").Skipped), StringComparison.Ordinal);
+        Assert.Contains("CHAR", Assert.Single(Terms(presentation, "STATUS", "AKTIV").Skipped), StringComparison.Ordinal);
+        Assert.Equal("x.Gesperrt == p", Assert.Single(Terms(presentation, "GESPERRT", "J").Conditions)); // 'J' fills its CHAR(1)
+    }
+
+    /// <summary>The customers with one text column as CHAR.</summary>
+    private static async Task<TablePresentation> CharNameAsync(string column = "NAME")
+    {
+        IReadOnlyList<ColumnInfo> columns = [.. CodeGenerationModel.Kunden.Columns.Select(c => c.Name == column ? c with { DataType = "CHAR" } : c)];
+        return TablePresentation.Create(
+            CodeGenerationModel.Kunden with { Columns = columns }, await CodeGenerationModel.MappingAsync(kunden: columns), ClrNameDisplay.Beside);
+    }
 }

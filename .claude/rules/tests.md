@@ -19,6 +19,7 @@ Integrationstests: `tests-integration.md`; State-Klassen der UI: `tests-ui.md`; 
 ## Kultur und Linux
 - UI-Texte sind in Tests deutsch (`UiCulture`), englische mit `using (UiCulture.Use("en")) { … }`. `ResourceTests` prüfen beide Sprachen je Schlüssel.
 - Zahlen, Datum und Uhrzeit folgen der Kultur der **Maschine**, nicht der UI-Kultur („10.000“ lokal, „10,000“ in der Linux-CI): die Erwartung mit demselben Formatbezeichner und `CultureInfo.CurrentCulture` bauen wie der Code (`"N0"`, `"d"`, `"g"`), nie als festen Text oder festes Muster.
+- Ein halbes Surrogat (`"\uD83D"`) in `InlineData` kommt als U+FFFD an: als `[Fact]` schreiben (R22; Vorschlag, nicht bestätigt).
 - Die CI testet zuerst unter Linux: Pfade über `Path.Combine`, nie `\` oder Laufwerksbuchstaben; Dateinamen case-sensitiv; `FileShare`-Sperren dort nur beratend (Plattform-Skip); kein Test hängt von Reihenfolge oder Zustand eines anderen ab. Vor dem Push `tools/linux/Test-Linux.ps1`.
 
 ## Zeit, Abbruch, Wettläufe

@@ -53,9 +53,10 @@ public sealed class ClrModelMapping
 
     private ClrModelMapping(
         ModelExport model, List<EntityMapping> entities, List<MappingIssue> issues, List<ColumnMismatch> mismatches,
-        Dictionary<TableRef, IReadOnlyList<ColumnInfo>> columns, Dictionary<(TableRef, string), string> others, HashSet<TableRef> split)
+        Dictionary<TableRef, IReadOnlyList<ColumnInfo>> columns, Dictionary<(TableRef, string), string> others, HashSet<TableRef> split, string defaultOwner)
     {
         Model = model;
+        DefaultOwner = defaultOwner;
         _columns = columns;
         _others = others;
         _split = split;
@@ -80,6 +81,9 @@ public sealed class ClrModelMapping
     public IReadOnlyList<ForeignKeyInfo> ForeignKeys { get; }
 
     public ModelExport Model { get; }
+
+    /// <summary>The schema a table without one means: the model's default schema, else the connection's.</summary>
+    public string DefaultOwner { get; }
 
     /// <summary>Entities found in the schema – one entry per table or view (an entity on both has two).</summary>
     public IReadOnlyList<EntityMapping> Entities { get; }
@@ -360,7 +364,7 @@ public sealed class ClrModelMapping
             .ThenBy(m => ShortName(m.Entity.ClrType), StringComparer.Ordinal)
             .ThenBy(m => m.Column.Position)
             .ToList();
-        return new ClrModelMapping(model, entities, issues, ordered, columnsByTable, others, split);
+        return new ClrModelMapping(model, entities, issues, ordered, columnsByTable, others, split, defaultOwner);
     }
 
     /// <summary>

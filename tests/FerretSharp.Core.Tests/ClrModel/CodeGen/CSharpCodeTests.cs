@@ -59,6 +59,7 @@ public sealed class CSharpCodeTests
         Assert.Equal("new DateTimeOffset(2026, 10, 5, 14, 0, 0, new TimeSpan(5, 30, 0))",
             Code("DateTimeOffset", Timestamp, new DateTimeOffset(2026, 10, 5, 14, 0, 0, new TimeSpan(5, 30, 0))));
         Assert.Equal("new TimeSpan(1, 2, 3, 4, 500)", Code("TimeSpan", Text, "+000000001 02:03:04.500000000"));
+        Assert.Equal("new TimeSpan(-1, -2, -3, -4, -500)", Code("TimeSpan", Text, "-000000001 02:03:04.500000000"));
         Assert.Equal("new TimeSpan(2, 0, 0)", Code("TimeSpan", Text, "+00 02:00:00.000000"));
     }
 
@@ -117,4 +118,74 @@ public sealed class CSharpCodeTests
     [Fact]
     public void Names_avoid_keywords() => Assert.Equal(["@class", "kunde", "@event"],
         [CSharpCode.Identifier("class"), CSharpCode.LocalName("Kunde"), CSharpCode.LocalName("Event")]);
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD12: a NUMBER with more digits than decimal holds was rounded without a word – <c>1/3</c> lost
+    /// ten digits, 4.99…9 became the <c>int</c> 5. A double rounds by nature.
+    /// </summary>
+    [Fact]
+    public void A_number_decimal_cannot_hold_has_no_decimal_literal()
+    {
+        var third = new BigNumber("0.33333333333333333333333333333333333333");
+        var almostFive = new BigNumber("4.99999999999999999999999999999999");
+
+        Assert.Null(Code("decimal", Number, third));
+        Assert.Null(Code("int", Number, almostFive));
+        Assert.Null(Code("bool", Number, new BigNumber("0.99999999999999999999999999999999")));
+        Assert.Contains("0.33333333333333333333333333333333333333", CSharpCode.Value(Of("decimal"), null, Number, third).Problem, StringComparison.Ordinal);
+        Assert.Equal("0.3333333333333333", Code("double", Number, third));
+        Assert.Equal("1.2345678901234568E+37", Code("double", Number, new BigNumber("12345678901234567890123456789012345678")));
+        Assert.Equal("0.5m", Code("decimal", Number, new BigNumber("0.5")));
+    }
+
+    /// <summary>Deep review 3.84.0 code-write, GD15: a DateOnly dropped the time of day without a word – "&gt; 1.10. 14:00" became "&gt; 1.10.".</summary>
+    [Fact]
+    public void A_time_of_day_does_not_fit_a_date_only()
+    {
+        var value = CSharpCode.Value(Of("DateOnly"), null, Date, new DateTime(2026, 10, 5, 14, 0, 0));
+
+        Assert.Null(value.Code);
+        Assert.Contains("DateOnly", value.Problem, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GG2 and GD21: characters that turn the writing direction, have no width or are half of a pair
+    /// stand as escapes – the preview showed another text than was written, U+2028 in a char did not compile. The value
+    /// stays the same; an emoji with a joiner is left readable.
+    /// </summary>
+    [Theory]
+    [InlineData("a\u202Eb", "\"a\\u202Eb\"")]
+    [InlineData("a\u2066b\u200B\uFEFF", "\"a\\u2066b\\u200B\\uFEFF\"")]
+    [InlineData("a\u00ADb\u180E", "\"a\\u00ADb\\u180E\"")] // soft hyphen, vowel separator (code review of R22, finding 8)
+    [InlineData("a\U000E0041", "\"a\\uDB40\\uDC41\"")] // a tag character: an A nobody sees
+    [InlineData("\u0645\u06CC\u200C\u062E", "\"\u0645\u06CC\u200C\u062E\"")]
+    [InlineData("\uD83D\uDC69\u200D\uD83D\uDCBB", "\"\uD83D\uDC69\u200D\uD83D\uDCBB\"")]
+    public void Characters_that_hide_are_escapes_in_a_text(string value, string expected)
+    {
+        var literal = CSharpCode.String(value);
+
+        Assert.Equal(expected, literal);
+        Assert.Equal(value, ((Microsoft.CodeAnalysis.CSharp.Syntax.LiteralExpressionSyntax)Microsoft.CodeAnalysis.CSharp.SyntaxFactory.ParseExpression(literal)).Token.ValueText);
+    }
+
+    [Theory]
+    [InlineData("\u2028")]
+    [InlineData("\u2029")]
+    [InlineData("\u202E")]
+    public void Characters_that_hide_are_escapes_in_a_char(string value) =>
+        Assert.Equal($"'\\u{(int)value[0]:X4}'", Code("char", Text, value));
+
+    /// <summary>GG2: half of a surrogate pair became U+FFFD in the file – not as theory data, an attribute cannot hold it either.</summary>
+    [Fact]
+    public void Half_of_a_pair_is_an_escape()
+    {
+        Assert.Equal("\"\\uD83D!\"", CSharpCode.String("\uD83D!"));
+        Assert.Equal("\"!\\uDE00\"", CSharpCode.String("!\uDE00"));
+        Assert.Equal("'\\uD83D'", Code("char", Text, "\uD83D"));
+    }
+
+    /// <summary>GG2: a comment shows them as a dot – there is nothing to escape in it.</summary>
+    [Fact]
+    public void Characters_that_hide_are_visible_in_a_comment() =>
+        Assert.Equal("// a·b c·", CSharpCode.Comment("a\u202Eb\nc\uD83D"));
 }

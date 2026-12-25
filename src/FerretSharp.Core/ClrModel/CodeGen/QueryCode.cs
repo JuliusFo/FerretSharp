@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Relations;
 using FerretSharp.Core.Resources;
@@ -67,7 +68,7 @@ public sealed record QueryCode(
 /// p.AuftragId == a.Id &amp;&amp; …)</c>, and every member that needs it takes the context as a parameter. Parts without a C#
 /// form (no entity, a key column without property) stay out with a note; the SQL has them.
 /// </summary>
-public static class QueryCodeBuilder
+public static partial class QueryCodeBuilder
 {
     private const string Indent = "    ";
 
@@ -89,6 +90,9 @@ public static class QueryCodeBuilder
     public static bool IsName(string? name) =>
         name is { Length: > 0 } && (char.IsLetter(name[0]) || name[0] == '_') && name.All(c => char.IsLetterOrDigit(c) || c == '_')
         && CSharpCode.Identifier(name) == name;
+
+    [GeneratedRegex(@"\{(Entity|Dto|Expression|Property)\}")]
+    private static partial Regex TemplatePlaceholder();
 
     private sealed class Writer
     {
@@ -281,12 +285,27 @@ public static class QueryCodeBuilder
             var (own, key, navigation) = found;
             var dependent = node.IsChosenChild ? own : fromEntity;
             var required = !node.IsChosenChild && key.Properties.All(p => dependent.Entity.Properties.FirstOrDefault(e => e.Name == p) is { Nullable: false });
+            // EF joins a required navigation INNER, the SQL LEFT without a constraint that guarantees the parent (deep review 3.84.0
+            // code-write, GD3; measured) – behind an optional one EF joins LEFT too, and a step nothing reads is no join.
+            if (required && !ReachedOverOptional(node.From) && !QueryBuilder.IsGuaranteed(node, _detailsOf) && IsRead(node))
+            {
+                Note(TextFormat.Format(ClrModelText.QueryMayLoseRows, QueryDesign.Label(node), navigation));
+            }
+
             var name = NodeName(node, node.IsChosenChild ? $"First{ShortName(own)}" : navigation);
             var presentation = ReferenceEquals(own, entity)
                 ? TablePresentation.Create(details, _mapping, ClrNameDisplay.Front)
                 : TablePresentation.Of(details, _mapping, own, ClrNameDisplay.Front);
             _nodes[node] = new NodeCode(true, own, presentation, navigation, required, name);
         }
+
+        /// <summary>Whether a parent on the way from its part's root or chosen child to <paramref name="node"/> may be missing in C#.</summary>
+        private bool ReachedOverOptional(QueryNode node) =>
+            node is { From: { } from, IsChosenChild: false } && (!_nodes[node].Required || ReachedOverOptional(from));
+
+        /// <summary>Whether the query reads the node or one behind it: a column or a condition.</summary>
+        private bool IsRead(QueryNode node) => _design.Nodes.Any(n => (ReferenceEquals(n, node) || IsBelow(n, node))
+            && (n.State.Columns.Count > 0 || n.State.Filters.Any(f => f.Condition.Enabled)));
 
         private static string ShortName(EntityMapping entity) => ClrModelMapping.ShortName(entity.Entity.ClrType);
 
@@ -373,6 +392,7 @@ public static class QueryCodeBuilder
             if (!node.IsChosenChild)
             {
                 _lambdas.Add(lambda);
+                _names.Add(lambda); // a parameter of the predicate around it gives way (CS0136, deep review 3.84.0 code-write, GD18)
             }
 
             // A parent is named after its key property (Bearbeiter for BearbeiterId) – two keys to one table keep apart.
@@ -518,7 +538,11 @@ public static class QueryCodeBuilder
             var used = new HashSet<string>(StringComparer.Ordinal);
             foreach (var sort in child.State.Sorts)
             {
-                if (code.Entity!.Properties.GetValueOrDefault(sort.Column) is { } property && used.Add(property.Name))
+                if (code.Entity!.Properties.GetValueOrDefault(sort.Column) is not { } property)
+                {
+                    Note(TextFormat.Format(ClrModelText.QueryOrderNoProperty, QueryDesign.Label(child), sort.Column));
+                }
+                else if (used.Add(property.Name))
                 {
                     order.Add((LinqFilter.Member(lambda, property), sort.Descending));
                 }
@@ -587,6 +611,7 @@ public static class QueryCodeBuilder
 
         // --- Values -------------------------------------------------------------------------------------------------------
 
+        /// <param name="Name">The value's member as written: <c>@event</c> for a keyword.</param>
         private sealed record Value(QueryNode Node, PropertyExport Property, string Name, string Type, bool Cast);
 
         private List<Value> Values()
@@ -620,7 +645,7 @@ public static class QueryCodeBuilder
                         Note(TextFormat.Format(ClrModelText.QueryNameInvalid, invalid, code.Name + property.Name));
                     }
 
-                    values.Add(new Value(node, property, Unique(own ?? code.Name + property.Name), type, cast));
+                    values.Add(new Value(node, property, CSharpCode.Identifier(Unique(own ?? code.Name + property.Name)), type, cast));
                 }
             }
 
@@ -666,11 +691,14 @@ public static class QueryCodeBuilder
         /// <summary>The project's own mapping: the template's head, a line per value, its foot – text filled in, nothing more.</summary>
         private string Mapping(QueryLineTemplate template, IReadOnlyList<Value> values)
         {
-            string Fill(string text, Value? value) => text
-                .Replace("{Entity}", _root, StringComparison.Ordinal)
-                .Replace("{Dto}", _options.DtoName, StringComparison.Ordinal)
-                .Replace("{Expression}", value is null ? "" : value.Node.IsRoot || !_options.LinqKit ? $"{_rootParameter} => {ValueBody(value, RootAnchor)}" : FieldCall(value), StringComparison.Ordinal)
-                .Replace("{Property}", value?.Name ?? "", StringComparison.Ordinal);
+            // In one pass: a condition's value inside the expression may look like a placeholder (deep review 3.84.0 code-write, GG4).
+            string Fill(string text, Value? value) => TemplatePlaceholder().Replace(text, match => match.Value switch
+            {
+                "{Entity}" => _root,
+                "{Dto}" => _options.DtoName,
+                "{Property}" => value?.Name ?? "",
+                _ => value is null ? "" : value.Node.IsRoot || !_options.LinqKit ? $"{_rootParameter} => {ValueBody(value, RootAnchor)}" : FieldCall(value),
+            });
 
             var lines = new List<string> { Fill(template.Head, null) };
             lines.AddRange(values.Select(v => Indent + Fill(template.Line, v)));
@@ -716,6 +744,11 @@ public static class QueryCodeBuilder
             foreach (var skipped in terms.Skipped)
             {
                 Note(TextFormat.Format(QueryText.DesignNodeProblem, QueryDesign.Label(node), TextFormat.Format(ClrModelText.FilterSkipped, skipped)));
+            }
+
+            foreach (var note in terms.Notes)
+            {
+                Note(TextFormat.Format(QueryText.DesignNodeProblem, QueryDesign.Label(node), note));
             }
 
             if (terms.Conditions.Count == 0)

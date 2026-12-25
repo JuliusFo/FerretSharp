@@ -203,10 +203,12 @@ public sealed class EntityCodeChangesTests
         var mapping = await MappingAsync();
         var draft = TableDraft.Of(Kunden);
         draft = draft with { Columns = [.. draft.Columns.Select(c => c.Original == "NOTIZ" ? c with { Column = c.Column with { Nullable = false } } : c)] };
+        var configurations = Configurations.Replace("        b.HasIndex", "        b.Property(k => k.Notiz).IsRequired(false).IsUnicode();\n        b.HasIndex", StringComparison.Ordinal);
 
-        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(configurations: configurations));
 
         Assert.Equal(Entity.Replace("public string? Notiz { get; set; }", "public string Notiz { get; set; } = \"\";", StringComparison.Ordinal), TextOf(plan, "Kunde.cs"));
+        Assert.Equal(configurations.Replace(".IsRequired(false)", "", StringComparison.Ordinal), TextOf(plan, "Configurations.cs")); // it would keep the column optional
     }
 
     /// <summary>C5: a class without a property to go behind.</summary>
@@ -348,6 +350,7 @@ public sealed class EntityCodeChangesTests
     /// </summary>
     [Theory]
     [InlineData("Umsatz", "HasColumnType(\"decimal(12,2)\")", "HasColumnType(\"decimal(15,2)\")", false)]
+    [InlineData("Umsatz", "HasColumnType(\"NUMBER(12)\")", "HasColumnType(\"NUMBER(15,2)\")", false)] // the column's scale, not written yet
     [InlineData("ErstelltAm", "HasColumnType(\"DATE\")", null, true)]
     [InlineData("Name", "HasColumnType(\"NCHAR VARYING(100)\")", "HasColumnType(\"NCHAR VARYING(150)\")", false)] // a synonym of NVARCHAR2 (fourth pass, K-f)
     public async Task A_store_type_keeps_its_spelling_and_is_named_only_when_the_column_type_changes(string property, string configured, string? expected, bool named)
@@ -456,5 +459,28 @@ public sealed class EntityCodeChangesTests
 
         Assert.False(plan.CanWrite);
         Assert.Equal(["Die Klasse Shop.Kunde ist nicht im Arbeits-Klon."], plan.Problems);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD13: a new property in an existing class may have an enum the class did not use yet – its namespace
+    /// is not known here, so the plan says the using may be missing. An enum the class has already needs no word.
+    /// </summary>
+    [Theory]
+    [InlineData("FARBE", true)]
+    [InlineData("ART", false)]
+    public async Task A_new_property_with_an_enum_new_to_the_class_names_its_using(string column, bool named)
+    {
+        PropertyExport Enum(string name, string type, string of) => new(name, type, false, false, of, null, null, "int", false, [new("A", "1", "1")]);
+        var mapping = await MappingAsync(extra: [new EntityExport("Shop.Auto", "Shop.Auto", false, null, "AUTO", null, null, null,
+            [Enum("Farbe", "Farbe", "FARBE"), Enum("Art", "Kundenart", "ART")], [], [])]);
+        var draft = TableDraft.Of(Kunden) with
+        {
+            Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, new ColumnInfo(column, "NUMBER", null, false, 2, 0, false, false, null, 13))],
+        };
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
+
+        Assert.Contains(named ? "public Farbe Farbe { get; set; }" : "public Kundenart Art { get; set; }", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
+        Assert.Equal(named, plan.Notes.Contains("Der Namespace von Farbe ist unbekannt – das using bitte von Hand ergänzen."));
     }
 }

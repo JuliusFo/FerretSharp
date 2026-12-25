@@ -46,7 +46,7 @@ public static class GitFolder
 
             return head.Length >= 7 && head.All(Uri.IsHexDigit) ? head[..7] : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             return null;
         }
@@ -104,13 +104,16 @@ public static class GitFolder
 
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             return null;
         }
 
         static string? Short(string hash) => hash.Length >= 7 && hash.All(Uri.IsHexDigit) ? hash[..7] : null;
     }
+
+    /// <summary>A file of the clone cannot be read, or names a path that is none (a NUL character in a <c>.git</c> file).</summary>
+    private static bool IsUnreadable(Exception ex) => ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
     /// <summary>The <c>.git</c> folder, or for a worktree (or submodule) the folder its <c>.git</c> file names.</summary>
     private static string? GitDirectory(string root)
@@ -145,6 +148,33 @@ public static class GitFolder
     /// <summary>A folder a working copy's files point to is read only if it is no share, or on the share the working copy is on.</summary>
     internal static bool Followed(string folder, string root) =>
         !IsShare(folder) || string.Equals(Path.GetPathRoot(folder), Path.GetPathRoot(Path.GetFullPath(root)), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Git started in <paramref name="path"/> would read from a share the working copy is not on (<see cref="Followed"/>): through its
+    /// <c>.git</c> file or the common folder that names. Also true where that cannot be told.
+    /// </summary>
+    internal static bool LeadsToForeignShare(string path)
+    {
+        try
+        {
+            if (FindRoot(path) is not { } root)
+            {
+                return false; // no working copy: git says so itself
+            }
+
+            if (GitDirectory(root) is not { } git)
+            {
+                return true;
+            }
+
+            var common = Path.Combine(git, "commondir");
+            return File.Exists(common) && !Followed(Path.GetFullPath(Path.Combine(git, SharedFile.ReadAllText(common).Trim())), root);
+        }
+        catch (Exception ex) when (IsUnreadable(ex))
+        {
+            return true;
+        }
+    }
 
     /// <summary>
     /// A path on another machine (UNC, also with forward slashes): touching it signs in there over SMB (NTLM). Also every path

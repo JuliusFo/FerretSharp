@@ -168,4 +168,88 @@ public sealed class CSharpRowsTests
         Assert.Equal("null", CSharpRows.Cell(presentation, CodeGenerationModel.Index("UMSATZ"), null).Code);
         Assert.Equal("LEGACY_CODE hat keine Property im C#-Modell.", CSharpRows.Cell(presentation, CodeGenerationModel.Index("LEGACY_CODE"), "X").Problem);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD5: a NULL is left out of the object – where the property is not nullable, the object holds 0
+    /// or an empty text then, and a seed writes that. The row says so.
+    /// </summary>
+    [Fact]
+    public async Task Null_in_a_property_that_is_not_nullable_is_named()
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "Umsatz" ? p : p with { Nullable = false })],
+        });
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside);
+
+        var objects = CSharpRows.Initializers(presentation, [Row(1, "A")]);
+        var seed = CSharpRows.HasData(presentation, [Row(1, "A")]);
+
+        Assert.Contains("    // Umsatz: NULL, die Property ist aber nicht nullbar\r\n", objects.Text, StringComparison.Ordinal);
+        Assert.Contains("        // Umsatz: NULL, die Property ist aber nicht nullbar\r\n", seed.Text, StringComparison.Ordinal);
+        Assert.Equal(["Umsatz: NULL, die Property ist aber nicht nullbar – als Kommentar."], objects.Warnings);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD7: in an anonymous object a literal has its own type – EF refuses an <c>int</c> for a
+    /// <c>long</c>, <c>byte</c> or <c>double</c> when it builds the model (measured). An object of the entity converts it.
+    /// </summary>
+    [Theory]
+    [InlineData("long", "(long)4711")]
+    [InlineData("byte", null)]
+    [InlineData("short", "(short)4711")]
+    [InlineData("ulong", "(ulong)4711")]
+    [InlineData("double", "(double)4711")]
+    [InlineData("int", "4711")]
+    [InlineData("decimal", "4711m")]
+    [InlineData("float", "4711f")]
+    public async Task Numbers_of_an_anonymous_seed_have_the_type_of_the_property(string type, string? code)
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name != "KundeId" ? p : p with { ClrType = type })],
+        });
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside);
+
+        var anonymous = CSharpRows.HasData(presentation, [Row(type == "byte" ? 47 : 4711, "A", mandant: 3m)]).Text;
+        var typed = CSharpRows.HasData(presentation, [Row(47, "A")]).Text;
+
+        Assert.Contains($"        KundeId = {code ?? "(byte)47"},\r\n", anonymous, StringComparison.Ordinal);
+        Assert.DoesNotContain($"({type})", typed, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD19: an object without one of its <c>required</c> members does not compile (CS9035). NULL is
+    /// written where the property takes it; a member the row has no value for – also a navigation – is named. An
+    /// anonymous seed has no members to require.
+    /// </summary>
+    [Fact]
+    public async Task Required_members_are_set_or_named()
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with { RequiredMembers = ["Name", "Umsatz", "Kundenart", "Betreuer"] });
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside);
+
+        var objects = CSharpRows.Initializers(presentation, [Row(1, "A")]);
+        var anonymous = CSharpRows.HasData(presentation, [Row(1, "A", mandant: 3m)]);
+
+        Assert.Contains("    Umsatz = null,\r\n", objects.Text, StringComparison.Ordinal);
+        Assert.Contains("    // Betreuer: required, bitte von Hand setzen\r\n", objects.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("// Name", objects.Text, StringComparison.Ordinal);
+        Assert.Contains("Betreuer: required, bitte von Hand setzen – als Kommentar.", objects.Warnings);
+        Assert.DoesNotContain("required", anonymous.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>A column an owned type of the entity maps: the entity has no such property to set.</summary>
+    [Fact]
+    public async Task A_value_of_another_entity_on_the_table_is_a_comment()
+    {
+        var codes = new EntityExport("Shop.Kunde.Codes#Codes", "Shop.Codes", true, null, "KUNDEN", null, null, null,
+            [new("Alt", "string", true, false, "LEGACY_CODE", null, null, null, false, null)], [], []);
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, await CodeGenerationModel.MappingAsync(extra: [codes]), ClrNameDisplay.Beside);
+
+        var result = CSharpRows.Initializers(presentation, [Row(1, "A", legacy: "X1")]);
+
+        Assert.Contains("    // LEGACY_CODE = 'X1' (Property Alt eines anderen Entity-Typs der Tabelle)\r\n", result.Text, StringComparison.Ordinal);
+        Assert.Contains(result.Warnings, w => w.Contains("Property Alt eines anderen Entity-Typs", StringComparison.Ordinal));
+    }
 }

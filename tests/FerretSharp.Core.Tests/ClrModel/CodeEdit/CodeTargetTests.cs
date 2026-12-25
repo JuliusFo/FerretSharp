@@ -99,6 +99,80 @@ public sealed class CodeTargetTests
         Assert.Equal(["Git hat für den Arbeits-Klon nicht geantwortet: Nicht committete Änderungen der Dateien werden nicht geprüft."], check.Warnings);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GG6: GitFolder does not follow a .git file to a share the clone is not on (signing in there),
+    /// git asked for its status did. The path given for git does not exist: started, it would be reported as not found.
+    /// </summary>
+    [Theory]
+    [InlineData("gitdir: //host.invalid/share/x", false)]
+    [InlineData("gitdir: data", false)] // the folder names a share as its common folder
+    [InlineData("gitdir: worktree", true)]
+    public async Task Git_is_not_started_in_a_clone_that_leads_to_a_foreign_share(string gitFile, bool started)
+    {
+        Assert.SkipUnless(started || OperatingSystem.IsWindows(), "//host/share is a share only on Windows.");
+        using var folder = new TestFolder();
+        File.WriteAllText(folder.Combine(".git"), gitFile);
+        Directory.CreateDirectory(folder.Combine("data"));
+        File.WriteAllText(folder.Combine("data", "commondir"), "\\\\host.invalid\\share\\x");
+        Directory.CreateDirectory(folder.Combine("worktree"));
+        File.WriteAllText(folder.Combine("worktree", "commondir"), "../data");
+
+        var status = await CodeTarget.DirtyAsync(folder.Combine("no-git"), folder.Path, ["A.cs"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(started, !status.Found);
+        Assert.Null(status.Dirty);
+    }
+
+    /// <summary>
+    /// The git found on the path is a starter for the real one (Git for Windows, cmd\git.exe): ended alone, the real one went on
+    /// after the time limit (measured; deep review 3.84.0 code-write). Here the child writes into a file until it ends.
+    /// </summary>
+    [Fact]
+    public async Task Ending_git_ends_the_process_it_started()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "A batch file as git");
+        using var folder = new TestFolder();
+        Directory.CreateDirectory(folder.Combine(".git"));
+        var output = folder.Combine("out.txt");
+        File.WriteAllText(folder.Combine("git.cmd"), "@ping -n 60 127.0.0.1 > \"%~dp0out.txt\"\r\n");
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var status = CodeTarget.DirtyAsync(folder.Combine("git.cmd"), folder.Path, ["A.cs"], cancel.Token);
+        await Wait.UntilAsync(() => new FileInfo(output) is { Exists: true, Length: > 0 }, "the child runs");
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => status);
+        await Wait.UntilAsync(() =>
+        {
+            try
+            {
+                using (new FileStream(output, FileMode.Open, FileAccess.Write, FileShare.None))
+                {
+                    return true;
+                }
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }, "the child let go of its file");
+    }
+
+    /// <summary>GG5: the same folder under another name (a junction) is the linked clone itself, no other clone on the same branch.</summary>
+    [Fact]
+    public async Task The_linked_clone_reached_through_a_junction_is_no_other_clone()
+    {
+        Assert.SkipWhen(Git is null, "git is not installed");
+        using var folder = new TestFolder();
+        var work = Repository(folder, "work", "dev");
+        TestFolder.Junction(folder.Combine("joined"), work);
+        var plan = new CodeChangePlan(work, [Change(work, "A.cs")], [], []);
+
+        var check = await CodeTarget.CheckAsync(plan, [folder.Combine("joined", "App.csproj")], TestContext.Current.CancellationToken);
+
+        Assert.Empty(check.Warnings);
+    }
+
     [Fact]
     public async Task The_linked_clone_itself_and_another_branch_are_no_warning()
     {

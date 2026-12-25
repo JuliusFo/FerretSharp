@@ -19,8 +19,16 @@ namespace FerretSharp.Core.ClrModel;
 /// </summary>
 public static partial class EntityCodeChanges
 {
-    /// <summary>The identifiers a scan must find files by: the entity's name and the names its configuration uses.</summary>
-    public static IReadOnlyList<string> Words(EntityExport entity) => [ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity"];
+    /// <summary>
+    /// The identifiers a scan must find files by: the entity's name, the names its configuration uses, and the contexts – they
+    /// tell which configuration is the linked one's own (<see cref="ConfigurationSites"/>), also if they name no entity.
+    /// </summary>
+    public static IReadOnlyList<string> Words(ModelExport model, EntityExport entity)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(entity);
+        return [ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", ConfigurationSites.OnModelCreating, ClrModelMapping.ShortName(model.ContextType)];
+    }
 
     public static CodeChangePlan Plan(ClrModelMapping mapping, TableRef table, IReadOnlyList<ColumnChange> changes, CodeScan scan)
     {
@@ -34,29 +42,45 @@ public static partial class EntityCodeChanges
             return new CodeChangePlan(scan.Root, [], [], [CodeEditText.Problem_NoEntity]);
         }
 
+        foreach (var unreadable in scan.Unreadable)
+        {
+            notes.Add(TextFormat.Format(CodeEditText.Note_Unreadable, unreadable)); // also where the class is not found: it may be in there (GW-7)
+        }
+
         var entity = entityMapping.Entity;
         var name = ClrModelMapping.ShortName(entity.ClrType);
         var types = scan.TypesNamed(entity.ClrType);
         if (types.Count == 0)
         {
-            return new CodeChangePlan(scan.Root, [], [], [TextFormat.Format(CodeEditText.Problem_ClassNotFound, entity.ClrType)]);
+            notes.AddRange(scan.OtherClones.Select(c => TextFormat.Format(CodeEditText.Note_OtherClone, c)));
+            return new CodeChangePlan(scan.Root, [], notes, [TextFormat.Format(CodeEditText.Problem_ClassNotFound, entity.ClrType)]);
         }
 
-        if (CodeScan.Ambiguous(types) is { } ambiguous)
+        if (scan.Ambiguous(types) is { } ambiguous)
         {
-            return new CodeChangePlan(scan.Root, [], [], [ambiguous]);
+            return new CodeChangePlan(scan.Root, [], notes, [ambiguous]);
         }
 
-        foreach (var unreadable in scan.Unreadable)
+        var (sites, others) = ConfigurationSites.Of(scan, entity, mapping.Model.ContextType);
+        if (others.Count > 0 && changes.Any(c => c.ConcernsProject))
         {
-            notes.Add(TextFormat.Format(CodeEditText.Note_Unreadable, unreadable));
+            notes.Add(TextFormat.Format(CodeEditText.Note_OtherConfigurations, name, string.Join(", ", others.Select(s =>
+                TextFormat.Format(CodeEditText.FileAndLine, s.File.Relative, s.File.LineOf(s.Start)))),
+                mapping.Model.ContextType));
         }
 
-        var sites = scan.ConfigurationsOf(entity.ClrType)
-            .OrderBy(s => s.Kind) // a configuration class before a lambda in OnModelCreating before chains there
-            .ToList();
+        if (sites.Count == 0 && others.Count == 0 && changes.Any(c => c.ConcernsProject))
+        {
+            notes.AddRange(scan.OtherClones.Select(c => TextFormat.Format(CodeEditText.Note_OtherClone, c))); // it may be in there
+        }
+
         var style = ProjectStyle.Of(scan, mapping.Model, Path.GetDirectoryName(types[0].File.Path)!) with { ColumnAttributes = NamesColumnsByAttribute(types, sites) };
-        var context = new Context(scan, entityMapping, types, sites, new FileEdits(scan.Root), notes, style);
+        var context = new Context(scan, entityMapping, types, sites, others, new FileEdits(scan.Root), notes, problems, style)
+        {
+            // Their column names are those of before: a new column may take one of them.
+            Leaving = changes.Where(c => c.Kind is ColumnChangeKind.Dropped or ColumnChangeKind.Renamed)
+                .Select(c => PropertyOf(mapping, entity, table, c.Column)?.Name).OfType<string>().ToHashSet(StringComparer.Ordinal),
+        };
         var added = new List<string>();
         foreach (var change in changes)
         {
@@ -80,10 +104,10 @@ public static partial class EntityCodeChanges
             }
         }
 
-        var others = mapping.Entities.Where(e => e.Table.Ref == table && e.Entity != entity).Select(e => ClrModelMapping.ShortName(e.Entity.ClrType)).Distinct().ToList();
-        if (others.Count > 0)
+        var sharing = mapping.Entities.Where(e => e.Table.Ref == table && e.Entity != entity).Select(e => ClrModelMapping.ShortName(e.Entity.ClrType)).Distinct().ToList();
+        if (sharing.Count > 0)
         {
-            notes.Add(TextFormat.Format(CodeEditText.Note_OtherEntities, string.Join(", ", others), name));
+            notes.Add(TextFormat.Format(CodeEditText.Note_OtherEntities, string.Join(", ", sharing), name));
         }
 
         var (files, built) = context.Edits.Build();
@@ -101,33 +125,98 @@ public static partial class EntityCodeChanges
 
     /// <summary>What the steps of a plan share.</summary>
     private sealed record Context(
-        CodeScan Scan, EntityMapping Entity, IReadOnlyList<TypeSite> Types, IReadOnlyList<ConfigSite> Sites, FileEdits Edits, List<string> Notes, ProjectStyle Style)
+        CodeScan Scan, EntityMapping Entity, IReadOnlyList<TypeSite> Types, IReadOnlyList<ConfigSite> Sites, IReadOnlyList<ConfigSite> Others, FileEdits Edits,
+        List<string> Notes, List<string> Problems, ProjectStyle Style)
     {
+        private readonly Lazy<ILookup<string?, (ScannedFile File, InvocationExpressionSyntax Call)>> _otherForms = new(() =>
+        {
+            var known = Sites.Concat(Others).SelectMany(s => s.Statements.Select(x => Chain(x.Expression, s.Prefix)).Where(c => c.Count > 0).Select(c => c[0])).ToHashSet();
+            return Scan.PropertyCallsOf(Entity.Entity.ClrType)
+                .Where(c => !known.Contains(c.Call) && !Others.Any(o => o.Block.Contains(c.Call)))
+                .ToLookup(c => NamedProperty(c.Call));
+        });
+
+        /// <summary>The properties whose column goes or gets another name in this plan.</summary>
+        public required IReadOnlySet<string> Leaving { get; init; }
+
+        /// <summary>
+        /// <c>Property(…)</c> calls of the property in a form that is not changed (<see cref="CodeScan.PropertyCallsOf"/>): named, so
+        /// that nobody reads "the project configures no length" while it does, and nothing is configured twice.
+        /// </summary>
+        public IEnumerable<(ScannedFile File, InvocationExpressionSyntax Call)> OtherForms(string property) => _otherForms.Value[property];
+
         public string Name => ClrModelMapping.ShortName(Entity.Entity.ClrType);
 
         /// <summary>The property's declarations in the entity's parts (none if a base class declares it).</summary>
         public IEnumerable<(TypeSite Type, PropertyDeclarationSyntax Declaration)> Declarations(string property) =>
-            Types.SelectMany(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>().Where(p => p.Identifier.ValueText == property).Select(p => (t, p)));
+            Types.SelectMany(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>().Where(p => p.Identifier.ValueText == Plain(property)).Select(p => (t, p)));
 
         /// <summary>The configuration statements that start with <c>Property(x =&gt; x.Name)</c> of the property.</summary>
         public IEnumerable<(ConfigSite Site, ExpressionStatementSyntax Statement, IReadOnlyList<InvocationExpressionSyntax> Chain)> Configured(string property) =>
-            Sites.SelectMany(site => site.Statements.Select(s => (site, s, Chain(s.Expression, site.Prefix)))
-                .Where(x => x.Item3 is [var first, ..] && PropertyOf(first, site.Prefix) == property));
+            Sites.SelectMany(site => ConfiguredIn(site, property));
+
+        /// <summary>The property is configured in a place that is not changed: in another form, or for another context.</summary>
+        public bool ConfiguredElsewhere(string property) => OtherForms(property).Any() || Others.Any(o => ConfiguredIn(o, property).Any());
+
+        private static IEnumerable<(ConfigSite Site, ExpressionStatementSyntax Statement, IReadOnlyList<InvocationExpressionSyntax> Chain)> ConfiguredIn(ConfigSite site, string property) =>
+            site.Statements.Select(s => (site, s, Chain(s.Expression, site.Prefix)))
+                .Where(x => x.Item3 is [var first, ..] && PropertyOf(first, site.Prefix) == Plain(property));
+
+        /// <summary>The property whose column name is written as <paramref name="column"/>, whatever the model knows of it; null without one.</summary>
+        public string? Naming(string column)
+        {
+            bool Names(ExpressionSyntax? expression) => expression is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal && literal.Token.ValueText == column;
+            bool NamedIn(IEnumerable<InvocationExpressionSyntax> calls) => calls.Any(c => MethodName(c) == "HasColumnName" && c.ArgumentList.Arguments is [var name] && Names(name.Expression));
+
+            var declared = Types.SelectMany(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>()
+                .Where(p => AttributeFacets(t.File, p).Any(f => f.Kind == FacetKind.ColumnName && Names(f.Value))).Select(p => p.Identifier.ValueText));
+            var configured = Sites.SelectMany(s => s.Statements.Select(x => Chain(x.Expression, s.Prefix)).Where(c => NamedIn(c)).Select(c => PropertyOf(c[0], s.Prefix)));
+            var otherForms = _otherForms.Value.SelectMany(g => g).Where(c => NamedIn(CallsAfter(c.Call))).Select(c => NamedProperty(c.Call));
+            return declared.Concat(configured).Concat(otherForms).FirstOrDefault(p => p is not null && !Leaving.Contains(p));
+        }
     }
+
+    /// <summary>A name as the model has it: <c>@event</c> is <c>event</c> there (deep review 3.84.0 code-write, GG1).</summary>
+    private static string Plain(string property) => property.TrimStart('@');
 
     private static void Add(Context context, ClrModelMapping mapping, ColumnInfo column, List<string> added)
     {
-        if (mapping.PropertyOf(context.Entity.Table.Ref, column.Name) is not null)
+        if (mapping.PropertyOf(context.Entity.Table.Ref, column.Name) is { } property && !context.Leaving.Contains(property.Name))
         {
             return; // mapped already: the model was reloaded after the change was written
         }
 
+        if (context.Naming(column.Name) is { } mapped)
+        {
+            // Written by hand or renamed there: a second property would lie on the same column (deep review 3.84.0 code-write, GW-5).
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_AlreadyDeclared, mapped, context.Name));
+            return;
+        }
+
         var suggestion = EntityCode.PropertyFor(mapping, context.Entity, column, added);
-        if (context.Declarations(suggestion.Name).Any())
+        if (context.Declarations(suggestion.Name).ToList() is [var (_, existing), ..])
         {
             // In the class, not yet in the model: written before the build (a second "Write" must not add it again). The
             // name made unique, not the plain one – a navigation "Adresse" must not keep a new column ADRESSE out (review WP-41).
-            context.Notes.Add(TextFormat.Format(CodeEditText.Note_AlreadyDeclared, suggestion.Name, context.Name));
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_AlreadyDeclared, Plain(suggestion.Name), context.Name));
+            if (IsAsWritten(context, existing, suggestion) && !context.Configured(suggestion.Name).Any() && !context.ConfiguredElsewhere(Plain(suggestion.Name)))
+            {
+                Configure(context, suggestion); // its file failed or was reset: the column name or converter was missing without a word (GW-3)
+            }
+
+            return;
+        }
+
+        // The part with most properties – the class itself, not a partial part with methods.
+        var target = context.Types.OrderByDescending(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>().Count()).First();
+        if (!target.Declaration.OpenBraceToken.IsKind(SyntaxKind.OpenBraceToken) || target.Declaration.OpenBraceToken.IsMissing)
+        {
+            if (added.Count == 0)
+            {
+                context.Problems.Add(TextFormat.Format(CodeEditText.Problem_NoBody, target.FullName)); // "class Kunde : Basis;"
+            }
+
+            added.Add(suggestion.Name);
             return;
         }
 
@@ -137,26 +226,38 @@ public static partial class EntityCodeChanges
             context.Notes.Add($"{suggestion.Name}: {note}");
         }
 
-        // The part with most properties – the class itself, not a partial part with methods.
-        var target = context.Types.OrderByDescending(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>().Count()).First();
+        // The class may lack the using of an enum it did not have yet (deep review 3.84.0 code-write, GD13): the scan does not read it.
+        if (NewEntityCode.EnumsOf(mapping.Model).Contains(suggestion.Type) && context.Entity.Entity.Properties.All(p => p.ClrType != suggestion.Type))
+        {
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_ConverterNamespace, suggestion.Type));
+        }
+
         var file = target.File;
         var scalar = context.Entity.Entity.Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var properties = target.Declaration.Members.OfType<PropertyDeclarationSyntax>().ToList();
         var after = properties.LastOrDefault(p => scalar.Contains(p.Identifier.ValueText)) ?? properties.LastOrDefault();
         var declaration = context.Style.References(suggestion.Declaration);
-        var format = file.File.Format;
         if (after is not null)
         {
-            var indent = FileEdits.IndentAt(file.File.Text, after.SpanStart);
-            context.Edits.Insert(file, FileEdits.LineEnd(file.File.Text, after.Span.End), indent + declaration + format.NewLine);
+            context.Edits.InsertAfter(file, after, declaration);
         }
         else
         {
-            var open = target.Declaration.OpenBraceToken;
-            var indent = FileEdits.IndentAt(file.File.Text, target.Declaration.SpanStart) + format.Indent;
-            context.Edits.Insert(file, FileEdits.LineEnd(file.File.Text, open.Span.End), indent + declaration + format.NewLine);
+            context.Edits.InsertInto(file, target.Declaration.OpenBraceToken, target.Declaration, declaration);
         }
 
+        Configure(context, suggestion);
+    }
+
+    /// <summary>The property stands there as this plan would write it, nothing added by the user: a plain one of the same type.</summary>
+    private static bool IsAsWritten(Context context, PropertyDeclarationSyntax existing, PropertySuggestion suggestion) =>
+        existing is { AttributeLists.Count: 0, AccessorList: not null }
+        && context.Style.References(suggestion.Declaration).StartsWith($"public {existing.Type} {existing.Identifier.Text} {{ get; set; }}", StringComparison.Ordinal)
+        && existing.AccessorList.Accessors.All(a => a is { Body: null, ExpressionBody: null });
+
+    /// <summary>The configuration line of a new property, if it says more than the name.</summary>
+    private static void Configure(Context context, PropertySuggestion suggestion)
+    {
         if (EntityCode.IsBare(suggestion.Configuration))
         {
             return;
@@ -179,17 +280,15 @@ public static partial class EntityCodeChanges
     private static void AddStatement(Context context, ConfigSite site, string property, string tail)
     {
         var parameter = site.Statements.Select(s => Chain(s.Expression, site.Prefix)).Where(c => c is [_, ..]).Select(c => LambdaParameter(c[0], site.Prefix)).FirstOrDefault(p => p is not null) ?? "x";
-        var line = $"{site.Prefix}.Property({parameter} => {parameter}.{property}){tail}";
+        var line = $"{site.Prefix}.Property({parameter} => {parameter}.{CSharpCode.Identifier(Plain(property))}){tail}";
         var anchor = site.Statements.LastOrDefault(s => Chain(s.Expression, site.Prefix) is [var first, ..] && IsProperty(first, site.Prefix)) ?? site.Statements.LastOrDefault();
-        var siteText = site.File.File.Text;
         if (anchor is not null)
         {
-            context.Edits.Insert(site.File, FileEdits.LineEnd(siteText, anchor.Span.End), FileEdits.IndentAt(siteText, anchor.SpanStart) + line + site.File.File.Format.NewLine);
+            context.Edits.InsertAfter(site.File, anchor, line);
         }
         else
         {
-            var indent = FileEdits.IndentAt(siteText, site.Block.SpanStart) + site.File.File.Format.Indent;
-            context.Edits.Insert(site.File, FileEdits.LineEnd(siteText, site.Block.OpenBraceToken.Span.End), indent + line + site.File.File.Format.NewLine);
+            context.Edits.InsertInto(site.File, site.Block.OpenBraceToken, site.Block, line);
         }
     }
 
@@ -330,6 +429,7 @@ public static partial class EntityCodeChanges
         }
 
         var newType = PropertyCode.DefaultType(after);
+        NameOtherPlaces(context, property.Name);
         var declarations = context.Declarations(property.Name).ToList();
         var canRetype = CanRetype(property) && declarations.Count > 0;
         if (typeChanged && !canRetype)
@@ -355,6 +455,11 @@ public static partial class EntityCodeChanges
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_TypeReplaced, property.Name, property.ClrType, newType));
         }
 
+        if (declarations.Count == 0 && !property.IsShadow && before.Nullable != after.Nullable && (!reference || context.Style.NullableReferences))
+        {
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_NullDeclaredElsewhere, property.Name, context.Name)); // inherited (GW-13)
+        }
+
         var done = new HashSet<PropertyDeclarationSyntax>(); // its type written before the build (a second "Write")
         foreach (var (site, declaration) in declarations)
         {
@@ -375,6 +480,7 @@ public static partial class EntityCodeChanges
             }
         }
 
+        var gone = new List<Facet>(); // attributes: those of one list go together
         var lengthTouched = false;
         var precisionTouched = false;
         foreach (var facet in Facets(context, property.Name))
@@ -386,7 +492,7 @@ public static partial class EntityCodeChanges
                 case FacetKind.Precision when replace && clrType != "decimal":
                     if (!untouched)
                     {
-                        RemoveFacet(context, facet); // the new type does not take it
+                        RemoveFacet(context, facet, gone); // the new type does not take it
                     }
 
                     break;
@@ -404,13 +510,14 @@ public static partial class EntityCodeChanges
                 case FacetKind.StoreType when facet.Value is { } value && !untouched:
                     RetypeStoreType(context, facet.File, property.Name, value, before, after);
                     break;
-                case FacetKind.Required when adjust && before.Nullable != after.Nullable && facet.Requires == after.Nullable:
-                    RemoveFacet(context, facet); // [Required]/IsRequired() on a nullable column, IsRequired(false) on a NOT NULL one (review WP-41)
+                case FacetKind.Required when before.Nullable != after.Nullable && facet.Requires == after.Nullable: // also beside a replaced type
+                    RemoveFacet(context, facet, gone); // [Required]/IsRequired() on a nullable column, IsRequired(false) on a NOT NULL one (review WP-41)
                     break;
             }
         }
 
-        if (!adjust)
+        RemoveAttributes(context, gone);
+        if (!adjust || context.ConfiguredElsewhere(property.Name))
         {
             return;
         }
@@ -451,11 +558,11 @@ public static partial class EntityCodeChanges
         }
     }
 
-    private static void RemoveFacet(Context context, Facet facet)
+    private static void RemoveFacet(Context context, Facet facet, List<Facet> attributes)
     {
-        if (facet.Node is AttributeSyntax attribute)
+        if (facet.Node is AttributeSyntax)
         {
-            RemoveAttribute(context, facet.File, attribute);
+            attributes.Add(facet);
         }
         else
         {
@@ -470,7 +577,7 @@ public static partial class EntityCodeChanges
     /// </summary>
     private static void RetypeStoreType(Context context, ScannedFile file, string property, ExpressionSyntax expression, ColumnInfo before, ColumnInfo after)
     {
-        if (!ColumnType(context, file, property, expression, before, after)
+        if (!ColumnType(context, file, property, expression, before, after, retyped: true)
             && (expression is not LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal || literal.Token.Text.StartsWith('@')))
         {
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property, file.Relative, file.LineOf(expression.SpanStart), after.DisplayType));
@@ -493,7 +600,8 @@ public static partial class EntityCodeChanges
             return;
         }
 
-        var named = false;
+        NameOtherPlaces(context, property.Name);
+        var named = context.OtherForms(property.Name).Any(c => CallsAfter(c.Call).Any(i => MethodName(i) == "HasColumnName")); // a second one: the last wins (GW-12)
         foreach (var facet in Facets(context, property.Name).Where(f => f.Kind == FacetKind.ColumnName))
         {
             named = true;
@@ -562,7 +670,7 @@ public static partial class EntityCodeChanges
         }
         else
         {
-            context.Notes.Add(TextFormat.Format(CodeEditText.Note_NoConfiguration, context.Name, $"builder.Property(x => x.{property.Name}).HasColumnName({name});"));
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_NoConfiguration, context.Name, $"builder.Property(x => x.{CSharpCode.Identifier(property.Name)}).HasColumnName({name});"));
         }
     }
 
@@ -592,13 +700,28 @@ public static partial class EntityCodeChanges
         }
 
         // Keys, indexes and relationships naming the property stay: they need a decision (the property's lines are gone).
-        foreach (var site in context.Sites)
+        void StillNamed(ScannedFile file, SyntaxNode node) =>
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_StillNamed, property.Name, file.Relative, file.LineOf(node.SpanStart), OneLine(node)));
+
+        foreach (var (type, node) in context.Types.SelectMany(t => MentionsIn(t.Declaration, property.Name), (t, n) => (t, n)))
+        {
+            StillNamed(type.File, node);
+        }
+
+        foreach (var site in context.Sites.Concat(context.Others))
         {
             foreach (var statement in site.Statements.Where(s => !removed.Contains(s) && Mentions(s, property.Name)))
             {
-                context.Notes.Add(TextFormat.Format(CodeEditText.Note_StillNamed, property.Name, site.File.Relative, site.File.LineOf(statement.SpanStart), statement.ToString().ReplaceLineEndings(" ")));
+                StillNamed(site.File, statement);
             }
         }
+
+        foreach (var (file, call) in context.OtherForms(property.Name))
+        {
+            StillNamed(file, CallsAfter(call).LastOrDefault() ?? call);
+        }
+
+        NameSwitchedOff(context, property.Name);
 
         if (context.Entity.Entity.PrimaryKey.Contains(property.Name, StringComparer.Ordinal))
         {
@@ -609,6 +732,80 @@ public static partial class EntityCodeChanges
         {
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_NavigationLeft, key.Navigation!, property.Name));
         }
+    }
+
+    /// <summary>What the property is configured by that this change leaves alone: other forms, code switched off.</summary>
+    private static void NameOtherPlaces(Context context, string property)
+    {
+        foreach (var (file, call) in context.OtherForms(property))
+        {
+            var note = TextFormat.Format(CodeEditText.Note_OtherForm, property, file.Relative, file.LineOf(call.SpanStart), OneLine(CallsAfter(call).LastOrDefault() ?? call));
+            if (!context.Notes.Contains(note))
+            {
+                context.Notes.Add(note); // a column renamed and longer comes twice
+            }
+        }
+
+        NameSwitchedOff(context, property);
+    }
+
+    /// <summary>
+    /// The entity's files name the property in code an <c>#if</c> switches off: parsed without the project's symbols, it is plain
+    /// text here (deep review 3.84.0 code-write, GW-16).
+    /// </summary>
+    private static void NameSwitchedOff(Context context, string property)
+    {
+        var word = new Regex($@"\b{Regex.Escape(property)}\b");
+        foreach (var file in context.Types.Select(t => t.File).Concat(context.Sites.Select(s => s.File)).Distinct())
+        {
+            foreach (var trivia in file.Root.DescendantTrivia().Where(t => t.IsKind(SyntaxKind.DisabledTextTrivia)))
+            {
+                if (word.Match(trivia.ToString()) is { Success: true } match)
+                {
+                    var note = TextFormat.Format(CodeEditText.Note_SwitchedOff, property, file.Relative, file.LineOf(trivia.SpanStart + match.Index));
+                    if (!context.Notes.Contains(note))
+                    {
+                        context.Notes.Add(note);
+                    }
+                }
+            }
+        }
+    }
+
+    private static string OneLine(SyntaxNode node) => string.Join(' ', node.ToString().Split((char[])['\r', '\n', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>
+    /// Where the class still names a property that goes: an attribute's text (<c>[Index("Name")]</c>, <c>[ForeignKey("A, B")]</c>)
+    /// passes the compiler and fails when EF builds the model, a computed property's body does not compile (GW-14).
+    /// </summary>
+    private static IEnumerable<SyntaxNode> MentionsIn(TypeDeclarationSyntax type, string property)
+    {
+        foreach (var attribute in type.AttributeLists.Concat(type.Members.Where(m => !Declares(m)).SelectMany(m => m.AttributeLists)).SelectMany(l => l.Attributes))
+        {
+            if (attribute.DescendantNodes().Any(n => n switch
+                {
+                    LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal => literal.Token.ValueText.Split(',').Any(p => p.Trim() == property),
+                    IdentifierNameSyntax name => name.Identifier.ValueText == property && name.Parent is ArgumentSyntax or MemberAccessExpressionSyntax, // nameof
+                    _ => false,
+                }))
+            {
+                yield return attribute;
+            }
+        }
+
+        foreach (var member in type.Members.Where(m => !Declares(m) && m is not BaseTypeDeclarationSyntax))
+        {
+            if (member.DescendantNodes().OfType<IdentifierNameSyntax>().FirstOrDefault(n => n.Identifier.ValueText == property && IsOwnMember(n)) is { } named
+                && named.Ancestors().FirstOrDefault(a => a is ArrowExpressionClauseSyntax or StatementSyntax and not BlockSyntax) is { } node)
+            {
+                yield return node;
+            }
+        }
+
+        bool Declares(MemberDeclarationSyntax member) => member is PropertyDeclarationSyntax p && p.Identifier.ValueText == property;
+
+        // Name or this.Name, not other.Name
+        static bool IsOwnMember(IdentifierNameSyntax name) => name.Parent is not MemberAccessExpressionSyntax access || access.Name != name || access.Expression is ThisExpressionSyntax;
     }
 
     /// <summary>Adds or removes the <c>?</c> of the property's type; a reference type only where the project annotates them.</summary>
@@ -683,8 +880,9 @@ public static partial class EntityCodeChanges
     /// The numbers in a store type like <c>"VARCHAR2(50 CHAR)"</c> or <c>"NUMBER(12,2)"</c>: replaced in place, the rest of the
     /// text as the project wrote it.
     /// </summary>
+    /// <param name="retyped">The property's C# type is replaced: the numbers are the new column's in any case.</param>
     /// <returns>Whether the text names a size.</returns>
-    private static bool ColumnType(Context context, ScannedFile file, string property, ExpressionSyntax expression, ColumnInfo before, ColumnInfo after)
+    private static bool ColumnType(Context context, ScannedFile file, string property, ExpressionSyntax expression, ColumnInfo before, ColumnInfo after, bool retyped = false)
     {
         if (expression is not LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal || literal.Token.Text.StartsWith('@'))
         {
@@ -736,7 +934,8 @@ public static partial class EntityCodeChanges
         }
 
         result += text[at..];
-        if (result != text && (ColumnChanges.FacetsDiffer(before, after) || before.CharSemantics != after.CharSemantics))
+        // Not for a mere NULL change: numbers that differ from the column's were not reported then (deep review 3.84.0 code-write, GD16).
+        if (result != text && (retyped || ColumnChanges.FacetsDiffer(before with { Nullable = after.Nullable }, after)))
         {
             context.Edits.Replace(file, literal.Span, CSharpCode.String(result));
         }
@@ -761,42 +960,67 @@ public static partial class EntityCodeChanges
         }
     }
 
-    private static void RemoveAttribute(Context context, ScannedFile file, AttributeSyntax attribute)
+    /// <summary>
+    /// Removes attributes, those of one list with one edit each that do not touch: <c>[Required, MaxLength(20)]</c> losing both
+    /// removed the comma twice, which overlapped.
+    /// </summary>
+    private static void RemoveAttributes(Context context, IReadOnlyList<Facet> gone)
     {
-        if (attribute.Parent is not AttributeListSyntax list)
+        foreach (var group in gone.Select(f => (f.File, Attribute: (AttributeSyntax)f.Node)).Distinct().GroupBy(f => (f.File, List: (AttributeListSyntax)f.Attribute.Parent!)))
         {
+            var (file, list) = group.Key;
+            var removed = group.Select(g => g.Attribute).ToHashSet();
+            var kept = list.Attributes.Where(a => !removed.Contains(a)).ToList();
+            if (kept.Count == 0)
+            {
+                RemoveList(context, file, list);
+                continue;
+            }
+
+            // Before a kept one: up to the next attribute ("Required, "); behind the last kept one: all at once (", Required").
+            foreach (var attribute in removed.Where(a => a.SpanStart < kept[^1].SpanStart))
+            {
+                context.Edits.Remove(file, TextSpan.FromBounds(attribute.SpanStart, list.Attributes[list.Attributes.IndexOf(attribute) + 1].SpanStart));
+            }
+
+            if (list.Attributes[^1] is var last && last != kept[^1])
+            {
+                context.Edits.Remove(file, TextSpan.FromBounds(kept[^1].Span.End, last.Span.End));
+            }
+        }
+    }
+
+    /// <summary>Removes a whole attribute list with its line, or with the spaces behind it where it shares the line.</summary>
+    private static void RemoveList(Context context, ScannedFile file, AttributeListSyntax list)
+    {
+        var text = file.File.Text;
+        var lineStart = FileEdits.LineStart(text, list.SpanStart);
+        var alone = text[lineStart..list.SpanStart].Trim().Length == 0 && text[list.Span.End..FileEdits.LineEnd(text, list.Span.End)].Trim().Length == 0;
+        if (alone)
+        {
+            context.Edits.Remove(file, TextSpan.FromBounds(lineStart, FileEdits.LineEnd(text, list.Span.End)));
             return;
         }
 
-        if (list.Attributes.Count == 1)
+        var end = list.Span.End;
+        while (end < text.Length && text[end] == ' ')
         {
-            var text = file.File.Text;
-            var lineStart = FileEdits.LineStart(text, list.SpanStart);
-            var alone = text[lineStart..list.SpanStart].Trim().Length == 0 && text[list.Span.End..FileEdits.LineEnd(text, list.Span.End)].Trim().Length == 0;
-            if (alone)
-            {
-                context.Edits.Remove(file, TextSpan.FromBounds(lineStart, FileEdits.LineEnd(text, list.Span.End)));
-            }
-            else
-            {
-                var end = list.Span.End;
-                while (end < text.Length && text[end] == ' ')
-                {
-                    end++;
-                }
-
-                context.Edits.Remove(file, TextSpan.FromBounds(list.SpanStart, end));
-            }
-
-            return;
+            end++;
         }
 
-        var index = list.Attributes.IndexOf(attribute);
-        var separators = list.Attributes.GetSeparators().ToList();
-        var span = index < separators.Count
-            ? TextSpan.FromBounds(attribute.SpanStart, list.Attributes[index + 1].SpanStart) // "Required, " before the next
-            : TextSpan.FromBounds(separators[index - 1].SpanStart, attribute.Span.End); // ", Required" at the end
-        context.Edits.Remove(file, span);
+        context.Edits.Remove(file, TextSpan.FromBounds(list.SpanStart, end));
+    }
+
+    /// <summary>
+    /// The calls that follow <paramref name="call"/> in its chain: <c>.HasMaxLength(…)</c>, <c>.IsRequired()</c> behind a <c>Property(…)</c>.
+    /// </summary>
+    private static IEnumerable<InvocationExpressionSyntax> CallsAfter(InvocationExpressionSyntax call)
+    {
+        while (call.Parent is MemberAccessExpressionSyntax access && access.Expression == call && access.Parent is InvocationExpressionSyntax next)
+        {
+            yield return next;
+            call = next;
+        }
     }
 
     /// <summary>
@@ -821,7 +1045,7 @@ public static partial class EntityCodeChanges
         return [];
     }
 
-    private static string? MethodName(InvocationExpressionSyntax call) =>
+    internal static string? MethodName(InvocationExpressionSyntax call) =>
         call.Expression is MemberAccessExpressionSyntax { Name: var name } ? name.Identifier.ValueText : null;
 
     /// <summary><c>{prefix}.Property(…)</c> (also <c>Property&lt;T&gt;("Name")</c>).</summary>
@@ -829,17 +1053,20 @@ public static partial class EntityCodeChanges
         call.Expression is MemberAccessExpressionSyntax access && access.Name.Identifier.ValueText == "Property" && access.Expression.ToString() == prefix;
 
     /// <summary>The property a <c>Property(x =&gt; x.Name)</c>, <c>Property("Name")</c> or <c>Property(nameof(…Name))</c> names.</summary>
-    private static string? PropertyOf(InvocationExpressionSyntax call, string prefix)
+    private static string? PropertyOf(InvocationExpressionSyntax call, string prefix) => IsProperty(call, prefix) ? NamedProperty(call) : null;
+
+    /// <summary>The same for a <c>Property(…)</c> on any builder.</summary>
+    private static string? NamedProperty(InvocationExpressionSyntax call)
     {
-        if (!IsProperty(call, prefix) || call.ArgumentList.Arguments is not [var argument])
+        if (call.ArgumentList.Arguments is not [var argument])
         {
             return null;
         }
 
         return argument.Expression switch
         {
-            SimpleLambdaExpressionSyntax { Body: MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax target, Name: var member } } lambda
-                when target.Identifier.ValueText == lambda.Parameter.Identifier.ValueText => member.Identifier.ValueText,
+            LambdaExpressionSyntax { Body: MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax target, Name: var member } } lambda
+                when target.Identifier.ValueText == Parameter(lambda)?.Identifier.ValueText => member.Identifier.ValueText,
             LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal => literal.Token.ValueText,
             InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" }, ArgumentList.Arguments: [var named] } =>
                 named.Expression switch
@@ -854,7 +1081,15 @@ public static partial class EntityCodeChanges
 
     /// <summary>The lambda parameter of <c>Property(a =&gt; a.Name)</c>: new lines are written the same way.</summary>
     private static string? LambdaParameter(InvocationExpressionSyntax call, string prefix) =>
-        IsProperty(call, prefix) && call.ArgumentList.Arguments is [{ Expression: SimpleLambdaExpressionSyntax lambda }] ? lambda.Parameter.Identifier.ValueText : null;
+        IsProperty(call, prefix) && call.ArgumentList.Arguments is [{ Expression: LambdaExpressionSyntax lambda }] ? Parameter(lambda)?.Identifier.Text : null;
+
+    /// <summary>The one parameter of <c>x =&gt; …</c> or <c>(x) =&gt; …</c>.</summary>
+    private static ParameterSyntax? Parameter(LambdaExpressionSyntax lambda) => lambda switch
+    {
+        SimpleLambdaExpressionSyntax simple => simple.Parameter,
+        ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters: [var only] } => only,
+        _ => null,
+    };
 
     /// <summary>The statement names the property as a member (<c>x.Name</c>) or in <c>nameof</c>/a string.</summary>
     private static bool Mentions(ExpressionStatementSyntax statement, string property) =>

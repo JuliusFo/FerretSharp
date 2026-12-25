@@ -41,7 +41,16 @@ public enum ConfigSiteKind
 /// </summary>
 /// <param name="Statements">The statements of this entity in <paramref name="Block"/>, in order.</param>
 /// <param name="ClassName">The configuration class (<see cref="ConfigSiteKind.Class"/>); null otherwise.</param>
-public sealed record ConfigSite(ScannedFile File, ConfigSiteKind Kind, BlockSyntax Block, string Prefix, IReadOnlyList<ExpressionStatementSyntax> Statements, string? ClassName);
+public sealed record ConfigSite(ScannedFile File, ConfigSiteKind Kind, BlockSyntax Block, string Prefix, IReadOnlyList<ExpressionStatementSyntax> Statements, string? ClassName)
+{
+    /// <summary>Where it starts, to name it: the method of a configuration class, <c>Entity&lt;T&gt;(…)</c>, the first chain.</summary>
+    internal int Start => Kind switch
+    {
+        ConfigSiteKind.Lambda => Block.Ancestors().OfType<InvocationExpressionSyntax>().First().SpanStart,
+        ConfigSiteKind.Chain when Statements.Count > 0 => Statements[0].SpanStart,
+        _ => Block.Parent?.SpanStart ?? Block.SpanStart,
+    };
+}
 
 /// <summary>
 /// The C# files of a work clone that name what a change needs (WP-41, ADR 0050), parsed with Roslyn – syntax only, no
@@ -59,11 +68,12 @@ public sealed class CodeScan
     private readonly Lazy<IReadOnlyList<TypeSite>> _types;
     private readonly Lazy<IReadOnlyList<UsingDirectiveSyntax>> _globalUsings;
 
-    private CodeScan(string root, IReadOnlyList<ScannedFile> files, IReadOnlyList<string> unreadable)
+    private CodeScan(string root, IReadOnlyList<ScannedFile> files, IReadOnlyList<string> unreadable, IReadOnlyList<string> otherClones)
     {
         Root = root;
         Files = files;
         Unreadable = unreadable;
+        OtherClones = otherClones;
         _types = new Lazy<IReadOnlyList<TypeSite>>(() => [.. Files.SelectMany(f => f.Root.DescendantNodes().OfType<TypeDeclarationSyntax>().Select(t => new TypeSite(f, t, FullName(t))))]);
         _globalUsings = new Lazy<IReadOnlyList<UsingDirectiveSyntax>>(() => [.. Files.SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)))]);
     }
@@ -72,8 +82,14 @@ public sealed class CodeScan
 
     public IReadOnlyList<ScannedFile> Files { get; }
 
-    /// <summary>Files holding one of the words that could not be read (too large, not UTF-8/UTF-16), relative to <see cref="Root"/>.</summary>
+    /// <summary>
+    /// Files that could not be read, relative to <see cref="Root"/>: too large or not UTF-8/UTF-16 with one of the words in it, or
+    /// open in another program – what is in those is not known.
+    /// </summary>
     public IReadOnlyList<string> Unreadable { get; }
+
+    /// <summary>Folders below the work clone that are working copies of their own, with C# files that were not read (<see cref="IsOtherClone"/>).</summary>
+    public IReadOnlyList<string> OtherClones { get; }
 
     /// <summary>Every type declared in the scanned files.</summary>
     public IReadOnlyList<TypeSite> Types => _types.Value;
@@ -90,17 +106,28 @@ public sealed class CodeScan
         var wanted = new HashSet<string>(words, StringComparer.Ordinal);
         var files = new List<ScannedFile>();
         var unreadable = new List<string>();
+        var clones = new Dictionary<string, string?>(StringComparer.Ordinal); // folder → the other clone it lies in
         foreach (var path in UserFolderPaths.SourceFiles(root))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (OtherCloneOf(System.IO.Path.GetDirectoryName(path)!, root, clones) is not null)
+            {
+                continue;
+            }
+
             CodeFile? file;
             try
             {
                 file = CodeFile.Read(path);
             }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                continue; // gone
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                continue; // locked or gone
+                unreadable.Add(System.IO.Path.GetRelativePath(root, path)); // locked: it may hold the entity (deep review 3.84.0 code-write, GW-7)
+                continue;
             }
 
             var relative = System.IO.Path.GetRelativePath(root, path);
@@ -124,7 +151,43 @@ public sealed class CodeScan
             files.Add(new ScannedFile(file, relative, (CompilationUnitSyntax)tree.GetRoot(cancellationToken)));
         }
 
-        return new CodeScan(root, files, unreadable);
+        return new CodeScan(root, files, unreadable, [.. clones.Values.OfType<string>().Distinct(StringComparer.Ordinal).Select(c => System.IO.Path.GetRelativePath(root, c))]);
+    }
+
+    /// <summary>The clone of its own <paramref name="folder"/> lies in, if one stands between it and <paramref name="root"/>; asked once per folder.</summary>
+    private static string? OtherCloneOf(string folder, string root, Dictionary<string, string?> known)
+    {
+        if (folder.Length <= System.IO.Path.TrimEndingDirectorySeparator(root).Length)
+        {
+            return null; // the work clone itself
+        }
+
+        if (!known.TryGetValue(folder, out var clone))
+        {
+            clone = IsOtherClone(folder) ? folder : System.IO.Path.GetDirectoryName(folder) is { } parent ? OtherCloneOf(parent, root, known) : null;
+            known[folder] = clone;
+        }
+
+        return clone;
+    }
+
+    /// <summary>
+    /// A repository or worktree of its own: another branch or copy of the same code, whose partial classes counted as parts of this
+    /// clone's (deep review 3.84.0 code-write, GW-11). A submodule (<c>gitdir: …/modules/…</c>) belongs to the clone, also that of a
+    /// worktree (<c>…/.git/worktrees/wt/modules/sub</c>, code review of R22, finding 4).
+    /// </summary>
+    private static bool IsOtherClone(string folder)
+    {
+        var git = System.IO.Path.Combine(folder, ".git");
+        try
+        {
+            return Directory.Exists(git)
+                   || File.Exists(git) && File.ReadLines(git).FirstOrDefault()?.Replace('\\', '/').TrimEnd('/', ' ').Split('/') is [.., "worktrees", _];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // not known what it is: not written into
+        }
     }
 
     /// <summary>For tests: the scan of files given as text.</summary>
@@ -134,23 +197,41 @@ public sealed class CodeScan
             var path = System.IO.Path.Combine(root, f.Relative);
             var file = CodeFile.FromBytes(path, System.Text.Encoding.UTF8.GetBytes(f.Text))!;
             return new ScannedFile(file, f.Relative, (CompilationUnitSyntax)CSharpSyntaxTree.ParseText(f.Text, Options, path).GetRoot());
-        })], []);
+        })], [], []);
 
     /// <summary>Text parsed as these files are, for checking a change (<see cref="SyntaxErrors"/>).</summary>
     internal static CompilationUnitSyntax Parse(string text) => (CompilationUnitSyntax)CSharpSyntaxTree.ParseText(text, Options).GetRoot();
 
-    /// <summary>The syntax errors of a text, as messages with their line.</summary>
+    /// <summary>
+    /// The syntax errors of a text, as messages with their line – with the properties outside any type, which Roslyn's parser lets
+    /// pass before a class (CS0116 comes with binding; deep review 3.84.0 code-write, GW-2).
+    /// </summary>
     internal static IReadOnlyList<string> SyntaxErrors(CompilationUnitSyntax root) =>
-        [.. root.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => $"{d.Location.GetLineSpan().StartLinePosition.Line + 1}: {d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}")];
+    [
+        .. root.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => $"{d.Location.GetLineSpan().StartLinePosition.Line + 1}: {d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}"),
+        .. root.DescendantNodes(n => n is not TypeDeclarationSyntax).OfType<PropertyDeclarationSyntax>()
+            .Select(p => $"{p.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: A property outside of a type"),
+    ];
 
     /// <summary>
     /// The problem with declarations of one full name that are not all <c>partial</c>: the same class in several projects of
-    /// the clone (an old copy, a tool) – which one the model means is not known (review WP-41: both were changed).
+    /// the clone (an old copy, a tool) – which one the model means is not known (review WP-41: both were changed). Partial ones too,
+    /// if they lie in different projects: the parts of a class are compiled together (deep review 3.84.0 code-write, GW-11).
     /// </summary>
-    internal static string? Ambiguous(IReadOnlyList<TypeSite> parts) =>
-        parts.Count > 1 && parts.Any(p => !p.Declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
-            ? Resources.TextFormat.Format(Resources.CodeEditText.Problem_Ambiguous, parts[0].FullName, string.Join(", ", parts.Select(p => p.File.Relative).Distinct()))
+    internal string? Ambiguous(IReadOnlyList<TypeSite> parts)
+    {
+        if (parts.Count < 2)
+        {
+            return null;
+        }
+
+        var text = parts.Any(p => !p.Declaration.Modifiers.Any(SyntaxKind.PartialKeyword)) ? Resources.CodeEditText.Problem_Ambiguous
+            : parts.Select(p => System.IO.Path.GetDirectoryName(p.File.Path)!).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(folder => CodeProject.Of(Root, folder)).OfType<IReadOnlyList<string>>().Where(p => p.Count > 0)
+                .Select(p => string.Join('|', p.Order(StringComparer.Ordinal))).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1 ? Resources.CodeEditText.Problem_SeveralProjects
             : null;
+        return text is null ? null : Resources.TextFormat.Format(text, parts[0].FullName, string.Join(", ", parts.Select(p => p.File.Relative).Distinct()));
+    }
 
     /// <summary>The declarations (all parts) of the type with this full name.</summary>
     public IReadOnlyList<TypeSite> TypesNamed(string fullName) => [.. Types.Where(t => t.FullName == fullName)];
@@ -183,7 +264,7 @@ public sealed class CodeScan
                     .FirstOrDefault(m => m.Identifier.ValueText == "Configure" && m.ParameterList.Parameters.Count == 1 && m.Body is not null);
                 if (configure?.Body is { } body)
                 {
-                    var builder = configure.ParameterList.Parameters[0].Identifier.ValueText;
+                    var builder = configure.ParameterList.Parameters[0].Identifier.Text; // as written: "@params" stays valid (GG1)
                     sites.Add(new ConfigSite(file, ConfigSiteKind.Class, body, builder, Own(body, builder), type.Identifier.ValueText));
                 }
             }
@@ -199,8 +280,8 @@ public sealed class CodeScan
                 {
                     var parameter = lambda switch
                     {
-                        SimpleLambdaExpressionSyntax s => s.Parameter.Identifier.ValueText,
-                        ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters: [var p] } => p.Identifier.ValueText,
+                        SimpleLambdaExpressionSyntax s => s.Parameter.Identifier.Text,
+                        ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters: [var p] } => p.Identifier.Text,
                         _ => null,
                     };
                     if (parameter is not null)
@@ -220,6 +301,64 @@ public sealed class CodeScan
         }
 
         return sites;
+    }
+
+    /// <summary>
+    /// Every <c>Property(…)</c> call on a builder of the entity, in whatever form it is written: also the ones no
+    /// <see cref="ConfigSite"/> holds – a lambda without block, <c>var e = modelBuilder.Entity&lt;T&gt;()</c>, inside an <c>if</c>, a
+    /// method or base class taking an <c>EntityTypeBuilder&lt;T&gt;</c> (deep review 3.84.0 code-write, GW-12).
+    /// </summary>
+    internal IEnumerable<(ScannedFile File, InvocationExpressionSyntax Call)> PropertyCallsOf(string entityFullName)
+    {
+        var simple = ClrModelMapping.ShortName(entityFullName);
+        return Files.Where(f => f.File.Text.Contains(simple, StringComparison.Ordinal))
+            .SelectMany(f => f.Root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(c => c.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Property" } access && Builds(f, access.Expression, entityFullName))
+                .Select(c => (f, c)));
+    }
+
+    /// <summary>Whether the expression is a builder of the entity.</summary>
+    private bool Builds(ScannedFile file, ExpressionSyntax expression, string entityFullName) => expression switch
+    {
+        InvocationExpressionSyntax call when EntityCall(call) is { } entity => Names(entity, entityFullName, file),
+        InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ToTable" or "ToView" } access } => // return the builder
+            Builds(file, access.Expression, entityFullName),
+        IdentifierNameSyntax name => Declared(file, name, entityFullName),
+        _ => false,
+    };
+
+    /// <summary>Whether the nearest declaration of the name – a parameter of a lambda or method, a local – is a builder of the entity.</summary>
+    private bool Declared(ScannedFile file, IdentifierNameSyntax name, string entityFullName)
+    {
+        bool IsBuilder(TypeSyntax? type) => type is not null
+            && Rightmost(type) is GenericNameSyntax { Identifier.ValueText: "EntityTypeBuilder", TypeArgumentList.Arguments: [var entity] } && Names(entity, entityFullName, file);
+        bool Is(SyntaxToken identifier) => identifier.ValueText == name.Identifier.ValueText;
+
+        foreach (var node in name.Ancestors())
+        {
+            var parameter = node switch
+            {
+                SimpleLambdaExpressionSyntax simple => simple.Parameter,
+                ParenthesizedLambdaExpressionSyntax lambda => lambda.ParameterList.Parameters.FirstOrDefault(p => Is(p.Identifier)),
+                BaseMethodDeclarationSyntax method => method.ParameterList.Parameters.FirstOrDefault(p => Is(p.Identifier)),
+                LocalFunctionStatementSyntax function => function.ParameterList.Parameters.FirstOrDefault(p => Is(p.Identifier)),
+                _ => null,
+            };
+            if (parameter is not null && Is(parameter.Identifier))
+            {
+                return IsBuilder(parameter.Type)
+                       || node is LambdaExpressionSyntax && node.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call }
+                       && EntityCall(call) is { } entity && Names(entity, entityFullName, file);
+            }
+
+            if (node is BlockSyntax block && block.Statements.OfType<LocalDeclarationStatementSyntax>()
+                    .SelectMany(s => s.Declaration.Variables, (s, v) => (s.Declaration.Type, Variable: v)).FirstOrDefault(v => Is(v.Variable.Identifier)) is { Variable: { } variable } local)
+            {
+                return IsBuilder(local.Type) || variable.Initializer is { Value: InvocationExpressionSyntax value } && Builds(file, value, entityFullName);
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The entity type a base type names, if it is <c>IEntityTypeConfiguration&lt;T&gt;</c>.</summary>
@@ -257,9 +396,7 @@ public sealed class CodeScan
                     current = access.Expression;
                     break;
                 case IdentifierNameSyntax identifier:
-                    return identifier.Identifier.ValueText;
-                case ThisExpressionSyntax:
-                    return null;
+                    return identifier.Identifier.Text;
                 default:
                     return null;
             }
@@ -278,14 +415,24 @@ public sealed class CodeScan
 
         var dot = fullName.Replace('+', '.');
         var text = written.ToString().Replace(" ", "", StringComparison.Ordinal);
+        // C# looks in the enclosing namespaces before the usings: a type of that name there is the one meant.
+        var enclosing = Enclosing(type);
         if (text.Contains('.', StringComparison.Ordinal))
         {
-            return dot == text || dot.EndsWith("." + text, StringComparison.Ordinal);
+            if (text.StartsWith("global::", StringComparison.Ordinal))
+            {
+                return dot == text["global::".Length..];
+            }
+
+            // Partly qualified: "Entities.Kunde" in Archiv.Data is Archiv.Entities.Kunde, not every type with that end (deep review
+            // 3.84.0 code-write, GW-10). Not found that way (an alias) only if the clone has one such type.
+            var fitting = Types.Select(t => t.FullName.Replace('+', '.')).Where(t => t == text || t.EndsWith("." + text, StringComparison.Ordinal))
+                .ToHashSet(StringComparer.Ordinal);
+            var meant = enclosing.OrderByDescending(n => n.Length).Select(n => n.Length == 0 ? text : $"{n}.{text}").FirstOrDefault(fitting.Contains);
+            return meant is not null ? meant == dot : fitting.Count <= 1 && (dot == text || dot.EndsWith("." + text, StringComparison.Ordinal));
         }
 
         var ns = fullName.LastIndexOf('.') is var at and > 0 ? fullName[..at] : "";
-        // C# looks in the enclosing namespaces before the usings: a type of that name there is the one meant.
-        var enclosing = Enclosing(type);
         var nearest = Types.Where(t => ClrModelMapping.ShortName(t.FullName) == simple && !t.FullName.Contains('+', StringComparison.Ordinal))
             .Select(t => t.Namespace).Where(enclosing.Contains).OrderByDescending(n => n.Length).FirstOrDefault();
         if (nearest is not null)
@@ -327,6 +474,9 @@ public sealed class CodeScan
             .Concat(GlobalUsings);
         return usings.Any(u => u.Alias is null && u.StaticKeyword.IsKind(SyntaxKind.None) && u.NamespaceOrType.ToString().Replace(" ", "", StringComparison.Ordinal) == ns);
     }
+
+    /// <summary>The last identifier of a written type: <c>Kunde</c> of <c>Shop.Kunde</c>, <c>Basis</c> of <c>Basis&lt;T&gt;</c>.</summary>
+    internal static string? SimpleName(TypeSyntax type) => (Rightmost(type) as SimpleNameSyntax)?.Identifier.ValueText;
 
     private static TypeSyntax Rightmost(TypeSyntax type) => type switch
     {
