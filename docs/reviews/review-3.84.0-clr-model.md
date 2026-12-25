@@ -122,7 +122,74 @@ Orte ab `src/`: `CM` = `FerretSharp.Core/ClrModel`, `MH` = `FerretSharp.ModelHos
 
 ## Mutations-Stichprobe
 
-<!-- MUTATION -->
+Ein eigener Agent hat 112 Brüche in einem Build einzeln eingeschaltet (Stand nach den Korrekturen der drei Agenten). **60 fing kein Test**, davon jetzt 56 mit neuen oder erweiterten Tests. `PresentationService` war am dünnsten geprüft: Alle neun Brüche überlebten.
+- Offen: der Vergleich nach dem Kopieren in `BuildOutputShadow` (braucht eine Naht im Produktcode) und ein Constraint auf eine View, der „möglich“ heißt (selten).
+- Zwei Überlebende sind gleichwertig zum Original.
+
+Die Überlebenden:
+
+| Mutation | Ort | Jetzt gefangen von |
+|---|---|---|
+| Beziehung ohne Navigation bekommt keinen Namen | `ClrModelMapping` | `ClrModelMappingTests.Model_foreign_keys_become_relationships_between_the_mapped_tables` |
+| `ViewSchema` ignoriert | `ClrModelMapping` | `ClrModelMappingTests.A_default_schema_or_an_explicit_one_is_looked_up_there_and_views_count_too` |
+| Schema einer Split-Tabelle ignoriert | `ClrModelMapping` | `ClrModelMappingTests.Columns_mapped_without_a_property_of_the_entity_are_mapped` |
+| „Neu laden“ nimmt den Cache | `ClrModelManager` | `ClrModelLoadingTests.The_cached_model_serves_the_same_build_and_reload_reads_the_project` |
+| Fingerprint erst nach dem Export (altes Modell gilt für den neuen Build) | `ClrModelManager` | `ClrModelLoadingTests.The_cached_model_serves_the_same_build_and_reload_reads_the_project` |
+| nach erfolgreichem „Neu bauen“ kein Laden | `ClrModelManager` | `ClrModelLoadingTests.A_build_of_the_project_reads_the_model_again_only_if_it_succeeded` |
+| Prüfung vor dem Export als Modelldatei weg | `ClrModelManager` | `ModelFileLoadingTests.A_model_the_recipient_would_refuse_is_not_exported` |
+| gescheitertes Laden gibt dem alten Modell eine neue Uhrzeit | `ClrModelManager` | `ClrModelLoadingTests.Remap_also_takes_a_model_kept_after_a_failed_load` |
+| „aus dem Cache“ nicht gesagt | `ClrModelManager` | `ClrModelLoadingTests.The_cached_model_serves_the_same_build_and_reload_reads_the_project` |
+| älteste statt neueste Assembly (altes TFM) | `BuildOutput.FindAssembly` | `SolutionAndBuilderTests.The_newest_assembly_with_code_is_read` |
+| Referenz-Assembly aus `ref/` gelesen (alles „ungenutzt“) | `BuildOutput.FindAssembly` | `SolutionAndBuilderTests.The_newest_assembly_with_code_is_read` |
+| deps.json ohne DLL zählt als Build | `BuildOutput.Find` | `BuildOutputLocatorTests.Only_a_build_with_its_assembly_and_of_the_configuration_counts` |
+| `FrameworkReference` übersehen | `BuildOutput` | `BuildOutputLocatorTests.Assembly_name_and_web_sdk_come_from_the_project_file` |
+| neuere .csproj macht den Build nicht veraltet | `BuildOutput` | `BuildOutputLocatorTests.A_project_file_newer_than_the_build_makes_it_stale` |
+| artifacts: Release statt Debug | `BuildOutput` | `BuildOutputLocatorTests.Only_a_build_with_its_assembly_and_of_the_configuration_counts` |
+| Build schreibt während des Kopierens: Vergleich danach weg | `BuildOutputShadow` | nicht getestet: braucht eine Naht im Produktcode |
+| Schlüsselnamen ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| Navigation ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| inverse Navigation ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| Enum-Member ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| DB-Wert ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| Split-Tabelle ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| Spaltenname ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| Branch der Herkunft ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| ContextType ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| Tabellenname ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| Typ der Entity ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| C#-Wert ungeprüft | `ModelFileCheck` | `ModelFileTests.A_name_that_would_leave_the_generated_code_is_refused` |
+| Neustart für ein nicht mehr verknüpftes Projekt | `LinqConsoleRestart` | `LinqConsoleRestartTests.Without_a_running_console_of_the_linked_project_there_is_nothing_to_restart` |
+| gescheiterter Build bleibt nach Erfolg gemerkt | `LinqConsoleRestart` | `LinqConsoleRestartTests.A_build_that_cannot_be_loaded_keeps_the_old_host_says_why_and_is_not_tried_again` |
+| überholter Neustart meldet weiter | `LinqConsoleRestart` | `LinqConsoleRestartTests.A_newer_build_cancels_the_restart_running_its_host_goes_and_it_reports_nothing_more` |
+| zweiter Neustart neben dem laufenden | `LinqConsoleRestart` | `LinqConsoleRestartTests.One_restart_at_a_time_unless_a_newer_build_supersedes_it` |
+| Alternate Key gilt als „ungenutzt“ | `CodeUsageIndex` | `CodeUsageIndexTests.Keys_are_never_unused` |
+| FK „ungenutzt“, obwohl der Typ seiner Navigation nicht gelesen wurde | `CodeUsageIndex` | `CodeUsageIndexTests.A_property_is_unused_only_if_all_code_reaching_it_was_read` |
+| Projekt außerhalb der Solution | `CodeUsageBuilder` | `gleichwertig` |
+| Cache eines alten Formats wird genommen | `CodeUsageBuilder / AssemblyUses` | `SolutionAndBuilderTests.The_builder_reads_each_assembly_once_and_takes_it_from_the_cache_by_mvid` |
+| erster Build eines Projekts nicht bemerkt | `CodeUsageService` | `CodeUsageServiceTests.A_project_built_for_the_first_time_is_read` |
+| gewählte Solution, die es nicht mehr gibt, bleibt | `CodeUsageService` | `CodeUsageServiceTests.Of_several_solutions_the_first_is_read_until_another_is_chosen_for_the_connection` |
+| „Neu einlesen“ sucht die Solutions nicht neu | `CodeUsageService` | `CodeUsageServiceTests.Of_several_solutions_the_first_is_read_until_another_is_chosen_for_the_connection` |
+| Auswahl, die sich nicht speichern lässt, wirkt nicht | `CodeUsageService` | `CodeUsageServiceTests.A_solution_that_cannot_be_saved_with_the_connection_is_read_all_the_same` |
+| eine Stelle je abgeleitetem Typ mehrfach gelistet | `CodeUsageIndex` | `CodeUsageIndexTests.A_navigation_of_a_base_class_is_listed_once` |
+| `;` in der Konfiguration erlaubt (weitere MSBuild-Eigenschaften) | `ClrProjectLink` | `ConnectionProfileValidatorTests.The_build_configuration_of_the_project_is_a_plain_name` |
+| nur das eigene Schema im Bericht | `ModelReport` | `ModelReportTests.Other_schemas_count_and_views_need_neither_a_value_nor_a_constraint` |
+| Audit-Beziehungen im Bericht | `ModelReport` | `gleichwertig` |
+| „Insert scheitert“ auch an einer View | `ModelReport` | `ModelReportTests.Other_schemas_count_and_views_need_neither_a_value_nor_a_constraint` |
+| Constraint von einer View aus „möglich“ | `ModelReport` | `ModelReportTests.Other_schemas_count_and_views_need_neither_a_value_nor_a_constraint` |
+| Constraint auf eine View „möglich“ | `ModelReport` | nicht getestet: View mit Primärschlüssel |
+| „nicht gelistet“ fehlt im Bericht | `ModelReport` | `ModelReportTests.Other_schemas_count_and_views_need_neither_a_value_nor_a_constraint` |
+| Constraint über mehr Spalten als der PK „möglich“ | `ModelReport` | `ModelReportTests.Other_schemas_count_and_views_need_neither_a_value_nor_a_constraint` |
+| „nur in Tests“ nie gesagt | `ModelReport` | `CodeUsageRowsTests.The_report_lists_no_column_another_entity_on_the_table_uses` |
+| Schlüssel hängt am Text: nach Sprachwechsel alles „neu“ | `ModelReportIssues` | `ModelReportTests.Every_entry_becomes_one_issue_with_a_key_of_its_own` |
+| Audit-Tabelle folgt ihrer Basistabelle nicht | `PresentationService` | `PresentationServiceModelTests.After_a_build_exactly_the_tables_that_read_differently_follow` |
+| Tab, der weit zurückliegt, zeigt das alte Modell | `PresentationService` | `PresentationServiceModelTests.After_a_build_exactly_the_tables_that_read_differently_follow` |
+| jeder Build rendert alles neu | `PresentationService` | `PresentationServiceModelTests.After_a_build_exactly_the_tables_that_read_differently_follow` |
+| Umschalten der C#-Namen kommt nicht an | `PresentationService` | `PresentationServiceModelTests.After_a_build_exactly_the_tables_that_read_differently_follow` |
+| Schnellsuche: Audit-Spalten ohne Property | `PresentationService` | `PresentationServiceModelTests.Names_and_values_come_from_the_model_as_it_is_now_and_none_with_c_sharp_names_off` |
+| Entity-Namen trotz „aus“ | `PresentationService` | `PresentationServiceModelTests.Names_and_values_come_from_the_model_as_it_is_now_and_none_with_c_sharp_names_off` |
+| Namen neben FK-Werten aus dem alten Modell | `PresentationService` | `PresentationServiceModelTests.Names_and_values_come_from_the_model_as_it_is_now_and_none_with_c_sharp_names_off` |
+| Audit-Tabelle ohne C#-Namen | `PresentationService` | `PresentationServiceModelTests.Names_and_values_come_from_the_model_as_it_is_now_and_none_with_c_sharp_names_off` |
+| umbenannte Entity im Explorer nicht neu | `PresentationService` | `PresentationServiceModelTests.After_a_build_exactly_the_tables_that_read_differently_follow` |
 
 ## Anhang – Landkarte (Stand `3bd7d945`)
 
