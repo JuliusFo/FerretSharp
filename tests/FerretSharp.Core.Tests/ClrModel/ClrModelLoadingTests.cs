@@ -426,7 +426,7 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
     {
         await ConnectAsync();
         await _models.LoadAsync();
-        var console = Substitute.For<ILinqConsole>();
+        var console = Console("x");
         _runner.StartConsoleAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
             .Returns(console);
         await using var consoles = new LinqConsoleService(_runner, _models);
@@ -448,7 +448,7 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
     {
         await ConnectAsync();
         await _models.LoadAsync();
-        var console = Substitute.For<ILinqConsole>();
+        var console = Console("x");
         var alive = true;
         console.IsAlive.Returns(_ => alive);
         var runs = 0;
@@ -759,5 +759,38 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
 
         Assert.Equal(["end", "newer build?", "run"], calls.Select(c => c.Call).Distinct().Order());
         Assert.Empty(calls.Where(c => c.OnUi).Select(c => c.Call));
+    }
+
+    /// <summary>MS11: a build during the start of the console was missed – "ready" with the old one, and the first run computed with it.</summary>
+    [Fact]
+    public async Task A_build_during_the_start_of_the_console_is_loaded_once_it_is_ready()
+    {
+        WatchBuildsQuickly();
+        CustomersOf(() => ["KUNDE_ID"]);
+        await LoadedAsync();
+        await using var consoles = new LinqConsoleService(_runner, _models);
+        var old = Console("alt");
+        var fresh = Console("neu");
+        var called = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var starting = new TaskCompletionSource<ILinqConsole>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var starts = 0;
+        _runner.StartConsoleAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
+            .Returns(_ =>
+            {
+                called.TrySetResult();
+                return Interlocked.Increment(ref starts) == 1 ? starting.Task : Task.FromResult(fresh);
+            });
+        var warmUp = consoles.WarmUpAsync();
+        await called.Task.WaitAsync(Wait.Limit, Ct);
+        var first = _models.Mapping;
+
+        await BuildAsync(() => File.WriteAllTextAsync(_dll, "neuer Build", Ct));
+        await Wait.UntilAsync(() => _models.Mapping != first && _models.State.Phase == ClrModelPhase.Loaded, "the new model is loaded");
+        starting.SetResult(old);
+        await warmUp;
+
+        await Wait.UntilAsync(() => old.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(ILinqConsole.DisposeAsync)), "the console on the old build is replaced");
+        Assert.Equal("neu", (await consoles.RunAsync("x", "", Ct)).ResultType);
+        Assert.Equal(2, starts);
     }
 }

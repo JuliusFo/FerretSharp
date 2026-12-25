@@ -153,6 +153,25 @@ public sealed class LinqConsoleRestartTests
         Assert.Equal(3, target.Changes);
     }
 
+    /// <summary>MS11: a missed build is loaded after a model that loads right now, not beside it.</summary>
+    [Fact]
+    public async Task A_missed_build_waits_for_a_model_being_loaded()
+    {
+        var target = new Target();
+        var restart = new LinqConsoleRestart(target);
+        var loading = State(ClrModelPhase.Loading);
+
+        Assert.False(restart.StartIfIdle(loading));
+        Assert.True(restart.IsWaiting);
+        restart.ModelChanged(loading, sameLink: true);
+        Assert.Equal(0, target.Started);
+
+        restart.ModelChanged(State(ClrModelPhase.Loaded), sameLink: true);
+        await target.WaitForStartsAsync(1);
+        target.Start(0).Start.SetResult(Console());
+        await restart.Running;
+    }
+
     [Fact]
     public async Task Another_link_after_the_reload_restarts_nothing()
     {

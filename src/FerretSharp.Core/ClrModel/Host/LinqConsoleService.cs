@@ -225,12 +225,7 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
             ClrModelText.NoProjectLinked);
         if (_console is { IsAlive: true } running && _consoleLink == link)
         {
-            if (await IsNewerBuildAsync(running))
-            {
-                // The watcher missed the build (or could not watch): load it in the background, this run takes the old one.
-                _restart.StartIfIdle();
-            }
-
+            await LoadNewerBuildAsync(running); // the watcher missed it (or could not watch); this run takes the old one
             return running;
         }
 
@@ -257,6 +252,9 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
 
             (_console, _consoleLink, _consoleFiles) = (console, link, files);
             Set(new LinqConsoleState(LinqConsolePhase.Ready));
+            // A build during the start: nobody listened (no console ran yet), and the first run computed with the old one
+            // (deep review 3.84.0 clr-model, MS11).
+            await LoadNewerBuildAsync(console);
             return console;
         }
         catch (ClrModelException ex)
@@ -302,10 +300,17 @@ public sealed class LinqConsoleService : IAsyncDisposable, IDisposable, LinqCons
         ex as ClrModelException ?? new ClrModelException(ClrModelErrorKind.HostFailed, TextFormat.Format(ClrModelText.ConsoleNotStarted, ex.Message));
 
     /// <summary>
-    /// <see cref="IsNewerBuild"/> on the pool: it lists the output folder, and opening a LINQ tab asks it on the UI thread – on a
-    /// share that does not answer until its timeout (deep review 3.84.0 clr-model, MS8).
+    /// Starts the restart in the background if the build changed since the host started; a model being loaded comes first (one
+    /// model host at a time, ADR 0016). Looks on the pool: it lists the output folder, and opening a LINQ tab asks on the UI
+    /// thread – on a share that does not answer until its timeout (deep review 3.84.0 clr-model, MS8).
     /// </summary>
-    private Task<bool> IsNewerBuildAsync(ILinqConsole console) => Task.Run(() => IsNewerBuild(console));
+    private async Task LoadNewerBuildAsync(ILinqConsole console)
+    {
+        if (await Task.Run(() => IsNewerBuild(console)) && !_restart.StartIfIdle(_models.State))
+        {
+            OnModelsChanged(); // the load it was to wait for may have ended just now
+        }
+    }
 
     /// <summary>The build output differs from the one the host was started from (and from one that failed to load).</summary>
     private bool IsNewerBuild(ILinqConsole console)
