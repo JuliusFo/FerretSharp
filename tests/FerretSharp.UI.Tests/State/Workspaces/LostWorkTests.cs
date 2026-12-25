@@ -229,6 +229,27 @@ public sealed class LostWorkTests : IAsyncDisposable
         Assert.Equal(second.Id, Lifecycle.ReconnectOffer?.Id);
     }
 
+    /// <summary>
+    /// Asking the window whether a value is typed takes a moment: the second click of a double click on "Connect again" took away the
+    /// offer of the next connection, which went on with the settings of before (review of the last fixes, 3).
+    /// </summary>
+    [Fact]
+    public async Task A_double_click_on_connect_again_leaves_the_next_offer()
+    {
+        var first = await _app.OpenAsync(TestApp.Profile("A"));
+        var second = await _app.OpenAsync(TestApp.Profile("B"));
+        var typing = new TaskCompletionSource<bool>();
+        _app.Window.Typing = () => typing.Task;
+        _app.Shell.OfferReconnects([second.Profile!, first.Profile!], [second.Profile! with { ReadOnly = true }, first.Profile! with { ReadOnly = true }]);
+        var offer = Lifecycle.ReconnectOffer!;
+
+        var clicks = Task.WhenAll(Lifecycle.ReconnectChangedAsync(offer), Lifecycle.ReconnectChangedAsync(offer));
+        typing.SetResult(false);
+        await clicks;
+
+        Assert.Equal(offer.Id == first.Id ? second.Id : first.Id, Lifecycle.ReconnectOffer?.Id);
+    }
+
     /// <summary>Review 3.83.0 windows, C9.</summary>
     [Fact]
     public async Task Written_changes_of_a_lost_connection_are_named_before_they_go()
