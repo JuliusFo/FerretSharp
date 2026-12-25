@@ -487,9 +487,13 @@
 
     private string ShownColumns(IReadOnlyList<GridColumn> columns) => System.Text.Json.JsonSerializer.Serialize(new { columns, HeaderHeight });
 
-    /// <summary>Fetches the loaded rows again where they are (after writing, commit, rollback) and redraws the new rows.</summary>
+    /// <summary>
+    /// Fetches the loaded rows again where they are (after writing, commit, rollback) and redraws the new rows – once no value is
+    /// being typed in a cell any more.
+    /// </summary>
     public async Task ReloadAsync()
     {
+        await Bridge.EditEndedAsync();
         // Names may read differently after writing, commit or rollback – also when the first block is no longer held and
         // GetRows never starts at row 0.
         DisplayNamesOf.Clear();

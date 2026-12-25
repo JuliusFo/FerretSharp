@@ -1657,6 +1657,29 @@ export function focusRow(elementId, rowIndex, colId, pinned, keepFocus, select) 
 }
 
 /**
+ * Resolves once no cell of the grid is edited – at once if none is – and .NET has the value. Fetching the rows again draws the
+ * cells anew: a write or commit from another window, or a watch round, took away what was being typed here.
+ */
+export function editEnded(elementId) {
+  const api = grids.get(elementId);
+  if (!api || api.getEditingCells().length === 0) return Promise.resolve();
+  return new Promise(resolve => {
+    const check = async () => {
+      await Promise.all([...pendingEdits]);
+      await new Promise(next => setTimeout(next)); // a refused value opens the editor again
+      if (!api.isDestroyed()) {
+        if (api.getEditingCells().length > 0) return; // the next end asks again
+        api.removeEventListener('cellEditingStopped', stopped);
+      }
+      resolve();
+    };
+    const stopped = () => setTimeout(check); // the edit request may follow the stop
+    api.addEventListener('cellEditingStopped', stopped);
+    api.addEventListener('gridPreDestroyed', resolve);
+  });
+}
+
+/**
  * Fetches the cached blocks again without moving (after writing): the rows show what the transaction holds. Selected rows and
  * marked cells stay unless their rows moved (liftMoved).
  */

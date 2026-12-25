@@ -389,6 +389,27 @@ public sealed class FerretGridReadTests : ComponentTest
     }
 
     /// <summary>
+    /// A commit in the main window read the rows of a tab in a window of its own again and took away the value being typed there
+    /// (checked in the app, night-review-followup).
+    /// </summary>
+    [Fact]
+    public async Task A_reload_waits_until_no_cell_is_edited()
+    {
+        var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        js.Mode = JSRuntimeMode.Loose;
+        var ended = js.SetupVoid("editEnded", _ => true);
+        var (grid, _, _, view) = await OpenAsync();
+
+        var reload = view.InvokeAsync(grid.ReloadAsync);
+        Assert.False(reload.IsCompleted);
+        Assert.Empty(js.Invocations["reload"]);
+
+        ended.SetVoidResult();
+        await reload.WaitAsync(Wait.Limit, Ct);
+        Assert.Single(js.Invocations["reload"]);
+    }
+
+    /// <summary>
     /// A reload reads in a new snapshot whichever block comes first, the others stay in it; rows that are gone leave the held ones, and
     /// rows read beside them come in the same order from the same snapshot (C1).
     /// </summary>
