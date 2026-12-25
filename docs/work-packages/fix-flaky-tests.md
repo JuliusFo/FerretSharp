@@ -18,5 +18,12 @@ Die CI war am 2026-12-24 viermal rot, dreimal davon auf `main`: einmal ORA-12516
 
 Nachgestellt mit zwölf Core-Testläufen zugleich unter niedriger Priorität.
 
+## Nachtrag: Code-Review (2026-12-25)
+Eigener Reviewer-Agent, geprüft bis `3bd7d945`: kein S, 1× M, 8× K, alle behoben.
+- M: Eine einmal gescheiterte Rollenvergabe galt für den ganzen Lauf; der Nächste versucht es jetzt neu.
+- K: „Aktualisieren“ der Serverlast wartete außerhalb der Sperre: Ein Doppelklick oder eine inzwischen verlassene Seite ließen dieselbe Lücke offen. Jetzt ein Zug unter der Sperre.
+- K: `Kill()` der LINQ-Konsole steht im `finally`. Die Session, die den Listener auffrischt, startet neu, wenn sie endet; die Probe darauf erkannte eine Fehlermeldung als Erfolg. `Growth` misst den kleinen Lauf dreimal, bevor es entscheidet; `FilterRulesTests` nutzt es auch. Doku: Rest im Backlog, Vermerk „nicht bestätigt“.
+- Gelassen: `DataDiffTests.TimeTravel` prüft je nach Reihenfolge den Fall mit oder ohne Rolle (vorher schon so).
+
 ## Offen
 - `SessionLifetimeTests.A_cancelled_read_that_only_waited…` (im Backlog als wacklig geführt) scheiterte in keinem der Läufe und blieb unverändert.
