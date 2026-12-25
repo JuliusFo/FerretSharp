@@ -37,7 +37,7 @@ public sealed class AgentHiddenColumns
 
     /// <summary>The entries of a text that are no pattern (too many dots, empty parts), for the dialog to point out.</summary>
     public static IReadOnlyList<string> Invalid(string? text) =>
-        string.IsNullOrWhiteSpace(text) ? [] : [.. Lines(text).Where(line => Pattern.Of(line) is null)];
+        string.IsNullOrWhiteSpace(text) ? [] : [.. Lines(text).Where(line => Pattern.Of(line) is null || !VisibleText.IsClean(line))];
 
     /// <summary>
     /// Both lists together, as one text: what an import keeps (the patterns of this computer and those of the file – hiding
@@ -66,9 +66,10 @@ public sealed class AgentHiddenColumns
     {
         public static Pattern? Of(string line)
         {
-            var parts = line.Replace("\"", "", StringComparison.Ordinal).Split('.');
-            // One with a character nobody sees fits no column: it looks as if it hid one, in the dialog and in an import's preview.
-            if (parts.Length > 3 || parts.Any(p => p.Trim().Length == 0) || !VisibleText.IsClean(line))
+            // Read without characters nobody sees: with one it fits no column, though it looks as if it hid one. A saved one hides what the
+            // user meant – dropped, it opened run_select again; saving it is refused (Invalid).
+            var parts = VisibleText.Clean(line).Replace("\"", "", StringComparison.Ordinal).Split('.');
+            if (parts.Length > 3 || parts.Any(p => p.Trim().Length == 0))
             {
                 return null;
             }

@@ -30,6 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The import preview shows of a JDBC URL only what reads as an address, so no password in an unusual one.
 - Filler characters nobody sees (such as the Hangul filler) count as invisible in imported connections and environments, in links and in the connection dialogs.
 - The import preview names the DbContext of a linked project beside its build configuration.
+- A pattern for columns hidden from agents that holds an invisible character hid nothing, though it looked right. It hides the column that was meant, and saving such a pattern is refused.
 - An agent's proposal draws blanks at the start and end of keys and values, and spaces that only look like blanks.
 - A link with invisible characters in a column name or its address is refused, and such characters in its filter values are written out in the question before it opens.
 - A free query of an agent could write outside production: a PL/SQL function hidden behind an unusual quote character (`q'…'` with, say, an emoji as its delimiter) got past the check for plain queries. Such delimiters and queries that declare a function are refused now, in the SQL editor with a message. `DBMS_XMLGEN` opened a second way. For agents, a query is refused if it declares a function, names a package that can run SQL given as text (`DBMS_…`, `UTL_…`, except a few that only work on values) or an external table, or holds characters other than ASCII and accented letters outside its comments; other text goes into a bind.
