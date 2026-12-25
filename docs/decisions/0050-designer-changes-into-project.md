@@ -37,3 +37,11 @@ Entschieden vom Nutzer (2026-12-05, Protokoll `docs/work-packages/wp-104-table-t
 - **Mehrere Entities auf einer Tabelle:** geschrieben wird nur in die führende (`EntityOf`), die anderen nennt die Vorschau.
 - Vorschlag (nicht bestätigt): Typ-Hinweise, die keine Fehler sind (Zeitzone, RAW-Länge), ergeben keine Zeile; Facetten-Zeilen nur, wenn sich im Code eine Zahl ändern würde.
 - Vorschlag (nicht bestätigt, Code-Review): Auf einer View zählt NULL nicht (Oracle meldet Outer-Join-Spalten als nullable), und eine View, deren Entity auch eine Tabelle hat, bekommt keine Zeilen – was für die View geschrieben würde, verschöbe auch die Tabelle. Leiste, Meldungs-Links, Bericht und der Abschnitt „C#“ des Designers nur mit verknüpftem Projekt (`ClrModelState.Link`); mit Modelldatei nennt die Meldung die Tabellen ohne Links.
+
+## Nachtrag R22 (2026-12-25): Vorschlag, nicht bestätigt
+
+Aus dem Tiefen-Review 3.84.0 und seinem Code-Review (Protokoll `docs/work-packages/r22-review-code-write.md`), ohne den Nutzer entschieden:
+
+- **Zurücksetzen nach einem Fehler.** Scheitert eine Datei, obwohl die Prüfung vorher alle für schreibbar hielt, bekommen die schon geschriebenen ihren alten Inhalt zurück, neue werden gelöscht – nur solange sie noch genau das Geschriebene enthalten. Was sich nicht zurücksetzen lässt, steht mit Grund in der Liste. Grund: Eine halb geschriebene Änderung ergänzte der zweite Lauf nicht. Alternative: stehen lassen und nennen.
+- **Welche Konfiguration geändert wird.** Nur die des verknüpften Kontexts (`ConfigurationSites`), erkannt an Registrierung, Tabelle und Projekt; auch eine einzige Klasse wird geprüft. Alles andere wird mit Datei und Zeile genannt. Der Core liest nur Syntax: Wo das nicht reicht, nennt er lieber, als zu raten. Alternative: die ganze Änderung sperren.
+- **Zweite Prüfung vor dem Schreiben.** Beim Klick auf „Ins Projekt schreiben“ werden Branch und „nicht der verknüpfte Klon“ noch einmal geprüft. Hat sich etwas geändert, wird nichts geschrieben, sondern neu geplant; erst der nächste Klick schreibt. Alternative: eine Rückfrage im Dialog.
