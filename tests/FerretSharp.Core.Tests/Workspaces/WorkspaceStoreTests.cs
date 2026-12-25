@@ -292,6 +292,39 @@ public sealed class WorkspaceStoreTests : IDisposable
     }
 
     /// <summary>
+    /// The conditions of a link or a detail pane are its fixed part: a group given to them by hand made them part of an OR with the
+    /// tab's own rows, switched off they were left out – rows of other parents until the focus moved. A condition that has to be
+    /// repaired has no meaning left to follow: the link ends, and an operator FerretSharp does not know stays switched off.
+    /// </summary>
+    [Theory]
+    [InlineData("""{ "column": "B_ID", "op": "equals", "values": [ "7" ], "group": { "id": 1, "kind": "any" } }""", true, true)]
+    [InlineData("""{ "column": "B_ID", "op": "equals", "values": [ "7" ], "group": { "id": 1, "kind": 7 } }""", true, true)]
+    [InlineData("""{ "column": "B_ID", "op": "equals", "values": [ "7" ], "enabled": false }""", true, true)]
+    [InlineData("""{ "column": "B_ID", "op": 99, "values": [ "7" ] }""", false, false)]
+    [InlineData("""{ "column": "B_ID", "op": "equals", "values": [ null ] }""", false, true)]
+    [InlineData("""{ "column": "", "op": "isNotNull", "values": [], "relation": { "match": "has", "steps": [ { "table": "C", "toChild": true, "fromColumns": [ "ID" ], "toColumns": [ "B_ID" ] } ], "conditions": [] } }""", false, true)]
+    public async Task A_links_conditions_always_apply_or_the_link_ends(string condition, bool kept, bool enabled)
+    {
+        const string key = """{ "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" }""";
+        Directory.CreateDirectory(_directory);
+        var id = Guid.NewGuid();
+        await File.WriteAllTextAsync(Path.Combine(_directory, id + ".json"), $$"""
+            { "version": 1, "workspace": { "id": "{{id}}", "connectionId": "{{_connectionId}}", "name": "Hand", "tabs": [
+              { "table": { "owner": "APP", "name": "A" }, "mode": "data", "filterRows": [], "appliedFilters": [], "sorts": [],
+                "link": { "sourceTab": 1, "foreignKey": {{key}}, "direction": "incoming", "filters": [ {{condition}} ] },
+                "detail": { "foreignKey": {{key}}, "direction": "incoming", "sorts": [], "filters": [ {{condition}} ] } } ] } }
+            """, Ct);
+
+        var tab = Assert.Single(Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Workspaces).Tabs);
+
+        Assert.Equal((kept, kept), (tab.Link!.IsValid, tab.Detail is not null));
+        foreach (var read in tab.Link.Filters.Concat(tab.Detail?.Filters ?? []))
+        {
+            Assert.Equal((null, enabled), (read.Group, read.Enabled));
+        }
+    }
+
+    /// <summary>
     /// Code review WP-113: a condition edited by hand into nonsense threw – the query indexed <c>Values[0]</c>, a linked tab's
     /// comparison of rows ran into null. Wherever a workspace keeps conditions, no row is lost: a missing column or value
     /// becomes empty (the filter bar names the error), an operator or group kind FerretSharp does not know becomes a known
@@ -313,9 +346,8 @@ public sealed class WorkspaceStoreTests : IDisposable
               "dataDiff": { "scn": 5, "startedAt": "2026-12-09T10:00:00Z", "entries": [ { "table": { "owner": "APP", "name": "B" }, "filters": {{broken}} } ] },
               "tabs": [
               { "table": { "owner": "APP", "name": "B" }, "mode": "data", "filterRows": {{broken}}, "appliedFilters": {{broken}}, "sorts": {{sorts}},
-                "link": { "sourceTab": 1, "foreignKey": null, "direction": "outgoing", "filters": {{broken}} },
                 "detail": { "foreignKey": { "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" },
-                  "direction": "incoming", "sorts": {{sorts}}, "filters": {{broken}}, "filterRows": {{broken}}, "appliedFilters": {{broken}} },
+                  "direction": "incoming", "sorts": {{sorts}}, "filters": [], "filterRows": {{broken}}, "appliedFilters": {{broken}} },
                 "design": { "nodes": [ { "path": [], "sorts": {{sorts}},
                   "filters": [ { "condition": { "column": null, "op": "equals", "values": [] } }, { "condition": { "column": "C", "op": 99, "values": null } } ] } ] } } ] } }
             """, Ct);
@@ -323,7 +355,7 @@ public sealed class WorkspaceStoreTests : IDisposable
         var workspace = Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Workspaces);
 
         var tab = Assert.Single(workspace.Tabs);
-        IReadOnlyList<FilterCondition>[] lists = [tab.FilterRows, tab.AppliedFilters, tab.Link!.Filters, tab.Detail!.Filters, tab.Detail.FilterRows, tab.Detail.AppliedFilters, Assert.Single(workspace.DataDiff!.Entries).Filters];
+        IReadOnlyList<FilterCondition>[] lists = [tab.FilterRows, tab.AppliedFilters, tab.Detail!.FilterRows, tab.Detail.AppliedFilters, Assert.Single(workspace.DataDiff!.Entries).Filters];
         foreach (var conditions in lists)
         {
             Assert.Equal(["", "A", "B", "C", "D"], conditions.Select(c => c.Column));
