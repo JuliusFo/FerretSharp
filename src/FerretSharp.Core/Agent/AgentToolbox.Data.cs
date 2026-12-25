@@ -399,7 +399,7 @@ public sealed partial class AgentToolbox
     /// <summary>The text of a plain query as it runs, or why it does not (<see cref="AgentSql"/>).</summary>
     private static string Query(string? sql) => string.IsNullOrWhiteSpace(sql)
         ? throw new AgentException("Give the query.")
-        : Checked(sql.Trim().TrimEnd(';').TrimEnd(), "The query");
+        : Checked(sql, "The query");
 
     /// <param name="what">What does not run, at the start of the sentence.</param>
     private static string Checked(string sql, string what)

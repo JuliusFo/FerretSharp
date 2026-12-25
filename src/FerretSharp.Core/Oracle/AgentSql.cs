@@ -30,8 +30,8 @@ internal enum AgentSqlRefusal
 /// anywhere in the text and do not depend on where the tokenizer or the database ends a literal, a name or a comment: each
 /// difference hid a function with an autonomous transaction, which writes, and two attempts to recognize the clause itself were
 /// got round. What a literal holds may be put together (<c>'WI' || 'TH'</c>), so what runs SQL from a literal is refused by its name.
-/// Not closed: a function of the database user's own that runs text, or writes itself, still runs (ADR 0058) – what rules that out
-/// is a database user with SELECT grants only.
+/// Not closed: a function of the database user's own that runs text, or writes itself, and a synonym somebody made for such a package
+/// under another name (ADR 0058) – what rules that out is a database user with SELECT grants only.
 /// </summary>
 internal static class AgentSql
 {
@@ -39,9 +39,17 @@ internal static class AgentSql
     internal const int MaxLength = 200_000;
 
     // Measured on Oracle 23: DBMS_XMLGEN.NEWCONTEXT takes a query with a function that writes; the others take SQL, OLAP DML or
-    // filters as text or are internal ones anybody may execute.
+    // filters as text, call other servers, or are internal ones anybody may execute.
     private static readonly string[] Packages =
-        ["DBMS_", "UTL_", "OWA_", "CTX_", "OLAP_", "CUBE_TABLE", "ODM_", "SODA_", "PRVT_", "KUPC$", "KUPF$", "KUPM$", "KUPU$", "KUPW$", "LCR$", "WRI$", "LOGMNR$", "SQLJUTL", "PRIVATE_JDBC"];
+        ["DBMS_", "UTL_", "OWA_", "PRVT_", "KUPC$", "KUPD$", "KUPF$", "KUPM$", "KUPP$", "KUPU$", "KUPV$", "KUPW$", "LCR$", "WRI$", "LOGMNR$", "WWV_"];
+
+    /// <summary>The same by their whole name: a prefix would hit names of the user's own. The last four are synonyms Oracle brings along.</summary>
+    private static readonly HashSet<string> Named = new(
+        [
+            "OLAP_TABLE", "OLAP_CONDITION", "OLAP_EXPRESSION", "CUBE_TABLE", "ODM_UTIL", "SQLJUTL", "PRIVATE_JDBC", "SDO_TUNE", "SEM_APIS", "XMLGEN",
+            "CTX_QUERY", "CTX_DOC", "CTX_DDL", "CTX_REPORT", "CTX_ADM", "CTX_OUTPUT", "APEX_UTIL", "APEX_EXEC", "APEX_DATA_EXPORT", "HTMLDB_UTIL",
+            "HTTPURITYPE", "FTPURITYPE", "URIFACTORY", "XMLPARSER", "XMLDOM", "XSLPROCESSOR", "ASHVIEWER",
+        ], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Those that only work on the values given to them.</summary>
     private static readonly HashSet<string> Harmless =
@@ -58,7 +66,7 @@ internal static class AgentSql
             return (null, AgentSqlRefusal.TooLong);
         }
 
-        var text = WithoutComments(sql);
+        var text = WithoutComments(sql).Trim().TrimEnd(';').TrimEnd(); // also one with a comment behind it
         AgentSqlRefusal? refusal = Unaccented(text) is not { } plain ? AgentSqlRefusal.Characters
             : HasWord(plain, "WITH") && HasAnyWord(plain, "FUNCTION", "PROCEDURE") ? AgentSqlRefusal.OwnFunction
             : HasWord(plain, "EXTERNAL") && HasAnyWord(plain, "DIRECTORY", "LOCATION", "ACCESS", "MODIFY") ? AgentSqlRefusal.ExternalTable
@@ -89,7 +97,7 @@ internal static class AgentSql
             }
         }
 
-        return text.ToString().Trim();
+        return text.ToString();
 
         // "/*+" and "--+" are hints.
         bool IsRemark(SqlToken token) => token.Kind == SqlTokenKind.Comment && !(token.Length > 2 && sql[token.Start + 2] == '+');
@@ -176,7 +184,9 @@ internal static class AgentSql
 
             var name = text[start..i];
             // Behind a digit a number may end anywhere (1fDBMS_XMLGEN).
-            if (!Harmless.Contains(name) && Packages.Any(p => char.IsAsciiDigit(name[0]) ? name.Contains(p, StringComparison.OrdinalIgnoreCase) : name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+            if (char.IsAsciiDigit(name[0])
+                    ? Packages.Concat(Named).Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase))
+                    : Named.Contains(name) || (!Harmless.Contains(name) && Packages.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase))))
             {
                 return true;
             }

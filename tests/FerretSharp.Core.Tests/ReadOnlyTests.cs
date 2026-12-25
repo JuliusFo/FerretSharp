@@ -107,6 +107,10 @@ public class ReadOnlyTests
     [InlineData("SELECT owa_util.x('SELECT 1 FROM dual') FROM dual", false)]
     [InlineData("SELECT DBMS_LOB.SUBSTR(text, 100), UTL_MATCH.JARO_WINKLER(a, b) FROM t WHERE ROWNUM < 5", true)]
     [InlineData("SELECT * FROM kupplung JOIN my_dbms_log ON 1 = 1", true)]
+    [InlineData("SELECT ctx_id, odm_name FROM t", true)]
+    [InlineData("SELECT HTTPURITYPE('http://db01/').GETCLOB() FROM dual", false)]
+    [InlineData("SELECT xmlparser.x('a') FROM dual", false)] // a public synonym of DBMS_XMLPARSER
+    [InlineData("SELECT 1 FROM dual; -- done", true)]
     [InlineData("SELECT * FROM t FOR UPDATE", false)]
     public void A_query_of_an_agent_holds_no_function_clause_and_nothing_that_may_be_read_otherwise(string sql, bool allowed) =>
         Assert.Equal(allowed, AgentSql.Check(sql).Text is not null);
