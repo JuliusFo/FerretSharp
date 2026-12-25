@@ -107,12 +107,14 @@ public class ReadOnlyTests
     [InlineData("SELECT * FROM EXTERNAL ((a NUMBER) DEFAULT DIRECTORY d ACCESS PARAMETERS (LOGFILE 'x.log'))", false)]
     [InlineData("SELECT * FROM EXTERNAL/**/((a NUMBER) LOCATION (d:'x.csv'))", false)]
     [InlineData("SELECT * FROM t external modify (ACCESS PARAMETERS (LOGFILE d:'x.log'))", false)]
+    [InlineData("SELECT * FROM t EXTERNAL MODIFY (REJECT LIMIT UNLIMITED)", false)]
     // OA2: SQL in a literal can be put together, the name of what runs it cannot.
     [InlineData("SELECT DBMS_XMLGEN.GETXML(DBMS_XMLGEN.NEWCONTEXT('WI' || 'TH FUNC' || 'TION f ')) FROM dual", false)]
     [InlineData("SELECT sys.\"DBMS_XMLGEN\".getxml('SELECT 1 FROM dual') FROM dual", false)]
     [InlineData("SELECT 1fdbms_xmlgen.getxml('SELECT 1 FROM dual') FROM dual", false)]
     [InlineData("SELECT owa_util.x('SELECT 1 FROM dual') FROM dual", false)]
     [InlineData("SELECT DBMS_LOB.SUBSTR(text, 100), UTL_MATCH.JARO_WINKLER(a, b) FROM t WHERE ROWNUM < 5", true)]
+    [InlineData("SELECT kupv$ft.x('SELECT 1 FROM dual') FROM dual", false)] // internal, its prefix ends with "$"
     [InlineData("SELECT * FROM kupplung JOIN my_dbms_log ON 1 = 1", true)]
     [InlineData("SELECT ctx_id, odm_name FROM t", true)]
     [InlineData("SELECT HTTPURITYPE('http://db01/').GETCLOB() FROM dual", false)]
@@ -124,6 +126,18 @@ public class ReadOnlyTests
 
     [Fact]
     public void A_query_of_an_agent_holds_no_half_character() => Assert.Null(AgentSql.Check($"SELECT '{'\uD83D'}' FROM t").Text);
+
+    /// <summary>A script file may be up to 1 MB long, so the limit holds here and not only for the tool's argument.</summary>
+    [Theory]
+    [InlineData(AgentSql.MaxLength, true)]
+    [InlineData(AgentSql.MaxLength + 1, false)]
+    public void A_query_of_an_agent_has_a_longest_length(int length, bool allowed) =>
+        Assert.Equal(allowed ? null : AgentSqlRefusal.TooLong, AgentSql.Check("SELECT 1 FROM dual".PadRight(length)).Refusal);
+
+    /// <summary>A hint decides the plan the agent asks for; only remarks go.</summary>
+    [Fact]
+    public void Hints_stay_in_a_query_of_an_agent() =>
+        Assert.Equal("SELECT /*+ FULL(t) */  a FROM t", AgentSql.Check("SELECT /*+ FULL(t) */ /*x*/a FROM t").Text);
 
     /// <summary>The second pass of the review: an expression for the clause took 25 s for 240 KB of <c>with/*</c>.</summary>
     [Fact]

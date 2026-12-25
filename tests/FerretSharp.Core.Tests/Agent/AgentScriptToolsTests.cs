@@ -162,6 +162,7 @@ public sealed class AgentScriptToolsTests : IDisposable
     [InlineData("schema only", "released for its schema only")]
     [InlineData("hidden columns", "hides columns from agents")]
     [InlineData("unknown script", "No script \"personal:Nope.sql\"")]
+    [InlineData("wrong header", "No script \"personal:Broken.sql\"")]
     [InlineData("writes", "single plain query")]
     [InlineData("two statements", "single plain query")]
     [InlineData("unknown parameter", "has no parameter \"other\"")]
@@ -175,11 +176,13 @@ public sealed class AgentScriptToolsTests : IDisposable
         Write("Writes.sql", "UPDATE orders SET state = 'X'");
         Write("Two.sql", "SELECT 1 FROM dual;\nSELECT 2 FROM dual;");
         Write("Bare.sql", "SELECT * FROM orders WHERE id = :id");
+        Write("Broken.sql", "-- @param id nonsense\nSELECT 1 FROM dual");
         await OpenAsync(what == "schema only" ? AgentAccess.Schema : AgentAccess.Data, hidden: what == "hidden columns" ? "*.IBAN" : null);
         _rows.Links = what == "database link";
         var (script, values) = what switch
         {
             "unknown script" => ("personal:Nope.sql", new Dictionary<string, IReadOnlyList<string?>>()),
+            "wrong header" => ("personal:Broken.sql", []),
             "writes" => ("personal:Writes.sql", []),
             "two statements" => ("personal:Two.sql", []),
             "unknown parameter" => ("personal:One.sql", new() { ["id"] = ["1"], ["other"] = ["2"] }),
@@ -195,8 +198,33 @@ public sealed class AgentScriptToolsTests : IDisposable
         Assert.Null(_rows.Query);
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA3, for scripts: what the user tightens meanwhile stops the query or keeps its rows back.</summary>
+    [Theory]
+    [InlineData(true)]  // while it asks for database links
+    [InlineData(false)] // while the query runs
+    public async Task A_script_stops_once_the_release_was_tightened(bool before)
+    {
+        Write("One.sql", "SELECT 1 FROM dual");
+        await OpenAsync();
+        _rows.OnRead = links =>
+        {
+            if (links == before)
+            {
+                _open[0] = _open[0] with { Profile = _open[0].Profile with { AgentAccess = AgentAccess.Off } };
+            }
+        };
+
+        var refused = await Assert.ThrowsAsync<AgentException>(() => Box.RunScriptAsync("erp", "personal:One.sql", null, 10, Ct));
+
+        Assert.Contains("while the call ran", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(before, _rows.Query is null);
+    }
+
     private sealed class Rows : IAgentRows
     {
+        /// <summary>What happens while a read runs; true for the question for database links.</summary>
+        public Action<bool>? OnRead { get; set; }
+
         public QuerySpec? Query { get; private set; }
 
         public int Take { get; private set; }
@@ -211,6 +239,7 @@ public sealed class AgentScriptToolsTests : IDisposable
 
         public Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken)
         {
+            OnRead?.Invoke(query.Sql == OracleCatalogProbes.DbLinks);
             if (query.Sql == OracleCatalogProbes.DbLinks)
             {
                 return Task.FromResult(new SqlPage([], Links ? [[1m]] : [], true, TimeSpan.Zero));

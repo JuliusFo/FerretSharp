@@ -201,6 +201,40 @@ public sealed class AgentToolboxTests
         Assert.True(paths.Complete);
     }
 
+    /// <summary>Deep review 3.84.0 outside input, OA3, for the tools that read no rows: DDL, source and structure stay here too.</summary>
+    [Theory]
+    [InlineData("describe_table")]
+    [InlineData("get_ddl")]
+    [InlineData("plsql_source")]
+    [InlineData("search_plsql")]
+    [InlineData("column_usage")]
+    public async Task What_was_read_while_the_release_was_taken_back_is_not_handed_out(string tool)
+    {
+        var connection = await OpenAsync();
+        T Closed<T>(T read)
+        {
+            _open.Clear();
+            return read;
+        }
+
+        _open[0] = connection with { CodeUsage = _ => Task.FromResult<CodeUsageResult?>(Closed(new CodeUsageResult(null, [], CodeUsageIndex.Build(connection.Mapping!.Model, [])))) };
+        _reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => Closed<IReadOnlyList<IndexInfo>>([]));
+        _reader.GetDdlAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(_ => Closed("CREATE TABLE KUNDEN"));
+        _reader.GetSourceAsync(Package, PlSqlPart.Spec, Arg.Any<CancellationToken>()).Returns(_ => Closed(new PlSqlSource(["PACKAGE PKG_KUNDE"])));
+        _reader.SearchSourceAsync(Owner, "kunde", 5, Arg.Any<CancellationToken>()).Returns(_ => Closed<IReadOnlyList<SourceHit>>([]));
+
+        var error = await Assert.ThrowsAsync<AgentException>(() => tool switch
+        {
+            "describe_table" => Box.DescribeTableAsync("erp-dev", "KUNDEN", Ct),
+            "get_ddl" => Box.GetDdlAsync("erp-dev", "KUNDEN", Ct),
+            "plsql_source" => Box.PlSqlSourceAsync("erp-dev", "PKG_KUNDE", null, body: false, Ct),
+            "search_plsql" => Box.SearchPlSqlAsync("erp-dev", "kunde", 5, Ct),
+            _ => (Task)Box.ColumnUsageAsync("erp-dev", "KUNDEN", "NAME", Ct),
+        });
+
+        Assert.Contains("while the call ran", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Source_longer_than_the_limit_is_cut_and_says_so()
     {
