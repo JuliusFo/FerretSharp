@@ -907,7 +907,7 @@ export function create(elementId, dotnet, columns, options) {
     if (nodes.length > 0) gridApi.setNodesSelected({ nodes, newValue: true });
   }
 
-  // The rows from `from` on no longer stand where they did (GridPage.Moved): what was selected or marked there would mean
+  // The rows from `from` on no longer stand where they did (GridPage.MovedFrom): what was selected or marked there would mean
   // other rows – a second Del took the one below the deleted.
   function liftMoved(from) {
     if (liftsSelection(from, selectedRows(), span)) {
@@ -1556,12 +1556,12 @@ export function create(elementId, dotnet, columns, options) {
             return;
           }
           failed.delete(params.startRow);
-          if (page.moved) liftMoved(params.startRow);
+          if (page.movedFrom != null) liftMoved(page.movedFrom);
           params.successCallback(page.rows, page.lastRow);
           const more = rowCountAfter(page.lastRow, params.startRow + page.rows.length, api.isLastRowIndexKnown(), api.getDisplayedRowCount());
           if (more !== null) api.setRowCount(more, false);
           selectArrived(api, params.startRow, params.startRow + page.rows.length);
-          if (page.moved) reportSelection(); // Ctrl+A stays, over fewer rows
+          if (page.movedFrom != null) reportSelection(); // Ctrl+A stays, over fewer rows
           flashWatched(api, page.rows.map((_, i) => api.getDisplayedRowAtIndex(params.startRow + i)));
           if (restoreRow !== null) restoreScroll(params.startRow, params.startRow + page.rows.length, page.lastRow);
         } catch (e) {

@@ -186,15 +186,15 @@ public sealed partial class WorkspaceLifecycle
     /// "Disconnect" does – and connect again with the saved profile, so kind, read-only, address, user and schema apply. In the
     /// window it is in, whichever one edited it (review 3.83.0 windows, A14).
     /// </summary>
-    public Task ReconnectChangedAsync(ConnectionProfile profile)
+    public async Task ReconnectChangedAsync(ConnectionProfile profile)
     {
         shell.CancelReconnectOffer();
-        if (hub.Find(profile.Id) is not { } scope)
+        if (hub.Find(profile.Id) is not { } scope || await RefusedByTypingAsync(scope))
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return GuardAsync(new Leaving(TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, profile.Name), () => WorkspacesOf([scope]), async () =>
+        await GuardAsync(new Leaving(TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, profile.Name), () => WorkspacesOf([scope]), async () =>
         {
             if (!hub.Open.Contains(scope))
             {
@@ -229,19 +229,29 @@ public sealed partial class WorkspaceLifecycle
         }
     }
 
+    /// <summary>A value is being typed in one of its tabs, and it is not lost: said, and nothing closes.</summary>
+    private async Task<bool> RefusedByTypingAsync(ConnectionScope scope) =>
+        scope.Lost is null && await RefusedByTypingAsync([scope], workspaceId: null);
+
     /// <summary>Whoever calls it has made sure that no value is being typed there.</summary>
     private Task AskAndDisconnectAsync(IReadOnlyList<ConnectionScope> scopes, string what) =>
         GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes)) { EndsSessions = true });
 
-    public Task DeleteAsync(ConnectionProfile profile)
+    public async Task DeleteAsync(ConnectionProfile profile)
     {
         shell.CancelDelete();
         if (hub.Find(profile.Id) is not { } scope)
         {
-            return DeleteCoreAsync(profile);
+            await DeleteCoreAsync(profile);
+            return;
         }
 
-        return GuardAsync(new Leaving(ConnectionViewText.Connection_Delete, () => WorkspacesOf([scope]), async () =>
+        if (await RefusedByTypingAsync(scope))
+        {
+            return;
+        }
+
+        await GuardAsync(new Leaving(ConnectionViewText.Connection_Delete, () => WorkspacesOf([scope]), async () =>
         {
             await DisconnectCoreAsync(scope);
             if (hub.Find(profile.Id) is not null)

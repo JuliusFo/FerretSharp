@@ -5,9 +5,9 @@
 {
     <div class="hint small">@Heading</div>
     <ul class="commit-list">
-        @foreach (var tab in Workspace.TableTabs.Where(t => ShowPending && t.Changes?.PendingCount > 0))
+        @foreach (var (table, rows) in ShowPending ? Summary.PendingTabs : [])
         {
-            <li>@TextFormat.Format(ShellText.Dialogs_CommitPendingTab, tab.Table.DisplayName, tab.Changes!.PendingCount)</li>
+            <li>@TextFormat.Format(ShellText.Dialogs_CommitPendingTab, table, rows)</li>
         }
         @foreach (var action in Summary.Actions.Reverse())
         {
@@ -18,16 +18,13 @@
 
 @code {
     [Parameter, EditorRequired]
-    public WorkspaceTabs Workspace { get; set; } = null!;
-
-    [Parameter, EditorRequired]
     public EditSummary Summary { get; set; } = null!;
 
     /// <summary>Above the list: what happens to these changes.</summary>
     [Parameter, EditorRequired]
     public string Heading { get; set; } = "";
 
-    /// <summary>List the pending changes too; DDL rolls back only the written ones (R4a).</summary>
+    /// <summary>List the pending changes too (needs <see cref="WorkspaceEditing.SnapshotOf"/>); DDL rolls back only the written ones (R4a).</summary>
     [Parameter]
     public bool ShowPending { get; set; } = true;
 }

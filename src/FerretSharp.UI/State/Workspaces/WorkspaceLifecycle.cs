@@ -50,6 +50,12 @@ public sealed partial class WorkspaceLifecycle(
     public WorkspaceTabs? ConfirmCommit { get; private set; }
 
     /// <summary>
+    /// What <see cref="ConfirmCommit"/> shows: as it was asked, not as it is by the next render. A tab in a window of its own renders the
+    /// dialog too, and compared with what that render showed nothing was ever new.
+    /// </summary>
+    public EditSummary? CommitShown { get; private set; }
+
+    /// <summary>
     /// How often <see cref="ConfirmCommit"/> was asked for this commit: again when there was more than it had shown. The dialog says
     /// so and starts anew, with the focus on "Cancel".
     /// </summary>
@@ -340,7 +346,7 @@ public sealed partial class WorkspaceLifecycle(
 
     private void AskToCommit(WorkspaceTabs workspace, int asked)
     {
-        (ConfirmCommit, CommitAsked) = (workspace, asked);
+        (ConfirmCommit, CommitAsked, CommitShown) = (workspace, asked, editing.SnapshotOf(workspace));
         shell.NotifyChanged(); // also reached from the shortcut, outside a Blazor event
     }
 
@@ -356,13 +362,14 @@ public sealed partial class WorkspaceLifecycle(
             return;
         }
 
-        if (!editing.SnapshotOf(workspace).IsCoveredBy(shown))
+        var now = editing.SnapshotOf(workspace);
+        if (!now.IsCoveredBy(shown))
         {
             AskToCommit(workspace, CommitAsked + 1);
             return;
         }
 
-        await editing.CommitAsync(workspace, shown.Actions, shownRows: shown.PendingRows);
+        await editing.CommitAsync(workspace, now.Actions, shownRows: now.PendingRows);
     }
 
     public void RequestRollback(WorkspaceTabs workspace)

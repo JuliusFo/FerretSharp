@@ -372,7 +372,7 @@ public sealed class FerretGridReadTests : ComponentTest
         async Task<bool> ReadAsync(Func<Task>? before = null)
         {
             await view.InvokeAsync(before ?? grid.ReloadAsync);
-            return (await view.InvokeAsync(() => grid.GetRows(0, 500, []))).Moved;
+            return (await view.InvokeAsync(() => grid.GetRows(0, 500, []))).MovedFrom is not null;
         }
 
         Assert.False(await ReadAsync(() => Task.CompletedTask)); // the first read

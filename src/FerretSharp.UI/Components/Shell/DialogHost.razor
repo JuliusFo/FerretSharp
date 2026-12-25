@@ -166,7 +166,7 @@
 
 @if (Lifecycle.ConfirmCommit is { } commitTabs)
 {
-    var commitSummary = Editing.SnapshotOf(commitTabs);
+    var commitSummary = Lifecycle.CommitShown ?? Editing.SnapshotOf(commitTabs);
     @* The connection of the workspace, which need not be the shown one (review 3.76.0 structure, B8). *@
     <ConfirmDialog @key="Lifecycle.CommitAsked" Title="@ShellText.Dialogs_CommitProdTitle" ConfirmLabel="@ShellText.CommitButton" Danger="true"
                    OnConfirm="(object click) => CommitAsync(click, commitTabs, commitSummary)" OnCancel="Lifecycle.CancelConfirmation">
@@ -181,7 +181,7 @@
             <Arg3><strong>@(Hub.ScopeOf(commitTabs).Profile is { } commitProfile ? ConnectionLabel.Of(commitProfile, Settings.Current) : null)</strong></Arg3>
         </Fmt>
         @* WP-30: what exactly is committed. *@
-        <OpenChangesList Workspace="commitTabs" Summary="commitSummary" Heading="@ShellText.Dialogs_CommitActions" />
+        <OpenChangesList Summary="commitSummary" Heading="@ShellText.Dialogs_CommitActions" />
     </ConfirmDialog>
 }
 
@@ -336,9 +336,21 @@
     private IReadOnlyList<LeaveDialog.Item> LeaveItems(LeaveRequest leave) =>
     [
         .. leave.Workspaces.Where(w => ReferenceEquals(Shell.FindWorkspace(w.WorkspaceId), w)).Select(w =>
-            new LeaveDialog.Item(FullName(w.WorkspaceId), w, Editing.SnapshotOf(w), Editing.WorksOn(w.WorkspaceId),
+            new LeaveDialog.Item(FullName(w.WorkspaceId), w, LeaveSummary(leave, w), Editing.WorksOn(w.WorkspaceId),
                 Hub.ScopeOf(w).Profile is { IsProduction: true } profile ? profile : null)),
     ];
+
+    /// <summary>
+    /// The writes as they are now, the pending rows as they were when the question was asked: what a tab in a window of its own
+    /// changed since is asked about again, instead of moving along unread with each render.
+    /// </summary>
+    private EditSummary LeaveSummary(LeaveRequest leave, WorkspaceTabs workspace)
+    {
+        var now = Editing.SnapshotOf(workspace);
+        return leave.Shown.TryGetValue(workspace.WorkspaceId, out var asked) && !now.IsCoveredBy(asked with { Actions = now.Actions })
+            ? now with { Pending = asked.Pending, PendingRows = asked.PendingRows, PendingTabs = asked.PendingTabs }
+            : now;
+    }
 
     /// <summary>
     /// The second click of a double click on "Commit" does not answer the question that was asked again in between: nobody has

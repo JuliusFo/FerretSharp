@@ -72,7 +72,7 @@
                                     <span class="rollout-warn">@Icons.Warning @TextFormat.Format(SchemaViewText.Rollout_ConfirmRollBack, Lifecycle.WorkspaceName(run.Workspace))</span>
                                     @if (Shell.FindWorkspace(run.Workspace) is { } discarded)
                                     {
-                                        <OpenChangesList Workspace="discarded" Summary="discards" Heading="@SqlEditorText.SqlView_ConfirmDdlDiscardList" ShowPending="false" />
+                                        <OpenChangesList Summary="discards" Heading="@SqlEditorText.SqlView_ConfirmDdlDiscardList" ShowPending="false" />
                                     }
                                 }
                                 @* What it takes away is named, also on production: "1 statement" said nothing of a DROP COLUMN (review 3.83.0 table-design, A22). *@

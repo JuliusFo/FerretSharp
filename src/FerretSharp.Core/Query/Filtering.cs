@@ -87,9 +87,14 @@ public sealed record FilterCondition(string Column, FilterOperator Op, IReadOnly
     /// </summary>
     internal static (IReadOnlyList<FilterCondition> Rows, bool Whole) FromFileOfLink(IEnumerable<FilterCondition?>? rows)
     {
-        var read = (rows ?? []).OfType<FilterCondition>().Select(r => r with { Group = null, Enabled = true }).ToList();
+        var given = rows?.ToList();
+        var read = (given ?? []).OfType<FilterCondition>().Select(r => r with { Group = null, Enabled = true }).ToList();
         var repaired = FromFile(read); // an operator FerretSharp does not know comes disabled, and stays so
-        return (repaired, repaired.Zip(read).All(p => ReferenceEquals(p.First, p.Second) && p.First.Column.Length > 0));
+        
+        // Nothing left of what the file listed, or no list at all: the link would read every row. An empty list is what a pane
+        // without a row in focus writes.
+        var lost = given is null || given.Count > 0 && read.Count == 0;
+        return (repaired, !lost && repaired.Zip(read).All(p => ReferenceEquals(p.First, p.Second) && p.First.Column.Length > 0));
     }
 
     private static FilterCondition Repaired(FilterCondition row)
