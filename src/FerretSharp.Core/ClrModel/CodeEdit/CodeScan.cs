@@ -68,11 +68,12 @@ public sealed class CodeScan
     private readonly Lazy<IReadOnlyList<TypeSite>> _types;
     private readonly Lazy<IReadOnlyList<UsingDirectiveSyntax>> _globalUsings;
 
-    private CodeScan(string root, IReadOnlyList<ScannedFile> files, IReadOnlyList<string> unreadable)
+    private CodeScan(string root, IReadOnlyList<ScannedFile> files, IReadOnlyList<string> unreadable, IReadOnlyList<string> otherClones)
     {
         Root = root;
         Files = files;
         Unreadable = unreadable;
+        OtherClones = otherClones;
         _types = new Lazy<IReadOnlyList<TypeSite>>(() => [.. Files.SelectMany(f => f.Root.DescendantNodes().OfType<TypeDeclarationSyntax>().Select(t => new TypeSite(f, t, FullName(t))))]);
         _globalUsings = new Lazy<IReadOnlyList<UsingDirectiveSyntax>>(() => [.. Files.SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)))]);
     }
@@ -81,8 +82,14 @@ public sealed class CodeScan
 
     public IReadOnlyList<ScannedFile> Files { get; }
 
-    /// <summary>Files holding one of the words that could not be read (too large, not UTF-8/UTF-16), relative to <see cref="Root"/>.</summary>
+    /// <summary>
+    /// Files that could not be read, relative to <see cref="Root"/>: too large or not UTF-8/UTF-16 with one of the words in it, or
+    /// open in another program – what is in those is not known.
+    /// </summary>
     public IReadOnlyList<string> Unreadable { get; }
+
+    /// <summary>Folders below the work clone that are working copies of their own, with C# files that were not read (<see cref="IsOtherClone"/>).</summary>
+    public IReadOnlyList<string> OtherClones { get; }
 
     /// <summary>Every type declared in the scanned files.</summary>
     public IReadOnlyList<TypeSite> Types => _types.Value;
@@ -99,17 +106,28 @@ public sealed class CodeScan
         var wanted = new HashSet<string>(words, StringComparer.Ordinal);
         var files = new List<ScannedFile>();
         var unreadable = new List<string>();
+        var clones = new Dictionary<string, string?>(StringComparer.Ordinal); // folder → the other clone it lies in
         foreach (var path in UserFolderPaths.SourceFiles(root))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (OtherCloneOf(System.IO.Path.GetDirectoryName(path)!, root, clones) is not null)
+            {
+                continue;
+            }
+
             CodeFile? file;
             try
             {
                 file = CodeFile.Read(path);
             }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                continue; // gone
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                continue; // locked or gone
+                unreadable.Add(System.IO.Path.GetRelativePath(root, path)); // locked: it may hold the entity (deep review 3.84.0 code-write, GW-7)
+                continue;
             }
 
             var relative = System.IO.Path.GetRelativePath(root, path);
@@ -133,7 +151,42 @@ public sealed class CodeScan
             files.Add(new ScannedFile(file, relative, (CompilationUnitSyntax)tree.GetRoot(cancellationToken)));
         }
 
-        return new CodeScan(root, files, unreadable);
+        return new CodeScan(root, files, unreadable, [.. clones.Values.OfType<string>().Distinct(StringComparer.Ordinal).Select(c => System.IO.Path.GetRelativePath(root, c))]);
+    }
+
+    /// <summary>The clone of its own <paramref name="folder"/> lies in, if one stands between it and <paramref name="root"/>; asked once per folder.</summary>
+    private static string? OtherCloneOf(string folder, string root, Dictionary<string, string?> known)
+    {
+        if (folder.Length <= System.IO.Path.TrimEndingDirectorySeparator(root).Length)
+        {
+            return null; // the work clone itself
+        }
+
+        if (!known.TryGetValue(folder, out var clone))
+        {
+            clone = IsOtherClone(folder) ? folder : System.IO.Path.GetDirectoryName(folder) is { } parent ? OtherCloneOf(parent, root, known) : null;
+            known[folder] = clone;
+        }
+
+        return clone;
+    }
+
+    /// <summary>
+    /// A repository or worktree of its own: another branch or copy of the same code, whose partial classes counted as parts of this
+    /// clone's (deep review 3.84.0 code-write, GW-11). A submodule (<c>gitdir: …/modules/…</c>) belongs to the clone.
+    /// </summary>
+    private static bool IsOtherClone(string folder)
+    {
+        var git = System.IO.Path.Combine(folder, ".git");
+        try
+        {
+            return Directory.Exists(git)
+                   || File.Exists(git) && File.ReadLines(git).FirstOrDefault()?.Replace('\\', '/').Contains("/worktrees/", StringComparison.Ordinal) == true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // not known what it is: not written into
+        }
     }
 
     /// <summary>For tests: the scan of files given as text.</summary>
@@ -143,7 +196,7 @@ public sealed class CodeScan
             var path = System.IO.Path.Combine(root, f.Relative);
             var file = CodeFile.FromBytes(path, System.Text.Encoding.UTF8.GetBytes(f.Text))!;
             return new ScannedFile(file, f.Relative, (CompilationUnitSyntax)CSharpSyntaxTree.ParseText(f.Text, Options, path).GetRoot());
-        })], []);
+        })], [], []);
 
     /// <summary>Text parsed as these files are, for checking a change (<see cref="SyntaxErrors"/>).</summary>
     internal static CompilationUnitSyntax Parse(string text) => (CompilationUnitSyntax)CSharpSyntaxTree.ParseText(text, Options).GetRoot();
@@ -161,12 +214,23 @@ public sealed class CodeScan
 
     /// <summary>
     /// The problem with declarations of one full name that are not all <c>partial</c>: the same class in several projects of
-    /// the clone (an old copy, a tool) – which one the model means is not known (review WP-41: both were changed).
+    /// the clone (an old copy, a tool) – which one the model means is not known (review WP-41: both were changed). Partial ones too,
+    /// if they lie in different projects: the parts of a class are compiled together (deep review 3.84.0 code-write, GW-11).
     /// </summary>
-    internal static string? Ambiguous(IReadOnlyList<TypeSite> parts) =>
-        parts.Count > 1 && parts.Any(p => !p.Declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
-            ? Resources.TextFormat.Format(Resources.CodeEditText.Problem_Ambiguous, parts[0].FullName, string.Join(", ", parts.Select(p => p.File.Relative).Distinct()))
+    internal string? Ambiguous(IReadOnlyList<TypeSite> parts)
+    {
+        if (parts.Count < 2)
+        {
+            return null;
+        }
+
+        var text = parts.Any(p => !p.Declaration.Modifiers.Any(SyntaxKind.PartialKeyword)) ? Resources.CodeEditText.Problem_Ambiguous
+            : parts.Select(p => System.IO.Path.GetDirectoryName(p.File.Path)!).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(folder => CodeProject.Of(Root, folder)).OfType<IReadOnlyList<string>>().Where(p => p.Count > 0)
+                .Select(p => string.Join('|', p.Order(StringComparer.Ordinal))).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1 ? Resources.CodeEditText.Problem_SeveralProjects
             : null;
+        return text is null ? null : Resources.TextFormat.Format(text, parts[0].FullName, string.Join(", ", parts.Select(p => p.File.Relative).Distinct()));
+    }
 
     /// <summary>The declarations (all parts) of the type with this full name.</summary>
     public IReadOnlyList<TypeSite> TypesNamed(string fullName) => [.. Types.Where(t => t.FullName == fullName)];

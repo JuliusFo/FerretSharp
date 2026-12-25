@@ -40,7 +40,7 @@
     <value>Den Typ {0} gibt es im Arbeits-Klon schon.</value>
   </data>
   <data name="Note_Unreadable" xml:space="preserve">
-    <value>{0} wurde nicht gelesen (größer als 2 MB oder weder UTF-8 noch UTF-16).</value>
+    <value>{0} wurde nicht gelesen (größer als 2 MB, weder UTF-8 noch UTF-16 oder in einem anderen Programm geöffnet).</value>
   </data>
   <data name="Note_Renamed" xml:space="preserve">
     <value>{0} → {1}: {2} behält seinen Namen; samt Verwendungen umbenennen geht in Visual Studio (Ctrl+R, R).</value>
@@ -161,5 +161,11 @@
   </data>
   <data name="Note_NullDeclaredElsewhere" xml:space="preserve">
     <value>{0} ist nicht in {1} selbst deklariert (Basisklasse?) – dort bitte von Hand prüfen, ob der Typ ein ? braucht oder verliert.</value>
+  </data>
+  <data name="Problem_SeveralProjects" xml:space="preserve">
+    <value>{0} ist in mehreren Projekten des Arbeits-Klons deklariert ({1}) – unklar, welches das Modell meint. Nichts wird geschrieben.</value>
+  </data>
+  <data name="Note_OtherClone" xml:space="preserve">
+    <value>{0} ist ein eigener Git-Klon unterhalb des Arbeits-Klons: Seine Dateien werden nicht gelesen.</value>
   </data>
 </root>

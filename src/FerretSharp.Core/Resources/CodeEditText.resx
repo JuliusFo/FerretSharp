@@ -47,7 +47,7 @@
     <comment>{0}: full type name</comment>
   </data>
   <data name="Note_Unreadable" xml:space="preserve">
-    <value>{0} was not read (larger than 2 MB, or neither UTF-8 nor UTF-16).</value>
+    <value>{0} was not read (larger than 2 MB, neither UTF-8 nor UTF-16, or open in another program).</value>
     <comment>{0}: file path below the work clone</comment>
   </data>
   <data name="Note_Renamed" xml:space="preserve">
@@ -203,5 +203,13 @@
   <data name="Note_NullDeclaredElsewhere" xml:space="preserve">
     <value>{0} is not declared in {1} itself (a base class?) – please check there by hand whether its type gets or loses a ?.</value>
     <comment>{0}: property; {1}: entity</comment>
+  </data>
+  <data name="Problem_SeveralProjects" xml:space="preserve">
+    <value>{0} is declared in several projects of the work clone ({1}) – it is not known which one the model means. Nothing is written.</value>
+    <comment>{0}: full type name; {1}: the files</comment>
+  </data>
+  <data name="Note_OtherClone" xml:space="preserve">
+    <value>{0} is a Git clone of its own below the work clone: its files are not read.</value>
+    <comment>{0}: folder below the work clone</comment>
   </data>
 </root>

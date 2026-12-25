@@ -54,6 +54,7 @@ public static class NewEntityCode
         var suggestion = EntityCode.Write(mapping, table, outgoing, name);
         name = suggestion.Name;
         var notes = suggestion.Notes.Where(n => n != TextFormat.Format(ClrModelText.EntityDbSet, name)).ToList();
+        notes.AddRange(scan.Unreadable.Select(f => TextFormat.Format(CodeEditText.Note_Unreadable, f))); // the context may be in there (GW-7)
         var problems = new List<string>();
         var edits = new FileEdits(scan.Root);
 
@@ -64,6 +65,7 @@ public static class NewEntityCode
             .ToList();
         if (entitySites.Count == 0)
         {
+            notes.AddRange(scan.OtherClones.Select(c => TextFormat.Format(CodeEditText.Note_OtherClone, c)));
             return new CodeChangePlan(scan.Root, [], notes, [CodeEditText.Problem_NoEntityFolder]);
         }
 
@@ -75,7 +77,7 @@ public static class NewEntityCode
                 .Select(c => (File: f, Node: (SyntaxNode)c)))
             .ToList();
         var contextParts = scan.TypesNamed(model.ContextType);
-        if (CodeScan.Ambiguous(contextParts) is { } ambiguous)
+        if (scan.Ambiguous(contextParts) is { } ambiguous)
         {
             problems.Add(ambiguous);
         }

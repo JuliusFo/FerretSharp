@@ -44,10 +44,11 @@ public static partial class EntityCodeChanges
         var types = scan.TypesNamed(entity.ClrType);
         if (types.Count == 0)
         {
+            notes.AddRange(scan.OtherClones.Select(c => TextFormat.Format(CodeEditText.Note_OtherClone, c)));
             return new CodeChangePlan(scan.Root, [], notes, [TextFormat.Format(CodeEditText.Problem_ClassNotFound, entity.ClrType)]);
         }
 
-        if (CodeScan.Ambiguous(types) is { } ambiguous)
+        if (scan.Ambiguous(types) is { } ambiguous)
         {
             return new CodeChangePlan(scan.Root, [], notes, [ambiguous]);
         }
