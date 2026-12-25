@@ -11,7 +11,7 @@
 @if (Discard is ({ } workspace, { } summary))
 {
     <p><Fmt Text="@SqlEditorText.SqlView_ConfirmDdlDiscard"><Arg0><strong>@Lifecycle.WorkspaceName(WorkspaceId)</strong></Arg0></Fmt></p>
-    <OpenChangesList Workspace="workspace" Summary="summary" Heading="@SqlEditorText.SqlView_ConfirmDdlDiscardList" ShowPending="false" />
+    <OpenChangesList Summary="summary" Heading="@SqlEditorText.SqlView_ConfirmDdlDiscardList" ShowPending="false" />
 }
 
 @code {

@@ -22,6 +22,9 @@ public sealed record EditSummary(int Pending, int Flushed, TransactionInfo? Tran
     /// <summary>The rows of <see cref="Pending"/> as they were, only in <see cref="WorkspaceEditing.SnapshotOf"/>.</summary>
     public IReadOnlyList<PendingRowState> PendingRows { get; init; } = [];
 
+    /// <summary>How many of them each table tab holds, for the lists of the questions; also only in a snapshot.</summary>
+    public IReadOnlyList<(string Table, int Rows)> PendingTabs { get; init; } = [];
+
     /// <summary>
     /// Nothing here is new to someone who was shown <paramref name="shown"/>: another window goes on working while a question
     /// is open, and its answer must neither commit nor discard that (code review R14, 1). Both are snapshots
@@ -79,8 +82,11 @@ public sealed record WriteAttempt(Guid WorkspaceId, bool DuringCommit)
 
     public static WriteAttempt Write(Guid workspaceId) => new(workspaceId, DuringCommit: false);
 
-    public static WriteAttempt Commit(Guid workspaceId, IReadOnlyList<WriteAction>? shown, IReadOnlyList<PendingRowState>? shownRows) =>
-        new(workspaceId, DuringCommit: true) { Shown = shown, ShownRows = shownRows };
+    /// <summary>The user agreed to drop what a form cannot take: also when the commit goes on.</summary>
+    public bool FormsDropped { get; init; }
+
+    public static WriteAttempt Commit(Guid workspaceId, IReadOnlyList<WriteAction>? shown, IReadOnlyList<PendingRowState>? shownRows, bool formsDropped) =>
+        new(workspaceId, DuringCommit: true) { Shown = shown, ShownRows = shownRows, FormsDropped = formsDropped };
 
     public static WriteAttempt Redo(Guid workspaceId, Guid redoOf) => new(workspaceId, DuringCommit: false) { RedoOf = redoOf };
 }
@@ -467,7 +473,11 @@ public sealed partial class WorkspaceEditing(
 
     /// <summary>The summary with the pending rows themselves: what a question shows, to compare once it is answered.</summary>
     public EditSummary SnapshotOf(WorkspaceTabs workspace) =>
-        SummaryOf(workspace) with { PendingRows = [.. Trackers(workspace).SelectMany(t => t.PendingRows())] };
+        SummaryOf(workspace) with
+        {
+            PendingRows = [.. Trackers(workspace).SelectMany(t => t.PendingRows())],
+            PendingTabs = [.. workspace.TableTabs.Where(t => t.Changes?.PendingCount > 0).Select(t => (t.Table.DisplayName, t.Changes!.PendingCount))],
+        };
 
     public EditSummary SummaryOf(WorkspaceTabs workspace) => new(
         Trackers(workspace).Sum(t => t.PendingCount),
@@ -510,15 +520,18 @@ public sealed partial class WorkspaceEditing(
     /// The user agreed to drop what a form cannot take (leaving, <see cref="LostWork"/>): its valid values are written all the
     /// same, an invalid one no longer stops the commit.
     /// </param>
-    /// <param name="shownRows">The pending rows it listed (<see cref="EditSummary.PendingRows"/>): the only ones a commit goes on with after a halt.</param>
+    /// <param name="shownRows">
+    /// The pending rows it listed (<see cref="EditSummary.PendingRows"/>): with others the commit is refused, also when it goes on
+    /// after a write problem.
+    /// </param>
     public Task<bool> CommitAsync(WorkspaceTabs workspace, IReadOnlyList<WriteAction>? shown = null, bool formsDropped = false, IReadOnlyList<PendingRowState>? shownRows = null) =>
-        StoppedByForm(workspace, formsDropped) ? Task.FromResult(false) : RunAsync(workspace, async run =>
+        StoppedByForm(workspace, formsDropped) || HasUnseenRows(workspace, shownRows) ? Task.FromResult(false) : RunAsync(workspace, async run =>
     {
         RefuseWhileStatementRuns(workspace);
         var editor = await WorkspacesOf(workspace.WorkspaceId).GetEditorAsync(workspace.WorkspaceId, CancellationToken.None);
-        if (shown is not null && editor.Actions is [.., var newest] && (shown.Count == 0 || shown[^1].Id != newest.Id))
+        if (shown is not null && editor.Actions.LastOrDefault(a => shown.All(s => s.Id != a.Id)) is { } unseen)
         {
-            throw new RefusedException(TextFormat.Format(GridText.Editing_WrittenSinceConfirm, newest.Display));
+            throw new RefusedException(TextFormat.Format(GridText.Editing_WrittenSinceConfirm, unseen.Display));
         }
 
         // Grid writes of a transaction that ended without commit (a rollback that failed with the connection): they are not
@@ -530,7 +543,7 @@ public sealed partial class WorkspaceEditing(
             throw new RefusedException(GridText.Editing_TransactionGone);
         }
 
-        if (!await FlushCoreAsync(workspace, WriteAttempt.Commit(workspace.WorkspaceId, shown, shownRows), run))
+        if (!await FlushCoreAsync(workspace, WriteAttempt.Commit(workspace.WorkspaceId, shown, shownRows, formsDropped), run))
         {
             return false;
         }
@@ -691,22 +704,10 @@ public sealed partial class WorkspaceEditing(
             return;
         }
 
-        if (attempt is { DuringCommit: true, Shown: { } shown, ShownRows: { } rows })
-        {
-            shell.PrepareWrite(workspace.WorkspaceId); // typed in a form since: counts as a pending change
-            var now = SnapshotOf(workspace);
-            if (!(now with { Actions = [] }).IsCoveredBy(now with { PendingRows = rows, Actions = shown }))
-            {
-                ClearDecisions(workspace.WorkspaceId);
-                shell.Notify(GridText.Editing_PendingSinceConfirm, level: NoticeLevel.Warning, on: shell.SourceOf(workspace.WorkspaceId));
-                return;
-            }
-        }
-
         _ = attempt switch
         {
             { RedoOf: { } redo } => await RedoGridAsync(workspace, redo),
-            { DuringCommit: true } => await CommitAsync(workspace, attempt.Shown, shownRows: attempt.ShownRows),
+            { DuringCommit: true } => await CommitAsync(workspace, attempt.Shown, attempt.FormsDropped, attempt.ShownRows),
             _ => await FlushAsync(workspace),
         };
     }
@@ -927,6 +928,19 @@ public sealed partial class WorkspaceEditing(
         }
 
         shell.Notify(reason, on: shell.SourceOf(workspace.WorkspaceId), masked: ShellText.Notices_ValueRefused);
+        return true;
+    }
+
+    /// <summary>Rows are pending that the commit's confirmation did not show: nothing is committed, the user is told to look again.</summary>
+    private bool HasUnseenRows(WorkspaceTabs workspace, IReadOnlyList<PendingRowState>? shownRows)
+    {
+        if (shownRows is null || (SnapshotOf(workspace) with { Actions = [] }) is var now && now.IsCoveredBy(now with { PendingRows = shownRows }))
+        {
+            return false;
+        }
+
+        ClearDecisions(workspace.WorkspaceId);
+        shell.Notify(GridText.Editing_PendingSinceConfirm, level: NoticeLevel.Warning, on: shell.SourceOf(workspace.WorkspaceId));
         return true;
     }
 

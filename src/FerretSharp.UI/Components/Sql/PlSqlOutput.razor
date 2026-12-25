@@ -60,7 +60,14 @@
         }
     }
 
-    private Task CopyAsync() => Dom.CopyTextAsync(Shell, Text);
+    private async Task CopyAsync()
+    {
+        List<string> warnings = [];
+        if (await Dom.CopyTextAsync(Shell, ClipboardText.Of(Text, warnings)) && warnings.Count > 0)
+        {
+            Shell.Notify(GridText.Grid_ValueCopiedInPart, warnings);
+        }
+    }
 
     public ValueTask DisposeAsync() => _dom?.DisposeAsync() ?? ValueTask.CompletedTask;
 }

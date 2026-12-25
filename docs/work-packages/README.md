@@ -257,6 +257,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [WP-45](wp-45-recording-source-line.md) | Mitschnitt mit Quellzeile: welche Stellen im Code ein Statement schicken | Core `AppCode`, `CallSite`, `JitMethods`, `AssemblyMethods`; `StackResolver`; AppTrace `MethodRundown`; UI `StatementCallers` | – | 0023 |
 | [WP-123](wp-123-sample-solution.md) | Beispiel-Solution, großes Modell und Setup-Skript für die C#-Integration | `samples/`, `tools/large-model`, `tools/e2e/New-LinkedSample.ps1`; Tests `SampleSolutionTests` | – | – |
 | [Fixes](fix-flaky-tests.md) | Wacklige Tests und rote CI; drei Fehler dahinter | `OracleContainerFixture`, `tests/Shared/Growth`; `LinqConsoleHost`, `ServerLoadService`, `ActiveConnection` | – | – |
+| [Fixes](fix-backlog-ui.md) | Bekannte Fehler der Oberfläche aus dem Backlog: Commit auf Prod, Auswahl, Tippen, Tabs | UI State (`WorkspaceEditing`, `WorkspaceLifecycle`, `FormCursor`, `RowBlocks`), `grid.js`, `ClipboardText` | – | – |
 
 ## Neues Protokoll
 

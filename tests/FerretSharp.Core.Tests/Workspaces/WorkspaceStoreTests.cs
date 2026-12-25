@@ -303,6 +303,7 @@ public sealed class WorkspaceStoreTests : IDisposable
     [InlineData("""{ "column": "B_ID", "op": 99, "values": [ "7" ] }""", false, false)]
     [InlineData("""{ "column": "B_ID", "op": "equals", "values": [ null ] }""", false, true)]
     [InlineData("""{ "column": "", "op": "isNotNull", "values": [], "relation": { "match": "has", "steps": [ { "table": "C", "toChild": true, "fromColumns": [ "ID" ], "toColumns": [ "B_ID" ] } ], "conditions": [] } }""", false, true)]
+    [InlineData("null", false, true)] // nothing left to read by: every row
     public async Task A_links_conditions_always_apply_or_the_link_ends(string condition, bool kept, bool enabled)
     {
         const string key = """{ "name": "FK", "from": { "owner": "APP", "name": "A" }, "fromColumns": [ "B_ID" ], "to": { "owner": "APP", "name": "B" }, "toColumns": [ "ID" ], "source": "declared" }""";

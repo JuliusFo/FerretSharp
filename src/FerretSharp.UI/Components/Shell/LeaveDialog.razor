@@ -20,7 +20,7 @@
                     @if (item.Production is not null)
                     {
                         @* What exactly a commit makes visible to everyone, as its own confirmation lists it (WP-30). *@
-                        <OpenChangesList Workspace="item.Workspace" Summary="item.Summary" Heading="@ShellText.Dialogs_CommitActions" />
+                        <OpenChangesList Summary="item.Summary" Heading="@ShellText.Dialogs_CommitActions" />
                     }
                 </li>
             }

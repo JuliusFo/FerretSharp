@@ -215,10 +215,10 @@ public sealed record GridSort(string ColId, string Sort);
 public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, int LastRow, bool Failed = false, bool Superseded = false)
 {
     /// <summary>
-    /// The block was held before, and its rows no longer stand where they did: AG Grid selects by position, so grid.js lifts
-    /// the selected rows and marked cells from here on.
+    /// The block was held before, and from this grid index on its rows no longer stand where they did: AG Grid selects by position, so
+    /// grid.js lifts selected rows and marked cells that reach there. Null if nothing moved.
     /// </summary>
-    public bool Moved { get; init; }
+    public int? MovedFrom { get; init; }
 
     public static readonly GridPage Failure = new([], -1, true);
 
