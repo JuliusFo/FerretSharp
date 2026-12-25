@@ -141,4 +141,10 @@
   <data name="Problem_NoBody" xml:space="preserve">
     <value>{0} hat keinen Rumpf in geschweiften Klammern – nichts wird geschrieben. Bitte zuerst ergänzen.</value>
   </data>
+  <data name="Write_NotRestored" xml:space="preserve">
+    <value>Geschrieben, bevor eine andere Datei scheiterte, und nicht zurückgesetzt: {0} – bitte von Hand zurücknehmen, z. B. mit Git.</value>
+  </data>
+  <data name="Write_ChangedAgain" xml:space="preserve">
+    <value>sie hat sich inzwischen wieder geändert</value>
+  </data>
 </root>

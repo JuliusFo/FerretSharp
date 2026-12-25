@@ -176,4 +176,12 @@
     <value>{0} has no body in braces – nothing is written. Add one first.</value>
     <comment>{0}: full type name</comment>
   </data>
+  <data name="Write_NotRestored" xml:space="preserve">
+    <value>Written before another file failed, and not put back: {0} – undo it by hand, e.g. with Git.</value>
+    <comment>{0}: why (a message of the system or Write_ChangedAgain)</comment>
+  </data>
+  <data name="Write_ChangedAgain" xml:space="preserve">
+    <value>it changed again meanwhile</value>
+    <comment>Part of a sentence (Write_NotRestored)</comment>
+  </data>
 </root>

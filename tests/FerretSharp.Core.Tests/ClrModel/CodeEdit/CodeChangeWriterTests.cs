@@ -170,6 +170,90 @@ public sealed class CodeChangeWriterTests
         Assert.True(File.Exists(clone.Combine("KundeConfiguration.cs")));
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GW-3: a file that failed after others were written left those changed – a property without
+    /// its configuration, which a second plan did not add. Now they are put back, a new one is removed.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a file changed by someone else right after it was written stays, and is named
+    public async Task A_file_that_fails_after_others_were_written_puts_those_back(bool changedAgain)
+    {
+        using var clone = new TestFolder();
+        byte[] original = [0xEF, 0xBB, 0xBF, .. "class Kunde {}\r\n"u8];
+        File.WriteAllBytes(clone.Combine("Kunde.cs"), original);
+        IReadOnlyList<FileChange> files = [Changed(clone, "Kunde.cs", "class Kunde { int Id; }\r\n"), Created(clone, "Neu.cs", "class Neu {}\n"), Created(clone, "Ctx.cs", "class Ctx {}\n"), Created(clone, "Last.cs", "class Last {}\n")];
+        var plan = new CodeChangePlan(clone.Path, new PastWritten(files, 2, () =>
+        {
+            File.WriteAllText(clone.Combine("Ctx.cs"), "// came up meanwhile");
+            if (changedAgain)
+            {
+                File.WriteAllText(clone.Combine("Kunde.cs"), "class Kunde { int typed; }");
+            }
+        }), [], []);
+
+        var results = await CodeChangeWriter.WriteAsync(plan, TestContext.Current.CancellationToken);
+
+        Assert.Equal([changedAgain ? FileWriteOutcome.NotRestored : FileWriteOutcome.Skipped, FileWriteOutcome.Skipped, FileWriteOutcome.Failed, FileWriteOutcome.Skipped],
+            results.Select(r => r.Outcome));
+        Assert.DoesNotContain(results, r => r.Succeeded || r.Message is null);
+        if (changedAgain)
+        {
+            Assert.Equal("class Kunde { int typed; }", File.ReadAllText(clone.Combine("Kunde.cs")));
+        }
+        else
+        {
+            Assert.Equal(original, File.ReadAllBytes(clone.Combine("Kunde.cs")));
+        }
+
+        Assert.Equal("// came up meanwhile", File.ReadAllText(clone.Combine("Ctx.cs")));
+        Assert.Equal(["Ctx.cs", "Kunde.cs"], Directory.GetFiles(clone.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal)); // no temporary file either
+    }
+
+    /// <summary>GW-3: a file changed between the check of all and its own turn is not written over.</summary>
+    [Fact]
+    public async Task A_file_changed_while_the_ones_before_it_are_written_is_not_written_over()
+    {
+        using var clone = new TestFolder();
+        File.WriteAllText(clone.Combine("A.cs"), "class A {}");
+        File.WriteAllText(clone.Combine("B.cs"), "class B {}");
+        var plan = new CodeChangePlan(clone.Path,
+            new PastWritten([Changed(clone, "A.cs", "class A { }"), Changed(clone, "B.cs", "class B { }")], 1, () => File.WriteAllText(clone.Combine("B.cs"), "class B { int typed; }")), [], []);
+
+        var results = await CodeChangeWriter.WriteAsync(plan, TestContext.Current.CancellationToken);
+
+        Assert.Equal([FileWriteOutcome.Skipped, FileWriteOutcome.Changed], results.Select(r => r.Outcome));
+        Assert.Equal("class A {}", File.ReadAllText(clone.Combine("A.cs")));
+        Assert.Equal("class B { int typed; }", File.ReadAllText(clone.Combine("B.cs")));
+    }
+
+    /// <summary>The plan's files; something happens once when the loop moves on to file <paramref name="at"/> and the first one is written.</summary>
+    private sealed class PastWritten(IReadOnlyList<FileChange> files, int at, Action happens) : IReadOnlyList<FileChange>
+    {
+        private readonly byte[]? _first = File.Exists(files[0].Path) ? File.ReadAllBytes(files[0].Path) : null;
+        private bool _happened;
+
+        public int Count => files.Count;
+
+        public FileChange this[int index] => files[index];
+
+        public IEnumerator<FileChange> GetEnumerator()
+        {
+            for (var i = 0; i < files.Count; i++)
+            {
+                if (i == at && !_happened && !File.ReadAllBytes(files[0].Path).AsSpan().SequenceEqual(_first))
+                {
+                    _happened = true;
+                    happens();
+                }
+
+                yield return files[i];
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     /// <summary>The plan's files; moving on from the first one after it is on disk cancels – as if the view closed right then.</summary>
     private sealed class CancelPastWritten(IReadOnlyList<FileChange> files, string firstPath, CancellationTokenSource cancel) : IReadOnlyList<FileChange>
     {
