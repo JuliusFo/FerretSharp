@@ -2476,7 +2476,7 @@
     <comment>button</comment>
   </data>
   <data name="CodeChange_WriteTitle" xml:space="preserve">
-    <value>Writes the files into the work clone – only those unchanged since the preview. Nothing is built or committed.</value>
+    <value>Writes the files into the work clone – only those unchanged since the preview. Save open files in Visual Studio first. Nothing is built or committed.</value>
   </data>
   <data name="CodeChange_Dismiss" xml:space="preserve">
     <value>Put away</value>
@@ -2943,5 +2943,8 @@
   </data>
   <data name="Audit_IssueNotWritable" xml:space="preserve">
     <value>takes no values – the DML fails</value>
+  </data>
+  <data name="CodeChange_TargetChanged" xml:space="preserve">
+    <value>The work clone is on another branch than in the preview, or a connection links it now: nothing was written. Check the new preview.</value>
   </data>
 </root>

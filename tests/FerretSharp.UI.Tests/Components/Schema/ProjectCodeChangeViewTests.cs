@@ -74,4 +74,48 @@ public sealed class ProjectCodeChangeViewTests : ComponentTest
         var request = Assert.IsType<CodeChangeRequest.ForDrift>(Assert.Single(changed));
         Assert.Equal("KOMMENTAR", request.Choice.Renames["Notiz"]);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GW-4: the model laid over a new schema while the work clone was being read – the plan against
+    /// the old one stayed, beside the rows of the new one, and could be written.
+    /// </summary>
+    [Fact]
+    public async Task A_model_that_changes_while_the_clone_is_read_is_planned_against_anew()
+    {
+        using var clone = new TestFolder();
+        Directory.CreateDirectory(clone.Combine(".git"));
+        File.WriteAllText(clone.Combine(".git", "HEAD"), "ref: refs/heads/x");
+        File.WriteAllText(clone.Combine("Shop.Data.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        File.WriteAllText(clone.Combine("Kunde.cs"), "namespace Shop;\n\npublic class Kunde\n{\n    public int Id { get; set; }\n}\n");
+        var scope = await App.OpenWithProjectAsync(new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
+            [new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null, [new("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], "Kunden")]));
+        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(scope.Models.State.Link!.ProjectFile)!, ".git"));
+        await App.WorkClones.SetActiveAsync(scope.Active.Profile?.Group, clone.Path, Ct);
+        var view = Render<ProjectCodeChangeView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(scope.Models)
+            .Add(v => v.Request, new CodeChangeRequest.ForDrift(TestApp.Kunden.Ref, DriftChoice.Default)));
+        await view.WaitForAssertionAsync(() => Assert.Contains("ist nichts zu ändern", view.Markup, StringComparison.Ordinal));
+
+        using var reading = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        var plans = 0;
+        view.Instance.Reading = () =>
+        {
+            if (Interlocked.Increment(ref plans) == 1)
+            {
+                reading.Set();
+                go.Wait(Ct);
+            }
+        };
+        await view.InvokeAsync(() => App.WorkClones.SetActiveAsync(scope.Active.Profile?.Group, clone.Path, Ct)); // plans again
+        await Wait.UntilAsync(() => reading.IsSet, "the clone is being read");
+        App.KundenDetails = App.KundenDetails with { Columns = [.. App.KundenDetails.Columns, Clob("BEMERKUNG", 2)] };
+        await scope.Models.LoadAsync();
+        go.Set();
+
+        await view.WaitForAssertionAsync(() => Assert.Contains("public string Bemerkung { get; set; }", view.Markup, StringComparison.Ordinal));
+        Assert.False(view.Find("button.btn.primary").HasAttribute("disabled"));
+    }
 }

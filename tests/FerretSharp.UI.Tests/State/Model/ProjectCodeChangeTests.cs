@@ -114,6 +114,64 @@ public sealed class ProjectCodeChangeTests : IDisposable
     }
 
     /// <summary>
+    /// Deep review 3.84.0 code-write, GW-8: EMAIL → MAIL with a new EMAIL, then that one renamed: the second rename replaced the
+    /// first, the property read the wrong column. If the first rename never ran, the second one is EMAIL's.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_new_column_that_took_a_renamed_ones_name_keeps_its_own_rename(bool ran)
+    {
+        static TableDraft Renamed(TableDetails table, string from, string to) => TableDraft.Of(table) with
+        {
+            Columns = [.. TableDraft.Of(table).Columns.Select(c => c.Original == from ? c with { Column = c.Column with { Name = to } } : c)],
+        };
+        var email = Kunden.Columns[1];
+        var afterFirst = Kunden with { Columns = ran ? [Kunden.Columns[0], email with { Name = "MAIL" }, email with { Length = 20, Position = 3 }] : Kunden.Columns };
+        IReadOnlyList<ColumnInfo> database = [.. afterFirst.Columns.Select(c => c.Name == "EMAIL" ? c with { Name = "KONTAKT" } : c)];
+
+        var kept = CodeChangeRequest.ForTable.AfterRun(CodeChangeRequest.ForTable.AfterRun(null, Kunden, Renamed(Kunden, "EMAIL", "MAIL")), afterFirst, Renamed(afterFirst, "EMAIL", "KONTAKT"));
+        var changes = (kept with { After = database }).Changes;
+
+        Assert.Equal(ran ? [(ColumnChangeKind.Renamed, "EMAIL", "MAIL"), (ColumnChangeKind.Added, "KONTAKT", "KONTAKT")] : [(ColumnChangeKind.Renamed, "EMAIL", "KONTAKT")],
+            changes.Select(c => (c.Kind, c.Column, c.After!.Name)));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GW-9: the target was checked only when planning. The work clone switched to another branch, or
+    /// linked by a connection meanwhile, got the change of a preview that said otherwise.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_work_clone_that_changed_since_the_preview_is_not_written_but_shown_anew(bool linkedNow)
+    {
+        var mapping = await MappingAsync();
+        var link = new ClrProjectLink(Path.Combine(Clone("linked"), "src", "Shop.Data", "Shop.Data.csproj"));
+        var work = Clone("work");
+        var file = Path.Combine(work, "src", "Shop.Data", "Kunde.cs");
+        var change = new ProjectCodeChange(mapping, link, work, [link.ProjectFile], DropEmail());
+        await change.PlanAsync(TestContext.Current.CancellationToken);
+        if (!linkedNow)
+        {
+            File.WriteAllText(Path.Combine(work, ".git", "HEAD"), "ref: refs/heads/dev");
+        }
+
+        IReadOnlyList<string> linked = [link.ProjectFile, .. linkedNow ? [Path.Combine(work, "src", "Shop.Data", "Shop.Data.csproj")] : Array.Empty<string>()];
+        await change.WriteAsync(TestContext.Current.CancellationToken, linked);
+
+        Assert.True(change.TargetChanged);
+        Assert.Null(change.Results);
+        Assert.Contains("Email", File.ReadAllText(file), StringComparison.Ordinal);
+        Assert.Equal((linkedNow ? CodeChangeStage.WorkCloneIsLinked : CodeChangeStage.Planned, linkedNow ? null : "dev"), (change.Stage, change.Target?.Branch));
+
+        await change.WriteAsync(TestContext.Current.CancellationToken, linked); // looked at again: written, unless it is linked
+
+        Assert.Equal(linkedNow, File.ReadAllText(file).Contains("Email", StringComparison.Ordinal));
+        Assert.Equal(linkedNow, change.TargetChanged);
+    }
+
+    /// <summary>
     /// WP-119: a new INVISIBLE column the application need not know is nothing to write – neither the preview nor the bar after the
     /// run shows for it, and it does not hide the drift's.
     /// </summary>
@@ -147,6 +205,18 @@ public sealed class ProjectCodeChangeTests : IDisposable
         Assert.Equal((CodeChangeStage.WorkCloneIsLinked, CodeChangeStage.WorkCloneIsLinked), (itself.Stage, ofAnother.Stage));
         Assert.False(itself.CanWrite || ofAnother.CanWrite);
         Assert.Contains("Email", File.ReadAllText(Path.Combine(linked, "src", "Shop.Data", "Kunde.cs")), StringComparison.Ordinal);
+    }
+
+    /// <summary>Deep review 3.84.0 code-write, GG5: under another name (a junction) the linked clone was no linked clone.</summary>
+    [Fact]
+    public void The_linked_clone_is_recognized_through_a_junction()
+    {
+        var linked = Clone("linked");
+        Directory.CreateDirectory(_folder.Combine("elsewhere"));
+        TestFolder.Junction(_folder.Combine("elsewhere", "joined"), _folder.Path);
+
+        Assert.True(ProjectCodeChange.IsLinkedClone(_folder.Combine("elsewhere", "joined", "linked"), [Path.Combine(linked, "src", "Shop.Data", "Shop.Data.csproj")]));
+        Assert.False(ProjectCodeChange.IsLinkedClone(Clone("work"), [Path.Combine(linked, "src", "Shop.Data", "Shop.Data.csproj")]));
     }
 
     [Fact]
