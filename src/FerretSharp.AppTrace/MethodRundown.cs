@@ -27,7 +27,8 @@ internal static class MethodRundown
         {
             // Any provider will do, the rundown comes with the stop.
             var provider = new EventPipeProvider("Microsoft-Windows-DotNETRuntime", EventLevel.Critical, 0x8);
-            var started = new DiagnosticsClient(processId).StartEventPipeSession([provider], requestRundown: true, circularBufferMB: BufferMegabytes);
+            var started = AppCommands.Run(processId, () =>
+                new DiagnosticsClient(processId).StartEventPipeSession([provider], requestRundown: true, circularBufferMB: BufferMegabytes));
             Volatile.Write(ref session, started);
             if (timeout.IsCancellationRequested)
             {
@@ -37,7 +38,7 @@ internal static class MethodRundown
             using var source = new EventPipeEventSource(started.EventStream);
             Collect(source, resolver);
             // The rundown fills the stream during the stop: read at the same time.
-            var stop = BlockingWork.Run(started.Stop);
+            var stop = BlockingWork.Run(() => AppCommands.Run(processId, started.Stop));
             source.Process();
             stop.GetAwaiter().GetResult();
         });
