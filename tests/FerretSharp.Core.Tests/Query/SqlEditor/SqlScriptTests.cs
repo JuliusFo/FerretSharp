@@ -112,14 +112,8 @@ public sealed class SqlScriptTests
     [Fact]
     public void A_long_line_of_divisions_and_a_script_of_many_blocks_are_split_in_one_pass()
     {
-        var line = "SELECT 1" + string.Concat(Enumerable.Repeat("/1", 200_000)) + " FROM dual";
-        var blocks = "SELECT x FROM t" + string.Concat(Enumerable.Repeat("\nBEGIN\n,", 40_000));
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-
-        Assert.Single(SqlScript.Split(line));
-        SqlScript.Split(blocks + ";");
-
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), watch.Elapsed.ToString());
+        Growth.AssertLinear(25_000, n => "SELECT 1" + string.Concat(Enumerable.Repeat("/1", n)) + " FROM dual", line => Assert.Single(SqlScript.Split(line)));
+        Growth.AssertLinear(5_000, n => "SELECT x FROM t" + string.Concat(Enumerable.Repeat("\nBEGIN\n,", n)) + ";", blocks => SqlScript.Split(blocks));
     }
 
     /// <summary>

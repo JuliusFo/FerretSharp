@@ -57,6 +57,34 @@ public sealed class SessionOpeningTests
         _time.Advance(SessionOpening.AttemptLimits[number - 1]);
     }
 
+    /// <summary>
+    /// The attempt fails on the network, and the race has begun to note it: the limit that runs next waits for that. The pool may
+    /// carry the error there later than the test runs on – a third attempt started then (CI, 2026-12-24).
+    /// </summary>
+    private async Task FailAsync(int number)
+    {
+        var error = new NotedError();
+        AttemptNo(number).SetException(error);
+        await error.Noted.WaitAsync(Wait.Limit, Ct);
+    }
+
+    /// <summary>The race reads the message under its lock.</summary>
+    private sealed class NotedError() : DatabaseException("no listener", "ORA-12541")
+    {
+        private readonly TaskCompletionSource _noted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Noted => _noted.Task;
+
+        public override string Message
+        {
+            get
+            {
+                _noted.TrySetResult();
+                return base.Message;
+            }
+        }
+    }
+
     /// <summary>The VPN case (2026-10-28): the first attempt hangs for 20 s, the next one opens at once.</summary>
     [Fact]
     public async Task Past_its_limit_the_next_attempt_starts_and_a_session_opening_late_is_closed()
@@ -141,7 +169,7 @@ public sealed class SessionOpeningTests
         var opening = OpenAsync(Ct);
         await RunPastLimitAsync(1);
         await Wait.UntilAsync(() => Attempts == 2 && _time.Timers == 2);
-        AttemptNo(2).SetException(new DatabaseException("no listener", "ORA-12541"));
+        await FailAsync(2);
 
         _time.Advance(SessionOpening.AttemptLimits[1]);
         await Wait.UntilAsync(() => _time.Timers == 3); // waiting for the earlier attempt only
@@ -160,7 +188,7 @@ public sealed class SessionOpeningTests
         var opening = OpenAsync(Ct);
         await RunPastLimitAsync(1);
         await Wait.UntilAsync(() => Attempts == 2 && _time.Timers == 2);
-        AttemptNo(2).SetException(new DatabaseException("no listener", "ORA-12541"));
+        await FailAsync(2);
         _time.Advance(SessionOpening.AttemptLimits[1]);
         await Wait.UntilAsync(() => _time.Timers == 3);
 

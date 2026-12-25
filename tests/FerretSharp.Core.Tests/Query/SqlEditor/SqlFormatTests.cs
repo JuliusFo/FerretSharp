@@ -126,13 +126,14 @@ public sealed class SqlFormatTests
     [Fact]
     public async Task Taking_an_edit_back_in_a_long_script_stays_fast()
     {
-        var script = "select x, begin b from t;\n" + string.Concat(Enumerable.Repeat("delete from u where 1 = 1;\n", 2000));
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-
-        var (_, result) = await FormatAsync(script, BeginFormatter());
-
-        Assert.Equal((2000, 1), (result.Formatted, result.Unreadable));
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+        await Growth.AssertLinearAsync(
+            250,
+            n => (Script: "select x, begin b from t;\n" + string.Concat(Enumerable.Repeat("delete from u where 1 = 1;\n", n)), Statements: n),
+            async input =>
+            {
+                var (_, result) = await FormatAsync(input.Script, BeginFormatter());
+                Assert.Equal((input.Statements, 1), (result.Formatted, result.Unreadable));
+            });
     }
 
     /// <summary>The formatter indents the lines of a block comment anew; they come back as written (review WP-111).</summary>

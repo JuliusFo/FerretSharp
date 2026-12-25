@@ -135,18 +135,16 @@ public sealed class SqlScriptPlanTests
 
     /// <summary>Code review R17, N1: every bind looked at the tables of all statements – 4 seconds for this block, on the UI thread.</summary>
     [Fact]
-    public async Task A_block_of_many_statements_finds_its_columns_in_no_time()
+    public async Task A_block_of_many_statements_finds_its_columns_in_one_pass()
     {
         var (schema, _) = await KundenAsync();
-        var block = "BEGIN " + string.Concat(Enumerable.Repeat("UPDATE orte SET ort = :p WHERE kunde_id = '1'; ", 10_000)) + "END;";
-        var plan = SqlScriptPlan.Prepare(Script(block), [new SqlVariable("p", SqlVariableType.Text, "a")], writable: true, single: true);
-        await plan.FollowColumnsAsync(schema, Ct); // ORTE read
 
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        await plan.FollowColumnsAsync(schema, Ct);
-
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1.5), $"{watch.ElapsedMilliseconds} ms");
-        TestContext.Current.TestOutputHelper!.WriteLine($"{watch.ElapsedMilliseconds} ms");
+        await Growth.AssertLinearAsync(
+            5_000,
+            n => SqlScriptPlan.Prepare(
+                Script("BEGIN " + string.Concat(Enumerable.Repeat("UPDATE orte SET ort = :p WHERE kunde_id = '1'; ", n)) + "END;"),
+                [new SqlVariable("p", SqlVariableType.Text, "a")], writable: true, single: true),
+            plan => plan.FollowColumnsAsync(schema, Ct));
     }
 
     private static async Task<(SchemaCache Schema, ISchemaReader Reader)> KundenAsync()

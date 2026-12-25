@@ -21,6 +21,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\TestFolder.cs" Link="Shared\TestFolder.cs" />
     <Compile Include="..\Shared\Wait.cs" Link="Shared\Wait.cs" />
+    <Compile Include="..\Shared\Growth.cs" Link="Shared\Growth.cs" />
     <Compile Include="..\Shared\SimulatedTable.cs" Link="Shared\SimulatedTable.cs" />
     <Compile Include="..\Shared\Findings.cs" Link="Shared\Findings.cs" />
     <Compile Include="..\Shared\UiThread.cs" Link="Shared\UiThread.cs" />

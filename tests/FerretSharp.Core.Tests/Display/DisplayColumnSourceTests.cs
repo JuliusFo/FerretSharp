@@ -99,6 +99,7 @@ public sealed class DisplayColumnSourceTests : IDisposable
         var (source, _) = Source(path);
         source.Looking = () => Thread.Sleep(2 * CachedFileRead<int>.Patience);
         using var ui = new UiThread();
+        using var answers = new ManualResetEventSlim();
 
         var after = await ui.RunAsync(async () =>
         {
@@ -110,12 +111,14 @@ public sealed class DisplayColumnSourceTests : IDisposable
         await File.WriteAllTextAsync(path, """{ "version": 1, "displayColumns": { "KUNDE": "NAME", "STAAT": "CODE" } }""", Ct);
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         source.Changed += () => changed.TrySetResult();
+        source.Looking = () => answers.Wait(Ct); // no sleep: under load the answer was there before the UI thread went on
         await ui.RunAsync(() =>
         {
             source.Reload();
             Assert.Equal(1, source.Current().Columns.Count); // not empty meanwhile
             return Task.CompletedTask;
         });
+        answers.Set();
         await changed.Task.WaitAsync(Wait.Limit, Ct);
         Assert.Equal(2, source.Current().Columns.Count);
     }
