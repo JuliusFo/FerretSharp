@@ -291,6 +291,13 @@ public sealed class ConnectionForm
             errors[field] = message;
         }
 
+        // As SQL*Plus takes it: the password would stand in connections.json. Only here, not in the validator: a connection saved like
+        // that before must not keep a whole group from being renamed. "/" alone is the login of the operating system.
+        if (!IsTemplate && profile.User != "/" && ConnectionTemplates.LooksLikeLogin(profile.User))
+        {
+            errors[ConnectionField.User] = ConnectionText.ImportUserIsLogin;
+        }
+
         if (!Environments.Contains(Kind))
         {
             // Deleted meanwhile, or an environment nobody defined here (WP-103): saved like that it would count as production

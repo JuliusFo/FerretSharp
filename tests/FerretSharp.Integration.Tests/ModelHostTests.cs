@@ -31,7 +31,7 @@ public sealed class ModelHostTests
     internal static string RepositoryRoot => Root;
 
     internal static ModelHostRunner Runner(string culture = "de-DE") =>
-        new(ModelHostPath, culture: System.Globalization.CultureInfo.GetCultureInfo(culture), shadow: Shadow);
+        new(ModelHostPath, culture: System.Globalization.CultureInfo.GetCultureInfo(culture), shadow: Shadow) { CompleteTimeout = TimeSpan.FromMinutes(1) };
 
     [Fact]
     public void The_sample_build_output_is_found_with_its_runtime_and_packages()

@@ -125,7 +125,12 @@ public sealed class ConnectionGroups : IDisposable
     /// <exception cref="IOException">The connections could not be saved: nothing changed.</exception>
     public async Task<IReadOnlyList<string>> RenameAsync(ConnectionGroupRename rename)
     {
-        await _connections.SaveManyAsync(rename.Profiles, CancellationToken.None, templates: rename.Templates);
+        // On the list as it is when this write's turn comes: what another window saves meanwhile is not put back.
+        await _connections.SaveManyAsync(
+            (profiles, _) => ConnectionGroupRename.Plan(profiles, rename.From, rename.To, SettingsMap.Empty, connectionTemplates: _connections.Templates) is var now
+                ? new ConnectionChanges(now.Profiles, Templates: now.Templates)
+                : null,
+            CancellationToken.None);
 
         List<string> notSaved = [];
         if (!rename.AuditTemplateGroups.Equals(_settings.Current.AuditTemplateGroups)
@@ -176,7 +181,7 @@ public sealed class ConnectionGroups : IDisposable
             return;
         }
 
-        await _connections.SaveAsync(saved with { Group = target }, null, CancellationToken.None);
+        await _connections.SetGroupAsync(saved.Id, target, CancellationToken.None);
         await Cleanup; // a new group starts clean (OnConnectionsChanged)
     }
 

@@ -370,9 +370,13 @@
             { Mode: ConnectionDialogMode.EditTemplate, Profile: { } p } => ConnectionForm.FromTemplate(p, Connections.Environments),
             _ => ConnectionForm.New(Request.Group, Connections.Environments),
         };
+        _edit = Request is { Mode: ConnectionDialogMode.Edit or ConnectionDialogMode.EditTemplate, Profile: { } saved } ? new(saved, Form.ToProfile().Profile) : null;
         HasStoredPassword = Form.PasswordSourceId is { } source && Connections.GetStoredPassword(source) is not null;
         _shortcut = _savedShortcut = Shortcuts.Map.ConnectionChord(Form.Id); // a copy has a new id: no key
     }
+
+    /// <summary>What the edit began with, for saving it beside changes made elsewhere meanwhile; null for a new connection.</summary>
+    private ConnectionEdit? _edit;
 
     /// <summary>The connection's key as chosen in the dialog (WP-66) and as saved; written with the connection.</summary>
     private KeyChord? _shortcut;
@@ -537,7 +541,7 @@
                 // the connections made from it; open ones get the offer to reconnect (review WP-116).
                 var openBefore = ConnectionTemplates.DerivedOf(Connections.Profiles, profile.Id)
                     .Select(p => Hub.Find(p.Id)?.Profile).OfType<ConnectionProfile>().ToList();
-                await Connections.SaveTemplateAsync(profile, CancellationToken.None);
+                await Connections.SaveTemplateAsync(profile, CancellationToken.None, _edit);
                 await CloseAsync();
                 Shell.OfferReconnects(openBefore, Connections.Profiles);
                 return;
@@ -547,7 +551,8 @@
             // a password kept only for this run, WP-35); none: asked for when connecting.
             var newPassword = Form.IsNew ? EffectivePassword() : Form.Password.Length > 0 ? Form.Password : null;
             var open = Form.IsNew ? null : Hub.Find(profile.Id)?.Profile;
-            await Connections.SaveAsync(profile, newPassword, CancellationToken.None);
+            await Connections.SaveAsync(profile, newPassword, CancellationToken.None, _edit);
+            profile = Connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile; // with what was changed elsewhere meanwhile
             if (_shortcut != _savedShortcut)
             {
                 // The connection is saved: a key that could not be saved applies until quitting, with a notice.
