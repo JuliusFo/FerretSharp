@@ -85,9 +85,10 @@ public sealed class AgentHiddenColumns
 
         /// <summary>Whole names, <c>*</c> for any characters, case ignored (<see cref="NamePattern"/>, linear: review WP-99 M2).</summary>
         public bool Matches(string owner, string table, string column) =>
-            NamePattern.Fits(_column, column)
-            && (_table is null || NamePattern.Fits(_table, table))
-            && (_owner is null || NamePattern.Fits(_owner, owner));
+            Fits(_column, column) && (_table is null || Fits(_table, table)) && (_owner is null || Fits(_owner, owner));
+
+        /// <summary>Also a name that holds an invisible character itself: the pattern is read without them.</summary>
+        private static bool Fits(string pattern, string name) => NamePattern.Fits(pattern, name) || NamePattern.Fits(pattern, VisibleText.Clean(name));
 
         private readonly string? _owner = owner;
         private readonly string? _table = table;

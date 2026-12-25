@@ -48,7 +48,11 @@ internal static class AgentSql
         [
             "OLAP_TABLE", "OLAP_CONDITION", "OLAP_EXPRESSION", "CUBE_TABLE", "ODM_UTIL", "SQLJUTL", "PRIVATE_JDBC", "SDO_TUNE", "SEM_APIS", "XMLGEN",
             "CTX_QUERY", "CTX_DOC", "CTX_DDL", "CTX_REPORT", "CTX_ADM", "CTX_OUTPUT", "APEX_UTIL", "APEX_EXEC", "APEX_DATA_EXPORT", "HTMLDB_UTIL",
-            "HTTPURITYPE", "FTPURITYPE", "URIFACTORY", "XMLPARSER", "XMLDOM", "XSLPROCESSOR", "ASHVIEWER",
+            "HTTPURITYPE", "FTPURITYPE", "URIFACTORY",
+            // Of APEX and Spatial, which the database measured does not have: from Oracle's documentation. No prefix "APEX_", its views are data.
+            "APEX_ITEM", "HTMLDB_ITEM", "APEX_PLUGIN_UTIL", "APEX_WEB_SERVICE", "APEX_MAIL", "APEX_LDAP", "APEX_COLLECTION",
+            "SEM_MATCH", "SDO_RDF_MATCH", "SDO_JOIN", "SDO_SAM",
+            "XMLPARSER", "XMLDOM", "XSLPROCESSOR", "ASHVIEWER",
         ], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Those that only work on the values given to them.</summary>
@@ -183,8 +187,8 @@ internal static class AgentSql
             }
 
             var name = text[start..i];
-            // Behind a digit a number may end anywhere (1fDBMS_XMLGEN).
-            if (char.IsAsciiDigit(name[0])
+            // Behind a digit a number may end anywhere (1fDBMS_XMLGEN, 1.fDBMS_XMLGEN).
+            if (char.IsAsciiDigit(name[0]) || BehindNumber(text, start)
                     ? Packages.Concat(Named).Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase))
                     : Named.Contains(name) || (!Harmless.Contains(name) && Packages.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase))))
             {
@@ -193,6 +197,23 @@ internal static class AgentSql
         }
 
         return false;
+    }
+
+    /// <summary>Whether a number and its point stand right before <paramref name="start"/>; <c>t1.</c> is none.</summary>
+    private static bool BehindNumber(string text, int start)
+    {
+        if (start == 0 || text[start - 1] != '.')
+        {
+            return false;
+        }
+
+        var first = start - 1;
+        while (first > 0 && IsNameChar(text[first - 1]))
+        {
+            first--;
+        }
+
+        return char.IsAsciiDigit(text[first]);
     }
 
     private static bool IsNameChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '$' or '#';

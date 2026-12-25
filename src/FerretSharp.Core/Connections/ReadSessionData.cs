@@ -30,13 +30,31 @@ internal sealed class ReadSessionData(ReadSession reads, long? asOf) : IDataAcce
     private Task ReadBlocksAsync(Func<IDataAccess, RowBlockHandler, CancellationToken, Task> read, RowBlockHandler onBlock, CancellationToken cancellationToken)
     {
         var handedOn = false;
-        return ReadAsync((data, ct) => handedOn
-            ? throw new OperationCanceledException("The session was given up while rows were handed on.")
-            : read(data, (rows, lookup, token) =>
+        DatabaseException? lost = null;
+        return ReadAsync(async (data, ct) =>
+        {
+            if (handedOn)
             {
-                handedOn = true;
-                return onBlock(rows, lookup, token);
-            }, ct), cancellationToken);
+                // The reason, not "cancelled" – and not as a loss of the session this second run got.
+                throw lost is null
+                    ? new OperationCanceledException("The session was given up while rows were handed on.")
+                    : new DatabaseException(lost.Message, lost.ErrorCode, lost) { IsConnectionLost = false, Statement = lost.Statement, SessionHistory = lost.SessionHistory };
+            }
+
+            try
+            {
+                await read(data, (rows, lookup, token) =>
+                {
+                    handedOn = true;
+                    return onBlock(rows, lookup, token);
+                }, ct);
+            }
+            catch (DatabaseException ex) when (ex.IsConnectionLost)
+            {
+                lost = ex;
+                throw;
+            }
+        }, cancellationToken);
     }
 
     public IDataAccess AsOf(long scn) => new ReadSessionData(reads, scn);

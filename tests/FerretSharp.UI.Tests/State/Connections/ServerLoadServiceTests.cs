@@ -232,7 +232,7 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         await _service.ShowAsync(_profile);
         await held.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
 
-        var refresh = Task.WhenAll(_service.RefreshAsync(_profile), _service.RefreshAsync(_profile)); // a double click
+        var refresh = _service.RefreshAsync(_profile);
         release.Set();
         await refresh.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
 

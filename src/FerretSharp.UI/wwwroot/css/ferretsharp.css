@@ -2229,7 +2229,7 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .code-change-place { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; min-width: 0; }
 .code-change-place .field { max-width: 420px; }
 .code-change-results { margin: 0; padding-left: 0; list-style: none; font-size: 12.5px; }
-.code-change-results li { display: flex; align-items: center; gap: 6px; }
+.code-change-results li { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; } /* a long path in the message ran out of the card */
 .code-change-results li.bad { color: var(--danger); }
 .code-change-results .icon { width: 13px; height: 13px; }
 /* WP-104: the model brought in line with the table – a bar in the "Columns" view, the differences with checkboxes. */

@@ -942,4 +942,12 @@
     <value>The password you typed was for another login and was not kept.</value>
     <comment>Connection dialog: behind "Another window changed this connection meanwhile. …"</comment>
   </data>
+  <data name="ConnectionDialog_NowProduction" xml:space="preserve">
+    <value>The environment “{0}” counts as production now. Please check read-only and agents before you save.</value>
+    <comment>Connection dialog, open while the list of environments was changed; {0} the chosen environment</comment>
+  </data>
+  <data name="ConnectionDialog_NoLongerProduction" xml:space="preserve">
+    <value>The environment “{0}” no longer counts as production. Please check read-only and agents before you save.</value>
+    <comment>Connection dialog, open while the list of environments was changed; {0} the chosen environment</comment>
+  </data>
 </root>

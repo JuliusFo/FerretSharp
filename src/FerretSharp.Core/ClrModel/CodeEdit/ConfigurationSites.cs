@@ -85,19 +85,37 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
     private static TypeDeclarationSyntax? TypeOf(ConfigSite site) => site.Block.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
 
     /// <summary>One of the types creates the configuration: <c>ApplyConfiguration(new KundeConfiguration())</c>.</summary>
-    private static bool Registers(CodeScan scan, IEnumerable<TypeSite> types, ConfigSite site) =>
+    /// <param name="counts">Which places count; null: all.</param>
+    private static bool Registers(CodeScan scan, IEnumerable<TypeSite> types, ConfigSite site, Func<SyntaxNode, bool>? counts = null) =>
         TypeOf(site) is { } type
         && types.Any(part => part.Declaration.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
-            .Any(c => CodeScan.SimpleName(c.Type) == site.ClassName && scan.Names(c.Type, CodeScan.FullName(type), part.File)));
+            .Any(c => CodeScan.SimpleName(c.Type) == site.ClassName && scan.Names(c.Type, CodeScan.FullName(type), part.File) && counts?.Invoke(c) != false));
+
+    /// <summary>
+    /// Whether the method around a place, of a class that is no context, may work for the linked one: not if only other contexts call
+    /// it (second pass of the review of the last fixes, A). By its name – and yes, if nobody recognizable calls it.
+    /// </summary>
+    private static bool MayServe(CodeScan scan, HashSet<string> otherContexts, SyntaxNode place)
+    {
+        if (place.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText is not { } method)
+        {
+            return true;
+        }
+
+        var callers = scan.Types.Where(t => t.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(c => EntityCodeChanges.MethodName(c) == method)).ToList();
+        return callers.Count == 0 || callers.Any(c => !otherContexts.Contains(c.FullName));
+    }
 
     /// <summary>
     /// The linked context, which does not create the configuration itself, does not have it: it takes its configurations from the
     /// assembly of another project, or takes none while another context has this one. Not known if some other class (an extension
-    /// method both may call) creates it, or an assembly is written in a form not read here.
+    /// method both may call) creates it or takes the assembly it lies in, or an assembly is written in a form not read here.
     /// </summary>
     private static bool NotRegistered(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site)
     {
-        if (Registers(scan, scan.Types.Where(t => !otherContexts.Contains(t.FullName)), site))
+        var helpers = scan.Types.Where(t => !otherContexts.Contains(t.FullName)).Except(context).ToList();
+        if (Registers(scan, context, site) || Registers(scan, helpers, site, MayServe)
+            || helpers.Any(t => FromAssembly(scan, [t], site, t, MayServe) is AssemblyUse.Holds or AssemblyUse.Unknown))
         {
             return false;
         }
@@ -109,6 +127,8 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
             AssemblyUse.None => Registers(scan, theirs, site) || theirs.Any(t => FromAssembly(scan, [t], site, t) == AssemblyUse.Holds),
             _ => false,
         };
+
+        bool MayServe(SyntaxNode place) => ConfigurationSites.MayServe(scan, otherContexts, place);
     }
 
     /// <summary>What <c>ApplyConfigurationsFromAssembly</c> of a context says about a configuration class.</summary>
@@ -124,11 +144,12 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
     }
 
     /// <param name="self">What <c>GetType()</c> is in the context.</param>
-    private static AssemblyUse FromAssembly(CodeScan scan, IReadOnlyList<TypeSite> context, ConfigSite site, TypeSite? self)
+    /// <param name="counts">Which calls count; null: all.</param>
+    private static AssemblyUse FromAssembly(CodeScan scan, IReadOnlyList<TypeSite> context, ConfigSite site, TypeSite? self, Func<SyntaxNode, bool>? counts = null)
     {
         var own = ProjectOf(scan, site.File);
         return context.SelectMany(part => part.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Where(c => EntityCodeChanges.MethodName(c) == "ApplyConfigurationsFromAssembly")
+                .Where(c => EntityCodeChanges.MethodName(c) == "ApplyConfigurationsFromAssembly" && counts?.Invoke(c) != false)
                 .Select(c => own is null || AssemblyProject(scan, part, self ?? part, c.ArgumentList.Arguments.FirstOrDefault()?.Expression) is not { } project ? AssemblyUse.Unknown
                     : project == own ? AssemblyUse.Holds : AssemblyUse.Elsewhere))
             .DefaultIfEmpty(AssemblyUse.None).Max();

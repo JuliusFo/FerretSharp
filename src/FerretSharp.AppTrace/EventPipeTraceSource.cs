@@ -36,7 +36,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
     /// <summary>Buffer of the session in the app; when FerretSharp reads too slowly, the app drops events, it never waits.</summary>
     private const int BufferMegabytes = 64;
 
-    /// <summary>How long ending a trace waits for the app's answer to the stop, and then for the reading to end.</summary>
+    /// <summary>How long ending a trace waits for the app's answer to the stop and for the reading to end.</summary>
     internal static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(3);
 
     /// <summary><see cref="StopTimeout"/>; shorter in a test of the halted app (twice 3 s; review 3.54.0, C10).</summary>
@@ -314,7 +314,8 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         };
         try
         {
-            return new DiagnosticsClient(processId).StartEventPipeSession(providers, requestRundown: false, circularBufferMB: BufferMegabytes);
+            return AppCommands.Run(processId, () =>
+                new DiagnosticsClient(processId).StartEventPipeSession(providers, requestRundown: false, circularBufferMB: BufferMegabytes));
         }
         catch (ServerNotAvailableException ex) when (!IsRunning(processId))
         {
@@ -332,7 +333,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
     {
         try
         {
-            session.Stop();
+            AppCommands.Run(processId, session.Stop);
         }
         catch (Exception ex)
         {

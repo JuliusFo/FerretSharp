@@ -7,12 +7,12 @@
 
 <span class="status-group">
     <button class="status-btn" title="@TextFormat.Format(ShellText.Status_FlushTitle, Shortcuts.Hint(ShortcutAction.Flush))" disabled="@(Busy || Summary.Pending == 0)"
-            @onclick="() => Editing.FlushAsync(Workspace)">@ShellText.Status_Flush</button>
+            @onclick="() => Lifecycle.FlushAsync(Workspace)">@ShellText.Status_Flush</button>
     @if (UndoRedo)
     {
         var redoBlocker = Summary.CanRedo ? Editing.RedoBlocker(Workspace) : null;
         <button class="status-btn" title="@(Summary.Actions is [.., var last] ? TextFormat.Format(ShellText.Status_UndoTitle, last.Display, SourceOf(last)) : ShellText.Status_NothingToUndo)"
-                disabled="@(Busy || !Summary.CanUndo)" @onclick="() => Editing.UndoLastAsync(Workspace, Summary.Actions is [.., var newest] ? newest.Id : null)">@Icons.Undo</button>
+                disabled="@(Busy || !Summary.CanUndo)" @onclick="() => Lifecycle.UndoLastAsync(Workspace, Summary.Actions is [.., var newest] ? newest.Id : null)">@Icons.Undo</button>
         <button class="status-btn" title="@(Summary.Undone is [var next, ..] ? redoBlocker ?? TextFormat.Format(ShellText.Status_RedoTitle, next.Display, SourceOf(next)) : ShellText.Status_NothingToRedo)"
                 disabled="@(Busy || !Summary.CanRedo || redoBlocker is not null)" @onclick="() => Summary.Undone is [var redo, ..] ? Lifecycle.RequestRedo(Workspace, redo) : Task.CompletedTask">@Icons.Redo</button>
     }

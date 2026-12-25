@@ -62,8 +62,10 @@ public sealed class CommitConfirmationTests : ComponentTest
     }
 
     /// <summary>The same before disconnecting; and rows that became pending since are named, not "nothing open" (second pass of the review).</summary>
-    [Fact]
-    public async Task A_row_changed_while_the_leave_question_is_open_is_shown_and_asked_about_again()
+    [Theory]
+    [InlineData("-solid")] // commit
+    [InlineData("")] // discard
+    public async Task A_row_changed_while_the_leave_question_is_open_is_shown_and_asked_about_again(string button)
     {
         var prod = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Prod));
         var workspace = App.WorkspaceOf(prod);
@@ -78,9 +80,16 @@ public sealed class CommitConfirmationTests : ComponentTest
         App.AddPendingWork(prod);
         host.Render();
         Assert.Contains(TextFormat.Format(ShellText.Dialogs_CommitPendingTab, TestApp.Kunden.DisplayName, 1), host.Find(".modal").TextContent);
-        await host.InvokeAsync(() => host.FindComponent<LeaveDialog>().Instance.OnCommit.InvokeAsync());
+        await host.Find($".danger{button}").ClickAsync(new MouseEventArgs { Detail = 1 });
 
         Assert.Equal((1, true), (App.Editing.SummaryOf(workspace).Pending, App.Lifecycle.PendingLeave?.Again));
+
+        await host.Find($".danger{button}").ClickAsync(new MouseEventArgs { Detail = 2 }); // nobody has read the new question yet
+        Assert.Equal(1, App.Editing.SummaryOf(workspace).Pending);
+        Assert.NotNull(App.Lifecycle.PendingLeave);
+
+        await host.Find($".danger{button}").ClickAsync(new MouseEventArgs { Detail = 1 });
+        Assert.Null(App.Lifecycle.PendingLeave);
     }
 
     /// <summary>

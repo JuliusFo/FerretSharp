@@ -315,10 +315,16 @@ public sealed partial class WorkspaceLifecycle(
 
     /// <summary>
     /// Locks the workspace again – after asking what happens to its uncommitted changes. Not about those of a lost connection:
-    /// locking drops nothing there (code review R13, 4).
+    /// locking drops nothing there (code review R13, 4). Nor while a value is being typed in another window: its editor goes with the lock.
     /// </summary>
-    public Task LockAsync(Guid workspaceId) =>
-        GuardAsync(new Leaving(ShellText.Lifecycle_LockWhat, () => [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
+    public async Task LockAsync(Guid workspaceId)
+    {
+        if (await TypedElsewhereAsync(workspaceId))
+        {
+            return;
+        }
+
+        await GuardAsync(new Leaving(ShellText.Lifecycle_LockWhat, () => [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
         {
             using var run = BeginLock(workspaceId);
             if (run is not null && shell.ShowFailure(await shell.RunDbAsync(logger, ScopeOf(workspaceId).Active, () => ScopeOf(workspaceId).Workspaces.LockAsync(workspaceId, CancellationToken.None))))
@@ -326,13 +332,20 @@ public sealed partial class WorkspaceLifecycle(
                 shell.Notify(TextFormat.Format(ShellText.Lifecycle_Locked, WorkspaceName(workspaceId)), on: shell.SourceOf(workspaceId));
             }
         }) { OnlyUncommitted = true });
+    }
 
     /// <summary>Commits right away, on Prod only after a confirmation.</summary>
-    public Task RequestCommitAsync(WorkspaceTabs workspace)
+    public async Task RequestCommitAsync(WorkspaceTabs workspace)
     {
+        if (await TypedElsewhereAsync(workspace.WorkspaceId))
+        {
+            return;
+        }
+
         if (ScopeOf(workspace.WorkspaceId).Profile?.IsProduction != true)
         {
-            return editing.CommitAsync(workspace);
+            await editing.CommitAsync(workspace);
+            return;
         }
 
         // Values typed in a form belong to what the confirmation shows; an invalid one is named instead of asking.
@@ -340,8 +353,6 @@ public sealed partial class WorkspaceLifecycle(
         {
             AskToCommit(workspace, asked: 1);
         }
-
-        return Task.CompletedTask;
     }
 
     private void AskToCommit(WorkspaceTabs workspace, int asked)
@@ -357,7 +368,7 @@ public sealed partial class WorkspaceLifecycle(
     public async Task CommitAsync(WorkspaceTabs workspace, EditSummary shown)
     {
         ConfirmCommit = null;
-        if (editing.StoppedByForm(workspace)) // typed in a form since: counts as a pending change
+        if (await TypedElsewhereAsync(workspace.WorkspaceId) || editing.StoppedByForm(workspace)) // typed in a form since: counts as a pending change
         {
             return;
         }
@@ -381,7 +392,10 @@ public sealed partial class WorkspaceLifecycle(
     public async Task RollbackAsync(WorkspaceTabs workspace)
     {
         ConfirmRollback = null;
-        await editing.RollbackAsync(workspace);
+        if (!await TypedElsewhereAsync(workspace.WorkspaceId))
+        {
+            await editing.RollbackAsync(workspace);
+        }
     }
 
     /// <summary>"Cancel" in any of the confirmations.</summary>
@@ -455,22 +469,27 @@ public sealed partial class WorkspaceLifecycle(
     /// check protect it); a statement only after the user confirmed. What blocks a redo (a PL/SQL block, WP-94) is said at
     /// once instead of asking (WP-100: the buttons check it only when they are drawn).
     /// </summary>
-    public Task RequestRedo(WorkspaceTabs workspace, WriteAction action)
+    public async Task RequestRedo(WorkspaceTabs workspace, WriteAction action)
     {
+        if (await TypedElsewhereAsync(workspace.WorkspaceId))
+        {
+            return;
+        }
+
         if (action.Kind == WriteActionKind.Grid)
         {
-            return editing.RedoGridAsync(workspace, action.Id);
+            await editing.RedoGridAsync(workspace, action.Id);
+            return;
         }
 
         if (editing.RedoBlocker(workspace) is { } blocker)
         {
             shell.Notify(blocker, on: shell.SourceOf(workspace.WorkspaceId));
-            return Task.CompletedTask;
+            return;
         }
 
         ConfirmRedo = (workspace, action);
         shell.NotifyChanged();
-        return Task.CompletedTask;
     }
 
     /// <summary>The user confirmed: the statement runs again; another row count than the first time is asked about.</summary>
@@ -692,6 +711,21 @@ public sealed partial class WorkspaceLifecycle(
             }
 
             var id = workspace.WorkspaceId;
+            if (await TypedElsewhereAsync(id)) // begun while the question was open; it covers only its own window
+            {
+                if (ReferenceEquals(PendingLeave, leave))
+                {
+                    CancelLeave();
+                }
+
+                return;
+            }
+
+            if (!ReferenceEquals(PendingLeave, leave))
+            {
+                return; // cancelled while the other window was asked
+            }
+
             var seen = (shown ?? leave.Shown).GetValueOrDefault(id);
             if (commit || !leave.KeepsForms)
             {

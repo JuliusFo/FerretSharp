@@ -194,7 +194,11 @@ public sealed partial class WorkspaceLifecycle
             return; // the offer stays: without it the session would go on with the profile of before, also one marked as production
         }
 
-        shell.CancelReconnectOffer();
+        if (shell.ReconnectOffer?.Id == profile.Id)
+        {
+            shell.CancelReconnectOffer(); // not the next one's: a second click also gets here after the wait
+        }
+
         if (scope is null)
         {
             return;

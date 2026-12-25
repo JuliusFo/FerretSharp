@@ -10,7 +10,8 @@ namespace FerretSharp.Core.Connections;
 /// What protects a connection and which one it is go together: production and writable, a data release and the hidden columns were
 /// each chosen beside the other. Taken field by field, two protected states could give one that is not (code review). So these count
 /// as one: whoever changed any of them, all of theirs hold; if both did, nothing is saved (<see cref="ConnectionChangedException"/>).
-/// Name, group and paths keep the change of the one who made it, the user of this edit first.
+/// Name, group and paths keep the change of the one who made it, the user of this edit first. The production flag of its environment
+/// counts, too: taken away in the list of environments, it leaves the connection's own fields as they were.
 /// </remarks>
 /// <param name="Saved">The connection as the edit was opened with it.</param>
 /// <param name="Shown">What the form makes of it before anything is typed (trimmed, defaults filled in).</param>
@@ -21,7 +22,7 @@ public sealed record ConnectionEdit(ConnectionProfile Saved, ConnectionProfile S
         [.. typeof(ConnectionProfile).GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.SetMethod is { IsPublic: true })];
 
     private static object Protection(ConnectionProfile p) =>
-        (p.Kind, p.Address, p.User, p.DefaultSchema, p.ReadOnly, (p.AgentAccess, p.AgentUi, p.AgentHiddenColumns));
+        (p.Kind, p.IsProduction, p.Address, p.User, p.DefaultSchema, p.ReadOnly, (p.AgentAccess, p.AgentUi, p.AgentHiddenColumns));
 
     /// <param name="edited">What the user made of it.</param>
     /// <param name="current">The connection as it is saved now.</param>
@@ -40,6 +41,9 @@ public sealed record ConnectionEdit(ConnectionProfile Saved, ConnectionProfile S
 
     /// <summary>For showing the edit again after <see cref="Onto"/> refused it: the protection as it is saved now, the rest with the user's changes.</summary>
     public ConnectionProfile Renewed(ConnectionProfile edited, ConnectionProfile current) => Merged(edited, current, protection: current);
+
+    /// <summary>The user was told that the environments changed: the edit goes on from there.</summary>
+    public ConnectionEdit In(ConnectionEnvironments environments) => new(Saved.In(environments), Shown.In(environments));
 
     private ConnectionProfile Merged(ConnectionProfile edited, ConnectionProfile current, ConnectionProfile protection)
     {

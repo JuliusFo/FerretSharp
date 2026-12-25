@@ -549,6 +549,88 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Same(b, _app.Shell.ActiveTab);
     }
 
+    /// <summary>
+    /// Writing, committing and rolling back read every grid of the workspace again: a value just being typed in the tab's own window was
+    /// gone without a word (found in the app, fix-night-review-followup). Refused with a notice that names the tab, until it is
+    /// finished; a tab of another workspace holds nothing up.
+    /// </summary>
+    [Theory]
+    [InlineData("write")]
+    [InlineData("commit")]
+    [InlineData("confirmed commit")]
+    [InlineData("rollback")]
+    [InlineData("from the tab's window")]
+    public async Task Nothing_is_written_or_discarded_while_a_value_is_typed_in_another_window_of_the_workspace(string way)
+    {
+        var (scope, _, _, _) = await ThreeTabsAsync();
+        var workspace = _app.WorkspaceOf(scope);
+        var table = _app.AddPendingWork(scope);
+        var satellite = _app.Shell.ShowInOwnWindow(table)!;
+        var typing = true;
+        var fromTab = way == "from the tab's window";
+        satellite.Typing = () => Task.FromResult(typing && !fromTab);
+        _app.Window.Typing = () => Task.FromResult(typing && fromTab);
+        Task RunAsync() => way switch
+        {
+            "write" => _app.Lifecycle.FlushAsync(workspace),
+            "commit" => _app.Lifecycle.RequestCommitAsync(workspace),
+            "confirmed commit" => _app.Lifecycle.CommitAsync(workspace, _app.Editing.SnapshotOf(workspace)),
+            "rollback" => _app.Lifecycle.RollbackAsync(workspace),
+            _ => _app.Lifecycle.FlushAsync(workspace, satellite),
+        };
+
+        await RunAsync();
+        Assert.Equal(1, _app.Editing.SummaryOf(workspace).Pending);
+        Assert.Equal(fromTab ? ShellText.Satellite_RefusedTyping : TextFormat.Format(ShellText.Window_CloseRefusedTyping, table.Caption), _app.Shell.Notice?.Text);
+
+        typing = false;
+        await RunAsync();
+        Assert.Equal(0, _app.Editing.SummaryOf(workspace).Pending);
+    }
+
+    /// <summary>
+    /// The question covers only its own window: typing began in the tab's while it was open. Neither answer runs, and the question goes,
+    /// so that the notice can be followed. Locking asks before the question already.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Typing_begun_while_the_leave_question_is_open_stops_the_answer(bool commit)
+    {
+        var (scope, _, _, _) = await ThreeTabsAsync();
+        var workspace = _app.WorkspaceOf(scope);
+        var typing = false;
+        _app.Shell.ShowInOwnWindow(_app.AddPendingWork(scope))!.Typing = () => Task.FromResult(typing);
+        await _app.Lifecycle.LockAsync(workspace.WorkspaceId);
+        Assert.NotNull(_app.Lifecycle.PendingLeave);
+
+        typing = true;
+        await _app.Lifecycle.LeaveAsync(commit);
+        Assert.Equal((1, null), (_app.Editing.SummaryOf(workspace).Pending, _app.Lifecycle.PendingLeave));
+
+        await _app.Lifecycle.LockAsync(workspace.WorkspaceId);
+        Assert.Null(_app.Lifecycle.PendingLeave);
+
+        typing = false;
+        await _app.Lifecycle.LockAsync(workspace.WorkspaceId);
+        await _app.Lifecycle.LeaveAsync(commit);
+        Assert.Equal(0, _app.Editing.SummaryOf(workspace).Pending);
+    }
+
+    [Fact]
+    public async Task A_value_typed_in_another_workspaces_tab_window_holds_no_write_up()
+    {
+        var (scope, _, _, _) = await ThreeTabsAsync();
+        _app.Shell.ShowInOwnWindow(_app.AddPendingWork(scope))!.Typing = () => Task.FromResult(true);
+        var other = await _app.OpenAsync(TestApp.Profile("Andere"));
+        _app.AddPendingWork(other);
+
+        await _app.Lifecycle.FlushAsync(_app.WorkspaceOf(other));
+
+        Assert.Equal(0, _app.Editing.SummaryOf(_app.WorkspaceOf(other)).Pending);
+        Assert.NotEqual(scope.Id, other.Id);
+    }
+
     /// <summary>Review WP-115 (M3): the shortcut "Open the tab in its own window" while a cell is being edited, likewise.</summary>
     [Fact]
     public async Task A_tab_does_not_leave_the_bar_while_a_value_is_typed_in_it()

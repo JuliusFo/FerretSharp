@@ -44,13 +44,13 @@
         }
         else if (Items.Any(i => i.Production is not null))
         {
-            <button class="btn danger" @onclick="OnDiscard" disabled="@Busy">@CommonText.Discard</button>
-            <button class="btn danger-solid" @onclick="OnCommit" disabled="@Busy">@ShellText.Dialogs_CommitProdTitle</button>
+            <button class="btn danger" @onclick="e => AnswerAsync(OnDiscard, e)" disabled="@Busy">@CommonText.Discard</button>
+            <button class="btn danger-solid" @onclick="e => AnswerAsync(OnCommit, e)" disabled="@Busy">@ShellText.Dialogs_CommitProdTitle</button>
         }
         else
         {
-            <button class="btn danger-solid" @onclick="OnDiscard" disabled="@Busy">@CommonText.Discard</button>
-            <button class="btn primary" @onclick="OnCommit" disabled="@Busy">@ShellText.CommitButton</button>
+            <button class="btn danger-solid" @onclick="e => AnswerAsync(OnDiscard, e)" disabled="@Busy">@CommonText.Discard</button>
+            <button class="btn primary" @onclick="e => AnswerAsync(OnCommit, e)" disabled="@Busy">@ShellText.CommitButton</button>
         }
     </footer>
 </ModalFrame>
@@ -93,6 +93,13 @@
     /// <summary>While <see cref="Busy"/>: asks to give up the session of the busy workspace.</summary>
     [Parameter]
     public EventCallback OnResetSession { get; set; }
+
+    /// <summary>
+    /// The second click of a double click does not answer the question that was asked again in between, as on a commit on production
+    /// (review of fix-backlog-ui): nobody has read it yet, and the rows that came in went along or were lost.
+    /// </summary>
+    private Task AnswerAsync(EventCallback answer, MouseEventArgs click) =>
+        Request.Again && click.Detail > 1 ? Task.CompletedTask : answer.InvokeAsync();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

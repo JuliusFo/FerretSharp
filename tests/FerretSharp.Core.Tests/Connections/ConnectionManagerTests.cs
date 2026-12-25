@@ -229,6 +229,8 @@ public class ConnectionManagerTests
         Assert.True(Assert.Single(_manager.Profiles).IsProduction);
         var raised = 0;
         _manager.Changed += () => raised++;
+        await Assert.ThrowsAsync<ConnectionChangedException>(() => // "A" would lose its protection and nobody was told (review of the last fixes, C4)
+            _manager.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging], Ct, named: new HashSet<Guid>()));
 
         await _manager.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging], Ct);
 

@@ -119,6 +119,11 @@ public class ReadOnlyTests
     [InlineData("SELECT ctx_id, odm_name FROM t", true)]
     [InlineData("SELECT HTTPURITYPE('http://db01/').GETCLOB() FROM dual", false)]
     [InlineData("SELECT xmlparser.x('a') FROM dual", false)] // a public synonym of DBMS_XMLPARSER
+    [InlineData("SELECT APEX_ITEM.SELECT_LIST_FROM_QUERY(1, 'x', 'SELECT 1 FROM dual') FROM dual", false)] // takes a query as text
+    [InlineData("SELECT * FROM TABLE(SEM_MATCH('{?a ?b ?c}', NULL, NULL, NULL, '1 = 1'))", false)]
+    [InlineData("SELECT application_name FROM apex_applications", true)]
+    [InlineData("SELECT 1.fdbms_xmlgen.getxml('SELECT 1 FROM dual') FROM dual", false)] // a number ends behind its point, too
+    [InlineData("SELECT t1.my_dbms_log FROM t t1", true)]
     [InlineData("SELECT 1 FROM dual; -- done", true)]
     [InlineData("SELECT * FROM t FOR UPDATE", false)]
     public void A_query_of_an_agent_holds_no_function_clause_and_nothing_that_may_be_read_otherwise(string sql, bool allowed) =>

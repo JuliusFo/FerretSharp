@@ -280,6 +280,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             RefuseWithoutFile();
             RefuseIdsOfTheOtherList(new HashSet<Guid>(), new HashSet<Guid> { template.Id });
             var before = _templates.FirstOrDefault(t => t.Id == template.Id);
+            RefuseLostProduction(template, before);
             var edited = edit is not null && before is not null ? Merged(edit, template, before, template: true) : template;
             var saved = (edited with { User = "", TemplateId = null }).WithVisibleNames().In(_environments);
             var updated = _templates.Where(t => t.Id != template.Id).Append(saved).ToList();
@@ -377,14 +378,30 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 
         // Onto the connection as it is when this write's turn comes, not as the caller read it.
         await WriteAsync(
-            () => SaveCoreAsync(
-                _profiles.FirstOrDefault(p => p.Id == profile.Id) is { } stored
-                    ? (edit is null ? profile : Merged(edit, profile, stored, template: false, newPassword is not null)) with { CodeSolution = stored.CodeSolution }
-                    : profile,
-                newPassword,
-                cancellationToken),
+            () =>
+            {
+                var stored = _profiles.FirstOrDefault(p => p.Id == profile.Id);
+                RefuseLostProduction(profile, stored);
+                return SaveCoreAsync(
+                    stored is not null
+                        ? (edit is null ? profile : Merged(edit, profile, stored, template: false, newPassword is not null)) with { CodeSolution = stored.CodeSolution }
+                        : profile,
+                    newPassword,
+                    cancellationToken);
+            },
             cancellationToken);
         Changed?.Invoke();
+    }
+
+    /// <summary>Its environment was production when the user chose it, and is not in the list any more: refused, also for a new connection.</summary>
+    /// <exception cref="ConnectionChangedException"/>
+    private void RefuseLostProduction(ConnectionProfile chosen, ConnectionProfile? stored)
+    {
+        // With a name: one of the user's own that was looked up. A profile nobody resolved counts as production, too.
+        if (chosen.Environment is { IsProduction: true, Name: not null } && !chosen.In(_environments).IsProduction)
+        {
+            throw new ConnectionChangedException(ConnectionText.ChangedElsewhere, stored);
+        }
     }
 
     /// <exception cref="ConnectionChangedException">Another window changed what protects the connection, and so does this edit.</exception>
@@ -521,8 +538,13 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// The list the dialog began with: another window may have marked an environment as production since, and the whole list is
     /// written. Null: not asked.
     /// </param>
+    /// <param name="named">
+    /// The connections the user was told about: one more that would lose its protection, moved there by another window just before this
+    /// write's turn came, refuses it as a changed list does. Null: not asked.
+    /// </param>
     public async Task SaveEnvironmentsAsync(
-        IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? opened = null)
+        IReadOnlyList<ConnectionEnvironment> environments, CancellationToken cancellationToken, IReadOnlyList<ConnectionEnvironment>? opened = null,
+        IReadOnlySet<Guid>? named = null)
     {
         ArgumentNullException.ThrowIfNull(environments);
         await WriteAsync(async () =>
@@ -540,6 +562,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 
             RefuseWithoutFile();
             var list = ConnectionEnvironments.From(environments);
+            if (named is not null && _environments.LoseProtection(list, _profiles.Concat(_templates)).Any(p => !named.Contains(p.Id)))
+            {
+                throw new ConnectionChangedException(ConnectionText.EnvironmentsChangedElsewhere);
+            }
+
             await SaveFileAsync(_profiles, list, _templates, cancellationToken);
 
             _environments = list;

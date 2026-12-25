@@ -431,7 +431,7 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
         Raise();
     }
 
-    /// <summary>Cancels the running trace and waits for its end (the source closes it within seconds, also when halted).</summary>
+    /// <summary>Cancels the running trace and waits for its end (the source lets go of it within seconds, also when halted).</summary>
     private async Task StopAsync()
     {
         if (_cts is not { } cts)

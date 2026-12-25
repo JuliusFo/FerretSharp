@@ -48,6 +48,73 @@ public sealed class ConnectionDialogTests : ComponentTest
         await dialog.WaitForAssertionAsync(() => Assert.Equal(("ERP neu", true, AgentAccess.Off), (Saved.Name, Saved.ReadOnly, Saved.AgentAccess)));
     }
 
+    /// <summary>
+    /// The chosen environment lost its production flag in another window (review of the last fixes, C2). The dialog says so; if the
+    /// click is faster than that, nothing is saved.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_environment_chosen_as_production_that_no_longer_is_does_not_pass_unnoticed(bool drawnAgain)
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", "STG", 3, IsProduction: true);
+        await App.Connections.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging], Ct);
+        await App.Connections.SaveAsync(Erp, "pw", Ct);
+        var dialog = Dialog(Erp);
+        await dialog.FindAll("button.seg").First(b => b.TextContent.Contains("Staging", StringComparison.Ordinal)).ClickAsync(new());
+        await App.Connections.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging with { IsProduction = false }], Ct);
+
+        if (drawnAgain)
+        {
+            dialog.Render(p => p.Add(d => d.Request, dialog.Instance.Request));
+            Assert.Contains("Staging“ gilt nicht mehr als Produktion", dialog.Find(".test-result.error").TextContent, StringComparison.Ordinal);
+        }
+
+        await SaveAsync(dialog, name: "ERP neu");
+
+        if (!drawnAgain)
+        {
+            await dialog.WaitForAssertionAsync(() => Assert.Contains("Ein anderes Fenster", dialog.Find(".test-result.error").TextContent, StringComparison.Ordinal));
+        }
+
+        await dialog.WaitForAssertionAsync(() => Assert.Equal(drawnAgain ? ("ERP neu", staging.Kind) : ("ERP", Erp.Kind), (Saved.Name, Saved.Kind)));
+    }
+
+    /// <summary>A new one has nothing to compare with; it went into the environment as if that still were production.</summary>
+    [Fact]
+    public async Task A_duplicate_does_not_go_unnoticed_into_an_environment_that_is_no_longer_production()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", "STG", 3, IsProduction: true);
+        await App.Connections.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging], Ct);
+        await App.Connections.SaveAsync(Erp with { Kind = staging.Kind }, "pw", Ct);
+        var dialog = Dialog(Erp, ConnectionDialogMode.Duplicate);
+        await App.Connections.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging with { IsProduction = false }], Ct);
+
+        await SaveAsync(dialog, name: "ERP 2");
+
+        await dialog.WaitForAssertionAsync(() => Assert.Contains("Staging“ gilt nicht mehr als Produktion", dialog.Find(".test-result.error").TextContent, StringComparison.Ordinal));
+        Assert.Equal("ERP", Saved.Name);
+        await dialog.Find("footer button.primary").ClickAsync(new());
+        await dialog.WaitForAssertionAsync(() => Assert.Equal(2, App.Connections.Profiles.Count));
+    }
+
+    /// <summary>Told that its environment is no longer production, the user may make the connection writable: not refused once more.</summary>
+    [Fact]
+    public async Task After_the_notice_about_the_environment_the_protection_can_be_changed()
+    {
+        var staging = new ConnectionEnvironment(ConnectionKind.FromId("env-staging"), "Staging", "STG", 3, IsProduction: true);
+        await App.Connections.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging], Ct);
+        await App.Connections.SaveAsync(Erp with { Kind = staging.Kind, ReadOnly = true }, "pw", Ct);
+        var dialog = Dialog(Erp);
+        await App.Connections.SaveEnvironmentsAsync([.. ConnectionEnvironments.Default.All, staging with { IsProduction = false }], Ct);
+        dialog.Render(p => p.Add(d => d.Request, dialog.Instance.Request));
+
+        await ReadOnlyBox(dialog).ChangeAsync(new() { Value = false });
+        await dialog.Find("footer button.primary").ClickAsync(new());
+
+        await dialog.WaitForAssertionAsync(() => Assert.False(Saved.ReadOnly));
+    }
+
     /// <summary>Typed for the user before, it is not stored for the one another window put there, and the dialog says it is gone.</summary>
     [Theory]
     [InlineData("APP_B", "alt")]
