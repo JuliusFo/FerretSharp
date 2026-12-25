@@ -888,12 +888,18 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public bool StructureStale { get; set; }
 
     /// <summary>
+    /// A value is being typed in the tab: a stale one waits with the new structure until it is finished
+    /// (<see cref="WorkspaceLifecycle.TypingRecheck"/>). Not saved.
+    /// </summary>
+    public bool StructureHeld { get; set; }
+
+    /// <summary>
     /// A stale tab whose changes are gone – committed, rolled back, or discarded, undone, reverted (review 3.31.0, A30) –
     /// starts over with the new structure. True if it did.
     /// </summary>
     public bool DropStaleStructure()
     {
-        if (!StructureStale || Changes is { HasChanges: true })
+        if (!StructureStale || StructureHeld || Changes is { HasChanges: true })
         {
             return false;
         }

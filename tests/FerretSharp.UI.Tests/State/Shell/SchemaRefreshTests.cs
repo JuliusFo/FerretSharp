@@ -50,7 +50,7 @@ public sealed class SchemaRefreshTests
         Assert.Same(loaded, pending.Details);
         Assert.Equal(["KUNDEN"], changed.StaleTabs);
         Assert.Equal(
-            ["„KUNDEN“ behält die alte Struktur, solange der Tab nicht committete Änderungen hat – nach Commit oder Rollback zeigt er die neue."],
+            ["„KUNDEN“ behält die alte Struktur, solange der Tab nicht committete Änderungen hat oder darin ein Wert eingegeben wird – danach zeigt er die neue."],
             changed.Warnings);
     }
 
@@ -141,6 +141,82 @@ public sealed class SchemaRefreshTests
         Assert.False(pending.StructureStale);
         Assert.Null(pending.Changes);
         Assert.Equal(1, pending.StructureVersion);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 write path, A16: DDL of another workspace, or a schema read in the background, built the tab anew under a value
+    /// being typed – in a window of its own as in the connection's. The tab waits until the value is finished.
+    /// </summary>
+    [Theory]
+    [InlineData("own window", false)]
+    [InlineData("own window", true)]
+    [InlineData("connection's window", false)]
+    [InlineData("form", false)]
+    public async Task A_tab_a_value_is_typed_in_takes_the_new_structure_afterwards(string where, bool becomesPending)
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = app.WorkspaceOf(scope);
+        var loaded = await scope.Active.Schema!.GetDetailsAsync(TestApp.Kunden, Ct);
+        var tab = new TableTab(workspace.WorkspaceId, TestApp.Kunden) { Details = loaded };
+        var tracker = tab.TrackerFor(loaded, app.Editing.GateOf(workspace.WorkspaceId))!;
+        workspace.Add(tab);
+        workspace.Activate(tab);
+        var typing = true;
+        var asked = 0;
+        Func<Task<bool>> page = () =>
+        {
+            Interlocked.Increment(ref asked);
+            return Task.FromResult(typing && where != "form");
+        };
+        app.Shell.TypedValuesOf += typed => typing && where == "form" && typed == tab;
+        if (where == "own window")
+        {
+            app.Shell.ShowInOwnWindow(tab)!.Typing = page;
+        }
+        else
+        {
+            app.Window.Typing = page;
+        }
+
+        app.KundenDetails = app.KundenDetails with
+        {
+            Columns = [.. app.KundenDetails.Columns, new ColumnInfo("FAX", "VARCHAR2", 30, false, null, null, true, false, null, 2)],
+        };
+        var refreshed = await app.Lifecycle.RefreshSchemaAsync(scope);
+        await app.Lifecycle.RefreshSchemaAsync(scope); // once more meanwhile: it waits only once
+        app.Shell.NotifyChanged(); // every edit elsewhere does this
+
+        Assert.Equal(["KUNDEN"], refreshed.StaleTabs);
+        Assert.Equal((0, tracker), (tab.StructureVersion, tab.Changes));
+        Assert.Equal(2, asked);
+
+        app.Time.Advance(WorkspaceLifecycle.TypingRecheck);
+        await Wait.UntilAsync(() => Volatile.Read(ref asked) > 2, "the page to be asked again");
+        Assert.Equal((3, 0, true), (asked, tab.StructureVersion, tab.StructureHeld)); // still typing
+
+        typing = false;
+        if (becomesPending)
+        {
+            tracker.AddRow(); // Enter: uncommitted changes hold the old structure, as before
+        }
+
+        await Wait.UntilAsync(
+            () =>
+            {
+                app.Time.Advance(WorkspaceLifecycle.TypingRecheck); // again: the timer may not be there yet
+                return !tab.StructureHeld;
+            },
+            "the end of the typing");
+        if (becomesPending)
+        {
+            Assert.Equal((0, true), (tab.StructureVersion, tab.StructureStale));
+            tracker.DiscardPending();
+            app.Shell.NotifyChanged();
+        }
+
+        await Wait.UntilAsync(() => tab.StructureVersion == 1, "the new structure");
+        Assert.Equal((false, null), (tab.StructureStale, tab.Changes));
     }
 
     [Fact]
