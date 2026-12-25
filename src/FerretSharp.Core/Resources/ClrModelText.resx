@@ -600,4 +600,8 @@
     <value>A CHAR column is padded with blanks, and this value cannot be compared without them as a parameter – untick “as parameter”.</value>
     <comment>Why a condition on a CHAR column (an enum shorter than the column, or a value of blanks only) cannot become a parameter of generated LINQ code</comment>
   </data>
+  <data name="QueryMayLoseRows" xml:space="preserve">
+    <value>{0}: {1} is required in the C# model, but no enabled and validated constraint guarantees it – EF leaves out rows without {1}, which the SQL shows.</value>
+    <comment>Note on a query built in the relationship diagram. {0}: the tables along the path, e.g. AUFTRAG → KUNDE; {1}: navigation property</comment>
+  </data>
 </root>

@@ -625,4 +625,29 @@ public class QueryCodeTests
             ], code.Notes);
         }
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD3 (measured): EF joins a required navigation INNER. Without a constraint that guarantees
+    /// the parent the SQL joins LEFT and shows the order without its customer, the C# leaves it out – a note says so, only
+    /// where the step is read, and not behind an optional parent (EF joins LEFT from there on).
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public async Task A_required_parent_no_constraint_guarantees_is_named(bool enforced, bool read, bool named)
+    {
+        var graph = new RelationGraph([AuftragKunde with { Enforced = enforced }]);
+        var state = QueryDesignState.Empty.Update([], n => Columns(n, "NR"))
+            .Add([], Up(AuftragKunde)).Update([Up(AuftragKunde)], n => read ? Columns(n, "NAME") : n);
+
+        using (UiCulture.Use("en"))
+        {
+            var code = QueryCodeBuilder.Build(QueryDesign.Resolve(Auftrag.Table.Ref, state, graph), await MappingAsync(), t => Tables[t], QueryCodeOptions.For("Auftrag"));
+
+            Assert.Equal(named
+                ? ["AUFTRAG → KUNDE: Kunde is required in the C# model, but no enabled and validated constraint guarantees it – EF leaves out rows without Kunde, which the SQL shows."]
+                : [], code.Notes);
+        }
+    }
 }

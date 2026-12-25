@@ -281,12 +281,27 @@ public static class QueryCodeBuilder
             var (own, key, navigation) = found;
             var dependent = node.IsChosenChild ? own : fromEntity;
             var required = !node.IsChosenChild && key.Properties.All(p => dependent.Entity.Properties.FirstOrDefault(e => e.Name == p) is { Nullable: false });
+            // EF joins a required navigation INNER, the SQL LEFT without a constraint that guarantees the parent (deep review 3.84.0
+            // code-write, GD3; measured) – behind an optional one EF joins LEFT too, and a step nothing reads is no join.
+            if (required && !ReachedOverOptional(node.From) && !QueryBuilder.IsGuaranteed(node, _detailsOf) && IsRead(node))
+            {
+                Note(TextFormat.Format(ClrModelText.QueryMayLoseRows, QueryDesign.Label(node), navigation));
+            }
+
             var name = NodeName(node, node.IsChosenChild ? $"First{ShortName(own)}" : navigation);
             var presentation = ReferenceEquals(own, entity)
                 ? TablePresentation.Create(details, _mapping, ClrNameDisplay.Front)
                 : TablePresentation.Of(details, _mapping, own, ClrNameDisplay.Front);
             _nodes[node] = new NodeCode(true, own, presentation, navigation, required, name);
         }
+
+        /// <summary>Whether a parent on the way from its part's root or chosen child to <paramref name="node"/> may be missing in C#.</summary>
+        private bool ReachedOverOptional(QueryNode node) =>
+            node is { From: { } from, IsChosenChild: false } && (!_nodes[node].Required || ReachedOverOptional(from));
+
+        /// <summary>Whether the query reads the node or one behind it: a column or a condition.</summary>
+        private bool IsRead(QueryNode node) => _design.Nodes.Any(n => (ReferenceEquals(n, node) || IsBelow(n, node))
+            && (n.State.Columns.Count > 0 || n.State.Filters.Any(f => f.Condition.Enabled)));
 
         private static string ShortName(EntityMapping entity) => ClrModelMapping.ShortName(entity.Entity.ClrType);
 

@@ -468,4 +468,7 @@
   <data name="ParameterNotForPadding" xml:space="preserve">
     <value>Eine CHAR-Spalte ist mit Leerzeichen aufgefüllt, und dieser Wert lässt sich als Parameter nicht ohne sie vergleichen – „als Parameter“ abwählen.</value>
   </data>
+  <data name="QueryMayLoseRows" xml:space="preserve">
+    <value>{0}: {1} ist im C#-Modell Pflicht, aber kein aktiver, geprüfter Constraint garantiert es – EF lässt Zeilen ohne {1} weg, die das SQL zeigt.</value>
+  </data>
 </root>
