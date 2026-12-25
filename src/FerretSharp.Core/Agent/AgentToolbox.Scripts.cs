@@ -106,9 +106,9 @@ public sealed partial class AgentToolbox
             throw new AgentException($"Give a value for the parameter \"{run.Missing[0].Name}\" (null for NULL).");
         }
 
-        if (!StatementGuard.IsQueryInAnyCharacterSet(run.Text))
+        if (!StatementGuard.IsAgentQuery(run.Text))
         {
-            throw new AgentException("The script is no plain query for every database: it holds a PL/SQL function or unusual quote characters.");
+            throw new AgentException("The script is no plain query for every database: it holds a PL/SQL function (or the words WITH FUNCTION in a text) or unusual quote characters.");
         }
 
         var info = SqlScript.Analyze(run.Text);

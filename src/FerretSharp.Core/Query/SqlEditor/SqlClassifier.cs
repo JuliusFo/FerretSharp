@@ -160,11 +160,11 @@ public static class SqlClassifier
 
     /// <summary>
     /// A query with PL/SQL in it: <c>WITH FUNCTION f(…) RETURN …</c>, <c>WITH PROCEDURE …</c> – not a subquery of that name
-    /// (<c>WITH function AS (…)</c>). Its body holds <c>;</c>, which the read guard refuses.
+    /// (<c>WITH function AS (…)</c>, <c>WITH function (a) AS (…)</c>). Its body holds <c>;</c>, which the read guard refuses.
     /// </summary>
     internal static bool DeclaresFunction(IReadOnlyList<SqlToken> tokens) =>
         tokens is [var with, var function, var next, ..] && with.IsWord("WITH") && (function.IsWord("FUNCTION") || function.IsWord("PROCEDURE"))
-        && next.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier && !next.IsWord("AS");
+        && !next.IsWord("AS") && !next.IsSymbol("(");
 
     /// <summary>A function declared at the start or in a subquery (<c>SELECT /*+ WITH_PLSQL */ … FROM (WITH FUNCTION …)</c>).</summary>
     internal static bool DeclaresFunctionAnywhere(IReadOnlyList<SqlToken> tokens)
@@ -187,9 +187,9 @@ public static class SqlClassifier
     /// </summary>
     internal static bool HasUncertainText(IReadOnlyList<SqlToken> tokens) => tokens.Any(t =>
         t.Kind is SqlTokenKind.Text or SqlTokenKind.QuotedIdentifier or SqlTokenKind.Bind or SqlTokenKind.Symbol && HasLoneSurrogate(t.Value)
-        || t.Kind == SqlTokenKind.Text && t.Value.TrimStart('n', 'N') is ['q' or 'Q', '\'', < '!' or > '~', ..]);
+        || t.Kind == SqlTokenKind.Text && t.Value.TrimStart(['n', 'N', 'u', 'U']) is ['q' or 'Q', '\'', < '!' or > '~', ..]);
 
-    private static bool HasLoneSurrogate(string text)
+    internal static bool HasLoneSurrogate(string text)
     {
         for (var i = 0; i < text.Length; i++)
         {

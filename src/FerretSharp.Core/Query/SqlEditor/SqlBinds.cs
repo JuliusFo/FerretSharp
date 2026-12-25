@@ -56,13 +56,13 @@ public static class SqlBinds
     }
 
     /// <summary>
-    /// <c>'id':name</c>: Oracle reads a key and its value, but ODP.NET looks for the binds itself and takes <c>:name</c> for one, also
+    /// <c>'id':name</c> or <c>name:q'[…]'</c>: Oracle reads a key and its value, but ODP.NET looks for the binds itself and takes <c>:name</c> for one, also
     /// with a space between (ORA-50028, measured with 23.26) – only when there are parameters.
     /// </summary>
     private static bool HasJsonKeyWithColon(string sql)
     {
         var tokens = SqlTokenizer.Significant(sql);
-        return tokens.Skip(1).Where((t, i) => t.IsSymbol(":") && tokens[i].Kind == SqlTokenKind.Text).Any();
+        return tokens.Skip(1).Where((t, i) => t.IsSymbol(":") && (tokens[i].Kind == SqlTokenKind.Text || (i + 2 < tokens.Count && tokens[i + 2].Kind == SqlTokenKind.Text))).Any();
     }
 
     private static QueryParameter ToParameter(string name, SqlVariable variable)

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 using FerretSharp.Core.Query;
 
 namespace FerretSharp.Core.Oracle;
@@ -10,7 +12,7 @@ namespace FerretSharp.Core.Oracle;
 /// them (since WP-17 user SQL reaches the read path, a comment with a <c>;</c> must not make a query look like two
 /// statements).
 /// </summary>
-internal static class StatementGuard
+internal static partial class StatementGuard
 {
     /// <summary>
     /// A single plain query: starts with SELECT or WITH, no FOR UPDATE (row locks), no PL/SQL function of its own – one with an
@@ -20,22 +22,26 @@ internal static class StatementGuard
         Significant(sql) is { } tokens && StartsWithQuery(tokens) && !HasForUpdate(tokens) && !SqlClassifier.DeclaresFunctionAnywhere(tokens);
 
     /// <summary>
-    /// <see cref="IsQuery"/>, also as a database of another character set may read the text – for SQL of agents. Oracle's
-    /// conversion makes ASCII of look-alikes (measured with <c>CONVERT</c>: in WE8MSWIN1252 <c>＇</c> becomes <c>'</c> and
-    /// <c>；</c> becomes <c>;</c>), so a literal could end earlier there. Whether the driver's way does the same is not measured.
+    /// <see cref="IsQuery"/> for SQL of agents, which is foreign input: also without <c>WITH FUNCTION</c> or <c>WITH PROCEDURE</c>
+    /// anywhere in the text, be it in a literal, a name or a comment. That does not depend on where the tokenizer ends a literal –
+    /// each difference to Oracle hid a function with an autonomous transaction, which writes (deep review 3.84.0 outside input,
+    /// OA1) – nor on the database's character set: an 8-bit one makes ASCII of look-alikes (<c>ℚ</c> becomes <c>Q</c>, <c>′</c> becomes
+    /// <c>'</c>; measured with <c>CONVERT</c>, whether the driver's way does the same is not).
     /// </summary>
-    public static bool IsQueryInAnyCharacterSet(string sql) => IsQuery(sql) && (sql.All(char.IsAscii) || IsQuery(string.Concat(sql.Select(LookAlike))));
+    public static bool IsAgentQuery(string sql) => IsQuery(sql) && !SqlClassifier.HasLoneSurrogate(sql) && !FunctionClause().IsMatch(Folded(sql));
 
-    private static char LookAlike(char c) => c switch
-    {
-        '\u00B4' or '\u02B9' or '\u02BC' or '\u02C8' or '\u2032' or '\uFF07' => '\'',
-        '\u02BA' or '\u030E' or '\uFF02' => '"',
-        '\u037E' or '\uFF1B' => ';',
-        '\u2044' or '\u2215' or '\uFF0F' => '/',
-        '\u2217' or '\uFF0A' => '*',
-        '\u00AD' or '\u2010' or '\u2011' or '\u2015' or '\u2212' or '\u2500' or '\u252C' or '\u2534' or '\u2550' or (>= '\u2564' and <= '\u2569') or '\uFF0D' => '-',
-        _ => c,
-    };
+    /// <summary>Compatibility forms as their base letters, without accents: <c>Ｆ</c>, <c>ℱ</c> as F, <c>Ŵ</c> as W.</summary>
+    private static string Folded(string sql) =>
+        sql.All(char.IsAscii) ? sql : string.Concat(sql.Normalize(NormalizationForm.FormKD).Where(c => char.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark));
+
+    // Per letter also what a character set in use converts to it. Between the words blanks, comments and anything else but words;
+    // atomic, as a comment ends at its first */.
+    [GeneratedRegex(
+        @"W[Iı\u0197\uF8F8\uF8FA][TÞŦƮΘƫτ\u252C\u2564-\u2566][HĦһ](?>(?:[/\u2044\u2215´][*×\u2217].*?[*×\u2217][/\u2044\u2215´]|[-\u00AD\u00AF\u2010-\u2015\u2212\u2500-\u25AC]{2}[^\n]*\n|\W)+)"
+        + @"(?:[FƑΦƒφ\uF8FD]U[N\u2229][C¢©][TÞŦƮΘƫτ\u252C\u2564-\u2566][Iı\u0197\uF8F8\uF8FA][OØŒƟΩ\u263A\u263B][N\u2229]"
+        + @"|[P₧℘π][R®][OØŒƟΩ\u263A\u263B][C¢©][Eℇðε℮][DÐĐƉðδ\u266A\u266B]U[R®][Eℇðε℮])(?![A-Za-z0-9_$#])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex FunctionClause();
 
     /// <summary>A single INSERT, UPDATE, DELETE or MERGE. Never DDL: it would commit implicitly, also inside a read-only transaction.</summary>
     public static bool IsWrite(string sql) =>

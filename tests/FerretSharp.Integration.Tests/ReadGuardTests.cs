@@ -37,6 +37,40 @@ public sealed class ReadGuardTests(OracleContainerFixture oracle)
         await Assert.ThrowsAsync<OracleException>(() => ScalarAsync($"SELECT q'{blank}a{blank}' FROM dual"));
 
     /// <summary>
+    /// Texts whose literal or name ended elsewhere for the tokenizer: Oracle runs the function behind it, so the guard has to see it.
+    /// A case that Oracle refuses one day is no danger; a new one belongs here and into the tokenizer.
+    /// </summary>
+    [Theory]
+    [InlineData("JSON_OBJECT(dummy:q'[a'b]')")]
+    [InlineData("JSON_OBJECT(dummy:uq'[a'b]')")]
+    [InlineData("uq'[a'b]'")]
+    [InlineData("\u2019a'")]
+    [InlineData("\u201DDUMMY\"")]
+    [InlineData("JSON_OBJECT(dummy:\u201DDUMMY\")")]
+    public async Task A_function_behind_a_text_oracle_ends_is_seen_by_the_guard(string column)
+    {
+        var sql = $"SELECT /*+ WITH_PLSQL */ x.n, {column} FROM dual, (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 7; END; SELECT f AS n FROM dual) x";
+
+        Assert.Equal("7", await ScalarAsync(sql));
+        Assert.False(OracleSession.IsReadOnlyStatement(sql));
+        Assert.True(OracleSession.IsReadOnlyStatement($"SELECT {column} FROM dual"));
+    }
+
+    [Theory]
+    [InlineData("1=1dFOR UPDATE")]
+    [InlineData("1=1.5fFOR UPDATE")]
+    [InlineData("1=1 FOR\0UPDATE")]
+    [InlineData("1=1 FOR\u3000UPDATE")]
+    public async Task A_lock_glued_to_what_stands_before_is_seen_by_the_guard(string condition)
+    {
+        // DUAL cannot be locked by the user: Oracle's refusal says it read FOR UPDATE.
+        var error = await Record.ExceptionAsync(() => ScalarAsync($"SELECT * FROM ALL_USERS WHERE {condition}"));
+
+        Assert.IsType<OracleException>(error);
+        Assert.False(OracleSession.IsReadOnlyStatement($"SELECT * FROM ALL_USERS WHERE {condition}"));
+    }
+
+    /// <summary>
     /// OA2: a function handed over in a literal is refused by Oracle 23 (ORA-32034). If this fails with another version, an agent's
     /// free query can bring its own writing function, and <c>run_select</c> has to be looked at again.
     /// </summary>

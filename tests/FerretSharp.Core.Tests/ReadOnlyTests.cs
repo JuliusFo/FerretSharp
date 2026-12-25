@@ -30,6 +30,9 @@ public class ReadOnlyTests
     [InlineData("SELECT q'[a;b]', q'{for update}' FROM DUAL")]
     [InlineData("SELECT \"A;B\" FROM t")]
     [InlineData("SELECT * FROM t;;")]
+    [InlineData("SELECT JSON_OBJECT(name:q'[a;b]') FROM t")]
+    [InlineData("SELECT U'a;b', uq'[it's; for update]', 1.5f x FROM t")]
+    [InlineData("WITH function (a) AS (SELECT 1 FROM dual) SELECT a FROM function")]
     public void Plain_queries_are_allowed(string sql) => Assert.True(OracleSession.IsReadOnlyStatement(sql), sql);
 
     [Theory]
@@ -62,9 +65,32 @@ public class ReadOnlyTests
     [InlineData("SELECT /*+ WITH_PLSQL */ * FROM (WITH FUNCTION f(p VARCHAR2 DEFAULT q'\ra'b\r') RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
     [InlineData("WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1 END SELECT f FROM dual")] // whatever may hide the ";"
     [InlineData("SELECT q'\u03A9a\u2603' FROM t WHERE x = '\u03A9'")] // the same replacement character in an 8-bit database
+    // Found while reviewing the fix of OA1, all measured on Oracle 23 (ReadGuardTests): more literals and names that end elsewhere.
+    [InlineData("SELECT JSON_OBJECT(dummy:q'[a'b]') FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT uq'[a'b]' FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT \u2019a' FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT 1 \u201Da\" FROM (WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM dual)")]
+    [InlineData("SELECT * FROM t WHERE 1=1dFOR UPDATE")]
+    [InlineData("SELECT * FROM t FOR\0UPDATE")]
+    [InlineData("SELECT * FROM t\uFF1B DELETE FROM t")]
     [InlineData("SELECT * FROM t FOR /* lock */ UPDATE")]
     [InlineData("(SELECT * FROM t)")]
     public void Everything_else_is_refused(string sql) => Assert.False(OracleSession.IsReadOnlyStatement(sql), sql);
+
+    /// <summary>For SQL of agents nothing hangs on where a literal ends: the words themselves are refused, wherever they stand.</summary>
+    [Theory]
+    [InlineData("SELECT * FROM t WHERE a = 'start with functional units'", true)]
+    [InlineData("SELECT * FROM t WHERE a = 'withfunction'", true)]
+    [InlineData("SELECT * FROM t WHERE \u00FC = '\u4E2D\u6587 \u0444\u0443\u043D\u043A\u0446\u0438\u044F'", true)]
+    [InlineData("SELECT ' (WITH FUNCTION f ' FROM t", false)]
+    [InlineData("SELECT ' (with--x\n\0/* a */ /**/procedure ' FROM t", false)]
+    [InlineData("SELECT ' (\u0174ITH\u2217\u2215FU\u0143CTI\u00D8N ' FROM t", false)] // what WE8MSWIN1252 and others make ASCII of
+    [InlineData("SELECT ' (\uFF37\uFF29\uFF34\uFF28\u3000\u2131UNCTION ' FROM t", false)]
+    [InlineData("SELECT * FROM t FOR UPDATE", false)]
+    public void A_query_of_an_agent_names_no_function_clause_anywhere(string sql, bool allowed) => Assert.Equal(allowed, StatementGuard.IsAgentQuery(sql));
+
+    [Fact]
+    public void A_query_of_an_agent_holds_no_half_character() => Assert.False(StatementGuard.IsAgentQuery($"SELECT * FROM t /* {'\uD83D'} */"));
 
     [Theory]
     [InlineData("INSERT INTO t (a) VALUES (:p0)")]
