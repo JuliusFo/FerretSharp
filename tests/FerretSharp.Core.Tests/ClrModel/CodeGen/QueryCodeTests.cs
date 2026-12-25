@@ -650,4 +650,21 @@ public class QueryCodeTests
                 : [], code.Notes);
         }
     }
+
+    /// <summary>Deep review 3.84.0 code-write, GD6: an order by a column without property fell away unsaid – the C# chose another child than the SQL.</summary>
+    [Fact]
+    public async Task An_order_the_c_sharp_code_cannot_have_is_named()
+    {
+        var state = QueryDesignState.Empty.Add([], Down(PositionAuftrag))
+            .Update(PositionPath, n => Columns(n, "MENGE") with { Sorts = [new SortSpec("ARTIKEL_ID", true), new SortSpec("MENGE", false)] });
+
+        using (UiCulture.Use("en"))
+        {
+            var code = await BuildAsync(state, change: e =>
+                [.. e.Select(x => x.Name != "Shop.AuftragPosition" ? x : x with { Properties = [.. x.Properties.Where(p => p.Name != "ArtikelId")], ForeignKeys = [x.ForeignKeys[0]] })]);
+
+            Assert.Contains(".OrderBy(p => p.Menge).ThenBy(p => p.AuftragId)", code.Code, StringComparison.Ordinal);
+            Assert.Equal(["AUFTRAG → POSITION: column ARTIKEL_ID of the order has no property – the C# code may choose another row than the SQL."], code.Notes);
+        }
+    }
 }

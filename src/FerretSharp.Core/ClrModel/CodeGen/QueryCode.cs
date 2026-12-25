@@ -533,7 +533,11 @@ public static class QueryCodeBuilder
             var used = new HashSet<string>(StringComparer.Ordinal);
             foreach (var sort in child.State.Sorts)
             {
-                if (code.Entity!.Properties.GetValueOrDefault(sort.Column) is { } property && used.Add(property.Name))
+                if (code.Entity!.Properties.GetValueOrDefault(sort.Column) is not { } property)
+                {
+                    Note(TextFormat.Format(ClrModelText.QueryOrderNoProperty, QueryDesign.Label(child), sort.Column));
+                }
+                else if (used.Add(property.Name))
                 {
                     order.Add((LinqFilter.Member(lambda, property), sort.Descending));
                 }

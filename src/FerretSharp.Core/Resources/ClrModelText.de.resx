@@ -471,4 +471,7 @@
   <data name="QueryMayLoseRows" xml:space="preserve">
     <value>{0}: {1} ist im C#-Modell Pflicht, aber kein aktiver, geprüfter Constraint garantiert es – EF lässt Zeilen ohne {1} weg, die das SQL zeigt.</value>
   </data>
+  <data name="QueryOrderNoProperty" xml:space="preserve">
+    <value>{0}: Die Spalte {1} der Reihenfolge hat keine Property – der C#-Code kann eine andere Zeile wählen als das SQL.</value>
+  </data>
 </root>
