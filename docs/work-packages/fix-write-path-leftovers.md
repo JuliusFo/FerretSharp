@@ -11,8 +11,12 @@ Branch `fix/write-path-leftovers`, 2026-12-25. Auftrag des Nutzers: den Grid-Bac
 - Der Tab **wartet** und sagt es im selben Hinweis wie bei nicht committeten Änderungen. Alternative wie in den anderen Fällen: DDL ablehnen – das ginge aber nicht, wenn die Änderung von außen kommt.
 - Der LOB-Editor sagt beim Öffnen nicht, dass sich der Wert in der Datenbank geändert hat; die Frage kommt beim Schreiben.
 
-## Nicht geprüft
-- Kein E2E in der App, nur Tests; ohne die Fixes scheitern sie.
+## E2E (2026-12-25)
+Testinstanz mit eigener DB und verknüpftem `samples`-Projekt, Bedienung per CDP, nicht mit echter Maus.
+- **Neue Struktur:** In einer Zelle von `KUNDEN` getippt, von außen die gemappte Spalte `UMSATZ` gelöscht, Schema neu geladen: Der Editor bleibt samt Text offen, der Hinweis nennt den Tab. Esc: nach spätestens einer Sekunde die neue Struktur.
+- **Mit Enter:** Der Wert wird ausstehend, der Tab behält die alte Struktur, die gelöschte Spalte verliert nur ihren C#-Namen; keine Abfrage, kein ORA-00904. Nach dem Commit die neue Struktur mit dem geschriebenen Wert.
+- **LOB:** `AUFTRAG.NOTIZ` bearbeitet, von außen geändert und committet, erneut geöffnet und bearbeitet, „Schreiben“: Die Konfliktfrage nennt alten, jetzigen und eigenen Wert, die Datenbank behält den fremden.
+- Nicht in der App geprüft (nur Tests): der Tab in eigenem Fenster, Eingaben im Formular und im offenen LOB-Editor, das Rollback dabei.
 
 ## Nachtrag: Code-Review (2026-12-25)
 Auftrag des Nutzers: `/branch-code-review auto`. Eigener Reviewer-Agent, nur gelesen.
