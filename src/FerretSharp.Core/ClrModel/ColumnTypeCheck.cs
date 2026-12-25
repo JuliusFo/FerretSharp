@@ -132,7 +132,8 @@ public static class ColumnTypeCheck
     {
         var fits = kind switch
         {
-            StoredKind.Text => category is ColumnCategory.Text or ColumnCategory.Clob or ColumnCategory.Long,
+            // INTERVAL YEAR TO MONTH: no .NET type holds months, the provider reads it as text (deep review 3.84.0 code-write, GD17).
+            StoredKind.Text => category is ColumnCategory.Text or ColumnCategory.Clob or ColumnCategory.Long || OracleTypes.IsYearToMonth(column.DataType),
             StoredKind.Char => category is ColumnCategory.Text,
             StoredKind.Bool => category is ColumnCategory.Number or ColumnCategory.Boolean,
             StoredKind.Integer or StoredKind.Decimal or StoredKind.Float => category is ColumnCategory.Number,
@@ -152,7 +153,7 @@ public static class ColumnTypeCheck
             return (MismatchSeverity.Error, TextFormat.Format(forgotten ? ClrModelText.TypeMismatchConverter : ClrModelText.TypeMismatch, column.DisplayType));
         }
 
-        if (kind == StoredKind.DateTime && category == ColumnCategory.TimestampWithTimeZone)
+        if (kind == StoredKind.DateTime && OracleTypes.HasTimeZone(column.DataType)) // not WITH LOCAL TIME ZONE: it comes without one (GD17)
         {
             return (MismatchSeverity.Hint, ClrModelText.DateTimeLosesZone);
         }

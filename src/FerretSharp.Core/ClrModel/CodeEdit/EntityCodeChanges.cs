@@ -467,6 +467,7 @@ public static partial class EntityCodeChanges
             }
         }
 
+        var gone = new List<Facet>(); // attributes: those of one list go together
         var lengthTouched = false;
         var precisionTouched = false;
         foreach (var facet in Facets(context, property.Name))
@@ -478,7 +479,7 @@ public static partial class EntityCodeChanges
                 case FacetKind.Precision when replace && clrType != "decimal":
                     if (!untouched)
                     {
-                        RemoveFacet(context, facet); // the new type does not take it
+                        RemoveFacet(context, facet, gone); // the new type does not take it
                     }
 
                     break;
@@ -496,12 +497,13 @@ public static partial class EntityCodeChanges
                 case FacetKind.StoreType when facet.Value is { } value && !untouched:
                     RetypeStoreType(context, facet.File, property.Name, value, before, after);
                     break;
-                case FacetKind.Required when adjust && before.Nullable != after.Nullable && facet.Requires == after.Nullable:
-                    RemoveFacet(context, facet); // [Required]/IsRequired() on a nullable column, IsRequired(false) on a NOT NULL one (review WP-41)
+                case FacetKind.Required when before.Nullable != after.Nullable && facet.Requires == after.Nullable: // also beside a replaced type
+                    RemoveFacet(context, facet, gone); // [Required]/IsRequired() on a nullable column, IsRequired(false) on a NOT NULL one (review WP-41)
                     break;
             }
         }
 
+        RemoveAttributes(context, gone);
         if (!adjust || context.ConfiguredElsewhere(property.Name))
         {
             return;
@@ -543,11 +545,11 @@ public static partial class EntityCodeChanges
         }
     }
 
-    private static void RemoveFacet(Context context, Facet facet)
+    private static void RemoveFacet(Context context, Facet facet, List<Facet> attributes)
     {
-        if (facet.Node is AttributeSyntax attribute)
+        if (facet.Node is AttributeSyntax)
         {
-            RemoveAttribute(context, facet.File, attribute);
+            attributes.Add(facet);
         }
         else
         {
@@ -562,7 +564,7 @@ public static partial class EntityCodeChanges
     /// </summary>
     private static void RetypeStoreType(Context context, ScannedFile file, string property, ExpressionSyntax expression, ColumnInfo before, ColumnInfo after)
     {
-        if (!ColumnType(context, file, property, expression, before, after)
+        if (!ColumnType(context, file, property, expression, before, after, retyped: true)
             && (expression is not LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal || literal.Token.Text.StartsWith('@')))
         {
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_StoreTypeByHand, property, file.Relative, file.LineOf(expression.SpanStart), after.DisplayType));
@@ -865,8 +867,9 @@ public static partial class EntityCodeChanges
     /// The numbers in a store type like <c>"VARCHAR2(50 CHAR)"</c> or <c>"NUMBER(12,2)"</c>: replaced in place, the rest of the
     /// text as the project wrote it.
     /// </summary>
+    /// <param name="retyped">The property's C# type is replaced: the numbers are the new column's in any case.</param>
     /// <returns>Whether the text names a size.</returns>
-    private static bool ColumnType(Context context, ScannedFile file, string property, ExpressionSyntax expression, ColumnInfo before, ColumnInfo after)
+    private static bool ColumnType(Context context, ScannedFile file, string property, ExpressionSyntax expression, ColumnInfo before, ColumnInfo after, bool retyped = false)
     {
         if (expression is not LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal || literal.Token.Text.StartsWith('@'))
         {
@@ -918,7 +921,8 @@ public static partial class EntityCodeChanges
         }
 
         result += text[at..];
-        if (result != text && (ColumnChanges.FacetsDiffer(before, after) || before.CharSemantics != after.CharSemantics))
+        // Not for a mere NULL change: numbers that differ from the column's were not reported then (deep review 3.84.0 code-write, GD16).
+        if (result != text && (retyped || ColumnChanges.FacetsDiffer(before with { Nullable = after.Nullable }, after)))
         {
             context.Edits.Replace(file, literal.Span, CSharpCode.String(result));
         }
@@ -943,42 +947,55 @@ public static partial class EntityCodeChanges
         }
     }
 
-    private static void RemoveAttribute(Context context, ScannedFile file, AttributeSyntax attribute)
+    /// <summary>
+    /// Removes attributes, those of one list with one edit each that do not touch: <c>[Required, MaxLength(20)]</c> losing both
+    /// removed the comma twice, which overlapped.
+    /// </summary>
+    private static void RemoveAttributes(Context context, IReadOnlyList<Facet> gone)
     {
-        if (attribute.Parent is not AttributeListSyntax list)
+        foreach (var group in gone.Select(f => (f.File, Attribute: (AttributeSyntax)f.Node)).Distinct().GroupBy(f => (f.File, List: (AttributeListSyntax)f.Attribute.Parent!)))
         {
+            var (file, list) = group.Key;
+            var removed = group.Select(g => g.Attribute).ToHashSet();
+            var kept = list.Attributes.Where(a => !removed.Contains(a)).ToList();
+            if (kept.Count == 0)
+            {
+                RemoveList(context, file, list);
+                continue;
+            }
+
+            // Before a kept one: up to the next attribute ("Required, "); behind the last kept one: all at once (", Required").
+            foreach (var attribute in removed.Where(a => a.SpanStart < kept[^1].SpanStart))
+            {
+                context.Edits.Remove(file, TextSpan.FromBounds(attribute.SpanStart, list.Attributes[list.Attributes.IndexOf(attribute) + 1].SpanStart));
+            }
+
+            if (list.Attributes[^1] is var last && last != kept[^1])
+            {
+                context.Edits.Remove(file, TextSpan.FromBounds(kept[^1].Span.End, last.Span.End));
+            }
+        }
+    }
+
+    /// <summary>Removes a whole attribute list with its line, or with the spaces behind it where it shares the line.</summary>
+    private static void RemoveList(Context context, ScannedFile file, AttributeListSyntax list)
+    {
+        var text = file.File.Text;
+        var lineStart = FileEdits.LineStart(text, list.SpanStart);
+        var alone = text[lineStart..list.SpanStart].Trim().Length == 0 && text[list.Span.End..FileEdits.LineEnd(text, list.Span.End)].Trim().Length == 0;
+        if (alone)
+        {
+            context.Edits.Remove(file, TextSpan.FromBounds(lineStart, FileEdits.LineEnd(text, list.Span.End)));
             return;
         }
 
-        if (list.Attributes.Count == 1)
+        var end = list.Span.End;
+        while (end < text.Length && text[end] == ' ')
         {
-            var text = file.File.Text;
-            var lineStart = FileEdits.LineStart(text, list.SpanStart);
-            var alone = text[lineStart..list.SpanStart].Trim().Length == 0 && text[list.Span.End..FileEdits.LineEnd(text, list.Span.End)].Trim().Length == 0;
-            if (alone)
-            {
-                context.Edits.Remove(file, TextSpan.FromBounds(lineStart, FileEdits.LineEnd(text, list.Span.End)));
-            }
-            else
-            {
-                var end = list.Span.End;
-                while (end < text.Length && text[end] == ' ')
-                {
-                    end++;
-                }
-
-                context.Edits.Remove(file, TextSpan.FromBounds(list.SpanStart, end));
-            }
-
-            return;
+            end++;
         }
 
-        var index = list.Attributes.IndexOf(attribute);
-        var separators = list.Attributes.GetSeparators().ToList();
-        var span = index < separators.Count
-            ? TextSpan.FromBounds(attribute.SpanStart, list.Attributes[index + 1].SpanStart) // "Required, " before the next
-            : TextSpan.FromBounds(separators[index - 1].SpanStart, attribute.Span.End); // ", Required" at the end
-        context.Edits.Remove(file, span);
+        context.Edits.Remove(file, TextSpan.FromBounds(list.SpanStart, end));
     }
 
     /// <summary>

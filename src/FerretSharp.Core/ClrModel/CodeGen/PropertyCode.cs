@@ -233,6 +233,7 @@ public static partial class PropertyCode
         "NUMBER" => "decimal",
         "FLOAT" or "BINARY_DOUBLE" => "double",
         "BINARY_FLOAT" => "float",
+        "BOOLEAN" => "bool",
         "DATE" => "DateTime",
         "RAW" when column.Length == 16 => "Guid",
         "RAW" or "BLOB" or "LONG RAW" => "byte[]",

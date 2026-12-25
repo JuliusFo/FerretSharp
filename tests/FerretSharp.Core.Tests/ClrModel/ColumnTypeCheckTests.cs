@@ -45,6 +45,29 @@ public sealed class ColumnTypeCheckTests
         Assert.Empty(Check(Prop("Point"), Col("VARCHAR2", 10)));
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD17: the type written for a new column is one the check has nothing to say about – else the
+    /// difference stays, "change the type" writes the same type again. As the provider maps them (its type mapping asked).
+    /// </summary>
+    [Theory]
+    [InlineData("INTERVAL YEAR(2) TO MONTH", "string")]
+    [InlineData("INTERVAL DAY(2) TO SECOND(6)", "TimeSpan")]
+    [InlineData("BOOLEAN", "bool")]
+    [InlineData("TIMESTAMP(6) WITH LOCAL TIME ZONE", "DateTime")]
+    [InlineData("TIMESTAMP(6) WITH TIME ZONE", "DateTimeOffset")]
+    [InlineData("TIMESTAMP(6)", "DateTime")]
+    [InlineData("NUMBER", "decimal")]
+    [InlineData("FLOAT", "double")]
+    [InlineData("BINARY_FLOAT", "float")]
+    [InlineData("LONG", "string")]
+    [InlineData("LONG RAW", "byte[]")]
+    [InlineData("ROWID", "string")]
+    public void The_type_written_for_a_column_reads_it(string dataType, string type)
+    {
+        Assert.Equal(type, PropertyCode.DefaultType(Col(dataType)));
+        Assert.Empty(Check(Prop(type), Col(dataType)));
+    }
+
     [Fact]
     public void Types_that_cannot_be_read_are_errors()
     {
