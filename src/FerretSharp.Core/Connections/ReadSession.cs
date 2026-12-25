@@ -11,8 +11,9 @@ namespace FerretSharp.Core.Connections;
 /// leaves it (<see cref="IDataAccess"/>). Opened on the first read through <see cref="SessionOpening"/>, closed after
 /// <see cref="IdleTimeout"/> without a read and when the connection closes; pinged by the keep-alive like the others while
 /// open. On a read-only profile it runs in read-only snapshots like a locked workspace. A session found lost is dropped, the
-/// next read opens a new one. A read that does not answer its cancel within <see cref="SessionWaits.CancelGrace"/> gives the
-/// session up as well: it holds nothing to lose, and every later read waited behind it (review 3.83.0, A5).
+/// next read opens a new one; the connection counts as lost only if its explorer session is gone too. A read that does not
+/// answer its cancel within <see cref="SessionWaits.CancelGrace"/> gives the session up as well: it holds nothing to lose, and
+/// every later read waited behind it (review 3.83.0, A5).
 /// </summary>
 /// <param name="time">The clock of the idle timeout and the limits on opening (tests); the system's if null.</param>
 /// <param name="action">ACTION of the session in <c>V$SESSION</c>: <see cref="Action"/>, the agents' <see cref="AgentAction"/>.</param>
@@ -38,6 +39,7 @@ public sealed class ReadSession(
     private readonly Lock _lock = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private ConnectionProfile? _profile;
+    private Func<Task<bool>>? _lineGone;
     private Lease? _current;
     private readonly SemaphoreSlim _turn = new(1, 1);
     private int _holds;
@@ -101,24 +103,49 @@ public sealed class ReadSession(
         }
     }
 
-    /// <summary>The open session for the keep-alive; null while none is open.</summary>
-    internal IDatabaseConnection? Open
+    /// <summary>
+    /// Keep-alive: pings the session if one is open and idle. One found gone is dropped – it holds nothing to lose, the next read
+    /// opens another – and its error returned; other failures are left to the next read.
+    /// </summary>
+    internal async Task<DatabaseException?> PingIfIdleAsync(TimeSpan idleFor, CancellationToken cancellationToken)
     {
-        get
+        Lease? lease;
+        lock (_lock)
         {
-            lock (_lock)
-            {
-                return _current?.Session is { IsCompletedSuccessfully: true } session ? session.Result : null;
-            }
+            lease = _current;
+        }
+
+        if (lease?.Session is not { IsCompletedSuccessfully: true } session)
+        {
+            return null;
+        }
+
+        try
+        {
+            await session.Result.PingIfIdleAsync(idleFor, cancellationToken);
+            return null;
+        }
+        catch (DatabaseException ex) when (ex.IsConnectionLost)
+        {
+            Drop(lease);
+            return ex;
+        }
+        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
+        {
+            return null; // cancelled, closed meanwhile or another error: not a lost session
         }
     }
 
     /// <summary>The connection is open: reads may open a session of <paramref name="profile"/>.</summary>
-    internal void Attach(ConnectionProfile profile)
+    /// <param name="lineGone">
+    /// Asked when this session was lost: whether the whole connection is. Null: it counts as lost with this session (tests).
+    /// </param>
+    internal void Attach(ConnectionProfile profile, Func<Task<bool>>? lineGone = null)
     {
         lock (_lock)
         {
             _profile = profile;
+            _lineGone = lineGone;
             _noExactScn = false;
         }
     }
@@ -264,7 +291,10 @@ public sealed class ReadSession(
     /// failed to open). Runs off the calling thread: opening and reading block on ODP.NET's synchronous parts.
     /// </summary>
     /// <exception cref="RefusedException">The connection is not open.</exception>
-    /// <exception cref="DatabaseException">Opening or reading failed; a lost session is dropped.</exception>
+    /// <exception cref="DatabaseException">
+    /// Opening or reading failed. A lost session is dropped; <see cref="DatabaseException.IsConnectionLost"/> only if the whole
+    /// connection is gone. Never read again by itself: an export would write its rows twice.
+    /// </exception>
     public Task<T> ReadAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(read);
@@ -352,8 +382,10 @@ public sealed class ReadSession(
     private async Task<T> ReadOnceAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
         Lease lease;
+        Func<Task<bool>>? lineGone;
         lock (_lock)
         {
+            lineGone = _lineGone;
             var profile = _profile ?? throw new RefusedException(ConnectionText.ReadSessionNotConnected);
             if (_current is null or { Failed: true })
             {
@@ -397,7 +429,18 @@ public sealed class ReadSession(
         catch (DatabaseException ex) when (ex.IsConnectionLost)
         {
             Drop(lease);
-            throw;
+            if (lineGone is null || await lineGone())
+            {
+                throw;
+            }
+
+            // Only this session: said as lost, the banner offered to reconnect and threw away transactions that are alive.
+            throw new DatabaseException(ex.Message, ex.ErrorCode, ex)
+            {
+                IsConnectionLost = false,
+                Statement = ex.Statement,
+                SessionHistory = ex.SessionHistory,
+            };
         }
     }
 

@@ -370,6 +370,54 @@ public sealed class SessionLifetimeTests : IDisposable
         Assert.All(_opened, o => o.Connection.Received(1).PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()));
     }
 
+    /// <summary>
+    /// Backlog (review WP-109): a read on a side session that died reported the whole connection as lost. Now only without an
+    /// answer of the explorer session – a line that broke is still told at once, one gone silent after the grace.
+    /// </summary>
+    [Theory]
+    [InlineData("answers", false)]
+    [InlineData("busy", false)]
+    [InlineData("gone", true)]
+    [InlineData("silent", true)]
+    [InlineData("connected again", false)]
+    public async Task A_read_on_a_lost_side_session_loses_the_connection_only_with_the_explorer_session(string explorer, bool lost)
+    {
+        var active = Active();
+        await active.ConnectAsync(_profile, Ct);
+        var asked = new TaskCompletionSource();
+        _opened.Single(o => o.Action == ActiveConnection.ExplorerAction).Connection.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(_ =>
+        {
+            asked.TrySetResult();
+            return explorer switch
+            {
+                "answers" => Task.FromResult(true),
+                "busy" => Task.FromResult(false),
+                "gone" => Task.FromException<bool>(new DatabaseException("gone", "ORA-03113")),
+                _ => new TaskCompletionSource<bool>().Task,
+            };
+        });
+        var gone = new DatabaseException("gone", "ORA-02396") { Statement = new("SELECT 1 FROM DUAL", []) };
+        var reads = 0;
+
+        var reading = active.WatchReads.ReadAsync<int>((_, _) => { reads++; throw gone; }, Ct);
+        if (explorer is "silent" or "connected again")
+        {
+            await asked.Task.WaitAsync(Limit, Ct);
+            if (explorer == "connected again")
+            {
+                await active.ConnectAsync(_profile, Ct);
+            }
+
+            _time.Advance(SessionWaits.CancelGrace);
+        }
+
+        var error = await Assert.ThrowsAsync<DatabaseException>(() => reading.WaitAsync(Limit, Ct));
+        Assert.Equal((lost, "ORA-02396", gone.Statement), (error.IsConnectionLost, error.ErrorCode, error.Statement));
+        Assert.Equal(lost, active.ReportLost(error));
+        Assert.Equal(1, reads); // never again by itself
+        Assert.False(active.WatchReads.HasSession);
+    }
+
     /// <summary>Review 3.83.0, C12.</summary>
     [Fact]
     public async Task A_late_loss_of_the_session_given_up_leaves_the_new_one()
