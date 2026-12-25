@@ -14,7 +14,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-write-path.md`) in *
 
 ## Wie lange etwas gilt (A9–A12, A15, A21–A23)
 - **Lauf:** `WorkspaceEditing.EditorAsync(run)` ist der einzige Weg zum Editor, nach jedem Warten zählt `run.Stale`.
-- **Entscheidung:** `ContinueAsync` räumt auf, wenn der Versuch anders endet als mit einer weiteren Frage.
+- **Entscheidung:** `ContinueAsync` räumt auf, wenn der Versuch anders endet als mit einer weiteren Frage. `ResolveAsync` tut es dort, wo nichts weitergeht (Abbrechen, „Verwerfen“ in einem Redo).
 - **Bestätigung:** `RollbackShown` neben `CommitShown`; vor DDL `StatementRunner.WrittenSince` gegen das Gezeigte.
 - **Ende ohne Commit:** `EndedWithoutCommit` macht ausstehend, vergisst den Verlauf und liest alle Tabellen-Tabs neu (A13).
 - `DatabaseException.WasSent` unterscheidet ein verlorenes COMMIT von einem nie gesendeten.
@@ -26,6 +26,29 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-write-path.md`) in *
 ## Tests
 - Die Fakes enden und verweigern wie die Session: Ein gescheiterter Rollback hat die Transaktion schon aufgegeben, ein gescheitertes Schreiben hat eine begonnen, ein COMMIT ohne Transaktion wird abgelehnt.
 - Jeder Fix einmal zurückgenommen, jede Lücke der Stichprobe noch einmal gebrochen; Tabelle im Review, Teil C.
+
+## E2E
+Eigene Testinstanz gegen einen eigenen Container, mit einem Verzögerungs-Proxy davor. A1 bis A5, A7, A12 und A16 im Fenster geprüft; A2 beim Neulesen nach einem Schreiben, während in einer anderen Session eine Zeile davor eingefügt wurde. Ein Doppelklick in eine Zelle mit echter Maus, der Rest über CDP. Gefunden: Der Rollback-Dialog nannte Ausstehendes „wird vor dem Commit geschrieben“; er hat jetzt einen eigenen Text.
+- Nicht im Fenster geprüft: der Doppelklick im Schreibproblem-Dialog (A11), die Bestätigung vor DDL (A15) und das Sperren (A17), sie haben Komponententests.
+
+## Nachtrag: Code-Review (2026-12-25)
+Auto-Lauf, ein unabhängiger Prüfer über den ganzen Branch, danach über die Korrekturen.
+
+**Erster Durchgang** (`1df5e122..a9ef2e17`): kein S, zwei M, sechs K; alle bestätigt und behoben.
+1. **M, Rückschritt durch A7:** Nach F5 vergaß Ctrl+Z oder Ctrl+Y, auf welchem Wert eine Eingabe entstanden war; das Schreiben überschrieb den Wert eines Kollegen ungefragt. `RowState.EditedOn` hält ihn jetzt mit.
+2. **M:** „Überschreiben“ überlebte ein Redo, das mit „Verwerfen“ endete.
+3. **K:** Ob Zeilen verrutscht sind und welche der LOB-Editor meint, richtete sich nach dem letzten bekannten Umzug bzw. dem Öffnen. Jetzt gilt, seit wann das Grid die Zeile zeigt (`RowBlocks.CameAt`).
+4. **K:** Eine nicht gewollte neue Zeile hielt den Tab nach einem Ende ohne Commit als „geändert“ fest.
+5. **K:** Drei Ränder des verknüpften Tabs, darunter ein eigener Hinweis für eine offene Zelle.
+6. **K:** Die Umzüge der Schlüssel wuchsen ohne Grenze; höchstens 10.000, ältere gelten als „nicht mehr da“.
+7. **K:** Das Kontextmenü nannte seine Zeile ohne den Stand der Zeilen.
+8. **K:** Platzhalter im Review-Dokument.
+
+**Vorher schon da, mit behoben (M):** der Editor über einer Zelle, die mit einem anderen Wert zurückkommt (`dropChangedEditor`). Seit A14 wird öfter neu gelesen, der Fall wurde also wahrscheinlicher.
+
+**Vorher schon da, im Backlog:** Der LOB-Editor ersetzt beim erneuten Öffnen die Konflikt-Referenz; ein zweites „Rollback“ nach einem gescheiterten liest Tabs ohne eigene Änderungen nicht neu.
+
+<!--PASS2-->
 
 ## Fallen
 - **`Setup<bool>` in bUnit gilt nicht für einen Aufruf mit `bool?`:** Er läuft im lockeren Modus durch und liefert `null`. Der Test sah dann ein Neulesen, das es so nicht gab.

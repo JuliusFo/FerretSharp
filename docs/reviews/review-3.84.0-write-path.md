@@ -80,8 +80,10 @@ Orte ab `src/`: `Core` = `FerretSharp.Core`, `UI` = `FerretSharp.UI`, `WE` = `UI
 | A25 | Entf ließ markierte, nicht mehr geladene Zeilen still aus. → Es löscht nichts und sagt warum. | nachgestellt | behoben |
 | A26 | „Ausstehendes als SQL“ zeigte andere Spalten im Lock, als das Schreiben vergleicht. → Dieselben. | nachgestellt | behoben |
 | A27 | Emoji zählten in `VARCHAR2(n CHAR)` doppelt; ein passender Text wurde abgelehnt. → Gezählt wie in Oracle: `VARCHAR2`/`CHAR` nach Zeichen, `NVARCHAR2`/`NCHAR` nach UTF-16-Einheiten. | gemessen, nachgestellt | behoben |
-| A28 | Eine Spalte wie `NUMBER(38,60)` führte beim Tippen zu einem Überlauf statt zu einer Meldung. → Abgelehnt mit Grund. | nachgestellt | behoben |
+| A28 | Eine Spalte wie `NUMBER(5,40)` führte beim Tippen zu einem Überlauf statt zu einer Meldung. → Abgelehnt mit Grund. | nachgestellt | behoben |
 | A29 | Zeilen, die aufeinander verweisen, wurden nur beim Zurücksetzen in der richtigen Reihenfolge geschrieben. → Auf jedem Weg. | nachgestellt | behoben |
+
+**Im Code-Review des Branches gefunden und behoben** (Einzelheiten im Protokoll): zwei mittlere Fehler in den Fixes selbst, darunter ein Rückschritt durch A7, und ein mittlerer von früher. Blieb eine Zelle beim Neulesen offen und brachte der Block dort einen anderen Wert, überschrieb die Eingabe ihn ungefragt; der Editor schließt jetzt mit Hinweis.
 
 **Bekannte Grenze:** Zeilen mit ROWID-Schlüssel und zum Löschen markierte zeigen nach F5 weiter den gesehenen Stand (A7 gilt für sie nicht). Bei ihnen ist die ganze gesehene Zeile der Vergleich, Entscheidung aus R11 (A2).
 
@@ -96,11 +98,37 @@ Nicht umgesetzt, im Backlog (`docs/backlog/grid.md`):
 
 WT hat 106 Brüche einzeln eingebaut, je gegen Core.Tests und UI.Tests. **51 fing kein Unit-Test:** 7 davon fangen Integrationstests, 10 sind gleichwertig zum Original, 34 waren echte Lücken. Eine davon war ein Fehler im Produkt (A10).
 
-Dazu habe ich jeden Fix einmal zurückgenommen (47 Gegenproben). 34 fielen sofort auf, 13 nicht; dafür gibt es jetzt Tests. Der Test zu A16 fand dabei den zweiten Weg.
+Dazu ist fast jeder Fix einmal zurückgenommen worden (51 Gegenproben). 13 fielen zuerst nicht auf; für 12 davon gibt es jetzt Tests, beim letzten (A9) sichern zwei Prüfungen dasselbe ab, und jede einzelne ist entbehrlich. Der Test zu A16 fand dabei den zweiten Weg.
 
 Größte Ursache der Lücken: **Der Fake war freundlicher als die Session.** Er behielt nach einem gescheiterten Rollback die Transaktion, begann vor einem gescheiterten Schreiben keine und nahm ein COMMIT ohne Transaktion an. Er verhält sich jetzt wie `OracleSession`.
 
-<!--MUT-->
+Die Lücken und was sie jetzt fängt (Tests in `FerretSharp.UI.Tests`, wenn nicht anders gesagt):
+
+| Bruch | Jetzt gefangen von |
+|---|---|
+| Entscheidungen überleben ein gelungenes Schreiben; bestätigte Schlüssel bleiben | `KeyChangeQuestionTests.A_key_written_anyway_and_taken_back_is_asked_about_again`, `WorkspaceEditingTests.Overwrite_counts_for_the_attempt_it_was_chosen_in_and_no_other` |
+| … überleben neue Zeilen oder einen Datenbankfehler | Code entfernt: `ContinueAsync` räumt an einer Stelle auf |
+| „Überschreiben“ für eine Zeile gilt für alle | Core `OracleDataEditorTests.Overwriting_one_row_does_not_overwrite_the_next` |
+| Formular: ungültiger Wert hält das Schreiben nicht auf, gültiger geht nicht mit | `FerretGridReadTests.A_write_takes_the_values_typed_in_the_form_or_says_why_not` |
+| Commit und Verlassen auf Prod geben das Gezeigte nicht weiter (3 Brüche) | `WorkspaceLifecycleTests.A_commit_on_prod_goes_on_after_a_problem_only_with_what_its_question_showed` |
+| Fortgesetzter Commit vergisst die verworfene Formulareingabe | `WorkspaceEditingTests.A_commit_goes_on_past_a_form_value_the_user_dropped` |
+| Aufgegebener Rollback vor DDL verwirft Ausstehendes; Tabs lesen nicht neu | `WorkspaceEditingTests.Giving_up_a_hanging_rollback_keeps_the_edits_only_before_ddl` |
+| Redo nimmt ein anderes Schreiben als das genannte | `WorkspaceEditingTests.A_redo_of_another_write_than_the_next_is_refused` |
+| Bearbeitete Zeile sperrt das wartende Redo nicht | `WorkspaceEditingTests.An_edit_blocks_the_redo_of_the_write_that_still_waits` |
+| Statement oder Kopie beendet Redo nicht (2 Brüche) | `WorkspaceEditingTests.A_new_statement_or_copy_forgets_the_writes_taken_back` |
+| Undo einer aufgegebenen Session wirkt in der neuen | `WorkspaceEditingTests.An_undo_that_ends_after_its_session_was_given_up_changes_nothing` |
+| Schlüsselfrage einer aufgegebenen Session erscheint in der neuen | `KeyChangeQuestionTests.Keys_counted_for_a_session_given_up_are_not_asked_about` |
+| Zweiter Klick trifft die Frage des nächsten Workspaces | `WorkspaceEditingTests.A_second_click_does_not_answer_the_question_of_the_next_workspace` |
+| Zweimal geschriebene Spalte behält den gelesenen Wert dazwischen | Core `EditingTests.A_column_written_again_no_longer_goes_by_the_row_read_before` |
+| Gescheiterter Commit bei offener Transaktion leert den Verlauf | Core `OracleDataEditorTests.A_commit_that_fails_with_the_transaction_still_open_keeps_what_can_be_undone` |
+| Tab-Leiste schließt Tabs, obwohl inzwischen ein Statement läuft | `WorkspaceLifecycleTests.The_tabs_of_a_failed_bar_stay_while_a_statement_begun_since_runs` |
+| Workspace bleibt belegt, bis die aufgegebene Session geschlossen ist | `WorkspaceEditingTests.A_workspace_is_free_before_the_session_given_up_has_closed` |
+| Vorschlag eines Agenten: nach der Rückfrage im anderen Fenster nicht erneut geprüft | `AgentWindowTests.A_proposal_is_not_applied_to_a_workspace_that_changed_while_its_window_was_asked` |
+| Grid eines gesperrten Workspaces ist bearbeitbar | `FerretGridReadTests.The_grid_of_a_locked_workspace_is_not_editable` |
+| Mit der Transaktion verworfene Eingaben werden nicht gemeldet | `StatementRunnerTests.Edits_dropped_with_the_transaction_a_block_ended_are_named` |
+| Zustimmung zum Verwerfen deckt auch mehr Geschriebenes | `LostWorkTests.Agreeing_to_drop_written_rows_does_not_cover_more_of_them` |
+
+Fünf weitere Brüche bleiben ungefangen, weil eine zweite Prüfung dasselbe leistet: die Zeilenzahl in `IsCoveredBy`, die Vorprüfung in `CommitAllAsync`, die doppelte Antwort auf „andere Zeilenzahl“, „Verwerfen“ im Redo und zwei Fragen für denselben Workspace (seit A21 nicht mehr möglich).
 
 Überflüssig und entfernt: `Closing_the_bar_after_its_error_leaves_a_tab_in_its_own_window_open` (steckt jetzt in `Closing_the_bar_after_an_error_drops_only_what_its_own_tabs_hold`); zwei Tests `Commit_without_the_transaction…` sind eine Theorie.
 
@@ -120,6 +148,7 @@ Größte Ursache der Lücken: **Der Fake war freundlicher als die Session.** Er 
 | Ctrl+S wird abgelehnt, solange eine Frage wartet (A21) | die Frage nach vorn holen |
 | Entf löscht nichts, wenn ein Teil der Auswahl nicht geladen ist (A25) | die geladenen löschen und den Rest nennen |
 | Ein Agent, der NULL vorschlägt, schreibt NULL statt des Defaults (A19) | der Dialog zeigt „Default“ |
+| Kommt die offene Zelle mit einem anderen Wert zurück, schließt ihr Editor, die Eingabe ist weg | offen lassen und den neuen Wert daneben zeigen |
 | Ein verknüpfter Tab übernimmt den offenen Zellwert als ausstehend und bleibt stehen (A16) | erst folgen, wenn der Nutzer fertig ist |
 | Wer sperrt, wird höchstens 3 s gesucht (A20) | länger warten |
 | Keine Eingaben, während gesperrt wird (A17) | – |

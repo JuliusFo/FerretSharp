@@ -1614,10 +1614,16 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         _app.OnClose = () => closing.Task;
 
         var reset = _app.Lifecycle.ResetSessionAsync(workspace.WorkspaceId);
-        Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
-        Assert.True(await _app.Editing.FlushAsync(workspace));
+        try
+        {
+            Assert.Equal((1, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
+            Assert.True(await _app.Editing.FlushAsync(workspace).WaitAsync(Wait.Limit, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            closing.SetResult();
+        }
 
-        closing.SetResult();
         await reset;
     }
 
