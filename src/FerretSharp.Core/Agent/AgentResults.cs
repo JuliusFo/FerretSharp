@@ -108,8 +108,12 @@ public sealed record AgentModelReport(
 
 /// <param name="Method">Type.Method of the code that uses the property.</param>
 /// <param name="Kind">read, write, expression and the other kinds of the IL scan.</param>
-/// <param name="File">Source file from the PDB; null without one.</param>
+/// <param name="File">Source file, relative to the solution's folder (<see cref="AgentToolbox.SourcePath"/>); null without a PDB.</param>
 public sealed record AgentCodeUse(string Method, string Kind, string? File, int? Line, bool Test, string? Via);
 
 /// <param name="ProjectsNotBuilt">Projects of the solution without build output: their uses are missing.</param>
-public sealed record AgentColumnUsage(string Column, string Entity, string Property, AgentReportList<AgentCodeUse> Uses, IReadOnlyList<string> ProjectsNotBuilt);
+public sealed record AgentColumnUsage(string Column, string Entity, string Property, AgentReportList<AgentCodeUse> Uses, IReadOnlyList<string> ProjectsNotBuilt)
+{
+    /// <summary>Why the list may be incomplete beyond <see cref="ProjectsNotBuilt"/>, or what it does not show; null if nothing is known.</summary>
+    public string? Note { get; init; }
+}

@@ -69,8 +69,8 @@ else
         }
         <UsageBuildNote Shown="Shown" />
         @{
-            var queries = result?.Index.ForEntity(entity.Entity) ?? [];
-            var navigations = result?.Index.NavigationsTo(entity.Entity) ?? [];
+            var queries = result?.Index.QueriesOf(mapping, Details.Table.Ref) ?? [];
+            var navigations = result?.Index.NavigationsTo(mapping, Details.Table.Ref) ?? [];
             var rows = result is null ? [] : CodeUsageRows.Columns(mapping, result.Index, Details);
             var unused = CodeUsageRows.UnusedCount(rows);
             var unusedTitle = result is null ? "" : CodeUsageRows.UnusedTitle(result); // once, not per row
@@ -192,6 +192,10 @@ else
                                     {
                                         <span class="muted" title="@ModelViewText.Usage_ShadowTitle">@ModelViewText.Usage_Shadow</span>
                                     }
+                                    else if (row.NotChecked is { } why)
+                                    {
+                                        <span class="muted" title="@why">@ModelViewText.Usage_NotChecked</span>
+                                    }
                                 </td>
                             </tr>
                             @if (open && uses.Count > 0)
@@ -201,7 +205,7 @@ else
                                         <ul class="usage-list">
                                             @foreach (var use in uses)
                                             {
-                                                @UseItem(use, entity.Entity, row.Property!.Name)
+                                                @UseItem(use, row.Entity!, row.Property!.Name)
                                             }
                                         </ul>
                                     </td>
@@ -480,8 +484,9 @@ else
         _disposed = true;
         Usage.Changed -= OnChanged;
         Models.Changed -= OnChanged;
+        // Not disposed: opening a place still waits on its token on another thread while Visual Studio is busy – disposed, it
+        // threw instead of ending (deep review 3.84.0 clr-model, MS19).
         await _lifetime.CancelAsync();
-        _lifetime.Dispose();
         if (_dom is not null)
         {
             await _dom.DisposeAsync();

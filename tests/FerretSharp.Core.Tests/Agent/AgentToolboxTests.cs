@@ -245,23 +245,38 @@ public sealed class AgentToolboxTests
     {
         var schema = await SchemaAsync();
         var mapping = await ModelAsync(schema);
-        CodeUse Use(string caller, CodeUseKind kind) => new("Shop.Kunde", "Name", kind, "Shop." + caller, "Run", "Shop/" + caller + ".cs", 7);
+        // Deep review 3.84.0 outside-input, OA9: the PDB's path names the Windows user.
+        var home = Path.Combine(Path.GetTempPath(), "Users", "Jane Doe");
+        CodeUse Use(string caller, CodeUseKind kind, params string[] folders) =>
+            new("Shop.Kunde", "Name", kind, "Shop." + caller, "Run", Path.Combine([home, .. folders, caller + ".cs"]), 7);
         var index = CodeUsageIndex.Build(mapping.Model,
         [
-            new AssemblyUses(AssemblyUses.CurrentFormatVersion, Guid.NewGuid(), "Shop", [], false, true, [], [Use("Import", CodeUseKind.Write)]),
+            new AssemblyUses(AssemblyUses.CurrentFormatVersion, Guid.NewGuid(), "Shop", [], false, true, [], [Use("Import", CodeUseKind.Write, "repo", "Shop")]),
             new AssemblyUses(AssemblyUses.CurrentFormatVersion, Guid.NewGuid(), "Shop.Tests", [], true, true, [], [Use("KundeTests", CodeUseKind.Read)]),
         ]);
-        var usage = new CodeUsageResult("Shop.slnx", [new CodeUsageProject("src/Shop.Web/Shop.Web.csproj", null, null, null)], index);
+        var usage = new CodeUsageResult(Path.Combine(home, "repo", "Shop.slnx"), [new CodeUsageProject("src/Shop.Web/Shop.Web.csproj", null, null, null)], index);
         _open.Add(new AgentConnection(Profile("erp-dev", AgentAccess.Schema), schema, "19.0", mapping, _ => Task.FromResult<CodeUsageResult?>(usage), null));
 
         var uses = await Box.ColumnUsageAsync("erp-dev", "Kunde", "name", Ct);
 
         Assert.Equal(("APP.KUNDEN.NAME", "Kunde", "Name", 2), (uses.Column, uses.Entity, uses.Property, uses.Uses.Total));
         Assert.Equal(
-            [("Shop.Import.Run", "write", false), ("Shop.KundeTests.Run", "read", true)],
-            uses.Uses.Items.Select(u => (u.Method, u.Kind, u.Test)).OrderBy(u => u.Method));
+            [("Shop.Import.Run", "write", "Shop/Import.cs", false), ("Shop.KundeTests.Run", "read", "KundeTests.cs", true)],
+            uses.Uses.Items.Select(u => (u.Method, u.Kind, u.File, u.Test)).OrderBy(u => u.Method));
         Assert.Equal(["Shop.Web"], uses.ProjectsNotBuilt);
+        Assert.Null(uses.Note);
+
+        // Deep review 3.84.0 clr-model, MD4: no type of the entity was read, so an empty list says nothing.
+        Assert.Contains("outside the projects read", (await Box.ColumnUsageAsync("erp-dev", "Kunde", "status", Ct)).Note, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("/_/src/Shop/Import.cs", "/_/src/Shop/Import.cs")]
+    [InlineData("../generated/Import.cs", "Import.cs")]
+    [InlineData(@"\\host\share\Import.cs", "Import.cs")]
+    public void A_source_path_of_another_form_names_no_folder_of_the_machine(string? document, string? expected) =>
+        Assert.Equal(expected, AgentToolbox.SourcePath(document, new CodeUsageResult(Path.Combine(Path.GetTempPath(), "Shop.slnx"), [], null!)));
 
     [Theory]
     [InlineData(false, "No C# model is loaded")]

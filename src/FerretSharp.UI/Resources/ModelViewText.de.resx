@@ -930,4 +930,28 @@
   <data name="Report_IntoProjectTitle" xml:space="preserve">
     <value>Ins Projekt übernehmen: Entity und Konfiguration an die Tabelle angleichen – Spaltenansicht mit der Vorschau</value>
   </data>
+  <data name="Usage_NotChecked" xml:space="preserve">
+    <value>nicht geprüft</value>
+  </data>
+  <data name="Usage_NoGetterTitle" xml:space="preserve">
+    <value>Keine Property, die der Code nennen könnte (auf ein Feld oder einen Schlüssel gemappt): nur Zugriffe per String erreichen sie – nicht geprüft</value>
+  </data>
+  <data name="Usage_TypeNotReadTitle" xml:space="preserve">
+    <value>Die Entity, eine Basisklasse oder ein Interface von ihr liegt außerhalb der gelesenen Projekte: Verwendungen darüber sind nicht bekannt</value>
+  </data>
+  <data name="Usage_OtherModelTitle" xml:space="preserve">
+    <value>Das Modell wurde neu gebaut, der Code dafür noch nicht eingelesen</value>
+  </data>
+  <data name="Usage_UncertainStale" xml:space="preserve">
+    <value>Nicht sicher: Projekte, die das Modell nutzen können, wurden nach ihrem Build geändert (siehe Verwendung)</value>
+  </data>
+  <data name="Usage_UncertainAlone" xml:space="preserve">
+    <value>Nicht sicher: Ohne Solution ist nur das verknüpfte Projekt gelesen</value>
+  </data>
+  <data name="Usage_StaleNote" xml:space="preserve">
+    <value>Veraltet: {0} der Projekte, die das Modell nutzen können, wurden nach ihrem Build geändert. Neuere Verwendungen fehlen.</value>
+  </data>
+  <data name="Usage_AloneNote" xml:space="preserve">
+    <value>Keine Solution (.sln, .slnx) mit dem verknüpften Projekt gefunden: Nur das Projekt selbst ist gelesen. Verwendungen in anderen Projekten fehlen.</value>
+  </data>
 </root>

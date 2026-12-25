@@ -29,6 +29,16 @@ public sealed record CodeUsageResult(string? Solution, IReadOnlyList<CodeUsagePr
     /// </summary>
     public IReadOnlyList<CodeUsageProject> Missing =>
         Projects.Where(p => p.ReachesModel && p.Uses is null && p.Build is not { IsTestProject: true }).ToList();
+
+    /// <summary>
+    /// As <see cref="Missing"/>, projects read from a build older than their sources (a pull without a build): what was
+    /// written since is not seen (deep review 3.84.0 clr-model, MD5; ADR 0030 calls them out of date, not unused).
+    /// </summary>
+    public IReadOnlyList<CodeUsageProject> Stale =>
+        Projects.Where(p => p.ReachesModel && p.Uses is { IsTest: false } && p.Build is { IsStale: true, IsTestProject: false }).ToList();
+
+    /// <summary>All code that could use the model was read as it is now: "unused" needs no caveat.</summary>
+    public bool IsComplete => Solution is not null && Missing.Count == 0 && Stale.Count == 0;
 }
 
 /// <summary>

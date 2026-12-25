@@ -6,10 +6,31 @@ using FerretSharp.UI.Resources;
 namespace FerretSharp.UI.State;
 
 /// <summary>A column of the "Usage" view (WP-40): its property and where the code uses it, through navigations too.</summary>
-/// <param name="Property">Null if the column has no property in the model.</param>
-/// <param name="Unused">Mapped, but no use outside tests and mapping code (<see cref="CodeUsageIndex.IsUnused"/>).</param>
-public sealed record ColumnUsageRow(string Column, PropertyExport? Property, IReadOnlyList<CodeUsage> Uses, bool Unused)
+/// <param name="Mapped">What the index says about it (<see cref="CodeUsageIndex.ForColumn(ClrModelMapping, TableRef, string)"/>); null if no property maps the column.</param>
+public sealed record ColumnUsageRow(string Column, ColumnUse? Mapped)
 {
+    /// <summary>The entity whose property maps the column: not always the table's own (owned and derived types).</summary>
+    public EntityExport? Entity => Mapped?.Entity;
+
+    public PropertyExport? Property => Mapped?.Property;
+
+    public IReadOnlyList<CodeUsage> Uses => Mapped?.Uses ?? [];
+
+    public CodeUseState? State => Mapped?.State;
+
+    /// <summary>Mapped, but no use outside tests and mapping code – and all code that could use it was read.</summary>
+    public bool Unused => State == CodeUseState.Unused;
+
+    /// <summary>Why the scan cannot tell whether code uses it; null if it can.</summary>
+    public string? NotChecked => State switch
+    {
+        CodeUseState.NoGetter when Property!.IsShadow => ModelViewText.Usage_ShadowTitle,
+        CodeUseState.NoGetter => ModelViewText.Usage_NoGetterTitle,
+        CodeUseState.TypeNotRead => ModelViewText.Usage_TypeNotReadTitle,
+        CodeUseState.OtherModel => ModelViewText.Usage_OtherModelTitle,
+        _ => null,
+    };
+
     /// <summary>The uses the filter shows.</summary>
     public IReadOnlyList<CodeUsage> Matching(UsageAccess access) =>
         access == UsageAccess.All ? Uses : Uses.Where(u => CodeUsageRows.Matches(u, access)).ToList();
@@ -36,21 +57,10 @@ public enum UsageAccess
 public static class CodeUsageRows
 {
     /// <summary>The table's columns in schema order with their uses; empty if the table has no entity.</summary>
-    public static IReadOnlyList<ColumnUsageRow> Columns(ClrModelMapping mapping, CodeUsageIndex index, TableDetails details)
-    {
-        if (mapping.EntityOf(details.Table.Ref) is not { } entity)
-        {
-            return [];
-        }
-
-        return details.Columns.Select(c =>
-        {
-            var property = mapping.PropertyOf(details.Table.Ref, c.Name);
-            return property is null
-                ? new ColumnUsageRow(c.Name, null, [], false)
-                : new ColumnUsageRow(c.Name, property, index.ForColumn(entity.Entity, property.Name), index.IsUnused(entity.Entity, property));
-        }).ToList();
-    }
+    public static IReadOnlyList<ColumnUsageRow> Columns(ClrModelMapping mapping, CodeUsageIndex index, TableDetails details) =>
+        mapping.EntityOf(details.Table.Ref) is null
+            ? []
+            : details.Columns.Select(c => new ColumnUsageRow(c.Name, index.ForColumn(mapping, details.Table.Ref, c.Name))).ToList();
 
     /// <summary>
     /// Whether the filter shows a use. A LINQ expression reads; mapping code (<c>builder.Property(x =&gt; x.Email)</c>)
@@ -69,15 +79,8 @@ public static class CodeUsageRows
         access == UsageAccess.All ? rows : rows.Where(r => r.Uses.Any(u => Matches(u, access))).ToList();
 
     /// <summary>The column's row, for the columns view and the designer; null without property or entity.</summary>
-    public static ColumnUsageRow? Column(ClrModelMapping mapping, CodeUsageIndex index, TableRef table, string column)
-    {
-        if (mapping.EntityOf(table) is not { } entity || mapping.PropertyOf(table, column) is not { } property)
-        {
-            return null;
-        }
-
-        return new ColumnUsageRow(column, property, index.ForColumn(entity.Entity, property.Name), index.IsUnused(entity.Entity, property));
-    }
+    public static ColumnUsageRow? Column(ClrModelMapping mapping, CodeUsageIndex index, TableRef table, string column) =>
+        index.ForColumn(mapping, table, column) is { } mapped ? new ColumnUsageRow(column, mapped) : null;
 
     /// <summary>
     /// For the designer's warnings and its confirmation (WP-40): each dropped or renamed column that code uses – tests and
@@ -181,9 +184,16 @@ public static class CodeUsageRows
         return string.Join(" · ", parts);
     }
 
-    /// <summary>Tooltip of the "unused" mark; says it is not certain while projects that could use the model are not read.</summary>
-    public static string UnusedTitle(CodeUsageResult result) =>
-        result.Missing.Count > 0 ? $"{ModelViewText.Usage_UnusedTitle}\n{ModelViewText.Usage_UnusedUncertain}" : ModelViewText.Usage_UnusedTitle;
+    /// <summary>Tooltip of the "unused" mark; says it is not certain while code that could use the model is not read as it is now.</summary>
+    public static string UnusedTitle(CodeUsageResult result) => string.Join('\n', Uncertain(result).Prepend(ModelViewText.Usage_UnusedTitle));
+
+    /// <summary>Why "unused" may be wrong as a whole; empty if everything was read (<see cref="CodeUsageResult.IsComplete"/>).</summary>
+    public static IReadOnlyList<string> Uncertain(CodeUsageResult result) =>
+    [
+        .. result.Solution is null ? [ModelViewText.Usage_UncertainAlone] : Array.Empty<string>(),
+        .. result.Missing.Count > 0 ? [ModelViewText.Usage_UnusedUncertain] : Array.Empty<string>(),
+        .. result.Stale.Count > 0 ? [ModelViewText.Usage_UncertainStale] : Array.Empty<string>(),
+    ];
 
     /// <summary>The projects behind <see cref="Projects"/> that are not built, out of date or unreadable, one per line (tooltip).</summary>
     public static string ProjectDetails(CodeUsageResult result) =>

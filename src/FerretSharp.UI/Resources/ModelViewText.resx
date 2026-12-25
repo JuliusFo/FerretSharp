@@ -1100,4 +1100,29 @@
   <data name="Report_IntoProjectTitle" xml:space="preserve">
     <value>Bring into project: entity and configuration in line with the table – the Columns view with the preview</value>
   </data>
+  <data name="Usage_NotChecked" xml:space="preserve">
+    <value>not checked</value>
+  </data>
+  <data name="Usage_NoGetterTitle" xml:space="preserve">
+    <value>No property the code could name (mapped to a field or a key): only accesses by string reach it – not checked</value>
+  </data>
+  <data name="Usage_TypeNotReadTitle" xml:space="preserve">
+    <value>The entity, or a base class or interface of it, is outside the projects read: uses through it are not known</value>
+  </data>
+  <data name="Usage_OtherModelTitle" xml:space="preserve">
+    <value>The model was built again, the code has not been read for it yet</value>
+  </data>
+  <data name="Usage_UncertainStale" xml:space="preserve">
+    <value>Not certain: projects that can use the model changed after their build (see Usage)</value>
+  </data>
+  <data name="Usage_UncertainAlone" xml:space="preserve">
+    <value>Not certain: without a solution only the linked project was read</value>
+  </data>
+  <data name="Usage_StaleNote" xml:space="preserve">
+    <value>Out of date: {0} of the projects that can use the model changed after their build. Newer uses are missing.</value>
+    <comment>{0}: number of projects</comment>
+  </data>
+  <data name="Usage_AloneNote" xml:space="preserve">
+    <value>No solution (.sln, .slnx) with the linked project found: only the project itself was read. Uses in other projects are missing.</value>
+  </data>
 </root>
