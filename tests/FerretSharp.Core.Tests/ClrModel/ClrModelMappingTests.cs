@@ -229,6 +229,73 @@ public sealed class ClrModelMappingTests
         Assert.Equal("Alt: View V_ALT gibt es nicht.", Assert.Single(mapping.Issues).Message);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD8: EF reads through the view, so each query of the entity fails – the table beside it hid that.
+    /// </summary>
+    [Theory]
+    [InlineData(null, MappingIssueKind.EntityWithoutTable, "Kunde: View V_KUNDEN gibt es nicht.")]
+    [InlineData("v_kunden", MappingIssueKind.CaseMismatch, "„V_KUNDEN“, in der Datenbank „v_kunden“")]
+    public async Task A_missing_view_is_reported_although_the_table_beside_it_is_there(string? view, MappingIssueKind kind, string message)
+    {
+        _columns["KUNDEN"] = ["ID"];
+        _columns["v_kunden"] = ["ID"];
+        var schema = await SchemaAsync([new TableSummary(Owner, "KUNDEN", TableKind.Table), .. view is null ? Array.Empty<TableSummary>() : [new TableSummary(Owner, view, TableKind.View)]]);
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")) with { View = "V_KUNDEN" }), schema, Ct);
+
+        var issue = Assert.Single(mapping.Issues);
+        Assert.Equal(kind, issue.Kind);
+        Assert.Contains(message, issue.Message);
+        Assert.NotNull(mapping.EntityOf(new TableRef(Owner, "KUNDEN")));
+        Assert.Equal(view is not null, mapping.EntityOf(new TableRef(Owner, "v_kunden")) is not null);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MD12: the first synonym of the name in the order of the list won, whatever Oracle resolves it to.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "STAMM")]
+    [InlineData("ALT", "ALT")]
+    [InlineData("NEU", null)] // EF writes "NEU"."KUNDE": the synonyms of the login do not count
+    public async Task A_private_synonym_goes_before_a_public_one_and_neither_counts_for_another_schema(string? defaultSchema, string? expected)
+    {
+        _columns["KUNDE"] = ["ID"];
+        var schema = await SchemaAsync(
+            new TableSummary("ALT", "KUNDE", TableKind.Table, new SynonymInfo("PUBLIC", "KUNDE")), new TableSummary("STAMM", "KUNDE", TableKind.Table, new SynonymInfo(Owner, "KUNDE")));
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(Entity("Shop.Kunde", "KUNDE", Prop("Id", "ID"))) with { DefaultSchema = defaultSchema }, schema, Ct);
+
+        Assert.Equal(expected, mapping.Entities.SingleOrDefault()?.Table.Owner);
+    }
+
+    /// <summary>Deep review 3.84.0 clr-model, MD14: the message named the same name twice where only the schema differs.</summary>
+    [Fact]
+    public async Task A_schema_in_another_letter_case_is_named()
+    {
+        _columns["KUNDEN"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID"))) with { DefaultSchema = "app" }, schema, Ct);
+
+        Assert.Contains("„app.KUNDEN“, in der Datenbank „APP.KUNDEN“", Assert.Single(mapping.Issues).Message);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MG-7: a model file may hold very many entities; a newer load or a disconnect did not stop the
+    /// matching, which searched all tables for each.
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_load_stops_before_the_columns_are_read()
+    {
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ClrModelMapping.BuildAsync(Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID"))), schema, cancelled.Token));
+
+        await _reader.DidNotReceive().GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData("Shop.Entities.Kunde", "Kunde")]
     [InlineData("Shop.Outer+Inner", "Inner")]
