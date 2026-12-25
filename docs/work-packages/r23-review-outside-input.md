@@ -3,9 +3,9 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-outside-input.md`) i
 
 ## Agenten
 **Lesesperre (OA1)**
-- Die Lücke selbst ist in `fix-backlog-core.md` behoben, dort steht auch die Regel für SQL von Agenten (`StatementGuard.IsAgentQuery`).
+- Die Lücke selbst ist in `fix-backlog-core.md` behoben, dort steht auch die Regel für SQL von Agenten (`AgentSql`).
 - Neu: Der Tokenizer liest vollbreite Zeichen und Präfixe am Anfang eines Tokens wie Oracle. Damit stimmen auch Maskierung, Binds und die Einordnung von DDL.
-- Neu: `EXTERNAL` zusammen mit `DIRECTORY`, `LOCATION`, `ACCESS` oder `MODIFY` lehnt `IsAgentQuery` ab. Eine External Table in der Abfrage schreibt mit Rechten auf ein Directory Logdateien auf dem Server.
+- Neu: `EXTERNAL` zusammen mit `DIRECTORY`, `LOCATION`, `ACCESS` oder `MODIFY` lehnt `AgentSql` ab. Eine External Table in der Abfrage schreibt mit Rechten auf ein Directory Logdateien auf dem Server.
 
 **SQL im Literal (OA2):** galt zuerst als widerlegt, ist aber bestätigt und in PR 3 (`fix/backlog-core`) behoben, siehe „Messungen“ und „Nachtrag“.
 
@@ -123,7 +123,7 @@ Vorgesehen; was oben nicht als geprüft steht, ist offen.
 
 ## Zu entscheiden (nicht gebaut)
 - **Trenner außerhalb von ASCII im eigenen SQL-Editor:** `q'§…§'` lehnt seit `fix/backlog-core` auch der SQL-Editor ab, vorher lief es. Nötig ist das nur bei Datenbanken mit 8-Bit-Zeichensatz. Vorschlag: im Editor wieder erlauben, für Agenten gesperrt lassen. Alternative: so lassen, die Meldung nennt `q'[…]'`. Nicht gebaut, weil es die Lesesperre lockert.
-- **Geteilte Skripte wie SQL von Agenten prüfen:** Ein Skript aus einem geteilten Ordner ist fremder Text, läuft aus der Zelle aber nur durch die Sperre der Session, die Zeichen eines 8-Bit-Zeichensatzes nicht kennt. Vorschlag: dafür auch `IsAgentQuery`. Alternative: so lassen, die Sperre ist eine Stolperfalle, keine Grenze.
+- **Geteilte Skripte wie SQL von Agenten prüfen:** Ein Skript aus einem geteilten Ordner ist fremder Text, läuft aus der Zelle aber nur durch die Sperre der Session, die Zeichen eines 8-Bit-Zeichensatzes nicht kennt. Vorschlag: dafür auch `AgentSql`. Alternative: so lassen, die Sperre ist eine Stolperfalle, keine Grenze.
 - **Import einer FerretSharp-Datei liest typisiert:** Ein Feld mit falschem Typ lehnt weiter die ganze Datei ab. Vorschlag: nur den Eintrag als „nicht unterstützt“ zeigen, solange ein anderer lesbar ist. Alternative: so lassen; die Ablehnung ist getestet.
 
 ## Nachtrag: Code-Review

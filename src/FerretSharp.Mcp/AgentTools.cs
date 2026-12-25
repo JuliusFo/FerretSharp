@@ -103,6 +103,7 @@ internal static class AgentTools
         new("run_select",
             """Runs one plain query (SELECT or WITH, no FOR UPDATE, no second statement) and returns its first rows – only on connections released for "schema and data" """ +
             """and never on Prod, on a connection that hides columns from agents or where the database user sees a database link (list_connections: runSelect). Prefer query_table where it fits. """ +
+            """Refused: a function declared in the query, packages that run SQL given as text (DBMS_…, UTL_…), external tables, and characters other than ASCII and accented letters outside comments – hand over such text as a bind. """ +
             """Binds by name (:id → "id"), each name once. Values as in query_table; """ +
             $"at most {AgentToolbox.MaxRows} rows.",
             $$"""{ "type": "object", "properties": { {{Connection}}, "sql": { "type": "string", "description": "The query, without a trailing semicolon." }, "binds": { "type": "object", "additionalProperties": { "type": ["string", "number", "null"] }, "description": "Bind values by name." }, "limit": { "type": "integer", "minimum": 1, "maximum": {{AgentToolbox.MaxRows}}, "default": {{AgentToolbox.DefaultRows}} } }, "required": ["connection", "sql"] }""",

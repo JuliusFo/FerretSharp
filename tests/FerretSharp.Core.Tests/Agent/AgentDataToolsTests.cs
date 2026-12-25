@@ -259,9 +259,9 @@ public sealed class AgentDataToolsTests
     }
 
     [Theory]
-    [InlineData("DELETE FROM KUNDEN", "Only a single plain query")]
-    [InlineData("SELECT * FROM KUNDEN FOR UPDATE", "Only a single plain query")]
-    [InlineData("SELECT 1 FROM DUAL; SELECT 2 FROM DUAL", "Only a single plain query")]
+    [InlineData("DELETE FROM KUNDEN", "only a single plain query")]
+    [InlineData("SELECT * FROM KUNDEN FOR UPDATE", "only a single plain query")]
+    [InlineData("SELECT 1 FROM DUAL; SELECT 2 FROM DUAL", "only a single plain query")]
     public async Task Run_select_refuses_what_is_no_plain_query(string sql, string expected)
     {
         await OpenAsync(hidden: null);

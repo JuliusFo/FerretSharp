@@ -20,7 +20,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Security
 - Withdrawing an agent's access, hiding a column or marking a connection as production also applies to a call that is still running: its rows are no longer handed out.
-- Queries and scripts run by agents take no inline external table (`FROM EXTERNAL (…)`): with rights on a directory it writes log files on the server.
 - Numbers in the statements of the attached app are masked for agents if any of several connections that fit the app hides columns.
 - An agent's proposal shows each part of a key on a line of its own and counts the deletions; invisible filler characters in it are refused.
 - An import no longer undoes what another window changed while its preview was open: a connection made read-only or taken back from agents in the meantime stays so, and the preview is shown again.
@@ -31,7 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The import preview names the DbContext of a linked project beside its build configuration.
 - An agent's proposal draws blanks at the start and end of keys and values, and spaces that only look like blanks.
 - A link with invisible characters in a column name or its address is refused, and such characters in its filter values are written out in the question before it opens.
-- A free query of an agent could write outside production: a PL/SQL function hidden behind an unusual quote character (`q'…'` with, say, an emoji as its delimiter) got past the check for plain queries. Such delimiters and queries that declare a function are refused now, in the SQL editor with a message. For agents, `WITH` together with `FUNCTION` or `PROCEDURE` anywhere in the text and characters other than ASCII and accented letters are refused as well; other text goes into a bind.
+- A free query of an agent could write outside production: a PL/SQL function hidden behind an unusual quote character (`q'…'` with, say, an emoji as its delimiter) got past the check for plain queries. Such delimiters and queries that declare a function are refused now, in the SQL editor with a message. `DBMS_XMLGEN` opened a second way. For agents, a query is refused if it declares a function, names a package that can run SQL given as text (`DBMS_…`, `UTL_…`, except a few that only work on values) or an external table, or holds characters other than ASCII and accented letters outside its comments; other text goes into a bind.
 - Credentials a trigger hands over (`utl_http.set_authentication('user', '…')`) no longer appear in the SQL history or the log.
 
 ### Fixed

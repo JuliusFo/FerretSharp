@@ -109,16 +109,12 @@ public sealed partial class AgentToolbox
             throw new AgentException($"Give a value for the parameter \"{run.Missing[0].Name}\" (null for NULL).");
         }
 
-        if (!StatementGuard.IsAgentQuery(run.Text))
-        {
-            throw new AgentException("The script does not run for agents: it holds the words WITH and FUNCTION or PROCEDURE, an external table (FROM EXTERNAL), or characters other than ASCII and accented letters.");
-        }
-
-        var info = SqlScript.Analyze(run.Text);
+        var checkedText = Checked(run.Text, "The script");
+        var info = SqlScript.Analyze(checkedText);
         QuerySpec query;
         try
         {
-            query = SqlBinds.Bind(run.Text, info.Binds, run.Variables);
+            query = SqlBinds.Bind(checkedText, info.Binds, run.Variables);
         }
         catch (SqlBindException ex)
         {

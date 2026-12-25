@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using FerretSharp.Core.Query;
 
 namespace FerretSharp.Core.Oracle;
@@ -19,85 +18,6 @@ internal static class StatementGuard
     /// </summary>
     public static bool IsQuery(string sql) =>
         Significant(sql) is { } tokens && StartsWithQuery(tokens) && !HasForUpdate(tokens) && !SqlClassifier.DeclaresFunctionAnywhere(tokens);
-
-    /// <summary>
-    /// <see cref="IsQuery"/> for SQL of agents, which is foreign input. Two rules that do not depend on where the tokenizer or the
-    /// database ends a literal, a name or a comment – each difference hid a function with an autonomous transaction, which writes
-    /// (deep review 3.84.0 outside input, OA1; two attempts to recognize the clause itself were got round):
-    /// the words <c>WITH</c> and <c>FUNCTION</c> or <c>PROCEDURE</c> do not both stand in the text, wherever and in whatever order; and
-    /// it holds only ASCII and letters with accents, so that no character set makes a quote, a comment or a letter of anything else
-    /// (<c>ℚ</c> reaches a WE8MSWIN1252 database as <c>Q</c>, measured through the driver). Other text goes into a bind.
-    /// A third in the same way: no inline external table (<c>FROM EXTERNAL (…)</c>, <c>EXTERNAL MODIFY (…)</c>) – with rights on a
-    /// directory it writes log files on the server and may start a program there.
-    /// </summary>
-    public static bool IsAgentQuery(string sql) =>
-        sql.Length <= MaxAgentQuery && Unaccented(sql) is { } plain
-        && !(HasWord(plain, "WITH") && HasAnyWord(plain, "FUNCTION", "PROCEDURE"))
-        && !(HasWord(plain, "EXTERNAL") && HasAnyWord(plain, "DIRECTORY", "LOCATION", "ACCESS", "MODIFY"))
-        && IsQuery(sql);
-
-    private static bool HasAnyWord(string text, params ReadOnlySpan<string> words)
-    {
-        foreach (var word in words)
-        {
-            if (HasWord(text, word))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Longer SQL of an agent is refused before it is looked at.</summary>
-    internal const int MaxAgentQuery = 200_000;
-
-    /// <summary>The text with <c>ä</c> as <c>a</c>, as an ASCII database would read it; null if it holds anything but ASCII and such letters.</summary>
-    private static string? Unaccented(string sql)
-    {
-        if (sql.All(char.IsAscii))
-        {
-            return sql;
-        }
-
-        var plain = new StringBuilder(sql.Length);
-        foreach (var c in sql)
-        {
-            if (char.IsAscii(c))
-            {
-                plain.Append(c);
-            }
-            else if (!char.IsSurrogate(c) && c.ToString().Normalize(NormalizationForm.FormD) is [var letter, .. var marks] && char.IsAsciiLetter(letter)
-                     && marks.All(m => char.GetUnicodeCategory(m) == UnicodeCategory.NonSpacingMark))
-            {
-                plain.Append(letter);
-            }
-            else if (c == 'ß')
-            {
-                plain.Append("ss");
-            }
-            else
-            {
-                return null;
-            }
-        }
-
-        return plain.ToString();
-    }
-
-    /// <summary>The word with no character of a name behind it; what stands before it does not matter (<c>1WITH</c>).</summary>
-    private static bool HasWord(string text, string word)
-    {
-        for (var i = text.IndexOf(word, StringComparison.OrdinalIgnoreCase); i >= 0; i = text.IndexOf(word, i + 1, StringComparison.OrdinalIgnoreCase))
-        {
-            if (i + word.Length == text.Length || !(char.IsAsciiLetterOrDigit(text[i + word.Length]) || text[i + word.Length] is '_' or '$' or '#'))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     /// <summary>A single INSERT, UPDATE, DELETE or MERGE. Never DDL: it would commit implicitly, also inside a read-only transaction.</summary>
     public static bool IsWrite(string sql) =>
