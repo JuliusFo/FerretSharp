@@ -19,6 +19,10 @@ Ein Agent konnte mit `run_select` außerhalb von Prod schreiben. `q'X…X'` nimm
 - `LONG` im SQL-Editor kommt ganz an (bis 120.000 Zeichen gemessen); ein Test hält das fest.
 - `TIMESTAMP WITH TIME ZONE` ohne Offset: Die Session nutzt die Region des Rechners (`Europe/Berlin`), Zelle und Filter stimmen also auch in der anderen Jahreshälfte überein. Der Randfall bleibt im Backlog.
 
+## E2E (2026-12-25)
+Testinstanz mit eigener DB: Zelle geändert und geschrieben, daneben eine Tabelle beobachtet, deren Session als SYS abgeschossen. Kein Banner, die Fußzeile nennt den Fehler, der Commit danach ging durch.
+- Nicht geprüft: Container anhalten (echter Verlust, nur Unit-Tests), Designer und Vergleich in der App.
+
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - Nach dem Verlust einer Neben-Session gilt die Verbindung als verloren, wenn die Explorer-Session **5 s** nicht antwortet. Alternative: die 30 s des Keep-alive.
 - In einem Trigger werden nur die Literale des Aufrufs maskiert, der Zugangsdaten übergibt. Alternative: alle wie bei Blöcken; ein Audit-Trigger stünde dann unbrauchbar im Verlauf.
