@@ -87,4 +87,13 @@
   <data name="ScriptForeignContext" xml:space="preserve">
     <value>{0} wollte ohne die Interceptors der Konsole zur Datenbank (ein Context, den das Skript oder das Projekt selbst gebaut hat). Die LINQ-Konsole hat das angehalten, nichts wurde gesendet.</value>
   </data>
+  <data name="ModelReadStopped" xml:space="preserve">
+    <value>{0} wollte beim Lesen des Modells zu einer Datenbank. FerretSharp hat das angehalten, nichts wurde gesendet.</value>
+  </data>
+  <data name="ModelNeedsDatabase" xml:space="preserve">
+    <value>{0} greift beim Aufbau des Modells auf die Datenbank zu (im Konstruktor, in der Design-Time-Factory oder in OnModelCreating). FerretSharp liest das Modell nur aus dem Code und hat das angehalten; gesendet wurde nichts. Fängt das Projekt den Fehler dort ab oder verzichtet es auf den Zugriff, lädt das Modell.</value>
+  </data>
+  <data name="StepDatabaseStopped" xml:space="preserve">
+    <value>Zugriff des Projekts auf eine Datenbank angehalten</value>
+  </data>
 </root>

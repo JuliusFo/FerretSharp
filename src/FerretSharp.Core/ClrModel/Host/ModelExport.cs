@@ -33,6 +33,9 @@ public static class ModelHostErrorKind
     public const string ConsoleNeedsOptions = "ConsoleNeedsOptions";
     public const string ContextCreationFailed = "ContextCreationFailed";
     public const string ModelBuildFailed = "ModelBuildFailed";
+
+    /// <summary>The project's code reaches for a database while its model is read: stopped (deep review 3.84.0 clr-model, MG-2).</summary>
+    public const string ModelNeedsDatabase = "ModelNeedsDatabase";
     public const string Unexpected = "Unexpected";
 }
 

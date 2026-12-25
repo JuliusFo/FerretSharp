@@ -85,17 +85,37 @@ internal static class Program
         return result.Model is null ? 1 : 0;
     }
 
+    /// <summary>
+    /// EF builds a model without a database, the project's code may not: its constructor, its factory and <c>OnModelCreating</c> run
+    /// here, with the connection string the project brings, at each connect and after each build. Whatever they send through EF is
+    /// stopped (deep review 3.84.0 clr-model, MG-2; decision of the user) – plain ADO.NET of theirs is not seen (ADR 0011).
+    /// </summary>
     private static ModelHostResult ReadModel(Arguments options)
     {
         var (contextType, types) = LoadContextType(options);
-        Step(ModelHostText.StepCreateContext);
-        var (context, createdBy) = CreateContext(contextType, types);
-        using (context)
+        var guard = new ScriptGuard.Guard(_ => false, ModelHostText.ModelReadStopped);
+        using var watching = guard.Start();
+        try
         {
-            Step(ModelHostText.StepBuildModel);
-            var model = BuildModel(context, contextType);
-            Step(ModelHostText.StepReadModel);
-            return new ModelHostResult(ModelReader.Read(model, contextType, createdBy), null);
+            Step(ModelHostText.StepCreateContext);
+            var (context, createdBy) = CreateContext(contextType, types);
+            using (context)
+            {
+                Step(ModelHostText.StepBuildModel);
+                var model = BuildModel(context, contextType);
+                if (guard.HasStopped)
+                {
+                    Step(ModelHostText.StepDatabaseStopped); // the project caught it: its model may be another one than with the database
+                }
+
+                Step(ModelHostText.StepReadModel);
+                return new ModelHostResult(ModelReader.Read(model, contextType, createdBy), null);
+            }
+        }
+        catch (ModelHostException ex) when (guard.HasStopped)
+        {
+            // The project may have wrapped the exception in one of its own, which says nothing of a database.
+            throw new ModelHostException(new ModelHostError(ModelHostErrorKind.ModelNeedsDatabase, Text(ModelHostText.ModelNeedsDatabase, contextType.Name), ex.Error.Detail));
         }
     }
 

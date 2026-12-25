@@ -16,7 +16,7 @@ Tests bewertet die Mutations-Stichprobe unten. Gelesen wurde `3bd7d945`, umgeset
 - **Gemessen** = mit einer Probe oder am Export des Hilfsprozesses gesehen.
 - **Am Code** = im Code bestätigt, aber ohne roten Lauf. Meist kompiliert der Test ohne den Fix nicht; wo es gar keinen Test gibt, steht es dabei.
 
-**Ergebnis:** kein S, 22× M, 24× K. Umgesetzt als R21 (Branch `wp/r21-review-clr-model`, Protokoll `docs/work-packages/r21-review-clr-model.md`). Offen ist **MG-2**, das der Nutzer entscheiden muss.
+**Ergebnis:** kein S, 22× M, 24× K. Umgesetzt als R21 (Branch `wp/r21-review-clr-model`, Protokoll `docs/work-packages/r21-review-clr-model.md`). **MG-2** kam danach auf Entscheidung des Nutzers (`docs/work-packages/fix-model-export-no-database.md`).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
@@ -27,7 +27,7 @@ Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** 
 | 1 | Was die App vom Modell zeigt, sagt der Build des Projekts für genau diese Tabelle und Spalte; Abweichungen werden genannt, nichts still geraten | Lücke: MD1, MD7–MD12, MD14, MD15 |
 | 2 | Modell, Beziehungen, Verwendung, Konsole und Seite gehören zur selben Verknüpfung, zum selben Build und zur selben Verbindung; nichts Altes bleibt ohne Hinweis | Lücke: MS1, MS3–MS7, MS11–MS15, MS17, MS18. Der Schutz gegen ein überholtes Laden hält |
 | 3 | „Ungenutzt“ und „kein Index“ nur, wenn es sicher ist; jede Stelle führt zur richtigen Zeile im richtigen Klon | „Kein Index“ hält. „Ungenutzt“ nicht: MD2–MD5, MS5, MS6. Stellen fehlen oder sind falsch: MD6, MD13, MD16–MD19 |
-| 4 | Das Projekt wird nur gelesen: kein Build blockiert, nichts geändert, nichts ungefragt gebaut, kein Code davon erreicht eine echte Datenbank | Ändern, Löschen und Bauen halten. Lücke: **MG-2 (offen)**; Rand MG-5 |
+| 4 | Das Projekt wird nur gelesen: kein Build blockiert, nichts geändert, nichts ungefragt gebaut, kein Code davon erreicht eine echte Datenbank | Ändern, Löschen und Bauen halten. Lücke **MG-2** seitdem geschlossen; Rand MG-5 |
 | 5 | Jeder Hilfsprozess endet mit Konsole, Verbindung oder App; weder UI-Thread noch andere Verbindungen warten auf ihn | Das Ende der Prozesse hält (Job Object). Lücke beim Warten: MS2, MS8–MS10, MS16, MS18; Rand MS19, MS20 |
 | 6 | Dateien von außen führen keinen Code aus, der über das Verknüpfen hinausgeht, erreichen keine Pfade anderswo und bringen die App nicht zu Fall | Lücke: MG-1, MG-3; Rand MG-4, MG-6, MG-7 |
 
@@ -65,7 +65,7 @@ Orte ab `src/`: `CM` = `FerretSharp.Core/ClrModel`, `MH` = `FerretSharp.ModelHos
 | MS6 | `ReportPage`, `ColumnInspector`, `TableDesigner` | **Bericht, Inspektor und Designer folgten einem neuen Build nicht;** der Bericht zeigte Altes mit grünem Punkt.<br>→ Inspektor und Designer lesen nach, der Bericht warnt. | nachgestellt | behoben |
 | MS7 | `CM/ClrModelManager`, `CodeUsageService` | **Das Log eines gescheiterten Builds blieb stehen,** auch nach einem Erfolg in Visual Studio oder unter einem anderen Projekt.<br>→ Es geht mit einem neueren Build oder einer anderen Verknüpfung. | nachgestellt | behoben |
 | MG-1 | `CM/ClrProject`, `CM/Host/BuildOutput`, Import | **Die Build-Konfiguration einer importierten Verbindung wurde ungeprüft Pfad und Argument.** Ein absoluter Pfad oder `..\..` führte zu einer DLL außerhalb des gezeigten Projekts, die beim Verbinden lief; die Vorschau zeigte sie nicht. M statt S, weil der Import von Pfaden einen eigenen Haken mit Hinweis hat.<br>→ Nur ein einfacher Name (`IsPlainConfiguration`), geprüft bei Import, Speichern, Suche und Bauen; die Vorschau zeigt sie. | nachgestellt; dass `;` weitere MSBuild-Eigenschaften setzt, ist nicht gemessen, aber mit abgewiesen | behoben |
-| MG-2 | `MH/Program.ReadModel`, `MH/ContextFactory` | **Der Modell-Export lässt Code des Projekts gegen dessen echte Datenbank laufen.** Greift Konstruktor, Factory oder `OnModelCreating` auf die Datenbank zu (`ExecuteSqlRaw`, `EnsureCreated`, `Migrate`), läuft das beim Verbinden und nach jedem Build; die Wache der LINQ-Konsole (`ScriptGuard.Guard`) fehlt dort.<br>→ Vorschlag: dieselbe Wache vor dem Erzeugen des Contexts. | am Code | **offen**, Entscheidung des Nutzers |
+| MG-2 | `MH/Program.ReadModel`, `MH/ContextFactory` | **Der Modell-Export lässt Code des Projekts gegen dessen echte Datenbank laufen.** Greift Konstruktor, Factory oder `OnModelCreating` auf die Datenbank zu (`ExecuteSqlRaw`, `EnsureCreated`, `Migrate`), läuft das beim Verbinden und nach jedem Build; die Wache der LINQ-Konsole (`ScriptGuard.Guard`) fehlt dort.<br>→ Vorschlag: dieselbe Wache vor dem Erzeugen des Contexts. | am Code, nachgestellt | behoben |
 | MG-3 | `CM/Host/BuildOutput`, `LinqConsoleService`, `CodeUsageBuilder` | **Eine Projektdatei, die gerade kein XML ist** (Konfliktmarken), ließ die Konsole auf „startet“ stehen und den LINQ-Tab mit „unerwarteter Fehler“ enden. Ein absoluter `AssemblyName` nahm den Index der ganzen Solution mit.<br>→ `BuildOutputLocator` meldet den Grund; im Index fehlt nur das eine Projekt. | nachgestellt | behoben |
 
 ### Klein
@@ -104,7 +104,7 @@ Orte ab `src/`: `CM` = `FerretSharp.Core/ClrModel`, `MH` = `FerretSharp.ModelHos
 ## Verworfen und nicht behoben
 
 - **Verworfen: keiner.** Alle Befunde ließen sich am Code bestätigen.
-- **Offen: MG-2.** Mit der Wache lädt ein Projekt nicht mehr, das für den Modellaufbau wirklich eine Datenbank braucht. ADR 0009 sagt „das Modell zu bauen verbindet nie“; das stimmt für EF, nicht für Code des Projekts. Reines ADO.NET sähe auch die Wache nicht (Grenze aus ADR 0011).
+- **MG-2, behoben** (`docs/work-packages/fix-model-export-no-database.md`, vom Nutzer freigegeben). Mit der Wache lädt ein Projekt nicht mehr, das für den Modellaufbau wirklich eine Datenbank braucht. ADR 0009 sagt „das Modell zu bauen verbindet nie“; das stimmt für EF, nicht für Code des Projekts. Reines ADO.NET sähe auch die Wache nicht (Grenze aus ADR 0011).
 - **Rest von MG-4** (Ordner, die das verknüpfte Projekt selbst nennt): mit dem Code-Review von R21 behoben.
 - **Verdacht, nicht verfolgt:**
   - Das Entsorgen eines Watchers auf einer stillen Freigabe könnte den UI-Thread aufhalten; ohne solche Freigabe nicht messbar.
