@@ -52,7 +52,7 @@ public sealed class ImportRow
             _invalid = Problem(profile.WithoutLocalPaths()) ?? UserProblem(profile.User);
             _invalidPaths = _invalid
                 ?? (profile.LocalPaths().Any(p => p.Length > ImportLimits.MaxShown) ? ConnectionText.ImportValueTooLong
-                    : !profile.LocalPaths().All(VisibleText.IsClean) ? ConnectionText.ImportPathInvisible // not the path the preview shows
+                    : !profile.LocalPaths().All(p => VisibleText.IsClean(p)) ? ConnectionText.ImportPathInvisible // not the path the preview shows
                     : Problem(profile));
         }
     }
@@ -108,7 +108,7 @@ public sealed class ImportRow
     }
 
     /// <summary>The paths of the source's computer in this connection; taken only when the plan says so (<see cref="ConnectionImportPlan.TakeLocalPaths"/>).</summary>
-    public IReadOnlyList<string> LocalPaths => Candidate.Profile?.LocalPaths().Select(ImportLimits.Shown).ToList() ?? [];
+    public IReadOnlyList<string> LocalPaths => Candidate.Profile?.LocalPaths().Select(p => ImportLimits.Shown(p)).ToList() ?? [];
 
     /// <summary>
     /// <see cref="LocalPaths"/> as the preview shows them: the project with its build configuration – together they name the DLL
@@ -340,7 +340,7 @@ public sealed partial class ConnectionImportPlan
     {
         var shown = candidate with
         {
-            Name = ImportLimits.Shown(candidate.Name),
+            Name = ImportLimits.Shown(candidate.Name, emoji: true), // as it is saved
             Address = ImportLimits.Shown(candidate.Address),
             Unsupported = candidate.Unsupported is { } reason ? ImportLimits.Shown(reason) : null, // may name a role of the file
         };

@@ -259,7 +259,7 @@ public sealed record TableLink(
         }
 
         var addressText = Single("a");
-        if (!VisibleText.IsClean(owner) || !VisibleText.IsClean(table) || !VisibleText.IsClean(Single("c")) || !VisibleText.IsClean(addressText))
+        if (!VisibleText.IsClean(owner) || !VisibleText.IsClean(table) || !VisibleText.IsClean(Single("c"), emoji: true) || !VisibleText.IsClean(addressText))
         {
             return Failed(QueryText.LinkNameInvisible); // the confirmation would show another name than the one opened (A31)
         }

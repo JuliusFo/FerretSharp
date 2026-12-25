@@ -111,14 +111,15 @@ internal static class ImportLimits
         || profile.AgentHiddenColumns?.Length > MaxHiddenColumns;
 
     /// <summary>A text of the file as the preview shows it: without invisible characters, cut at <see cref="MaxShown"/>.</summary>
-    public static string Shown(string? text)
+    /// <param name="emoji">For names of connections (<see cref="VisibleText.Clean"/>).</param>
+    public static string Shown(string? text, bool emoji = false)
     {
         if (text?.Length > MaxShown * 4)
         {
             text = text[..(MaxShown * 4)]; // megabytes are not cleaned just to be cut
         }
 
-        var visible = VisibleText.Clean(text);
+        var visible = VisibleText.Clean(text, emoji);
         return visible.Length <= MaxShown ? visible : visible[..(char.IsHighSurrogate(visible[MaxShown - 2]) ? MaxShown - 2 : MaxShown - 1)] + "…";
     }
 

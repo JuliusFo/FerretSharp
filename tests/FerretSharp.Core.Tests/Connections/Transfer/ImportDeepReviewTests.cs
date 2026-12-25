@@ -37,6 +37,9 @@ public class ImportDeepReviewTests
     [Theory]
     [InlineData("APP_A\u200B", false)]
     [InlineData("APP\u202EA", false)]
+    [InlineData("APP_A\u3164", false)] // a letter to Unicode (code review R23, 3)
+    [InlineData("APP_A\u2800", false)]
+    [InlineData("APP_A\uFE0F", false)]
     [InlineData("scott/tiger", false)]
     [InlineData("app_a@db01", false)]
     [InlineData("app_a[client]", true)]
@@ -57,13 +60,29 @@ public class ImportDeepReviewTests
         }
     }
 
-    [Fact]
-    public void A_TNS_alias_with_invisible_characters_is_refused()
+    [Theory]
+    [InlineData("ERP\u202E", null)]
+    [InlineData("ERP\u3164", null)]
+    [InlineData("db01\u3164", "ERP")]
+    [InlineData("db01", "ERP\u3164")]
+    public void An_address_with_invisible_characters_is_refused(string aliasOrHost, string? service)
     {
-        var row = Assert.Single(PlanOf(Saved with { Address = new TnsAliasAddress("ERP\u202E", null) }).Rows);
+        OracleAddress address = service is null ? new TnsAliasAddress(aliasOrHost, null) : new HostPortAddress(aliasOrHost, 1521, service, null);
+
+        var row = Assert.Single(PlanOf(Saved with { Address = address }).Rows);
 
         Assert.False(row.CanImport);
         Assert.True(VisibleText.IsClean(row.Candidate.Address));
+    }
+
+    /// <summary>Code review R23, 3: what the preview shows is saved, an emoji included.</summary>
+    [Fact]
+    public void A_name_with_an_emoji_is_shown_and_saved_as_it_is()
+    {
+        var plan = PlanOf(Saved with { Name = "❤\uFE0F ERP\u3164", Group = "❤\uFE0F", User = "erp" });
+
+        Assert.Equal("❤\uFE0F ERP", Assert.Single(plan.Rows).Candidate.Name);
+        Assert.Equal(("❤\uFE0F ERP", "❤\uFE0F"), Assert.Single(plan.Build()) is var saved ? (saved.Name, saved.Group) : default);
     }
 
     /// <summary>OI5: the same for a user typed in the preview, where the file has none.</summary>

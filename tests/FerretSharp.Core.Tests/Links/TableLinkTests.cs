@@ -99,10 +99,11 @@ public class TableLinkTests
             "sid" => new HostPortAddress("db02", 1522, null, "ERP"),
             _ => new HostPortAddress("[fe80::1%4]", 1521, "ERP", null),
         };
-        var link = TableLink.For(Profile("X", address), new TableRef("ERP", "AUFTRAG"), [], [], TabMode.Data);
+        var link = TableLink.For(Profile("❤\uFE0F X", address), new TableRef("ERP", "AUFTRAG"), [], [], TabMode.Data);
 
         var read = Read(link.ToUri());
 
+        Assert.Equal("❤\uFE0F X", read.Connection); // as the connection may be called (code review R23, 3)
         Assert.True(read.Address!.SameAs(address));
         Assert.Null(read.Mode);
     }
@@ -129,6 +130,10 @@ public class TableLinkTests
     [InlineData("ferretsharp://open?v=1&t=X", "nennt keine Tabelle")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=A%22B", "\"")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=A%E2%80%AEB", "unsichtbaren Zeichen")] // it would read as another table (A31)
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=KUNDEN%E3%85%A4", "unsichtbaren Zeichen")] // U+3164, a letter to Unicode (code review R23, 3)
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=KUNDEN%EF%B8%8F", "unsichtbaren Zeichen")]
+    [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STATUS%E2%A0%80,isNull", "unsichtbaren Zeichen")] // U+2800
+    [InlineData("ferretsharp://open?v=1&c=DEV%EF%B8%8F&s=ERP&t=X", "unsichtbaren Zeichen")]
     [InlineData("ferretsharp://open?v=1&c=DEV%0AX&s=ERP&t=X", "unsichtbaren Zeichen")]
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&a=db01%3A1521%2FERP%E2%80%8B", "unsichtbaren Zeichen")] // the warning would name the receiver's own address (3.84.0, OL5)
     [InlineData("ferretsharp://open?v=1&s=ERP&t=X&f=STA%E2%80%AETUS,isNull", "unsichtbaren Zeichen")]

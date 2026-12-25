@@ -146,6 +146,9 @@ public sealed class ConnectionTransferTests : IAsyncDisposable
     /// </summary>
     [Theory]
     [InlineData("Produktion", false, "Produktion (2)")]
+    [InlineData("Produktion\u3164", false, "Produktion (2)")] // fillers nobody sees (code review R23, 3)
+    [InlineData("Produktion\u2800", false, "Produktion (2)")]
+    [InlineData("Produktion\uFE0F", false, "Produktion (2)")]
     [InlineData("Produktion", true, "Produktion")]
     [InlineData("Abnahme · Prod", false, "Abnahme")]
     [InlineData("Abnahme · Prod · PROD ", false, "Abnahme")]

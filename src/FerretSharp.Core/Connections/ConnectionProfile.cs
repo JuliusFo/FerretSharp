@@ -199,15 +199,15 @@ public sealed record ConnectionProfile(
     /// <summary>Name and group without invisible characters (<see cref="VisibleText"/>); a name of nothing else stays as it is – the validator refuses it.</summary>
     public ConnectionProfile WithVisibleNames()
     {
-        if (VisibleText.IsClean(Name) && VisibleText.IsClean(Group))
+        if (VisibleText.IsClean(Name, emoji: true) && VisibleText.IsClean(Group, emoji: true))
         {
             return this;
         }
 
         return this with
         {
-            Name = VisibleText.Clean(Name) is { Length: > 0 } name ? name : Name,
-            Group = VisibleText.Clean(Group) is { Length: > 0 } group ? group : null,
+            Name = VisibleText.Clean(Name, emoji: true) is { Length: > 0 } name ? name : Name,
+            Group = VisibleText.Clean(Group, emoji: true) is { Length: > 0 } group ? group : null,
         };
     }
 
