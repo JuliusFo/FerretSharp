@@ -286,6 +286,58 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         }
     }
 
+    /// <summary>
+    /// Backlog 2026-11-07: V$SQLSTATS holds one row per statement (its latest plan), so counted there a statement whose plan
+    /// changed had one plan like every other.
+    /// </summary>
+    [Fact]
+    public async Task The_list_since_loading_counts_the_plans_of_a_statement()
+    {
+        await using var connection = await OpenAsync();
+        var tag = $"FS{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        var sql = $"SELECT /* {tag} */ MAX(text) FROM {tag} WHERE id BETWEEN 5 AND 9";
+        // One session per environment: ODP.NET runs a statement it has cached again with the plan it had.
+        await using var app = new OracleConnection(oracle.RequireConnectionString());
+        await using var other = new OracleConnection(oracle.RequireConnectionString());
+        await app.OpenAsync(Ct);
+        await other.OpenAsync(Ct);
+        async Task<object?> RunAsync(string text, OracleConnection? session = null)
+        {
+            await using var command = (session ?? app).CreateCommand();
+            command.CommandText = text;
+            return await command.ExecuteScalarAsync(Ct);
+        }
+
+        await RunAsync($"CREATE TABLE {tag} (id NUMBER PRIMARY KEY, text VARCHAR2(100))");
+        try
+        {
+            await RunAsync($"INSERT INTO {tag} SELECT LEVEL, RPAD('x', 100, 'x') FROM dual CONNECT BY LEVEL <= 5000");
+            await RunAsync($"BEGIN DBMS_STATS.GATHER_TABLE_STATS(USER, '{tag}'); END;");
+            foreach (var session in new[] { app, other })
+            {
+                await RunAsync($"BEGIN DBMS_APPLICATION_INFO.SET_MODULE('{tag}', NULL); END;", session);
+            }
+
+            await RunAsync("ALTER SESSION SET optimizer_index_cost_adj = 10000", other);
+            await Wait.UntilAsync(async () =>
+            {
+                await RunAsync(sql); // over the index
+                await RunAsync(sql, other); // full scan
+                return Convert.ToInt32(await RunAsync($"SELECT COUNT(DISTINCT plan_hash_value) FROM v$sql WHERE sql_id = '{Plans.SqlId(sql)}'"), CultureInfo.InvariantCulture) == 2;
+            }, "two plans in V$SQL");
+
+            foreach (var filter in new[] { new StatementFilter(Module: tag), StatementFilter.None })
+            {
+                var rows = await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, filter, 100_000, Ct);
+                Assert.Equal(2, rows.Single(r => r.SqlId == Plans.SqlId(sql)).Plans);
+            }
+        }
+        finally
+        {
+            await RunAsync($"DROP TABLE {tag} PURGE");
+        }
+    }
+
     [Fact]
     public async Task A_waiting_session_is_listed_with_its_wait_and_the_reading_session_is_not()
     {

@@ -119,7 +119,9 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
     /// The top list since loading, with the sort column filled in (<see cref="SortExpression"/>, never text from outside).
     /// The figures from <c>V$SQLSTATS</c>, summed over the plans: it keeps them after a cursor left the library cache, where
     /// <c>V$SQLAREA</c> already lost it (E2E of WP-75: the most expensive statement of a finished batch was missing).
-    /// Module and schema come from <c>V$SQL</c>; a statement no longer there has none and drops out of a filter. Without a
+    /// The number of plans comes from the cursors in <c>V$SQL</c> – <c>V$SQLSTATS</c> has one row per statement and container, with
+    /// its latest plan only; a statement no longer there, or one without a plan (hash 0: a block), counts as one.
+    /// Module and schema come from <c>V$SQL</c> too; a statement no longer there has none and drops out of a filter. Without a
     /// filter only the top statements look into <c>V$SQL</c> (review of WP-75: grouping all of it costs library cache
     /// mutexes on a large shared pool); with one, all of them must.
     /// </summary>
@@ -131,10 +133,11 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
         var module = asAgentsSee ? $"SUBSTR({Plain}, GREATEST(INSTR({Plain}, '/', -1), INSTR({Plain}, '\\', -1)) + 1)" : "i.module";
         var schema = asAgentsSee ? ExternalUserSql("i.parsing_schema_name") : "i.parsing_schema_name";
         var order = $"ORDER BY {SortExpression(sort)} DESC NULLS LAST, s.sql_id";
-        var columns = $"s.sql_id, {string.Join(", ", FigureColumns.Select(c => "s." + c))}, s.plans, s.sql_text, i.module, i.parsing_schema_name, s.last_active_time";
-        var figures = $"SELECT sql_id, {string.Join(", ", FigureColumns.Select(c => $"SUM({c}) {c}"))}, COUNT(DISTINCT plan_hash_value) plans, "
+        var columns = $"s.sql_id, {string.Join(", ", FigureColumns.Select(c => "s." + c))}, GREATEST(NVL(i.plans, 1), 1) plans, s.sql_text, i.module, i.parsing_schema_name, s.last_active_time";
+        var figures = $"SELECT sql_id, {string.Join(", ", FigureColumns.Select(c => $"SUM({c}) {c}"))}, "
             + "MAX(sql_text) sql_text, MAX(last_active_time) last_active_time FROM v$sqlstats GROUP BY sql_id";
-        const string Info = "SELECT sql_id, MAX(module) module, MAX(parsing_schema_name) parsing_schema_name FROM v$sql";
+        const string Info = "SELECT sql_id, MAX(module) module, MAX(parsing_schema_name) parsing_schema_name, "
+            + "COUNT(DISTINCT NULLIF(plan_hash_value, 0)) plans FROM v$sql";
         return filtered
             ? $"""
               SELECT {columns}
