@@ -745,9 +745,9 @@ public sealed partial class WorkspaceEditing(
     /// confirmation listed. The one way back into writing after a halt (review 3.76.0 structure, A2).
     /// </summary>
     /// <remarks>
-    /// Stopped by anything but another question – a statement runs, an export reads, a form cannot take its value –, the attempt is over, and
-    /// with it what the user decided for it: "overwrite" stayed, and a later write took the row unchecked (deep review 3.84.0 write
-    /// path, A10).
+    /// Written, or stopped by anything but another question – a statement runs, an export reads, the database fails –, the attempt is over, and
+    /// with it what the user decided for it. The one place that ends it: cleared at some of the ways out, "overwrite" stayed on the others,
+    /// and a later write took the row unchecked (deep review 3.84.0 write path, A10).
     /// </remarks>
     private async Task ContinueAsync(WriteAttempt attempt)
     {
@@ -756,15 +756,22 @@ public sealed partial class WorkspaceEditing(
             return;
         }
 
-        var done = attempt switch
+        var writes = WritesOf(attempt.WorkspaceId); // of this session: given up meanwhile, the next one's decisions are none of this attempt's
+        try
         {
-            { RedoOf: { } redo } => await RedoGridAsync(workspace, redo),
-            { DuringCommit: true } => await CommitAsync(workspace, attempt.Shown, attempt.FormsDropped, attempt.ShownRows),
-            _ => await FlushAsync(workspace),
-        };
-        if (!done && !HasHalt(attempt.WorkspaceId))
+            _ = attempt switch
+            {
+                { RedoOf: { } redo } => await RedoGridAsync(workspace, redo),
+                { DuringCommit: true } => await CommitAsync(workspace, attempt.Shown, attempt.FormsDropped, attempt.ShownRows),
+                _ => await FlushAsync(workspace),
+            };
+        }
+        finally
         {
-            ClearDecisions(attempt.WorkspaceId);
+            if (!HasHalt(attempt.WorkspaceId))
+            {
+                Clear(writes);
+            }
         }
     }
 
@@ -860,8 +867,7 @@ public sealed partial class WorkspaceEditing(
         History.Forget(workspaceId);
         if (_writes.TryGetValue(workspaceId, out var writes))
         {
-            writes.Overwrite.Clear();
-            writes.KeysConfirmed.Clear();
+            Clear(writes);
             if (writes.Running.Count == 0)
             {
                 _writes.Remove(workspaceId); // a closed workspace leaves nothing behind
@@ -885,33 +891,15 @@ public sealed partial class WorkspaceEditing(
         // What this commit's flush writes was confirmed with the list (it was pending there): a problem at a later tab
         // continues with it, or the continued commit would count it as written since (code review R11 #2).
         var confirmed = attempt.Shown is null ? null : new List<WriteAction>(attempt.Shown);
-        try
+        foreach (var tab in tabs)
         {
-            foreach (var tab in tabs)
+            if (!await FlushTabAsync(workspace, editor, tab, Ordered(tab).PendingOperations(), options, attempt, run, confirmed))
             {
-                if (!await FlushTabAsync(workspace, editor, tab, Ordered(tab).PendingOperations(), options, attempt, run, confirmed))
-                {
-                    return false; // the problem dialog (or the key question) decides; "retry" keeps an "overwrite" chosen before
-                }
+                return false; // the problem dialog (or the key question) decides; "retry" keeps an "overwrite" chosen before
             }
         }
-        catch
-        {
-            if (!run.Stale)
-            {
-                ClearDecisions(workspace.WorkspaceId); // not a write problem (connection lost …): no decision carries over (A13)
-            }
 
-            throw;
-        }
-
-        if (run.Stale)
-        {
-            return false; // the session was given up meanwhile: the decisions belong to the new one (R11 A13)
-        }
-
-        ClearDecisions(workspace.WorkspaceId);
-        return true;
+        return !run.Stale; // the session was given up meanwhile (R11 A13)
     }
 
     /// <summary>
@@ -1035,7 +1023,6 @@ public sealed partial class WorkspaceEditing(
             return false;
         }
 
-        ClearDecisions(workspace.WorkspaceId);
         shell.Notify(GridText.Editing_PendingSinceConfirm, level: NoticeLevel.Warning, on: shell.SourceOf(workspace.WorkspaceId));
         return true;
     }

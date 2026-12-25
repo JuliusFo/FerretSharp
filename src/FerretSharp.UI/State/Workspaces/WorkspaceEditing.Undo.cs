@@ -152,7 +152,6 @@ public sealed partial class WorkspaceEditing
             return false;
         }
 
-        ClearDecisions(id);
         shell.Notify(TextFormat.Format(GridText.Editing_Redone, next.Display), on: shell.SourceOf(id));
         return true;
     });

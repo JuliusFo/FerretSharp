@@ -1,0 +1,33 @@
+# R24 Fehler, Tests und Doku nach dem zweiten Tiefen-Review des Schreibwegs
+Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-write-path.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-25): „Review Schreibweg – Auto-Lauf von deep-review: prüfen, beheben, offener PR, kein Merge“. Branch `wp/r24-review-write-path`, Basis `1df5e122`. Alle Festlegungen unten sind Vorschläge, nicht bestätigt; die mit einer Alternative stehen im Review unter „Ohne den Nutzer entschieden“.
+
+## Welche Zeile gemeint ist (A1, A2, A4, A6, A7, A8, A29)
+- **Position:** `RowBlocks.Moves` zählt, wie oft die Zeilen verrutscht sind; `GridPage.Moves` trägt den Stand zu `grid.js`, jeder ändernde Aufruf schickt ihn zurück, `FerretGrid.RowsMoved` lehnt einen anderen ab. `dropEditor` in `grid.js` schließt einen offenen Editor, dessen Zeile verrutscht ist, und meldet es über `OnEditMoved`.
+- **Schlüssel:** `RowIndex` merkt sich jeden Umzug mit seinem Zeitpunkt. Was ein Schreibvorgang bewegt, geschieht gleichzeitig, sonst liefen zwei getauschte Schlüssel ineinander. `ChangeTracker.KeySince(key, moment)` ist die Frage dazu, `ChangeTracker.Now` der Zeitpunkt.
+- **Zeilen, die es nicht gibt:** `RowChange.IsUnwanted` (INSERT zurückgenommen, zum Löschen markiert). Änderungen an einer nicht mehr geführten Zeile lehnt der Tracker ab.
+- **Neulesen:** `RowChange.SeeAgain` nimmt die übrigen Spalten einer bearbeiteten Zeile auf; `ExpectedOf` vergleicht mit dem Wert, auf dem bearbeitet wurde.
+- **Reihenfolge:** `UndoFlush` stellt neue Zeilen vorn wieder ein, `WorkspaceEditing.Ordered` kennt die Selbstreferenzen auf jedem Weg.
+
+## Was der Editor zurückgibt (A3, A5, A27, A28)
+- `LineBreaks.In`/`Keep` in `Core/Data`; das Grid erfährt je Zelle über `__ml`, dass ein mehrzeiliges Feld nötig ist.
+- `OracleTypes.LengthOf` zählt wie Oracle. Gemessen (Oracle 23, AL32UTF8, nationaler Zeichensatz AL16UTF16): ein Emoji zählt in `VARCHAR2(n CHAR)` und `CHAR(n CHAR)` einmal, in `NVARCHAR2` und `NCHAR` zweimal; `CHAR` füllt entsprechend auf.
+
+## Wie lange etwas gilt (A9–A12, A15, A21–A23)
+- **Lauf:** `WorkspaceEditing.EditorAsync(run)` ist der einzige Weg zum Editor, nach jedem Warten zählt `run.Stale`.
+- **Entscheidung:** `ContinueAsync` räumt auf, wenn der Versuch anders endet als mit einer weiteren Frage.
+- **Bestätigung:** `RollbackShown` neben `CommitShown`; vor DDL `StatementRunner.WrittenSince` gegen das Gezeigte.
+- **Ende ohne Commit:** `EndedWithoutCommit` macht ausstehend, vergisst den Verlauf und liest alle Tabellen-Tabs neu (A13).
+- `DatabaseException.WasSent` unterscheidet ein verlorenes COMMIT von einem nie gesendeten.
+
+## Verknüpfter Tab (A16)
+- `TableTab.HoldLink` lässt den Tab bei den Zeilen, die er zeigt, wenn eine Zelle offen ist oder ihr Wert ausstehend wurde.
+- `FollowWhenShown` läuft bei jedem Zeichnen der Shell. Es wartet jetzt, solange die Verzögerung nach dem Fokus läuft (`FollowDelay.IsWaiting`), und solange eine Zelle ihren Wert nicht hergibt.
+
+## Tests
+- Die Fakes enden und verweigern wie die Session: Ein gescheiterter Rollback hat die Transaktion schon aufgegeben, ein gescheitertes Schreiben hat eine begonnen, ein COMMIT ohne Transaktion wird abgelehnt.
+- Jeder Fix einmal zurückgenommen, jede Lücke der Stichprobe noch einmal gebrochen; Tabelle im Review, Teil C.
+
+## Fallen
+- **`Setup<bool>` in bUnit gilt nicht für einen Aufruf mit `bool?`:** Er läuft im lockeren Modus durch und liefert `null`. Der Test sah dann ein Neulesen, das es so nicht gab.
+- **`WorkspaceManager.LockAsync` tut bei einer beschreibbaren Verbindung nichts.** Tests zur Sperre brauchen eine Prod- oder schreibgeschützte Verbindung und ein `UnlockAsync` davor.
+- **Zwei Fragen für denselben Workspace** gibt es seit A21 nicht mehr: Ein Schreiben wird abgelehnt, solange eine wartet.

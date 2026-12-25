@@ -6,9 +6,11 @@ A new flow gets its section when it is first reviewed. What the user has not con
 
 ## write-path (Schreibweg)
 
-**Bounds** (proposal, not confirmed): from every way to change data (grid cell, form, LOB, paste and fill, SQL editor, PL/SQL, LINQ, copy, restore, agent proposal) to the row in the database, and back into tracker, history and display. Including flush, commit, rollback, undo and redo, locking and unlocking a workspace, and what happens to changes when a tab, workspace or session ends. Not part: DDL (only the rollback before it), opening sessions.
+**Bounds** (proposal, not confirmed): from every way to change data (grid cell with the cell editors of `grid.js`, form, LOB, paste and fill, SQL editor, PL/SQL, LINQ, copy, restore, agent proposal, a linked tab that reads over an open cell) to the row in the database, and back into tracker, history and display. Including flush, commit, rollback, undo and redo, locking and unlocking a workspace, and what happens to changes when a tab, workspace or session ends. Not part: DDL (only the confirmation and the rollback before it), opening sessions, the text and binds of statements and the ModelHost (sql-run), the planner of a copy and the content of the data compare (copy-export-restore), the agents' tools (outside-input).
 
-**Start at:** `ChangeTracker`, `WriteGate`, `IDataEditor`/`OracleDataEditor`, `DmlBuilder`, `OracleSession` (transactions, savepoints), `WorkspaceManager`, `WorkspaceSessions`, `WorkspaceEditing`, `StatementRunner`, `WorkspaceLifecycle`, `GridEditing`, `RowForm`; for LINQ `LinqConsoleService`, `LinqStatements` and, in the ModelHost, `LinqConsole`, `ScriptGuard`.
+**Start at:** `ChangeTracker`, `RowIndex`, `WriteGate`, `IDataEditor`/`OracleDataEditor`, `DmlBuilder`, `OracleSession` (transactions, savepoints), `WorkspaceManager`, `WorkspaceSessions`, `WorkspaceEditing`, `StatementRunner`, `WorkspaceLifecycle`, `GridEditing`, `GridRows`, `RowForm`, `FerretGrid` and `grid.js` (editors, reload), `TabView` (LOB dialog, linked tab), `DialogHost`.
+
+**Size:** about 9,500 lines in full plus the named members of the shared files (2026-12-25).
 
 **Read first:** `docs/architecture.md` 1.5 and 1.6; rules `oracle-transactions.md`, `oracle.md`, `ui-statements.md`; ADRs 0006, 0007, 0008, 0011, 0018, 0053.
 

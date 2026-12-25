@@ -6,6 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
+| [3.84.0-write-path](review-3.84.0-write-path.md) | 2026-12-25 | Tiefen-Review Schreibweg (zum zweiten Mal), vier Agenten nach Blickwinkel | [R24](../work-packages/r24-review-write-path.md) | – |
 | [3.84.0-outside-input](review-3.84.0-outside-input.md) | 2026-12-25 | Tiefen-Review Eingaben von außen (Agenten, Links, Import), drei Agenten nach Blickwinkel | [R23](../work-packages/r23-review-outside-input.md) | – |
 | [3.84.0-code-write](review-3.84.0-code-write.md) | 2026-12-25 | Tiefen-Review C#-Code erzeugen und ins Projekt schreiben, drei Agenten nach Blickwinkel | [R22](../work-packages/r22-review-code-write.md) | – |
 | [3.84.0-clr-model](review-3.84.0-clr-model.md) | 2026-12-25 | Tiefen-Review C#-Modell und Verwendung im Code, drei Agenten nach Blickwinkel | [R21](../work-packages/r21-review-clr-model.md) | – |
@@ -32,7 +33,7 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 
 | Ablauf | Zuletzt | Review |
 |---|---|---|
-| `write-path` – Schreibweg | 2026-12-08 | [3.75.0-write-path](review-3.75.0-write-path.md) |
+| `write-path` – Schreibweg | 2026-12-25 | [3.84.0-write-path](review-3.84.0-write-path.md) (davor: [3.75.0](review-3.75.0-write-path.md)) |
 | `connection-sessions` – Verbindung: Sessions und stilles VPN | 2026-12-22 | [3.83.0-connection-sessions](review-3.83.0-connection-sessions.md) |
 | `connection-windows` – Verbindung: Fenster und Beenden | 2026-12-22 | [3.83.0-connection-windows](review-3.83.0-connection-windows.md) |
 | `read-path` – Leseweg | 2026-12-23 | [3.83.0-read-path](review-3.83.0-read-path.md) |
