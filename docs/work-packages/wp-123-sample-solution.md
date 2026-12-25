@@ -6,9 +6,9 @@ Branch `wp/123-sample-solution`. Anlass (2026-12-25): Frage des Nutzers, ob sich
 „Alles, auch groß“: Shop-Solution mit App, Services, Tests und Setup-Skript, dazu ein generiertes Modell mit rund 425 Entities für Laufzeiten. Der Zuschnitt darunter ist Vorschlag (nicht bestätigt).
 
 ## Gebaut
-- **`samples/FerretSharp.SampleModel.slnx`** mit vier neuen Projekten: `Services` (Abfragen und Schreibzugriffe, je Fall der Verwendung im Code einer), `App` (Schleife über die Services mit Lazy Loading, zum Anhängen), `Tests` (xUnit ohne DB), `Reports` (bleibt absichtlich ungebaut). Am Modell geändert sind nur zwei Navigationen von `Auftrag` (`virtual`). Die absichtlichen Fälle: `samples/README.md`.
+- **`samples/FerretSharp.SampleModel.slnx`** mit vier neuen Projekten: `Services` (Abfragen und Schreibzugriffe, je Fall der Verwendung im Code einer), `App` (Schleife über die Services mit Lazy Loading, zum Anhängen; schreibt nur mit `--write`), `Tests` (xUnit ohne DB), `Reports` (bleibt absichtlich ungebaut). Am Modell geändert sind nur zwei Navigationen von `Auftrag` (`virtual`). Die absichtlichen Fälle: `samples/README.md`.
 - **`tools/large-model`:** erzeugt eine Solution mit 425 Entities, 4084 Properties und 676 Beziehungen (226 ohne FK) samt `schema.sql`. Erzeugt statt eingecheckt, ohne Zufall; Basisklasse, Converter, Namenskonvention und Paketversionen kommen aus `samples/`.
-- **`tools/e2e/New-LinkedSample.ps1`:** Kopie von `samples/` als verknüpfter Git-Klon, Arbeits-Klon, Build, `connections.json` und `work-clones.json`; `-NewDb` legt den Container an, `-Large` das große Modell mit eigenem User. Lehnt `ferret-sample`, Port 1522, das Repo und den Datenordner des Nutzers ab und überschreibt nichts.
+- **`tools/e2e/New-LinkedSample.ps1`:** Kopie von `samples/` als verknüpfter Git-Klon, Arbeits-Klon, Build, `connections.json` und `work-clones.json`; `-NewDb` legt den Container an, `-Large` das große Modell mit eigenem User. Lehnt `ferret-sample` (auch per ID), Port 1522, jeden Checkout und den Datenordner des Nutzers ab, prüft alles vor dem ersten Schreiben und überschreibt nichts.
 - **`tools/sample-db/09-shop.sql`:** Artikel und Positionen; ohne sie lädt Lazy Loading nur leere Listen.
 - **Tests:** `SampleSolutionTests` baut beide Solutions aus einer Kopie und prüft die absichtlichen Fälle. `ModelReloadTests.CopyProject` ist dafür `internal`.
 
@@ -25,3 +25,17 @@ Testinstanz aus dem Skript, eigener Container, Bedienung per CDP. Geprüft: Verw
 
 ## Offen
 - LinqKit fehlt im Beispiel weiter, die Form mit `Invoke`/`Expand` (ADR 0040) ist also nur über den Text geprüft (Backlog).
+
+## Nachtrag: Code-Review (2026-12-25)
+Auto-Lauf von `/branch-code-review` (eigener Reviewer-Agent, Befunde nachgeprüft).
+
+**Durchgang 1** (geprüft bis `28a58101`): kein S, 1× M, 4× K.
+1. M Der Hinweistext der App nannte Port 1522 (`ferret-sample`), und sie schrieb ungefragt. **Behoben:** kein Port mehr im Text, Schreiben nur mit `--write`.
+2. K `/name` oder eine Container-ID umging den Schutz von `ferret-sample`; Container und Port wurden nicht abgeglichen. **Behoben:** Es zählt der Name, den Docker nennt; der Container muss die DB auf dem Port veröffentlichen, das Passwort muss passen.
+3. K Fehler der Datenbank kamen erst nach Kopie und Build, danach war `-Root` verbraucht. **Behoben:** Docker, Name, Port und ein vorhandener User `FERRET_LARGE` werden vorher geprüft.
+4. K `09-shop.sql` scheiterte an vorhandenen Artikeln und ließ einen halben Stand zurück. **Behoben:** ergänzt nur Fehlendes, `ROLLBACK` bei einem Fehler.
+5. K Aus einem Worktree wurde der Haupt-Checkout als `-Root` angenommen. **Behoben:** Jeder Ordner unter einer `FerretSharp.slnx` wird abgelehnt.
+
+Skript und SQL haben keinen automatischen Test (für `tools/` gibt es keine); jede Ablehnung und beide Fälle des SQL sind gegen einen eigenen Container geprüft, unter PowerShell 5.1 und 7. Vorher schon da und im Backlog: Fünf ältere Skripte der Beispiel-DB committen bei einem Fehler Teilstände.
+
+**Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt:** Die App liest nur, solange `--write` fehlt. Alternative: wie vorher schreiben und mit `--read-only` abschalten.
