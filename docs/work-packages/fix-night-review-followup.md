@@ -21,12 +21,12 @@ Drei Reviewer-Agenten, nur die ungeprüften Commits. Ergebnis: 1× S, 5× M, 10�
 | C4 (K2) | K | Lücke zwischen Warnung und Schreiben in „Umgebungen verwalten“ | die genannten Verbindungen werden beim Schreiben geprüft |
 | C5 (K3) | K | Eine Spalte, deren Name selbst ein unsichtbares Zeichen hält, ließ sich nicht mehr ausblenden | auch der bereinigte Name wird verglichen |
 
-Nicht gebaut: A4 (Backlog), B2 für Kontexte, die per Reflexion registrieren.
+Nicht gebaut: B2 für Kontexte, die per Reflexion registrieren. A4 („Neu verbinden“ hinter einem offenen Zelleditor) nahm der Reviewer zurück: Der Dialog nimmt den Fokus, die Zelle endet dabei.
 
 ## In der App gefunden
 Ein **halb getippter Wert in einem Tab mit eigenem Fenster ging verloren**, sobald das Hauptfenster schrieb, committete oder zurückrollte, ohne Hinweis. Zwei Stellen beendeten den Zelleditor: das Sperren während des Schreibens (`setEditable`) und das Neuladen danach (`reload`).
 - Während des Schreibens bleibt ein offener Editor stehen; .NET lehnt den Wert so lange ab, der Editor öffnet dann wieder mit dem Text.
-- Das Neuladen wartet, bis keine Zelle mehr bearbeitet wird (`editEnded`, `FerretGrid.ReloadAsync`). Der Wert ist danach eine ausstehende Änderung oder verworfen.
+- Das Neuladen wartet, bis keine Zelle mehr bearbeitet wird (`editEnded`, `FerretGrid.ReloadAsync`). Ein währenddessen beendeter Wert wird sofort geprüft, aber erst auf die neu gelesene Zeile gelegt (`HoldEdit`, `TakeHeldEdits`); auf der alten Zeile blieb verdeckt, was der Commit an ihr geändert hatte. Findet er keine Zeile mehr, nennt ihn ein Hinweis.
 - Dazu: Ein langer Pfad in der Meldung einer gesperrten Datei lief aus der Karte von „Ins Projekt“.
 
 ## E2E (2026-12-25)
@@ -40,7 +40,7 @@ Testinstanz mit eigener DB, Bedienung per CDP (echte Windows-Eingabe kam nicht d
 - **Server weg und wieder da:** Banner, Rückfrage zu ausstehenden Änderungen, neu verbunden.
 - **Designer:** neuer UNIQUE auf eine Spalte, die danach umbenannt wird; Skript und Datenbank stimmen.
 - **Nur-Lese-User ohne Synonyme:** Der Bericht nennt die Entities ohne Tabelle.
-COMPARE_LINE
+- **Schema-Vergleich:** Ein umgebauter Index gibt Spalten frei, die ein neuer braucht; der Vorschlag löscht und baut in der richtigen Reihenfolge, ausgeführt ohne Fehler.
 - Nicht geprüft: Netzfreigabe über ein getrenntes VPN, Visual Studio (Stelle öffnen, ungespeicherte Änderungen), Registrierung von `ferretsharp://`, echte Mauseingabe.
 
 CDP-Klicks setzen keinen Fensterfokus: Mit einem Tab in eigenem Fenster öffnet „+ LINQ“ im Hauptfenster dann im Workspace des Satelliten (`docs/e2e-testing.md`).

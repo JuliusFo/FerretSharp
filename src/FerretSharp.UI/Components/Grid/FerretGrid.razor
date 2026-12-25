@@ -493,7 +493,26 @@
     /// </summary>
     public async Task ReloadAsync()
     {
-        await Bridge.EditEndedAsync();
+        if (_reloadWaits)
+        {
+            return; // the one that waits reads the same rows
+        }
+
+        _reloadWaits = true;
+        try
+        {
+            await Bridge.EditEndedAsync();
+        }
+        finally
+        {
+            _reloadWaits = false;
+        }
+
+        if (!Bridge.IsCreated)
+        {
+            return; // gone meanwhile; the tab may have another grid by now
+        }
+
         // Names may read differently after writing, commit or rollback – also when the first block is no longer held and
         // GetRows never starts at row 0.
         DisplayNamesOf.Clear();
@@ -685,7 +704,12 @@
 
     /// <summary>Full value of a cell for the editor (pending value if any); null if it cannot be edited.</summary>
     [JSInvokable]
-    public string? GetEditText(int rowIndex, string? newId, string colId) => Guard(() => Edits.EditText(rowIndex, newId, ColumnIndex(colId)), null);
+    public string? GetEditText(int rowIndex, string? newId, string colId) => Guard(() =>
+    {
+        var text = Edits.EditText(rowIndex, newId, ColumnIndex(colId));
+        _editBegan = newId is null && Blocks.At(rowIndex) is { } row ? (row.Key, ColumnIndex(colId), text) : null;
+        return text;
+    }, null);
 
     /// <summary>
     /// The flags editor of a cell (flags enum stored as its number): which boxes there are and which are ticked comes from
@@ -711,7 +735,72 @@
     /// <summary>The user finished editing a cell: check the text in .NET and keep it as a pending change.</summary>
     [JSInvokable]
     public GridEdit OnCellEdit(int rowIndex, string? newId, string colId, string text) =>
-        Guard(() => Edit(rowIndex, newId, ColumnIndex(colId), text), new GridEdit(null, CommonText.UnexpectedError));
+        Guard(() => _reloadWaits && !WriteRunning && newId is null && Blocks.At(rowIndex) is { } row
+            ? HoldEdit(row, ColumnIndex(colId), text)
+            : Edit(rowIndex, newId, ColumnIndex(colId), text), new GridEdit(null, CommonText.UnexpectedError));
+
+    /// <summary>A reload waits for the open cell editor (<see cref="ReloadAsync"/>): the rows shown are those of before the write.</summary>
+    private bool _reloadWaits;
+
+    /// <summary>Typed meanwhile, for the rows as they are read then.</summary>
+    private readonly List<(RowKey Key, int Column, string Text)> _heldEdits = [];
+
+    /// <summary>What the open cell editor began with; none if a typed character opened it.</summary>
+    private (RowKey Key, int Column, string? Text)? _editBegan;
+
+    /// <summary>
+    /// A value typed while a reload waits is checked at once but kept only with the row read anew (<see cref="TakeHeldEdits"/>): on the
+    /// row of before, a commit or rollback of another column stayed hidden behind it, and the value of before typed again counted as no
+    /// change (second pass of the review, A).
+    /// </summary>
+    private GridEdit HoldEdit(RowData row, int column, string text)
+    {
+        if (_editBegan is { } began && began.Key.Equals(row.Key) && began.Column == column && began.Text == text)
+        {
+            return new GridEdit(GridRow(row), null); // opened and left as it was
+        }
+
+        var check = new ChangeTracker(Details).SetValue(row, column, text);
+        if (!check.IsValid)
+        {
+            return new GridEdit(null, check.Error) { NamesValue = true };
+        }
+
+        _heldEdits.Add((row.Key, column, text));
+        return new GridEdit(GridRow(check.Change, row.Values), null);
+    }
+
+    /// <summary>Lays the values typed while the reload waited over the rows just read. One that finds no place is named.</summary>
+    /// <remarks>The held blocks are still those of before.</remarks>
+    private void TakeHeldEdits(int startRow, int endRow, IReadOnlyList<RowData> rows)
+    {
+        if (_heldEdits.Count == 0 || WriteRunning)
+        {
+            return; // another write began: its reload takes them
+        }
+
+        var changes = CanEdit ? Tab.TrackerFor(Details, Lifecycle.Editing.GateOf(Tab.WorkspaceId)) : null;
+        foreach (var held in _heldEdits.ToList())
+        {
+            var key = KeyNow(held.Key);
+            var row = rows.FirstOrDefault(r => r.Key.Equals(key));
+            if (row is null && Blocks.IndexOf(held.Key) is { } index && (index < startRow || index >= endRow))
+            {
+                continue; // in another block
+            }
+
+            _heldEdits.Remove(held);
+            var error = row is null ? GridText.Grid_TypedRowGone
+                : changes is null ? GridText.Grid_TableNotEditable
+                : changes.SetValue(row, held.Column, held.Text).Error;
+            if (error is not null)
+            {
+                Shell.Notify(TextFormat.Format(GridText.Grid_TypedNotTaken, held.Text, error), level: NoticeLevel.Warning, on: Shell.SourceOf(Tab.WorkspaceId), masked: ShellText.Notices_ValueRefused);
+            }
+        }
+
+        ((IEditableGrid)this).ChangesMade();
+    }
 
     /// <summary>
     /// A value typed in the form (WP-21): checked and kept like a cell edit, the grid redraws the row. Returns the
@@ -1150,6 +1239,7 @@
 
         var page = block.Page;
         Tab.Changes?.Adopt(page.Rows); // written rows show what the database holds (review 3.75.0 write path, A1)
+        TakeHeldEdits(startRow, endRow, page.Rows);
         Tab.Watch?.Rows.Saw(page.Rows); // not new when a watch round reads them (WP-109)
         var rows = page.Rows.Select(GridRow).ToList();
         var lastRow = loaded.Page(startRow, asked, page, block.Counted, first: fresh);

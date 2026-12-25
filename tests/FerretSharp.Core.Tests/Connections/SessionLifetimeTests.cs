@@ -807,4 +807,44 @@ public sealed class SessionLifetimeTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => export.WaitAsync(Wait.Limit, Ct));
         Assert.Equal(1, blocks);
     }
+
+    /// <summary>
+    /// Another read found the loss between two of its blocks: the export says why it ended, and does not take the session it would
+    /// have run again on for lost (second pass of the review, B).
+    /// </summary>
+    [Fact]
+    public async Task An_export_whose_session_another_read_found_lost_names_the_reason()
+    {
+        var details = new TableDetails(new TableSummary("APP_USER", "KUNDEN", TableKind.Table), [], [], [], false);
+        var gone = new DatabaseException("gone", "ORA-03113");
+        var lost = new TaskCompletionSource();
+        var data = Substitute.For<IDataAccess>();
+        data.ReadAllAsync(details, RowFilter.None, [], null!, Ct).ReturnsForAnyArgs(async call =>
+        {
+            await call.Arg<RowBlockHandler>()([], null!, call.Arg<CancellationToken>());
+            await lost.Task;
+            throw gone;
+        });
+        var opened = 0;
+        var connector = FakeDatabase.Connector(_ =>
+        {
+            opened++;
+            var connection = FakeDatabase.Connection();
+            connection.Data.Returns(data);
+            return connection;
+        });
+        var reads = new ReadSession(_connections, connector, _time);
+        reads.Attach(_profile);
+        var blocks = 0;
+        var export = reads.Current.ReadAllAsync(details, RowFilter.None, [], (_, _, _) => Task.FromResult(Interlocked.Increment(ref blocks) > 0), Ct);
+        await Wait.UntilAsync(() => Volatile.Read(ref blocks) == 1, "the first block");
+        await Assert.ThrowsAsync<DatabaseException>(() => reads.ReadAsync<int>((_, _) => throw gone, Ct));
+        lost.SetResult();
+
+        var error = await Assert.ThrowsAsync<DatabaseException>(() => export.WaitAsync(Wait.Limit, Ct));
+
+        Assert.Equal(("gone", false, 1), (error.Message, error.IsConnectionLost, blocks));
+        Assert.True(reads.HasSession);
+        Assert.Equal(2, opened);
+    }
 }

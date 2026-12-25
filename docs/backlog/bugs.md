@@ -25,3 +25,4 @@ Selten, ungeprüft oder bewusst zurückgestellt – vor dem Anfassen nachstellen
 - `SELECT seq.NEXTVAL` eines Agenten zählt die Sequence hoch (Review `fix-night-review-followup.md`): kein Schreiben von Daten, aber dauerhaft. **Braucht die Entscheidung des Nutzers:** `NEXTVAL` ablehnen oder in ADR 0058 als Grenze nennen.
 - „Ins Projekt“ nach einer gesperrten Datei: Der Knopf bleibt aus, bis man die Vorschau mit ⟳ neu lädt; das sagt niemand. Lösung: ein Satz unter der Meldung oder die Vorschau selbst neu laden.
 - Bericht „C#-Modell und Datenbank“ für ein leeres Schema: „0 / 0 · 100 %“ in Grün.
+- Listen- und Flags-Editor im Grid (Review `fix-night-review-followup.md`, vorher schon so): Eine Auswahl mit der Maus, während der Workspace aus einem anderen Fenster schreibt, wird abgelehnt; der Editor öffnet mit dem alten Wert und ohne Grund.

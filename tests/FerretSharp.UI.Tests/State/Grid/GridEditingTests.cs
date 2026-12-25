@@ -57,7 +57,9 @@ public sealed class GridEditingTests
         _grid.WriteRunning = true;
         Assert.Equal("Änderungen dieses Workspaces werden gerade geschrieben oder committet – versuch es noch einmal, sobald das fertig ist.", Editing.Edit(0, null, 2, "x").Error);
 
-        _grid.Changes = null;
+        _grid.Changes = null; // an empty tracker goes when a write begins: the reason stays the write
+        Assert.StartsWith("Änderungen dieses Workspaces werden gerade", Editing.Edit(0, null, 2, "x").Error, StringComparison.Ordinal);
+        _grid.WriteRunning = false;
         Assert.Equal("Diese Tabelle lässt sich hier nicht bearbeiten.", Editing.Edit(0, null, 2, "x").Error);
         Assert.Equal(0, _grid.ChangesMadeCount);
     }

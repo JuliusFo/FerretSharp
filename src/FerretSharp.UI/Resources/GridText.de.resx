@@ -1983,4 +1983,13 @@
   <data name="Inspector_NeededByEf" xml:space="preserve">
     <value>Kein Code nutzt die Property selbst, aber EF Core braucht die Spalte (Schlüssel, Concurrency-Token, Diskriminator oder Abfragefilter).</value>
   </data>
+  <data name="Grid_TypedNotTaken" xml:space="preserve">
+    <value>Der getippte Wert „{0}“ wurde nicht übernommen: {1}</value>
+  </data>
+  <data name="Grid_TypedRowGone" xml:space="preserve">
+    <value>Die Zeile steht nicht mehr an ihrer Stelle.</value>
+  </data>
+  <data name="Grid_NewRowWritten" xml:space="preserve">
+    <value>Die neue Zeile wurde inzwischen geschrieben. Schließe die Eingabe mit Esc und trage den Wert in der geladenen Zeile ein.</value>
+  </data>
 </root>

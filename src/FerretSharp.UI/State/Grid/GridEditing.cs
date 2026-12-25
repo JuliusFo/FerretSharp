@@ -100,14 +100,14 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
     /// <summary>A typed value for a cell of a loaded or new row: checked and kept as a pending change.</summary>
     public GridEdit Edit(int rowIndex, string? newId, int column, string text)
     {
+        if (grid.WriteRunning) // first: an empty tracker is dropped when a write begins
+        {
+            return new GridEdit(null, DataText.WorkspaceWriting);
+        }
+
         if (grid.Changes is not { } changes)
         {
             return new GridEdit(null, GridText.Grid_TableNotEditable);
-        }
-
-        if (grid.WriteRunning)
-        {
-            return new GridEdit(null, DataText.WorkspaceWriting);
         }
 
         EditResult result;
@@ -125,7 +125,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
 
         if (newId is not null || grid.RowAt(rowIndex) is not { } row)
         {
-            return new GridEdit(null, grid.RowNotLoaded);
+            return new GridEdit(null, newId is not null ? GridText.Grid_NewRowWritten : grid.RowNotLoaded); // written from another window
         }
 
         result = changes.SetValue(row, column, text);

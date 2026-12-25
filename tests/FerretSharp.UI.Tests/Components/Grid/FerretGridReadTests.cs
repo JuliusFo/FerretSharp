@@ -415,6 +415,64 @@ public sealed class FerretGridReadTests : ComponentTest
     }
 
     /// <summary>
+    /// Second pass of the review, A: a value typed while the reload waits was kept on the row of before the commit. Another column stayed
+    /// as it was then, and the value of before typed again counted as no change. It is laid over the row read anew.
+    /// </summary>
+    [Theory]
+    [InlineData("Ulm", "neu", "Ulm", 1)]
+    [InlineData("Bonn", "neu", "Bonn", 1)] // what stood there before the commit
+    [InlineData("Köln", "neu", "Köln", 0)] // as committed
+    [InlineData(null, "neu", "Köln", 0)] // opened and left as it was
+    public async Task A_value_typed_while_a_reload_waits_is_laid_over_the_row_read_anew(string? typed, string name, string place, int pending)
+    {
+        var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        js.Mode = JSRuntimeMode.Loose;
+        var ended = js.SetupVoid("editEnded", _ => true);
+        Core.Schema.ColumnInfo Text(string column, int position) => new(column, "VARCHAR2", 50, true, null, null, true, false, null, position);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], Text("NAME", 2), Text("ORT", 3)] };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Row(params object?[] values) => new([new RowData(new RowKey.PrimaryKey([1m]), values)], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Row(1m, "alt", "Bonn"), Row(1m, "neu", "Köln"));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var began = typed is null ? await view.InvokeAsync(() => grid.GetEditText(0, null, "c2")) : null; // else a typed character opened it
+
+        var reload = view.InvokeAsync(grid.ReloadAsync);
+        var again = view.InvokeAsync(grid.ReloadAsync);
+        Assert.Null((await view.InvokeAsync(() => grid.OnCellEdit(0, null, "c2", typed ?? began!))).Error);
+        Assert.NotNull((await view.InvokeAsync(() => grid.OnCellEdit(0, null, "c2", new string('x', 51)))).Error); // checked at once
+        ended.SetVoidResult();
+        await Task.WhenAll(reload, again).WaitAsync(Wait.Limit, Ct);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+
+        Assert.Single(js.Invocations["reload"]);
+        var shown = grid.RowAt(0)!;
+        object? Shown(int column) => shown.Change is { } change ? change.ValueOf(column) : shown.Loaded!.Values[column];
+        Assert.Equal((name, place, pending), (Shown(1), Shown(2), tab.Changes?.PendingCount ?? 0));
+    }
+
+    [Fact]
+    public async Task A_value_typed_for_a_row_that_is_gone_after_the_reload_is_named()
+    {
+        var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        js.Mode = JSRuntimeMode.Loose;
+        var ended = js.SetupVoid("editEnded", _ => true);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], new("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2)] };
+        var (grid, tab, data, view) = await OpenAsync();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            new RowPage([new RowData(new RowKey.PrimaryKey([1m]), [1m, "alt"])], true, TimeSpan.Zero), new RowPage([new RowData(new RowKey.PrimaryKey([2m]), [2m, "b"])], true, TimeSpan.Zero));
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+
+        var reload = view.InvokeAsync(grid.ReloadAsync);
+        await view.InvokeAsync(() => grid.OnCellEdit(0, null, "c1", "Ulm"));
+        ended.SetVoidResult();
+        await reload.WaitAsync(Wait.Limit, Ct);
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+
+        Assert.Contains("„Ulm“", App.Shell.Notice!.Text, StringComparison.Ordinal);
+        Assert.Equal(0, tab.Changes?.PendingCount ?? 0);
+    }
+
+    /// <summary>
     /// A reload reads in a new snapshot whichever block comes first, the others stay in it; rows that are gone leave the held ones, and
     /// rows read beside them come in the same order from the same snapshot (C1).
     /// </summary>
