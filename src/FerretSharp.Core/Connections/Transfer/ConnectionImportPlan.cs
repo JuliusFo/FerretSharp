@@ -32,6 +32,9 @@ public sealed class ImportRow
     {
         _plan = plan;
         Candidate = candidate;
+        NewAgentHiddenColumns = Agent.AgentHiddenColumns.Union(candidate.Profile?.AgentHiddenColumns) is { } hidden
+            ? ImportLimits.Shown(hidden.ReplaceLineEndings(", "))
+            : null;
         _user = ShownUser(candidate.Profile?.User ?? "");
         _kind = plan.Matched(candidate.Profile?.Kind ?? ConnectionKind.Other);
         _guessed = candidate.KindGuessed;
@@ -162,6 +165,18 @@ public sealed class ImportRow
         || _plan.ProductionInSource(Kind)
         || Overwrites is { } existing && (existing.ReadOnly || existing.IsProduction);
 
+    // What the import sets that has no column in the preview (deep review 3.84.0 outside-input, OI11); null where the overwritten
+    // connection keeps its own.
+
+    /// <summary>The default schema the connection gets from the file.</summary>
+    public string? NewDefaultSchema => Overwrites?.DefaultSchema is null ? Candidate.Profile?.DefaultSchema : null;
+
+    /// <summary>The app environment it gets from the file: "App statements" matches a running app by it.</summary>
+    public string? NewAppEnvironment => Overwrites?.AppEnvironment is null ? Candidate.Profile?.AppEnvironment : null;
+
+    /// <summary>The columns the file hides from agents, comma-separated; they join the own ones.</summary>
+    public string? NewAgentHiddenColumns { get; }
+
     /// <summary>The user and the action of the same row in an earlier preview.</summary>
     internal void TakeInput(ImportRow before)
     {
@@ -225,14 +240,14 @@ public sealed class ImportRow
                     ? tns with { TnsAdminPath = own.TnsAdminPath }
                     : profile.Address,
                 // The own one stays, also against a FerretSharp file, which has one (deep review 3.84.0 outside-input, OI4).
-                DefaultSchema = existing.DefaultSchema ?? imported.DefaultSchema,
+                DefaultSchema = NewDefaultSchema ?? existing.DefaultSchema,
                 Group = imported.Group ?? existing.Group ?? fallbackGroup,
                 // A model of its own (project or file) wins as a whole: never both.
                 ClrProject = OwnModel(existing) ? existing.ClrProject : imported.ClrProject,
                 ClrModelFile = OwnModel(existing) ? existing.ClrModelFile : imported.ClrModelFile,
                 CodeSolution = OwnModel(existing) ? existing.CodeSolution : imported.CodeSolution,
                 ScriptFolder = existing.ScriptFolder ?? imported.ScriptFolder,
-                AppEnvironment = existing.AppEnvironment ?? imported.AppEnvironment,
+                AppEnvironment = NewAppEnvironment ?? existing.AppEnvironment,
                 AuditTemplatePath = existing.AuditTemplatePath ?? imported.AuditTemplatePath,
                 TemplateId = existing.TemplateId, // stays under its template (WP-116)
             };

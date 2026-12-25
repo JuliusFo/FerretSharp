@@ -100,14 +100,20 @@
                                                     <option value="@environment.Kind.Id">@ConnectionKindInfo.Choice(environment)</option>
                                                 }
                                             </select>
-                                            @if (r.Overwrites is { } overwritten && overwritten.Kind != r.Kind)
+                                            @* Also beside a copy: the same database and user, next to a production connection writable
+                                               (deep review 3.84.0 outside-input, OI12). *@
+                                            @if (r.Duplicate is { } saved && saved.Kind != r.Kind)
                                             {
-                                                <div class="import-sub">@TextFormat.Format(ConnectionViewText.Import_KindWas, ConnectionKindInfo.Label(overwritten))</div>
+                                                <div class="import-sub">@TextFormat.Format(ConnectionViewText.Import_KindWas, ConnectionKindInfo.Label(saved))</div>
                                             }
                                         }
                                     </td>
                                     <td class="addr" title="@r.Candidate.Address">
                                         @r.Candidate.Address
+                                        @if (r.CanImport && Brings(r) is { Length: > 0 } brings)
+                                        {
+                                            <div class="import-more" title="@brings">@brings</div>
+                                        }
                                         @if ((r.CanImport || plan.TakeLocalPaths) && r.LocalPaths.Count > 0)
                                         {
                                             @* Review 3.31.0, A4: the paths of the source's computer, taken only when asked for. *@
@@ -287,6 +293,14 @@
             row.SetKind(environment.Kind);
         }
     }
+
+    /// <summary>What the import sets without a column of its own (deep review 3.84.0 outside-input, OI11).</summary>
+    private static string Brings(ImportRow row) => string.Join(" · ", new[]
+    {
+        (Label: "Schema", Value: row.NewDefaultSchema),
+        (Label: ConnectionViewText.ConnectionDialog_AppEnvironment, Value: row.NewAppEnvironment),
+        (Label: ConnectionViewText.ConnectionDialog_AgentHidden, Value: row.NewAgentHiddenColumns),
+    }.Where(b => b.Value is not null).Select(b => $"{b.Label}: {b.Value}"));
 
     private static void SetAction(ImportRow row, object? value)
     {

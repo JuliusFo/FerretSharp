@@ -22,6 +22,61 @@ public sealed class ConnectionImportDialogTests : ComponentTest
         _folder.Dispose();
     }
 
+    /// <summary>A dialog that read an export of <paramref name="colleague"/>.</summary>
+    private async Task<IRenderedComponent<ConnectionImportDialog>> ReadAsync(ConnectionProfile colleague)
+    {
+        var file = _folder.Combine("connections.json");
+        await File.WriteAllTextAsync(file, FerretSharpConnections.Export([colleague], includeLocalPaths: false), Ct);
+        var files = Substitute.For<IFileOpenService>();
+        files.PickAsync(default!, default!).ReturnsForAnyArgs(file);
+        Services.AddSingleton(files);
+        Services.AddSingleton(new ConnectionTransfer(App.Connections, _folder.Combine("appdata")));
+        var dialog = Render<ConnectionImportDialog>(p => p.AddCascadingValue(App.Shell));
+        await dialog.Find("button.import-source").ClickAsync(new());
+        await dialog.WaitForElementAsync("tbody input[type=checkbox]");
+        return dialog;
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OI11 and OI12: the preview did not show the schema, app environment and hidden columns it
+    /// saves, and as a copy it no longer said that the same connection is there as production.
+    /// </summary>
+    [Fact]
+    public async Task The_preview_shows_what_is_saved_and_the_production_connection_beside_a_copy()
+    {
+        var own = TestApp.Profile("ERP", ConnectionKind.Prod) with { AppEnvironment = "erp-prod" };
+        await App.Connections.SaveAsync(own, null, Ct);
+        var dialog = await ReadAsync(own with
+        {
+            Kind = ConnectionKind.Dev, ReadOnly = false, DefaultSchema = "ERP_TEST", AppEnvironment = "erp-test", AgentHiddenColumns = "KUNDE.IBAN\n*.EMAIL",
+        });
+
+        await dialog.Find("tbody input[type=checkbox]").ChangeAsync(new() { Value = true });
+        Assert.Equal("Schema: ERP_TEST · Für Agenten ausgeblendet: KUNDE.IBAN, *.EMAIL", dialog.Find(".import-more").TextContent); // its own environment stays
+
+        await dialog.Find("td.status select").ChangeAsync(new() { Value = nameof(DuplicateAction.Copy) });
+        Assert.Contains("App-Umgebung: erp-test", dialog.Find(".import-more").TextContent, StringComparison.Ordinal);
+        Assert.Equal("vorhanden als Produktion", dialog.Find(".import-sub").TextContent);
+    }
+
+    /// <summary>OI1: changed in another window, the dialog stays open with the new preview and says why nothing was imported.</summary>
+    [Fact]
+    public async Task A_connection_changed_meanwhile_is_shown_again_instead_of_overwritten()
+    {
+        var own = TestApp.Profile("ERP");
+        await App.Connections.SaveAsync(own, null, Ct);
+        var dialog = await ReadAsync(own);
+        await dialog.Find("tbody input[type=checkbox]").ChangeAsync(new() { Value = true });
+        Assert.Empty(dialog.FindAll(".import-lock"));
+
+        await App.Connections.SaveAsync(own with { ReadOnly = true }, null, Ct);
+        await dialog.Find("footer button.primary").ClickAsync(new());
+
+        Assert.StartsWith("Nichts importiert:", dialog.Find("footer .field-error").TextContent, StringComparison.Ordinal);
+        Assert.Single(dialog.FindAll(".import-lock"));
+        Assert.True(App.Connections.Profiles.Single().ReadOnly);
+    }
+
     [Fact]
     public async Task An_import_that_protects_an_open_connection_offers_to_reconnect()
     {
