@@ -1140,4 +1140,20 @@
     <value>Code usage · as of {0} – incomplete</value>
     <comment>{0}: time the code index was built</comment>
   </data>
+  <data name="Usage_DropNeededByEf" xml:space="preserve">
+    <value>Column {0} ({1}) is not used in the code itself, but EF Core needs it (key, concurrency token, discriminator or query filter): queries or saves fail at run time without it.</value>
+    <comment>{0}: column; {1}: its property</comment>
+  </data>
+  <data name="Usage_DropNotChecked" xml:space="preserve">
+    <value>Column {0} ({1}): no use found in the code, but there may be one. {2}.</value>
+    <comment>{0}: column; {1}: its property; {2}: why the code cannot tell, a sentence without its full stop</comment>
+  </data>
+  <data name="Usage_DropOther" xml:space="preserve">
+    <value>Column {0} is mapped as {1}: the queries of its entity fail at run time without it.</value>
+    <comment>{0}: column; {1}: path in the C# model, e.g. Address.Street</comment>
+  </data>
+  <data name="Usage_RenameMapped" xml:space="preserve">
+    <value>Column {0} ({1}) is renamed: its mapping in the project must follow.</value>
+    <comment>{0}: column; {1}: its property</comment>
+  </data>
 </root>

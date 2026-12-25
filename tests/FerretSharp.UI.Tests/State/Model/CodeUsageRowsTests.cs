@@ -307,6 +307,44 @@ public sealed class CodeUsageRowsTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Code review of R21, 12: a concurrency token, a column of a complex type and one whose uses the scan cannot see were
+    /// dropped without a word, though the columns view says it. Only a column that is surely unused has nothing to say.
+    /// </summary>
+    [Fact]
+    public async Task Dropping_a_column_only_ef_core_needs_or_nobody_checked_warns_too()
+    {
+        var model = Model with
+        {
+            Entities =
+            [
+                Model.Entities[0] with
+                {
+                    Properties = [Property("KundeId", "ID"), Property("Version", "VERSION") with { NeededByEf = true }, Property("_note", "NOTE") with { IsShadow = true }, Property("Email", "EMAIL")],
+                    OtherColumns = [new OtherColumnExport("Adresse.Ort", "ORT")],
+                },
+            ],
+        };
+        var table = Table("KUNDEN", "ID", "VERSION", "NOTE", "EMAIL", "ORT", "FREI");
+        var mapping = await MappingAsync(model, table);
+        var index = CodeUsageIndex.Build(model, [Assembly("Shop", false)]);
+
+        using (UiCulture.Use("en"))
+        {
+            Assert.Equal(
+            [
+                "Column VERSION (Version) is not used in the code itself, but EF Core needs it (key, concurrency token, discriminator or query filter): queries or saves fail at run time without it.",
+                "Column NOTE (_note): no use found in the code, but there may be one. " + ModelViewText.Usage_ShadowTitle + ".",
+                "Column ORT is mapped as Adresse.Ort: the queries of its entity fail at run time without it.",
+            ], CodeUsageRows.DropNotes(mapping, index, table.Table.Ref, table.Columns.Skip(1).Select(c => (c.Name, (string?)null))));
+            Assert.Equal(
+            [
+                "Column VERSION (Version) is renamed: its mapping in the project must follow.",
+                "Column ORT (Adresse.Ort) is renamed: its mapping in the project must follow.",
+            ], CodeUsageRows.DropNotes(mapping, index, table.Table.Ref, [("VERSION", "V"), ("ORT", "O"), ("EMAIL", "MAIL"), ("FREI", "F")]));
+        }
+    }
+
     [Fact]
     public async Task A_foreign_key_column_counts_its_navigations_and_dropping_it_names_them()
     {
