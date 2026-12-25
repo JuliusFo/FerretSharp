@@ -55,6 +55,16 @@ public sealed class EntityCodeChangeAttributeTests
         Assert.Equal(Entity(after, Umsatz), text);
     }
 
+    /// <summary>Renamed and nullable at once: the new [Column] goes where [Required] was – as an overlap nothing of the plan could be written.</summary>
+    [Fact]
+    public async Task A_column_name_takes_the_place_of_an_attribute_that_goes()
+    {
+        var text = await ChangedAsync("    [Required]\n    public string Name { get; set; } = \"\";", "    [Column(\"UMSATZ\")]\n" + Umsatz,
+            c => c.Original == "NAME" ? c with { Column = c.Column with { Name = "FIRMA", Nullable = true } } : c);
+
+        Assert.Equal(Entity("    [Column(\"FIRMA\")]\n    public string? Name { get; set; } = \"\";", "    [Column(\"UMSATZ\")]\n" + Umsatz), text);
+    }
+
     [Fact]
     public async Task A_nullable_column_that_becomes_not_null_loses_the_question_mark()
     {
@@ -67,6 +77,7 @@ public sealed class EntityCodeChangeAttributeTests
 
     [Theory]
     [InlineData("    [Precision(12, 2)]", "    [Precision(14, 3)]")]
+    [InlineData("    [Precision(12, -2)]", "    [Precision(14, 3)]")]
     [InlineData("    [Column(TypeName = \"NUMBER(12,2)\")]", "    [Column(TypeName = \"NUMBER(14,3)\")]")]
     public async Task The_precision_of_an_attribute_follows_the_column(string before, string after)
     {

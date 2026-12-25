@@ -175,9 +175,10 @@ public sealed class CodeChangeWriterTests
     /// its configuration, which a second plan did not add. Now they are put back, a new one is removed.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)] // a file changed by someone else right after it was written stays, and is named
-    public async Task A_file_that_fails_after_others_were_written_puts_those_back(bool changedAgain)
+    [InlineData(null)]
+    [InlineData("changed")] // a file changed by someone else right after it was written stays, and is named
+    [InlineData("gone")] // so is one that cannot be put back
+    public async Task A_file_that_fails_after_others_were_written_puts_those_back(string? meanwhile)
     {
         using var clone = new TestFolder();
         byte[] original = [0xEF, 0xBB, 0xBF, .. "class Kunde {}\r\n"u8];
@@ -186,28 +187,27 @@ public sealed class CodeChangeWriterTests
         var plan = new CodeChangePlan(clone.Path, new PastWritten(files, 2, () =>
         {
             File.WriteAllText(clone.Combine("Ctx.cs"), "// came up meanwhile");
-            if (changedAgain)
+            switch (meanwhile)
             {
-                File.WriteAllText(clone.Combine("Kunde.cs"), "class Kunde { int typed; }");
+                case "changed":
+                    File.WriteAllText(clone.Combine("Kunde.cs"), "class Kunde { int typed; }");
+                    break;
+                case "gone":
+                    File.Delete(clone.Combine("Kunde.cs"));
+                    break;
             }
         }), [], []);
 
         var results = await CodeChangeWriter.WriteAsync(plan, TestContext.Current.CancellationToken);
 
-        Assert.Equal([changedAgain ? FileWriteOutcome.NotRestored : FileWriteOutcome.Skipped, FileWriteOutcome.Skipped, FileWriteOutcome.Failed, FileWriteOutcome.Skipped],
+        Assert.Equal([meanwhile is null ? FileWriteOutcome.Skipped : FileWriteOutcome.NotRestored, FileWriteOutcome.Skipped, FileWriteOutcome.Failed, FileWriteOutcome.Skipped],
             results.Select(r => r.Outcome));
         Assert.DoesNotContain(results, r => r.Succeeded || r.Message is null);
-        if (changedAgain)
-        {
-            Assert.Equal("class Kunde { int typed; }", File.ReadAllText(clone.Combine("Kunde.cs")));
-        }
-        else
-        {
-            Assert.Equal(original, File.ReadAllBytes(clone.Combine("Kunde.cs")));
-        }
+        byte[]? left = meanwhile switch { null => original, "changed" => [.. "class Kunde { int typed; }"u8], _ => null };
+        Assert.Equal(left, File.Exists(clone.Combine("Kunde.cs")) ? File.ReadAllBytes(clone.Combine("Kunde.cs")) : null);
 
         Assert.Equal("// came up meanwhile", File.ReadAllText(clone.Combine("Ctx.cs")));
-        Assert.Equal(["Ctx.cs", "Kunde.cs"], Directory.GetFiles(clone.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal)); // no temporary file either
+        Assert.Equal(left is null ? ["Ctx.cs"] : ["Ctx.cs", "Kunde.cs"], Directory.GetFiles(clone.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal)); // no temporary file either
     }
 
     /// <summary>GW-3: a file changed between the check of all and its own turn is not written over.</summary>

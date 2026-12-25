@@ -14,9 +14,9 @@ public class LinqRelationFilterTests
 
     private static async Task<(string Text, IReadOnlyList<string> Warnings)> BuildAsync(
         TableDetails table, RelationMatch match, (ForeignKeyInfo Relation, bool ToChild)[] path, FilterCondition[] conditions, IEnumerable<ForeignKeyInfo>? known = null,
-        string? derived = null)
+        Func<EntityExport, EntityExport>? change = null)
     {
-        var mapping = await Model.MappingAsync(derived is null ? null : entities => [.. entities.Select(e => e.Table == derived ? e with { BaseType = "Shop.Basis" } : e)]);
+        var mapping = await Model.MappingAsync(change is null ? null : entities => [.. entities.Select(change)]);
         var graph = new RelationGraph(known ?? Known);
         var filter = FilterCondition.Over(new(match, [.. path.Select(p => RelationFilterStep.Of(p.Relation, p.ToChild, table.Table.Ref))], conditions));
         var linq = LinqFilter.Build(TablePresentation.Create(table, mapping, ClrNameDisplay.Beside), [filter], null,
@@ -79,7 +79,8 @@ public class LinqRelationFilterTests
     [Fact]
     public async Task A_step_to_a_derived_type_stays_out()
     {
-        var (text, warnings) = await BuildAsync(Model.Auftrag, RelationMatch.HasNone, [(Model.PositionAuftrag, true)], [], derived: "POSITION");
+        var (text, warnings) = await BuildAsync(Model.Auftrag, RelationMatch.HasNone, [(Model.PositionAuftrag, true)], [],
+            change: e => e.Table == "POSITION" ? e with { BaseType = "Shop.Basis" } : e);
 
         Assert.StartsWith("// ", text, StringComparison.Ordinal);
         Assert.Contains("AuftragPosition ist im C#-Modell ein abgeleiteter Typ", Assert.Single(warnings), StringComparison.Ordinal);
@@ -107,5 +108,25 @@ public class LinqRelationFilterTests
 
         Assert.DoesNotContain(".Where", text, StringComparison.Ordinal);
         Assert.Contains("INTERN", Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    /// <summary>Two foreign keys to the same entity (delivery and invoice customer): the navigation of the filter's own is asked, not the first.</summary>
+    [Fact]
+    public async Task Of_two_navigations_to_an_entity_the_one_over_the_columns_of_the_relationship_is_taken()
+    {
+        var (text, _) = await BuildAsync(Model.Auftrag, RelationMatch.Has, [(Model.AuftragKunde, false)], [],
+            change: e => e.Table == "AUFTRAG" ? e with { ForeignKeys = [new(["Nr"], "Shop.Kunde", ["Id"], "Rechnungskunde", "Rechnungen", false), .. e.ForeignKeys] } : e);
+
+        Assert.Equal(".Where(x => x.Kunde != null)", text);
+    }
+
+    /// <summary>A child over a unique key is a reference: <c>Any()</c> on it does not compile.</summary>
+    [Fact]
+    public async Task A_one_to_one_child_is_asked_as_a_reference()
+    {
+        var (text, _) = await BuildAsync(Model.Auftrag, RelationMatch.Has, [(Model.PositionAuftrag, true)], [Of("MENGE", FilterOperator.Gt, "5")],
+            change: e => e.Table == "POSITION" ? e with { ForeignKeys = [e.ForeignKeys[0] with { InverseNavigation = "Position", IsUnique = true }] } : e);
+
+        Assert.Equal(".Where(x => x.Position != null && x.Position.Menge > 5m)", text);
     }
 }

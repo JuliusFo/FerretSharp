@@ -238,4 +238,18 @@ public sealed class CSharpRowsTests
         Assert.Contains("Betreuer: required, bitte von Hand setzen – als Kommentar.", objects.Warnings);
         Assert.DoesNotContain("required", anonymous.Text, StringComparison.Ordinal);
     }
+
+    /// <summary>A column an owned type of the entity maps: the entity has no such property to set.</summary>
+    [Fact]
+    public async Task A_value_of_another_entity_on_the_table_is_a_comment()
+    {
+        var codes = new EntityExport("Shop.Kunde.Codes#Codes", "Shop.Codes", true, null, "KUNDEN", null, null, null,
+            [new("Alt", "string", true, false, "LEGACY_CODE", null, null, null, false, null)], [], []);
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, await CodeGenerationModel.MappingAsync(extra: [codes]), ClrNameDisplay.Beside);
+
+        var result = CSharpRows.Initializers(presentation, [Row(1, "A", legacy: "X1")]);
+
+        Assert.Contains("    // LEGACY_CODE = 'X1' (Property Alt eines anderen Entity-Typs der Tabelle)\r\n", result.Text, StringComparison.Ordinal);
+        Assert.Contains(result.Warnings, w => w.Contains("Property Alt eines anderen Entity-Typs", StringComparison.Ordinal));
+    }
 }

@@ -59,6 +59,7 @@ public sealed class CSharpCodeTests
         Assert.Equal("new DateTimeOffset(2026, 10, 5, 14, 0, 0, new TimeSpan(5, 30, 0))",
             Code("DateTimeOffset", Timestamp, new DateTimeOffset(2026, 10, 5, 14, 0, 0, new TimeSpan(5, 30, 0))));
         Assert.Equal("new TimeSpan(1, 2, 3, 4, 500)", Code("TimeSpan", Text, "+000000001 02:03:04.500000000"));
+        Assert.Equal("new TimeSpan(-1, -2, -3, -4, -500)", Code("TimeSpan", Text, "-000000001 02:03:04.500000000"));
         Assert.Equal("new TimeSpan(2, 0, 0)", Code("TimeSpan", Text, "+00 02:00:00.000000"));
     }
 

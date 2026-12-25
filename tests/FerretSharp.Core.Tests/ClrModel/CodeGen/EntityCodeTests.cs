@@ -232,4 +232,40 @@ public sealed class EntityCodeTests
         Assert.Equal("// Kunde\n// FK_KUNDEN_REF: KundenRef (long) passt nicht zum Schlüssel Kunde.KundeId (int) – keine Navigation, EF Core braucht denselben Typ.",
             EntityCode.Navigation(mapped, reference, [reference]));
     }
+
+    /// <summary>
+    /// A foreign key over two columns to a unique key: each column takes the type of its own key column, and
+    /// <c>HasPrincipalKey</c> names them – without it EF joins to the primary key, another row.
+    /// </summary>
+    [Fact]
+    public async Task A_foreign_key_to_a_unique_key_of_two_columns_names_it_and_takes_the_type_of_each()
+    {
+        var mapping = await MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name == "MandantId" ? p with { ClrType = "long", IsShadow = false } : p)],
+        });
+        var table = Auftrag with { Columns = [.. Auftrag.Columns, Col("MANDANT_NR", "NUMBER", precision: 5, scale: 0, nullable: false, position: 7)] };
+        var unique = ToKunde with { FromColumns = ["KUNDE_ID", "MANDANT_NR"], ToColumns = ["KUNDE_ID", "MANDANT_ID"] };
+
+        var code = EntityCode.Write(mapping, table, [unique], "Auftrag");
+
+        Assert.Contains("public long MandantNr { get; set; }", code.Entity, StringComparison.Ordinal);
+        Assert.Contains("HasForeignKey(x => new { x.KundeId, x.MandantNr }).HasPrincipalKey(x => new { x.KundeId, x.MandantId });", code.Configuration, StringComparison.Ordinal);
+    }
+
+    /// <summary>A key of a type of its own (<c>KundenNr</c>): the foreign key's property needs its converter as well as its type.</summary>
+    [Fact]
+    public async Task A_foreign_key_property_takes_the_converter_of_the_key()
+    {
+        var mapping = await MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name == "KundeId" ? p with { ClrType = "KundenNr", Converter = "KundenNrConverter", ProviderClrType = "int" } : p)],
+        });
+        var table = Auftrag with { Columns = [.. Auftrag.Columns, Col("BESTELLER", "NUMBER", precision: 9, scale: 0, position: 7)] };
+
+        var code = EntityCode.Write(mapping, table, [ToKunde with { FromColumns = ["BESTELLER"] }], "Auftrag");
+
+        Assert.Contains("public KundenNr? Besteller { get; set; }", code.Entity, StringComparison.Ordinal);
+        Assert.Contains("builder.Property(x => x.Besteller).HasConversion<KundenNrConverter>();", code.Configuration, StringComparison.Ordinal);
+    }
 }
