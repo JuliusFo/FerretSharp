@@ -167,13 +167,18 @@ public class PropertyCodeTests
     [InlineData("AKTIV", "CHAR", 1, null, null, "('J') \n", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false")] // as DATA_DEFAULT has it
     [InlineData("PRIO", "NUMBER", null, 3, 0, "(( -1.5e2 ))", "builder.Property(x => x.Prio);", "0")]
     [InlineData("AKTIV", "BOOLEAN", null, null, null, "TRUE", "builder.Property(x => x.Aktiv);", "false")]
+    // Second code review of R22, B: DATA_DEFAULT keeps comments (measured) – such a literal counted as computed.
+    [InlineData("AKTIV", "CHAR", 1, null, null, "'J' /* ja */", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false", "'J'")]
+    [InlineData("PRIO", "NUMBER", null, 3, 0, "5 -- x\n", "builder.Property(x => x.Prio);", "0", "5")]
+    [InlineData("AKTIV", "CHAR", 1, null, null, "q'[J]'", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false")]
+    [InlineData("AKTIV", "CHAR", 1, null, null, "'a--b'", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false")] // no comment
     public void A_default_the_database_would_store_for_false_or_zero_too_is_only_named(
-        string column, string type, int? length, int? precision, int? scale, string @default, string configuration, string clrDefault)
+        string column, string type, int? length, int? precision, int? scale, string @default, string configuration, string clrDefault, string? shown = null)
     {
         var suggestion = PropertyCode.Suggest(Defaults, Col(column, type, length, precision, scale, nullable: false) with { Default = @default });
 
         Assert.Equal(configuration, suggestion.Configuration);
-        Assert.Contains(suggestion.Notes, n => n.Contains($"DB-Default {@default.Trim()} ", StringComparison.Ordinal) && n.Contains($"statt {clrDefault} ", StringComparison.Ordinal));
+        Assert.Contains(suggestion.Notes, n => n.Contains($"DB-Default {shown ?? @default.Trim()} ", StringComparison.Ordinal) && n.Contains($"statt {clrDefault} ", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -207,6 +212,18 @@ public class PropertyCodeTests
     [InlineData("AKTIV", "CHAR", 1, "'N'", false, "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();")]
     [InlineData("PRIO", "NUMBER", null, "0", false, "builder.Property(x => x.Prio);")]
     [InlineData("PRIO", "NUMBER", null, "(0)", false, "builder.Property(x => x.Prio);")]
+    // Second code review of R22, C: the same value written otherwise.
+    [InlineData("PRIO", "NUMBER", null, "0.0", false, "builder.Property(x => x.Prio);")]
+    [InlineData("PRIO", "NUMBER", null, "+0", false, "builder.Property(x => x.Prio);")]
+    [InlineData("PRIO", "NUMBER", null, "00 /* none */", false, "builder.Property(x => x.Prio);")]
+    [InlineData("AKTIV", "CHAR", 1, "N'N'", false, "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();")]
+    [InlineData("AKTIV", "BOOLEAN", null, "FALSE", false, "builder.Property(x => x.Aktiv);")]
+    [InlineData("DAUER", "INTERVAL DAY(2) TO SECOND(6)", null, "INTERVAL '0 00:00:00' DAY TO SECOND", false, "builder.Property(x => x.Dauer);")]
+    // NULL takes a default back (MODIFY … DEFAULT NULL, measured): none, whatever the type.
+    [InlineData("PRIO", "NUMBER", null, "NULL", false, "builder.Property(x => x.Prio);")]
+    [InlineData("PRIO", "NUMBER", null, "(null) -- none", true, "builder.Property(x => x.Prio);")]
+    [InlineData("SEIT", "DATE", null, "NULL", false, "builder.Property(x => x.Seit);")]
+    [InlineData("SEIT", "DATE", null, "SYSDATE -- now", false, "builder.Property(x => x.Seit).HasDefaultValueSql(\"SYSDATE\");")]
     [InlineData("PRIO", "NUMBER", null, "5", true, "builder.Property(x => x.Prio).HasDefaultValueSql(\"5\");")]
     [InlineData("SEIT", "DATE", null, "SYSDATE", false, "builder.Property(x => x.Seit).HasDefaultValueSql(\"SYSDATE\");")]
     public void A_default_that_loses_no_value_needs_no_note(string column, string type, int? length, string @default, bool nullable, string configuration)
