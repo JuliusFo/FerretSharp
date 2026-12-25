@@ -8,7 +8,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-clr-model.md`) in **
 - Die Spalten-Ansicht zeigt für solche Spalten den Pfad (`Adresse.Strasse`) statt „–“; die Werte bleiben roh.
 
 **Was es gibt, wie Oracle es auflöst (MD8, MD9, MD12, MD14, MG-7)**
-- `SchemaCache.GetExistingAsync` schlägt Namen nach, die nicht in der Liste stehen. Das kostet je Schema und 500 Namen eine Abfrage, und nur, wenn Namen fehlen.
+- `SchemaCache.GetExistingAsync` schlägt Namen nach, die nicht in der Liste stehen. Das kostet je 500 Namen eine Abfrage, und nur, wenn Namen fehlen.
 - Die Zuordnung ist linear und abbrechbar.
 
 **Werte (MD7, MD15)**
@@ -57,7 +57,6 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-clr-model.md`) in **
 
 ## Offen
 - **MG-2, braucht die Entscheidung des Nutzers:** Der Modell-Export lässt Code des Projekts gegen dessen echte Datenbank laufen, wenn Konstruktor, Factory oder `OnModelCreating` auf sie zugreift. Vorschlag: dieselbe Wache wie in der LINQ-Konsole. Folge: Ein Projekt, das für sein Modell eine Datenbank braucht, lädt nicht mehr und nennt den Grund.
-- MG-4, Rest: Quell- und Paketordner, die das verknüpfte Projekt selbst nennt, werden auch auf einer fremden Freigabe gesucht.
 - MS1: Ist die Freigabe 1,5 s nach dem Ausfall noch weg, steht „fehlgeschlagen“ da, und erst „Neu laden“ oder ein neues Verbinden beobachtet wieder. Das war vorher schon so.
 - MS2: Ob das Entsorgen eines Watchers auf einer stillen Freigabe den UI-Thread aufhält, ist nicht messbar ohne eine solche Freigabe.
 - MS17: Im `artifacts`-Layout wird ein *zusätzliches* Target Framework weiter nicht bemerkt.
@@ -106,4 +105,26 @@ Vorgesehen; was oben nicht als geprüft steht, ist offen:
 
 ## Nachtrag: Code-Review
 
-<!-- REVIEW -->
+Review über `7a9dafc6..f580fe98`: 4 M, 8 K, alle zwölf Befunde trafen zu. Jeder Fix hat einen Test, der ohne ihn scheitert.
+
+| # | Schwere | Ergebnis | Commit | Wie |
+|---|---|---|---|---|
+| 1 | M | behoben | `f558ecdf` | Mit EF Core 10 lud kein Modell. `FindDiscriminatorProperty` wird per Reflexion gesucht, auf `IEntityType` und seinen Basis-Interfaces. Verglichen mit den echten Paketen 8.0.0, 9.0.23 und 10.0.16: Es war die einzige fehlende von 87 Member-Referenzen, vorher vorhandene Lücken gab es keine. `ModelReader` lief außerdem in einem Wegwerf-Projekt mit EF 9 und 10 gegen ein von Hand gebautes Modell. `ModelHostReferencesTests` hält die Liste ohne Netz fest. |
+| 2 | M | behoben | `90cbec4e` | `TypeName` schreibt Typen in generischen Klassen richtig (`Audit<int>.Line`), `ShortName` nennt sie `Line` statt `Audit`. |
+| 3 | M | behoben | `15a13072` | Ein Owned Type zählt für Abfragen und Navigationen, wenn die Tabelle keine andere Entity hat. |
+| 4 | M | behoben | `5065fe09` | Scheitert die Nachfrage, gilt der Name als fehlend, und das Modell ist da; nur eine verlorene Verbindung beendet das Laden. Je 500 Namen eine Abfrage, egal wie viele Schemas. Ohne Log-Eintrag: Der Core hat keinen Logger. |
+| 5 | K | behoben | `2069a1eb` | Zwischen `=`, `≠` und `in` bleiben die genauen Werte, wenn ihre Zahl passt und keiner das Trennzeichen enthält. |
+| 6 | K | Suche behoben, Filter im Backlog | `6271487a` | Agenten finden eine Tabelle über jede Entity darauf, die führende zuerst. `OfType<…>` und die Suche der Oberfläche stehen im Backlog. |
+| 7 | K | behoben, anders als vorgeschlagen | `b095a7dd` | 64 KB als Grenze reichen nicht: Bei 1 MB Stapel lief der Decoder schon unter 2.000 Ebenen über, und die Länge sagt nichts (viele Parameter sind lang, aber flach). `SignatureNesting` zählt die Ebenen ohne Rekursion, höchstens 300, auch über ineinander führende Signaturen. Geprüft an 4,4 Mio. echten Signaturen: alle genau gelesen, die tiefste hatte 7. |
+| 8 | K | behoben | `26827fdc` | `ArtifactsRoot` liest über `SharedFile`, die Kopie `OpenShared` ist weg. |
+| 9 | K | behoben | `7682995e`, `7a5c1bfb` | `GitFolder.Followed` auch für Quell- und Paketordner. Einen Paketordner aus `NUGET_PACKAGES` nimmt FerretSharp weiter auch auf einer Freigabe. Test mit einem lokalen Ordner in der Schreibweise `\\?\C:\…`. |
+| 10 | K | behoben | `fdb47e59` | Fehlende, nicht aufgeführte und anders geschriebene weitere Tabellen stehen im Bericht wie die erste. |
+| 11 | K | behoben | `acf0244e` | Die Statusleiste zählt `EntityNotListed` nicht mehr. |
+| 12 | K | behoben | `0bd836ea` | `DropNotes` nennt beim Löschen auch Spalten, die nur EF Core braucht, die nicht geprüft sind oder zu einem Complex Type gehören, beim Umbenennen das Mapping. |
+
+**Vorschlag, nicht bestätigt:**
+- **Befund 4:** Ohne Antwort steht im Bericht „gibt es nicht“, auch wenn die Tabelle nur nicht aufgeführt ist. Alternative: ein eigener Text „nicht geprüft“.
+- **Befund 9:** Liegt der Paketordner auf einer Freigabe und kommt er nur aus der `nuget.config`, wird er übergangen; das Modell lädt dann womöglich nicht, bis `NUGET_PACKAGES` auf ihn zeigt. Alternative: Paketordner weiter überall suchen.
+- **Befund 12:** Auch ein Schlüssel ohne Verwendung im Code wird genannt, ebenso jede Spalte, solange der Index zu einem älteren Build gehört. Alternative: nur Token, Diskriminator und Abfragefilter.
+
+**Nicht geprüft:** ein echtes Projekt mit EF Core 10 und Oracle-Provider über den ganzen Hilfsprozess, samt LINQ-Konsole.

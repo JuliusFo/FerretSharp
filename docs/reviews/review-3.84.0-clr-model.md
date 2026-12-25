@@ -16,7 +16,7 @@ Tests bewertet die Mutations-Stichprobe unten. Gelesen wurde `3bd7d945`, umgeset
 - **Gemessen** = mit einer Probe oder am Export des Hilfsprozesses gesehen.
 - **Am Code** = im Code bestätigt, aber ohne roten Lauf. Meist kompiliert der Test ohne den Fix nicht; wo es gar keinen Test gibt, steht es dabei.
 
-**Ergebnis:** kein S, 22× M, 24× K. Umgesetzt als R21 (Branch `wp/r21-review-clr-model`, Protokoll `docs/work-packages/r21-review-clr-model.md`). Offen sind **MG-2**, das der Nutzer entscheiden muss, und ein Rest von MG-4.
+**Ergebnis:** kein S, 22× M, 24× K. Umgesetzt als R21 (Branch `wp/r21-review-clr-model`, Protokoll `docs/work-packages/r21-review-clr-model.md`). Offen ist **MG-2**, das der Nutzer entscheiden muss.
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
@@ -92,7 +92,7 @@ Orte ab `src/`: `CM` = `FerretSharp.Core/ClrModel`, `MH` = `FerretSharp.ModelHos
 | MS18 | Der Bericht las den Git-Branch im Render-Thread und nur einmal. → Im Pool, folgt der Verknüpfung. | am Code, kein Test | behoben |
 | MS19 | Tab schließen, während Visual Studio beschäftigt ist: `ObjectDisposedException`. → Endet als Abbruch. | am Code, kein Test (COM) | behoben |
 | MS20 | „Aktualisieren“ der Serverlast wartete außerhalb der Sperre. | am Code | schon in `fix-flaky-tests` behoben |
-| MG-4 | Freigaben: `\??\UNC\…` umging `IsShare`; Projekte einer fremden Solution wurden auf ihrer Freigabe gesucht. → Präfix erkannt; ein Projekt auf fremder Freigabe zählt als fehlend. | Präfix nachgestellt; dass nichts angefragt wird, ist nicht messbar | behoben, **Rest offen:** Quell- und Paketordner des verknüpften Projekts selbst |
+| MG-4 | Freigaben: `\??\UNC\…` umging `IsShare`; Projekte einer fremden Solution wurden auf ihrer Freigabe gesucht. → Präfix erkannt; ein Projekt auf fremder Freigabe zählt als fehlend. | Präfix nachgestellt; dass nichts angefragt wird, ist nicht messbar | behoben, Quell- und Paketordner des verknüpften Projekts selbst mit dem Code-Review von R21 (Befund 9) |
 | MG-5 | Projekt-, Solution-, Quell- und `HEAD`-Dateien wurden gelesen, ohne anderen das Schreiben zu lassen. → `SharedFile`. | nachgestellt | behoben |
 | MG-6 | Eine zerstörte Assembly konnte die App mit einem Stapelüberlauf beenden oder den Index endlos beschäftigen. → Tiefe und Anzahl geprüft, der Scan ist abbrechbar. | nachgestellt (der Testprozess endete) | behoben |
 | MG-7 | Eine große Modelldatei wurde ohne Abbruch zugeordnet. → Abbrechbar und linear: 40.000 Entities gegen 5.000 Tabellen in 0,17 statt 10,9 s. | nachgestellt, gemessen | behoben, ohne Obergrenze |
@@ -105,7 +105,7 @@ Orte ab `src/`: `CM` = `FerretSharp.Core/ClrModel`, `MH` = `FerretSharp.ModelHos
 
 - **Verworfen: keiner.** Alle Befunde ließen sich am Code bestätigen.
 - **Offen: MG-2.** Mit der Wache lädt ein Projekt nicht mehr, das für den Modellaufbau wirklich eine Datenbank braucht. ADR 0009 sagt „das Modell zu bauen verbindet nie“; das stimmt für EF, nicht für Code des Projekts. Reines ADO.NET sähe auch die Wache nicht (Grenze aus ADR 0011).
-- **Offen: Rest von MG-4.** Ordner, die das verknüpfte Projekt selbst nennt. Dessen Code läuft ohnehin.
+- **Rest von MG-4** (Ordner, die das verknüpfte Projekt selbst nennt): mit dem Code-Review von R21 behoben.
 - **Verdacht, nicht verfolgt:**
   - Das Entsorgen eines Watchers auf einer stillen Freigabe könnte den UI-Thread aufhalten; ohne solche Freigabe nicht messbar.
   - Stehen in der Build-Ausgabe symbolische Links, könnte ein neuer Build unbemerkt bleiben.

@@ -16,7 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Credentials a trigger hands over (`utl_http.set_authentication('user', '…')`) no longer appear in the SQL history or the log.
 - The build configuration of a linked project must be a plain name such as *Debug*. In an imported connection it could lead to a DLL outside the project shown, which then ran on connecting; the import preview shows it next to the project now.
 - Agents get the source paths of a column's uses relative to the solution, no longer with the folders of the computer and the Windows user name.
-- A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing.
+- A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source and package folders the linked project names on a network share it is not on itself; a package folder there needs `NUGET_PACKAGES`.
 
 ### Fixed
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)
@@ -57,7 +57,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Over a VPN that went silent, reading the schema could hang without *Cancel* or the time limit having any effect.
 - An enum member or `false` that is stored as a blank stays that blank. Picking it, or just opening such a cell and pressing Enter, wrote NULL. It can be picked in a filter now, too.
 - Where several entities share a table (a class hierarchy, a split table, a keyless type), the table is named after the one that reads all its rows. It was the first by name, so *Open in LINQ console* on vehicles could give `db.Autos`, which finds only the cars.
-- The model report names a missing view also when the table beside it exists: every query of that entity fails.
+- The model report names a missing view also when the table beside it exists: every query of that entity fails. The same goes for a missing further table of an entity split over several.
+- Agents find a table by the name of any entity on it, also a derived or an owned one.
 - An entity whose table exists but is not in the list of tables (a grant without a synonym, a synonym over a database link) is no longer reported as missing; the report lists it in a group of its own.
 - With a private and a public synonym of the same name, the C# model is matched to the table of the private one, as Oracle resolves it.
 - Columns of a complex type or of an object stored as JSON, and further tables of a split entity, no longer count as missing in the C# model.
@@ -69,7 +70,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - LINQ console: a query right after a build restarted it twice, and a build made while it was starting went unnoticed until the first query had used the old one. Cancelling its start no longer takes two seconds, and opening a LINQ tab or disconnecting no longer makes the window wait for it.
 - A project file with merge conflict marks gives the LINQ tab a clear message instead of an unexpected error and "starting" forever.
 - The log of a failed *Rebuild* or *Build projects* no longer stays on screen after a newer build made elsewhere or after another project was linked.
-- "Unused" in the code usage no longer marks columns the code does use through an owned type, a derived type or another entity on the same table, and the designer warns before dropping them. Columns EF Core reads itself (query filter, concurrency token, discriminator) are not marked either, and a property whose entity or base class is outside the projects read says "not checked".
+- "Unused" in the code usage no longer marks columns the code does use through an owned type, a derived type or another entity on the same table, and the designer warns before dropping them. Columns EF Core reads itself (query filter, concurrency token, discriminator) are not marked either, and a property whose entity or base class is outside the projects read says "not checked". The designer names such columns, too, before you drop or rename them.
 - The code usage says when projects changed after their build, or when no solution was found and only the linked project was read.
 - The code usage finds queries through an interface of the context (`IAppDbContext`) and many-to-many navigations, and opens source files of a submodule or behind a `PathMap` of your own.
 - After a build, the column inspector and the table designer read the code usage again, and the report says when the model or the usage is out of date.

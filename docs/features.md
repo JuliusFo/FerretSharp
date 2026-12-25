@@ -517,7 +517,7 @@ changes, and a new build is picked up automatically:
 - **Usage in the code**: per column, the methods of your solution that read or write its property or query the table,
   read from the compiled code – a click opens the line in Visual Studio. Properties no code uses are marked
   – "not checked" where the entity or its base class is outside the projects read –, and the designer warns before
-  dropping a column the code still uses. Uses open in your *work clone* of the connection group.
+  dropping a column the code still uses or EF Core itself needs. Uses open in your *work clone* of the connection group.
   Columns your code filters on (`Where`, `Any`, `First…`) without an index that starts with them are marked.
   Projects not built or changed since their build are named; *Build projects* builds the solution and shows how many of
   its projects are done.
