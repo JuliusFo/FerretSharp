@@ -225,4 +225,12 @@ public class ImportDeepReviewTests
         plan.TakeLocalPaths = false;
         Assert.True(Assert.Single(plan.Rows).CanImport);
     }
+
+    /// <summary>OI13: two users apart only in quotes were one, one user written both ways was two.</summary>
+    [Theory]
+    [InlineData("\"App_a\"", "\"APP_A\"", false)]
+    [InlineData("app_a", "\"APP_A\"", true)]
+    [InlineData("app_a", "APP_A", true)]
+    public void A_duplicate_has_the_same_user_as_Oracle_sees_it(string existing, string imported, bool duplicate) =>
+        Assert.Equal(duplicate, Assert.Single(PlanOf(Saved with { User = imported }, Saved with { User = existing }).Rows).Duplicate is not null);
 }

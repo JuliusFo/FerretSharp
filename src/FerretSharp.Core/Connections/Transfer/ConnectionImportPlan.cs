@@ -1,3 +1,4 @@
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.Connections.Transfer;
@@ -431,11 +432,13 @@ public sealed class ConnectionImportPlan
 
     private static string? KeyOf(ImportRow row) => row.Candidate.Profile is { } imported && !row.UserMissing ? KeyOf(imported.Address, row.User) : null;
 
-    private static string KeyOf(OracleAddress address, string user) => $"{address.Identity}\n\n{user}";
+    // The address without letter case, the user as Oracle sees it – like the templates (ConnectionTemplates.SameUser): "App_a" and
+    // "APP_A" are two users, app_a and "APP_A" one (deep review 3.84.0 outside-input, OI13).
+    private static string KeyOf(OracleAddress address, string user) => $"{address.Identity.ToUpperInvariant()}\n\n{OracleIdentifier.Normalize(user)}";
 
     private static Dictionary<string, T> FirstByKey<T>(IEnumerable<T> items, Func<T, string?> keyOf)
     {
-        var first = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+        var first = new Dictionary<string, T>(StringComparer.Ordinal);
         foreach (var item in items)
         {
             if (keyOf(item) is { } key)
