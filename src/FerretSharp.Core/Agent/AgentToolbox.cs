@@ -210,8 +210,7 @@ public sealed partial class AgentToolbox(
         }
 
         limit = Math.Clamp(limit, 1, MaxSourceHits);
-        var hits = await schema.SearchSourceAsync(text.Trim(), limit, cancellationToken);
-        StillReleased(c);
+        var hits = await WhileReleasedAsync(c, ct => schema.SearchSourceAsync(text.Trim(), limit, ct), cancellationToken);
         return new AgentSourceHits(
             [.. hits.Select(h => new AgentSourceHit(Name(h.Object.Owner, h.Object.Name), KindOf(h.Object.Kind), h.Part == PlSqlPart.Body ? "body" : "spec", h.Line, Cut(h.Text, 500)))],
             hits.Count);
@@ -322,12 +321,60 @@ public sealed partial class AgentToolbox(
     /// </summary>
     private void StillReleased(AgentConnection used)
     {
-        var before = used.Profile;
-        var now = connections.Open.FirstOrDefault(c => c.Profile.Id == before.Id)?.Profile;
-        if (now is null || now.AgentAccess < before.AgentAccess || (now.IsProduction && !before.IsProduction)
-            || AgentHiddenColumns.Adds(now.AgentHiddenColumns, before.AgentHiddenColumns))
+        if (IsTightened(used))
         {
             throw new AgentException("The user closed this connection or changed what agents may do on it while the call ran: nothing is returned. See list_connections.");
+        }
+    }
+
+    private bool IsTightened(AgentConnection used)
+    {
+        var before = used.Profile;
+        var now = connections.Open.FirstOrDefault(c => c.Profile.Id == before.Id)?.Profile;
+        return now is null || now.AgentAccess < before.AgentAccess || (now.IsProduction && !before.IsProduction)
+            || AgentHiddenColumns.Adds(now.AgentHiddenColumns, before.AgentHiddenColumns);
+    }
+
+    /// <summary>
+    /// A read that may take long, with <see cref="StillReleased"/> before and after it – and cancelled as soon as the release is tightened:
+    /// its answer was dropped, but the query went on loading the database up to the call's time limit (E2E, fix-night-review-followup).
+    /// </summary>
+    private async Task<T> WhileReleasedAsync<T>(AgentConnection used, Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        using var released = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        connections.Changed += OnChanged;
+        try
+        {
+            StillReleased(used); // after listening: a change in between is not missed
+            var result = await read(released.Token);
+            StillReleased(used);
+            return result;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            StillReleased(used);
+            throw; // the session was closed under it
+        }
+        finally
+        {
+            connections.Changed -= OnChanged;
+        }
+
+        void OnChanged()
+        {
+            if (!IsTightened(used))
+            {
+                return;
+            }
+
+            try
+            {
+                _ = released.CancelAsync(); // on the pool: cancelling a statement waits for the network, and this is the window's thread
+            }
+            catch (ObjectDisposedException)
+            {
+                // the read has just ended
+            }
         }
     }
 

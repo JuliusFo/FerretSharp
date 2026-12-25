@@ -261,6 +261,33 @@ public sealed class FerretMcpServerTests
         Assert.StartsWith("Cancelled", Assert.Single(_log.Calls).Error, StringComparison.Ordinal);
     }
 
+    /// <summary>The agent's process ends while its query runs: it went on up to the time limit (E2E, fix-night-review-followup).</summary>
+    [Fact]
+    public async Task A_query_ends_with_the_agent_that_asked_for_it()
+    {
+        var reading = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _reader.SearchSourceAsync("APP", Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            reading.SetResult(call.Arg<CancellationToken>());
+            await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            return [];
+        });
+        var toServer = new Pipe();
+        var toClient = new Pipe();
+        var server = new FerretMcpServer(await ToolboxAsync(), _log).RunAsync(toServer.Reader.AsStream(), toClient.Writer.AsStream(), Ct);
+        var client = await McpClient.CreateAsync(new StreamClientTransport(toServer.Writer.AsStream(), toClient.Reader.AsStream()), cancellationToken: Ct);
+        var call = client.CallToolAsync("search_plsql", new Dictionary<string, object?> { ["connection"] = "erp-dev", ["text"] = "KUNDEN" }, cancellationToken: Ct).AsTask();
+        var token = await reading.Task.WaitAsync(Ct);
+
+        await toServer.Writer.CompleteAsync(); // as the pipe does once the relay's process is gone
+
+        await server.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await Wait.UntilAsync(() => token.IsCancellationRequested && _log.Calls.Count == 1, "the query was cancelled and the call logged");
+        Assert.StartsWith("Cancelled", Assert.Single(_log.Calls).Error, StringComparison.Ordinal);
+        await client.DisposeAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => call);
+    }
+
     /// <summary>Review 3.83.0, A22: hidden and reversed text of the database is marked in an error as it is in an answer.</summary>
     [Fact]
     public async Task Invisible_characters_in_an_error_are_shown()

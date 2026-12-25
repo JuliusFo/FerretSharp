@@ -66,9 +66,8 @@ public sealed partial class AgentToolbox
             throw new AgentException("offset must be 0 or more.");
         }
 
-        StillReleased(read.Connection);
-        var page = await read.Rows.ReadPageAsync(read.Details, read.Filter, read.Sorts, new PageSpec(offset, limit + 1), cancellationToken);
-        StillReleased(read.Connection);
+        var page = await WhileReleasedAsync(read.Connection,
+            ct => read.Rows.ReadPageAsync(read.Details, read.Filter, read.Sorts, new PageSpec(offset, limit + 1), ct), cancellationToken);
         var presentation = TablePresentation.Create(read.Details, read.Connection.Mapping, ClrNameDisplay.Off);
         var shown = read.Shown;
         var cells = new CellBudget();
@@ -95,9 +94,7 @@ public sealed partial class AgentToolbox
     public async Task<AgentCount> CountAsync(string? connection, string? table, IReadOnlyList<AgentFilter> filters, CancellationToken cancellationToken)
     {
         var read = await ReadTableAsync(connection, table, filters, [], null, cancellationToken);
-        StillReleased(read.Connection);
-        var count = await read.Rows.CountAsync(read.Details, read.Filter, cancellationToken);
-        StillReleased(read.Connection);
+        var count = await WhileReleasedAsync(read.Connection, ct => read.Rows.CountAsync(read.Details, read.Filter, ct), cancellationToken);
         return new AgentCount(Name(read.Summary.Ref), count);
     }
 
@@ -121,9 +118,7 @@ public sealed partial class AgentToolbox
         var parameters = Parameters(binds);
         limit = Math.Clamp(limit, 1, MaxRows);
         await RefuseWhereLinksAsync(schema, rows, c.Profile, "run_select", cancellationToken);
-        StillReleased(c);
-        var page = await rows.ReadSqlAsync(new QuerySpec(text, parameters), limit + 1, cancellationToken);
-        StillReleased(c);
+        var page = await WhileReleasedAsync(c, ct => rows.ReadSqlAsync(new QuerySpec(text, parameters), limit + 1, ct), cancellationToken);
         return SqlRows("query", page, limit);
     }
 

@@ -31,6 +31,9 @@ public sealed record AgentConnection(
 public interface IAgentConnections
 {
     IReadOnlyList<AgentConnection> Open { get; }
+
+    /// <summary>A connection was opened, closed or saved: what <see cref="Open"/> answers may be another. Raised on any thread.</summary>
+    event Action? Changed;
 }
 
 /// <summary>A tool call that cannot be answered as asked; the message goes to the agent (English, like the tool descriptions).</summary>

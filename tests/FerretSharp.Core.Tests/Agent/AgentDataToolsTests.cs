@@ -31,6 +31,7 @@ public sealed class AgentDataToolsTests
     private readonly ISchemaReader _reader = Substitute.For<ISchemaReader>();
     private readonly List<AgentConnection> _open = [];
     private readonly FakeRows _rows = new();
+    private readonly IAgentConnections _connections = Substitute.For<IAgentConnections>();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -38,9 +39,8 @@ public sealed class AgentDataToolsTests
     {
         get
         {
-            var connections = Substitute.For<IAgentConnections>();
-            connections.Open.Returns(_ => _open.ToList());
-            return new AgentToolbox(connections);
+            _connections.Open.Returns(_ => _open.ToList());
+            return new AgentToolbox(_connections);
         }
     }
 
@@ -426,6 +426,40 @@ public sealed class AgentDataToolsTests
         }
     }
 
+    /// <summary>
+    /// The answer was dropped, but the query loaded the database up to the call's time limit (E2E, fix-night-review-followup). Another change
+    /// of the connections lets it run.
+    /// </summary>
+    [Theory]
+    [InlineData("query_table")]
+    [InlineData("count")]
+    [InlineData("run_select")]
+    public async Task A_query_is_cancelled_once_the_release_is_tightened(string tool)
+    {
+        var connection = await OpenAsync(hidden: null);
+        var reading = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _rows.Hold = async ct =>
+        {
+            reading.SetResult(ct);
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+        Task call = tool switch
+        {
+            "query_table" => Box.QueryTableAsync("erp-dev", "KUNDEN", [], [], null, 10, 0, Ct),
+            "count" => Box.CountAsync("erp-dev", "KUNDEN", [], Ct),
+            _ => Box.RunSelectAsync("erp-dev", "SELECT * FROM KUNDEN", null, 10, Ct),
+        };
+        var token = await reading.Task.WaitAsync(Ct);
+
+        _connections.Changed += Raise.Event<Action>();
+        Assert.False(token.IsCancellationRequested);
+        _open[0] = connection with { Profile = connection.Profile with { AgentAccess = AgentAccess.Off } };
+        _connections.Changed += Raise.Event<Action>();
+
+        Assert.Contains("while the call ran", (await Assert.ThrowsAsync<AgentException>(() => call.WaitAsync(TimeSpan.FromSeconds(30), Ct))).Message, StringComparison.Ordinal);
+        Assert.True(token.IsCancellationRequested);
+    }
+
     [Fact]
     public async Task A_free_query_does_not_start_once_the_release_was_tightened()
     {
@@ -478,6 +512,9 @@ public sealed class AgentDataToolsTests
         /// <summary>What happens while a read runs.</summary>
         public Action? OnRead { get; set; }
 
+        /// <summary>A read waits for this, with its token.</summary>
+        public Func<CancellationToken, Task> Hold { get; set; } = _ => Task.CompletedTask;
+
         /// <summary>What happens while the question for database links runs.</summary>
         public Action? OnLinkProbe { get; set; }
 
@@ -493,21 +530,23 @@ public sealed class AgentDataToolsTests
 
         public int Take { get; private set; }
 
-        public Task<RowPage> ReadPageAsync(TableDetails table, RowFilter filters, IReadOnlyList<SortSpec> sorts, PageSpec page, CancellationToken cancellationToken)
+        public async Task<RowPage> ReadPageAsync(TableDetails table, RowFilter filters, IReadOnlyList<SortSpec> sorts, PageSpec page, CancellationToken cancellationToken)
         {
             (Details, Filter, Sorts, Page) = (table, filters, sorts, page);
             OnRead?.Invoke();
+            await Hold(cancellationToken);
             var rows = Data.Skip(page.Offset).Take(page.Limit)
                 .Select(d => new RowData(RowKey.None.Instance, [.. table.Columns.Select(c => d.GetValueOrDefault(c.Name))]))
                 .ToList();
-            return Task.FromResult(new RowPage(rows, rows.Count < page.Limit, TimeSpan.Zero));
+            return new RowPage(rows, rows.Count < page.Limit, TimeSpan.Zero);
         }
 
-        public Task<long> CountAsync(TableDetails table, RowFilter filters, CancellationToken cancellationToken)
+        public async Task<long> CountAsync(TableDetails table, RowFilter filters, CancellationToken cancellationToken)
         {
             (Details, Filter) = (table, filters);
             OnRead?.Invoke();
-            return Task.FromResult(42L);
+            await Hold(cancellationToken);
+            return 42;
         }
 
         /// <summary>Whether the user sees a database link (<see cref="OracleCatalogProbes.DbLinks"/>).</summary>
@@ -515,18 +554,19 @@ public sealed class AgentDataToolsTests
 
         public int LinkProbes { get; private set; }
 
-        public Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken)
+        public async Task<SqlPage> ReadSqlAsync(QuerySpec query, int take, CancellationToken cancellationToken)
         {
             if (query.Sql == OracleCatalogProbes.DbLinks)
             {
                 OnLinkProbe?.Invoke();
                 LinkProbes++;
-                return Task.FromResult(new SqlPage([], Links ? [[1m]] : [], true, TimeSpan.Zero));
+                return new SqlPage([], Links ? [[1m]] : [], true, TimeSpan.Zero);
             }
 
             OnRead?.Invoke();
+            await Hold(cancellationToken);
             (Query, Take) = (query, take);
-            return Task.FromResult(Sql ?? new SqlPage([], [], true, TimeSpan.Zero));
+            return Sql ?? new SqlPage([], [], true, TimeSpan.Zero);
         }
     }
 }

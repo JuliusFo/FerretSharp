@@ -83,7 +83,6 @@ public sealed partial class AgentToolbox
             var rows = await diagnostics.ReadTopStatementsAsync(order, new StatementFilter(schema, module) { AsAgentsSee = true }, count, ct);
             return (rows, await diagnostics.ReadActiveSessionsAsync(ct));
         }, cancellationToken);
-        StillReleased(c);
         return new AgentServerLoad(
             c.Profile.Name,
             LoadSorts.First(s => s.Value == order).Key,
@@ -103,7 +102,6 @@ public sealed partial class AgentToolbox
             IReadOnlyList<AgentSession> held = [.. active.Where(s => s.BlockedBy is not null)];
             return (held, held.Count == 0 ? [] : await diagnostics.ReadBlockingSessionsAsync(ct));
         }, cancellationToken);
-        StillReleased(c);
         return new AgentLockWaits(c.Profile.Name, [.. waiting.Take(MaxSessions)], [.. blockers.Take(MaxSessions)],
             waiting.Count > MaxSessions || blockers.Count > MaxSessions, LockNote);
     }
@@ -165,11 +163,11 @@ public sealed partial class AgentToolbox
             : throw new AgentException($"The connection \"{c.Profile.Name}\" is open but not connected (connecting, or the connect failed).");
     }
 
-    private static async Task<T> ReadLoadAsync<T>(AgentConnection c, Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    private async Task<T> ReadLoadAsync<T>(AgentConnection c, Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
         try
         {
-            return await read(cancellationToken);
+            return await WhileReleasedAsync(c, read, cancellationToken);
         }
         catch (ServerLoadUnavailableException)
         {
