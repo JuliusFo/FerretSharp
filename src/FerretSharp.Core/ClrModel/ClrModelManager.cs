@@ -70,6 +70,12 @@ public sealed class ClrModelManager : IDisposable
     private readonly TimeProvider _time;
     private CancellationTokenSource? _loading;
 
+    /// <summary>
+    /// The load (not a remap) that runs and has not ended with a state yet: the phase says so only from its first step on (deep
+    /// review 3.84.0 clr-model, MS12).
+    /// </summary>
+    private CancellationTokenSource? _reading;
+
     /// <summary>Cancelled on dispose (connection closed): a running build is ended instead of going on for up to ten minutes.</summary>
     private readonly CancellationTokenSource _lifetime = new();
     private Guid? _profileId;
@@ -174,8 +180,9 @@ public sealed class ClrModelManager : IDisposable
 
     /// <summary>
     /// Lays the loaded model over the schema again (WP-22: after DDL, after "Schema neu laden") – without the model host,
-    /// whose export does not depend on the database. Does nothing without a loaded model or while one is loading (that
-    /// load maps against the refreshed schema anyway). A load started meanwhile wins.
+    /// whose export does not depend on the database. Also the model kept after a failed load, whose state stays "failed" (deep
+    /// review 3.84.0 clr-model, MS4). Does nothing without a model or while one is loading (that load maps against the
+    /// refreshed schema: <c>MapAsync</c>). A load started meanwhile wins.
     /// </summary>
     /// <returns>The new mapping; null if nothing was mapped.</returns>
     public async Task<ClrModelMapping?> RemapAsync(CancellationToken cancellationToken)
@@ -185,7 +192,7 @@ public sealed class ClrModelManager : IDisposable
         lock (_lock)
         {
             state = State;
-            if (state is not { Phase: ClrModelPhase.Loaded, Mapping: { } loaded } || _active.Schema is null || _lifetime.IsCancellationRequested)
+            if (_reading is not null || state.Mapping is null || _active.Schema is null || _lifetime.IsCancellationRequested)
             {
                 return null;
             }
@@ -202,7 +209,9 @@ public sealed class ClrModelManager : IDisposable
         {
             var mapping = (await Task.Run(() => ClrModelMapping.BuildAsync(model, schema, linked.Token), linked.Token)).Since(state.Mapping, schemaChanged: true);
             linked.Token.ThrowIfCancellationRequested();
-            Set(state with { Mapping = mapping, LoadedAt = _time.GetLocalNow() }, cts, schema, mapping.ForeignKeys);
+            // After a failed load the model is still as old as it was.
+            var loadedAt = state.Phase == ClrModelPhase.Loaded ? _time.GetLocalNow() : state.LoadedAt;
+            Set(state with { Mapping = mapping, LoadedAt = loadedAt }, cts, schema, mapping.ForeignKeys);
             return mapping;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -228,7 +237,7 @@ public sealed class ClrModelManager : IDisposable
             }
 
             _loading?.Cancel();
-            _loading = cts = new CancellationTokenSource();
+            _loading = _reading = cts = new CancellationTokenSource();
         }
 
         // Entirely off the caller's thread: mapping a large model (hundreds of entities) must not stall the UI.
@@ -491,7 +500,7 @@ public sealed class ClrModelManager : IDisposable
             // No load owns anything any more (R4a): one still finding the build output would otherwise start a watcher
             // after this – never disposed – and set the state of a closed connection.
             _loading?.Cancel();
-            _loading = null;
+            _loading = _reading = null;
         }
 
         Watch(null, null, owner: null);
@@ -683,6 +692,10 @@ public sealed class ClrModelManager : IDisposable
             }
 
             State = state;
+            if (state.Phase != ClrModelPhase.Loading)
+            {
+                _reading = null;
+            }
         }
 
         Changed?.Invoke();

@@ -839,4 +839,63 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the model is loaded");
         Assert.Equal(0, changed);
     }
+
+    /// <summary>
+    /// MS4: after "Rebuild" with a compile error the previous model stays on show, but DDL no longer reached it: a new column was
+    /// not reported, and relationships over a dropped one stayed.
+    /// </summary>
+    [Fact]
+    public async Task Remap_also_takes_a_model_kept_after_a_failed_load()
+    {
+        IReadOnlyList<string> columns = ["KUNDE_ID"];
+        CustomersOf(() => columns);
+        await LoadedAsync();
+        File.Delete(_deps); // "Rebuild" cleaned the output, the compiler gave up
+        await _models.LoadAsync();
+        var failed = _models.State;
+        Assert.Equal(ClrModelPhase.Failed, failed.Phase);
+        Assert.NotNull(failed.Mapping);
+
+        columns = ["KUNDE_ID", "FAX"];
+        await _active.Schema!.RefreshAsync(Ct);
+        Assert.NotNull(await _models.RemapAsync(Ct));
+
+        Assert.True(ReportsFax);
+        Assert.Equal((ClrModelPhase.Failed, failed.Error, failed.LoadedAt), (_models.State.Phase, _models.State.Error, _models.State.LoadedAt));
+    }
+
+    /// <summary>
+    /// MS12: a load that has just started has not said so yet; DDL at that moment laid the old model over the schema and took the
+    /// load of the new build away.
+    /// </summary>
+    [Fact]
+    public async Task Remap_leaves_a_load_alone_that_has_only_just_started()
+    {
+        CustomersOf(() => ["KUNDE_ID"]);
+        await LoadedAsync();
+        var first = _models.Mapping!.Model;
+        using var arrived = new ManualResetEventSlim();
+        using var hold = new ManualResetEventSlim();
+        _models.LinkRead = () =>
+        {
+            _models.LinkRead = null;
+            arrived.Set();
+            hold.Wait(Wait.Limit, TestContext.Current.CancellationToken);
+        };
+        var load = _models.LoadAsync();
+        try
+        {
+            Assert.True(arrived.Wait(Wait.Limit, Ct));
+            Assert.Equal(ClrModelPhase.Loaded, _models.State.Phase);
+            Assert.Null(await _models.RemapAsync(Ct));
+        }
+        finally
+        {
+            hold.Set();
+        }
+
+        await load.WaitAsync(Wait.Limit, Ct);
+        Assert.Equal(ClrModelPhase.Loaded, _models.State.Phase);
+        Assert.NotSame(first, _models.Mapping!.Model); // the load ended with the model it read
+    }
 }
