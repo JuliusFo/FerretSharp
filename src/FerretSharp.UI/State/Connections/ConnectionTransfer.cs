@@ -29,7 +29,7 @@ public sealed class ConnectionTransfer(ConnectionManager connections, string app
     public Task<ImportFile> ReadFileAsync(string path, CancellationToken cancellationToken) =>
         Task.Run(() => ConnectionImportReader.ReadFileAsync(path, cancellationToken), cancellationToken);
 
-    public ConnectionImportPlan Plan(ImportFile file) => new(file, connections.Profiles, connections.Environments);
+    public ConnectionImportPlan Plan(ImportFile file) => new(file, connections.Profiles, connections.Environments, ConnectionKindInfo.Label);
 
     /// <returns>How many connections were saved.</returns>
     /// <exception cref="InvalidOperationException">The plan has a <see cref="ConnectionImportPlan.Problem"/>.</exception>

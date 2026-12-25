@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
 
@@ -217,15 +218,22 @@ public sealed class ImportRow
 /// (same address and user), repeats within the file and ones FerretSharp cannot use do not. Unsupported ones can never be
 /// selected.
 /// </summary>
-public sealed class ConnectionImportPlan
+public sealed partial class ConnectionImportPlan
 {
     private readonly IReadOnlyList<ConnectionProfile> _existing;
     private readonly ConnectionEnvironments _local;
+    private readonly Func<ConnectionEnvironment, string> _label;
     private readonly Dictionary<ConnectionKind, ConnectionKind> _matched = [];
 
     /// <param name="environments">The environments of this computer; null = the default list.</param>
-    public ConnectionImportPlan(ImportFile file, IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments? environments = null)
+    /// <param name="label">
+    /// What the window calls an environment, also a built-in one, which has no name of its own until it is renamed: the file's are
+    /// matched and told apart by it (<see cref="Match"/>). Null = by the names alone.
+    /// </param>
+    public ConnectionImportPlan(
+        ImportFile file, IReadOnlyList<ConnectionProfile> existing, ConnectionEnvironments? environments = null, Func<ConnectionEnvironment, string>? label = null)
     {
+        _label = label ?? (e => e.Name ?? "");
         // Names as the lists, questions and window titles show them (review 3.83.0 windows, A31).
         file = file with
         {
@@ -304,16 +312,18 @@ public sealed class ConnectionImportPlan
     /// <summary>
     /// The file's environments this computer does not know by id, matched by name (review WP-103: two computers that both
     /// created "Staging" have two ids). The same name and the same flag is this computer's environment; the same name with
-    /// another flag comes as its own, with a number after the name – the list never holds a name twice.
+    /// another flag comes as its own, with a number after the name – the list never holds a name twice. The built-in ones count
+    /// with the name they are shown with (deep review 3.84.0 outside-input, OI3): a file's "Production" without the flag stood
+    /// beside the real one with the same text, and its connection was saved writable and unprotected.
     /// </summary>
     private List<ConnectionEnvironment> Match(IEnumerable<ConnectionEnvironment> fromFile)
     {
-        var names = _local.All.Where(e => e.Name is not null).Select(e => e.Name!).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var names = _local.All.Select(_label).Where(n => n.Length > 0).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         var added = new List<ConnectionEnvironment>();
-        foreach (var environment in fromFile.Where(e => !_local.Contains(e.Kind) && !e.Kind.IsBuiltIn && e.Kind.Id.Length <= ImportLimits.MaxShown))
+        foreach (var environment in fromFile.Select(WithoutProductionMark).Where(e => !_local.Contains(e.Kind) && !e.Kind.IsBuiltIn && e.Kind.Id.Length <= ImportLimits.MaxShown))
         {
             var name = environment.Name?.Trim();
-            var same = name is null ? null : _local.All.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.CurrentCultureIgnoreCase));
+            var same = name is null ? null : _local.All.FirstOrDefault(e => string.Equals(_label(e), name, StringComparison.CurrentCultureIgnoreCase));
             if (same is not null && same.IsProduction == environment.IsProduction)
             {
                 _matched[environment.Kind] = same.Kind;
@@ -331,6 +341,16 @@ public sealed class ConnectionImportPlan
         return added;
     }
 
+    /// <summary>An environment that is not production does not say it is, as the lists mark one: "… · Prod", the short label PROD (OI3).</summary>
+    private static ConnectionEnvironment WithoutProductionMark(ConnectionEnvironment environment) => environment.IsProduction ? environment : environment with
+    {
+        Name = environment.Name is { } name && ProductionMark().Replace(name, "") is { Length: > 0 } plain ? plain : null,
+        Short = string.Equals(environment.Short, ConnectionEnvironments.DefaultShort(ConnectionKind.Prod), StringComparison.OrdinalIgnoreCase) ? null : environment.Short,
+    };
+
+    [GeneratedRegex(@"(\s*[·•∙⋅‧・]\s*prod\s*)+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ProductionMark();
+
     private static string Numbered(string name, HashSet<string> names)
     {
         for (var n = 2; ; n++)
@@ -343,6 +363,7 @@ public sealed class ConnectionImportPlan
             }
         }
     }
+
     public IReadOnlyList<ImportRow> Rows { get; }
 
     /// <summary>The group for imported connections that bring none; empty = no group.</summary>

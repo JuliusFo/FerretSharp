@@ -1,4 +1,5 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Connections.Transfer;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -52,6 +53,35 @@ public sealed class ConnectionTransferTests : IAsyncDisposable
 
         Assert.Equal(["ERP Dev", "ERP Test"], selection.Selected.Select(p => p.Name));
         Assert.Equal(2, selection.CountOf(new ConnectionGroup("ERP", [])));
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static ImportFile FileOf(ConnectionProfile colleague, params ConnectionEnvironment[] environments) => ConnectionImportReader.Read(
+        System.Text.Encoding.UTF8.GetBytes(FerretSharpConnections.Export([colleague with { Id = Guid.NewGuid() }], includeLocalPaths: false, ConnectionEnvironments.Default.With(environments))), Ct);
+
+    /// <summary>
+    /// Deep review 3.84.0 outside-input, OI3: a file's environment called like the built-in production one, but without its flag, stood
+    /// in the list with the same text; so did a name that ends like the mark of a production one.
+    /// </summary>
+    [Theory]
+    [InlineData("Produktion", false, "Produktion (2)")]
+    [InlineData("Produktion", true, "Produktion")]
+    [InlineData("Abnahme · Prod", false, "Abnahme")]
+    [InlineData("Abnahme · Prod · PROD ", false, "Abnahme")]
+    [InlineData("Nicht-Prod", false, "Nicht-Prod")]
+    [InlineData("Abnahme", true, "Abnahme · Prod")]
+    public void A_files_environment_never_looks_like_production_without_being_it(string name, bool production, string shown)
+    {
+        var environment = new ConnectionEnvironment(ConnectionKind.FromId("env-x"), name, production ? null : "PROD", IsProduction: production);
+
+        var plan = new ConnectionTransfer(_app.Connections, "").Plan(FileOf(TestApp.Profile("ERP") with { Kind = environment.Kind, ReadOnly = false }, environment));
+        var row = Assert.Single(plan.Rows);
+
+        Assert.Equal(shown, ConnectionKindInfo.Choice(plan.Environments.Of(row.Kind)));
+        Assert.Equal(production, row.ReadOnly);
+        Assert.Equal(production ? row.Kind.IsBuiltIn ? "PROD" : "" : "", plan.Environments.Of(row.Kind).ShortLabel);
+        Assert.Equal(plan.Environments.All.Count, plan.Environments.All.Select(ConnectionKindInfo.Choice).Distinct().Count());
     }
 
     [Fact]
