@@ -212,4 +212,31 @@ public sealed class BuildOutputShadowTests : IDisposable
     {
         Assert.Equal(0, await _shadow.DeleteUnusedAsync(BuildOutputShadow.UnusedAfter, Ct));
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 clr-model, MS16: one lock held through all attempts made every connection wait for the project whose build
+    /// was still writing (or whose share did not answer).
+    /// </summary>
+    [Fact]
+    public async Task A_project_still_being_built_does_not_hold_up_another()
+    {
+        var shadow = new BuildOutputShadow(_folder.Combine("shadow"), attempts: 2, TimeSpan.FromHours(1));
+        var other = Directory.CreateDirectory(_folder.Combine("Shop.Api", "bin", "Debug", "net8.0")).FullName;
+        File.WriteAllText(Path.Combine(other, "Shop.Api.dll"), "api");
+        File.WriteAllText(Path.Combine(other, "Shop.Api.deps.json"), "{}");
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        Task<ShadowLease> waiting;
+        using (new FileStream(_build.Assembly, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            waiting = shadow.AcquireAsync(_build, null, cancel.Token); // runs up to the wait for its second attempt
+            Assert.False(waiting.IsCompleted);
+
+            using var lease = await shadow.AcquireAsync(_build with { Assembly = Path.Combine(other, "Shop.Api.dll"), DepsFile = Path.Combine(other, "Shop.Api.deps.json") }, null, Ct)
+                .WaitAsync(Wait.Limit, Ct);
+            Assert.Equal("api", Read(lease, "Shop.Api.dll"));
+        }
+
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+    }
 }

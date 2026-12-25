@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using FerretSharp.Core.IO;
@@ -88,7 +89,11 @@ public sealed class BuildOutputShadow
     /// <summary>New slots tried beyond the existing ones before giving up (all in use: something is wrong).</summary>
     private const int MaxNewSlots = 8;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    /// <summary>
+    /// One per output folder: a project whose build still writes (up to all attempts), or whose share does not answer, holds up only
+    /// the hosts of its own build (deep review 3.84.0 clr-model, MS16).
+    /// </summary>
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Slot> _leased = new(StringComparer.OrdinalIgnoreCase);
     private readonly int _attempts;
@@ -119,7 +124,8 @@ public sealed class BuildOutputShadow
         progress?.Report(CopyStep);
         var source = Path.GetDirectoryName(Path.GetFullPath(output.Assembly))!;
         var root = Path.Combine(Directory, Key(output, source));
-        await _gate.WaitAsync(cancellationToken);
+        var gate = GateOf(root);
+        await gate.WaitAsync(cancellationToken);
         try
         {
             var failures = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -175,9 +181,11 @@ public sealed class BuildOutputShadow
         }
         finally
         {
-            _gate.Release();
+            gate.Release();
         }
     }
+
+    private SemaphoreSlim GateOf(string root) => _gates.GetOrAdd(root, _ => new SemaphoreSlim(1, 1));
 
     /// <summary>
     /// Removes copies no FerretSharp process has used for <paramref name="age"/> – of projects no longer linked, or builds
@@ -187,7 +195,6 @@ public sealed class BuildOutputShadow
     /// <returns>The number of copies removed.</returns>
     public async Task<int> DeleteUnusedAsync(TimeSpan age, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken); // no copy is claimed meanwhile in this process
         try
         {
             if (!System.IO.Directory.Exists(Directory))
@@ -198,10 +205,19 @@ public sealed class BuildOutputShadow
             var removed = 0;
             foreach (var root in System.IO.Directory.EnumerateDirectories(Directory))
             {
-                removed += DeleteUnusedSlots(root, age);
-                if (!System.IO.Directory.EnumerateFileSystemEntries(root).Any())
+                var gate = GateOf(root);
+                await gate.WaitAsync(cancellationToken); // no copy of it is claimed meanwhile in this process
+                try
                 {
-                    SafeDelete.TryDirectoryBelow(Directory, root);
+                    removed += DeleteUnusedSlots(root, age);
+                    if (!System.IO.Directory.EnumerateFileSystemEntries(root).Any())
+                    {
+                        SafeDelete.TryDirectoryBelow(Directory, root);
+                    }
+                }
+                finally
+                {
+                    gate.Release();
                 }
             }
 
@@ -210,10 +226,6 @@ public sealed class BuildOutputShadow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return 0;
-        }
-        finally
-        {
-            _gate.Release();
         }
     }
 
