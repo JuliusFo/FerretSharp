@@ -56,7 +56,7 @@ public sealed class ExportActions(
         ShellState shell, GridBridge grid, TableDetails table, IReadOnlyList<RowData?> selected, IReadOnlyList<int>? shown = null)
     {
         var rows = selected.OfType<RowData>().ToList();
-        var export = DelimitedExport.Build(table, rows, DelimitedExport.ClipboardSeparator, shown);
+        var export = ClipboardText.Of(DelimitedExport.Build(table, rows, DelimitedExport.ClipboardSeparator, shown));
         if (await grid.CopyTextAsync(shell, export.Text))
         {
             shell.CellCopied(null); // not one cell: Ctrl+V reads the clipboard as it is (fix-grid-paste)
@@ -109,6 +109,7 @@ public sealed class ExportActions(
     internal static Task<bool> PutTableAsync(
         Func<string, Task<bool>> copy, IClipboardService clipboard, string text, int rows, int columns, Func<CopiedTable> table, List<string> warnings)
     {
+        text = ClipboardText.Of(text, warnings); // the HTML drops control characters itself
         if (CopiedTable.Fits(rows, columns))
         {
             return clipboard.SetTextAndHtmlAsync(text, CopiedTable.ClipboardHtml(table().Html()));
@@ -125,7 +126,7 @@ public sealed class ExportActions(
     /// <summary>Ctrl+C on one cell, in either grid: its full value, and what it lacks (a LOB with only its preview loaded).</summary>
     public static async Task CopyCellAsync(ShellState shell, GridBridge grid, ColumnInfo column, object? value)
     {
-        var cell = DelimitedExport.CellText(column, value);
+        var cell = ClipboardText.Cell(column, value);
         if (!await grid.CopyTextAsync(shell, cell.Text))
         {
             return;
@@ -135,14 +136,14 @@ public sealed class ExportActions(
         shell.CellCopied(cell.Warnings.Count == 0 ? cell.Text : null);
         if (cell.Warnings.Count > 0)
         {
-            shell.Notify(GridText.Grid_ValueNotCopied, cell.Warnings);
+            shell.Notify(ClipboardText.NoticeOf(cell), cell.Warnings);
         }
     }
 
     /// <summary>The full value (like Ctrl+C), not the shortened display text.</summary>
     public async Task CopyValueAsync(ColumnInfo column, object? value)
     {
-        var cell = DelimitedExport.CellText(column, value);
+        var cell = ClipboardText.Cell(column, value);
         var copied = await dom.CopyTextAsync(cell.Text);
         await close();
         if (!copied)
@@ -154,7 +155,7 @@ public sealed class ExportActions(
         shell.CellCopied(cell.Warnings.Count == 0 ? cell.Text : null);
         if (cell.Warnings.Count > 0)
         {
-            shell.Notify(GridText.Grid_ValueNotCopied, cell.Warnings); // a LOB with only its preview loaded, a type that is not exported
+            shell.Notify(ClipboardText.NoticeOf(cell), cell.Warnings); // a LOB with only its preview loaded, a type that is not exported
         }
     }
 
@@ -190,6 +191,7 @@ public sealed class ExportActions(
     /// <param name="kind">How the rows were copied: picks the notice.</param>
     public async Task CopyAsync(ExportText export, ExportCopy kind)
     {
+        export = ClipboardText.Of(export);
         var copied = await dom.CopyTextAsync(export.Text);
         await close();
         if (copied)

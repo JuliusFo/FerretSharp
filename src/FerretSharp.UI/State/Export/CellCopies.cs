@@ -175,7 +175,7 @@ public static class CellCopies
     /// </summary>
     private static async Task CopyOneAsync(ShellState shell, Func<string, Task<bool>> copy, ExportColumn column, RowData row, GridMarks marks, IReadOnlyList<string> fewer, NoticeSource? on)
     {
-        var cell = DelimitedExport.CellText(column.Column, row.Values[column.Source]);
+        var cell = ClipboardText.Cell(column.Column, row.Values[column.Source]);
         if (!await copy(cell.Text))
         {
             shell.Notify(CommonText.ClipboardUnavailable, level: NoticeLevel.Warning, on: on);
@@ -395,19 +395,19 @@ public static class CellCopies
 
     /// <summary>
     /// The text of the kind: Markdown as text; a table with HTML beside it through the host up to
-    /// <see cref="CopiedTable.MaxHtmlCells"/> cells, beyond only the text, said in <paramref name="warnings"/> (WP-107).
+    /// <see cref="CopiedTable.MaxHtmlCells"/> cells, beyond only the text, said in <paramref name="warnings"/> (WP-107) as are NUL characters left out (<see cref="ClipboardText"/>).
     /// </summary>
     private static Task<bool> CopyAsync(
         Func<string, Task<bool>> copy, IClipboardService clipboard, CellValuesText text, MarksCopy kind, List<string> warnings)
     {
         if (kind == MarksCopy.Markdown)
         {
-            return copy(text.Table.Markdown());
+            return copy(ClipboardText.Of(text.Table.Markdown(), warnings));
         }
 
         if (kind != MarksCopy.Table)
         {
-            return copy(text.Text);
+            return copy(ClipboardText.Of(text.Text, warnings));
         }
 
         return ExportActions.PutTableAsync(copy, clipboard, text.Text, text.Table.Rows.Count, text.Table.Headers.Count, () => text.Table, warnings);

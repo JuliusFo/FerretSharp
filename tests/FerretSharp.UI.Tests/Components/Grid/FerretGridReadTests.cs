@@ -89,6 +89,17 @@ public sealed class FerretGridReadTests : ComponentTest
 
         await view.InvokeAsync(() => grid.OnCopyMarkedNumber("1.234.567"));
         Assert.Equal("1234567", Copied());
+
+        // CHR(0) would end the text on the clipboard: left out and said, and the cell is not the whole value for Ctrl+V.
+        tab.Changes!.SetValue(Row(2), 1, "a\0b");
+        await view.InvokeAsync(() => grid.OnCopy(2, "c1", [2]));
+        Assert.Equal(("ab", null), (Copied(), App.Shell.CopiedCell));
+        Assert.Equal(Resources.GridText.Grid_ValueCopiedInPart, App.Shell.Notice!.Text);
+        Assert.Single(App.Shell.Notice.Warnings);
+        await view.InvokeAsync(() => grid.CopyValueAsync(name, "a\0b")); // the form
+        Assert.Equal(("ab", null), (Copied(), App.Shell.CopiedCell));
+        await view.InvokeAsync(() => grid.OnCopy(0, "c0", [0, 2]));
+        Assert.Equal("ID\tNAME\r\n0\tn0\r\n2\tab\r\n", Copied());
     }
 
     /// <summary>

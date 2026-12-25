@@ -117,6 +117,28 @@ public sealed class CellCopiesTests
         Assert.Null(_shell.CopiedCell); // several cells forget it
     }
 
+    /// <summary>
+    /// Review WP-107: a CHR(0) in a value ended the text on the clipboard – what came behind it was missing, without a word. A cell
+    /// copied so is not the whole value: Ctrl+V must not take it for that.
+    /// </summary>
+    [Theory]
+    [InlineData(MarksCopy.Cells, 1, "a1")]
+    [InlineData(MarksCopy.Cells, 2, "a1\r\nb2")]
+    [InlineData(MarksCopy.Table, 2, "NAME\r\na1\r\nb2")]
+    [InlineData(MarksCopy.Markdown, 2, "| NAME |\n| --- |\n| a1 |\n| b2 |\n")]
+    public async Task A_nul_character_does_not_end_the_copied_text(MarksCopy kind, int rows, string copied)
+    {
+        _loaded[0] = new RowData(RowKey.None.Instance, [1m, "a\01", 2m, null]);
+        _loaded[1] = new RowData(RowKey.None.Instance, [2m, "b\02", 2m, null]);
+        _shell.CellCopied("before");
+
+        await CopyAsync(Grid(), new GridMarks(0, rows - 1, ["c1"], false), kind);
+
+        Assert.Equal([copied], _copied);
+        Assert.Equal([TextFormat.Plural(rows, GridText.Copy_NulLeftOutOne, GridText.Copy_NulLeftOutOther)], _shell.Notice!.Warnings);
+        Assert.Null(_shell.CopiedCell);
+    }
+
     [Fact]
     public async Task As_a_table_the_range_gets_its_headers()
     {

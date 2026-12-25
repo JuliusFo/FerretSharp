@@ -854,11 +854,11 @@
     /// <summary>Copies the full value of a cell, like Ctrl+C (the form's "Copy value").</summary>
     public async Task CopyValueAsync(ColumnInfo column, object? value)
     {
-        var cell = DelimitedExport.CellText(column, value);
+        var cell = ClipboardText.Cell(column, value);
         if (await CopyTextAsync(cell.Text))
         {
             Shell.CellCopied(cell.Warnings.Count == 0 ? cell.Text : null);
-            Shell.Notify(cell.Warnings.Count > 0 ? GridText.Grid_ValueNotCopied : TextFormat.Format(GridText.Grid_ColumnCopied, column.Name), cell.Warnings);
+            Shell.Notify(cell.Warnings.Count > 0 ? ClipboardText.NoticeOf(cell) : TextFormat.Format(GridText.Grid_ColumnCopied, column.Name), cell.Warnings);
         }
     }
 
