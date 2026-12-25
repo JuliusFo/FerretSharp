@@ -123,6 +123,8 @@ public sealed class ConnectionImportDialogTests : ComponentTest
         await dialog.Find("button.import-source").ClickAsync(new());
 
         await dialog.WaitForAssertionAsync(() => Assert.Equal(@"C:\Repos\Shop\Shop.Data.csproj (Release)", dialog.Find(".import-paths").TextContent.Trim()));
+        Assert.Empty(dialog.FindAll("tr.unsupported")); // its paths are left out as long as the box is not ticked
+        await dialog.Find(".import-paths-option input").ChangeAsync(new() { Value = true });
         Assert.Contains("CRM", dialog.Find("tr.unsupported").TextContent, StringComparison.Ordinal);
     }
 }
