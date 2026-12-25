@@ -85,16 +85,21 @@ public static class CodeUsageRows
     /// <summary>
     /// For the designer's warnings and its confirmation (WP-40): each dropped or renamed column that code uses – tests and
     /// mapping code included, their build breaks too – with the first places. A dropped foreign key column also names the
-    /// navigations used: the build does not break over them, their queries fail at run time.
+    /// navigations used: the build does not break over them, their queries fail at run time. A column without a use in sight is
+    /// named, too, if EF Core reads or writes it all the same, or if the scan cannot tell (code review of R21, 12); one that is
+    /// "unused" is not.
     /// </summary>
     /// <param name="changed">Columns as the table has them now, and their new name (null = dropped).</param>
     public static IReadOnlyList<string> DropNotes(ClrModelMapping mapping, CodeUsageIndex index, TableRef table, IEnumerable<(string Column, string? NewName)> changed) =>
         changed
             .Select(c => (c.Column, c.NewName, Row: Column(mapping, index, table, c.Column)))
-            .Where(c => c.Row is { Uses.Count: > 0 })
             .Select(c =>
             {
-                var row = c.Row!;
+                if (c.Row is not { Uses.Count: > 0 } row)
+                {
+                    return NoteWithoutUse(mapping, table, c.Column, c.NewName is not null, c.Row);
+                }
+
                 if (c.NewName is not null)
                 {
                     return TextFormat.Format(ModelViewText.Usage_RenameUsed, c.Column, row.Property!.Name, row.Uses.Count, Callers(row.Uses));
@@ -111,7 +116,20 @@ public static class CodeUsageRows
                 var note = TextFormat.Format(ModelViewText.Usage_DropUsed, c.Column, row.Property!.Name, direct.Count, Callers(direct));
                 return through.Count == 0 ? note : note + " " + TextFormat.Format(ModelViewText.Usage_DropAlsoNavigation, through.Count, navigations);
             })
+            .OfType<string>()
             .ToList();
+
+    /// <param name="row">Null if no property of an entity maps the column.</param>
+    private static string? NoteWithoutUse(ClrModelMapping mapping, TableRef table, string column, bool renamed, ColumnUsageRow? row)
+    {
+        var name = row?.Property?.Name ?? mapping.OtherPathOf(table, column); // Adresse.Strasse of a complex type
+        return name is null ? null
+            : renamed ? TextFormat.Format(ModelViewText.Usage_RenameMapped, column, name) // also one no code uses: EF Core names it in every query
+            : row is { Unused: true } ? null
+            : row is null ? TextFormat.Format(ModelViewText.Usage_DropOther, column, name)
+            : row.NotChecked is { } why ? TextFormat.Format(ModelViewText.Usage_DropNotChecked, column, name, why)
+            : TextFormat.Format(ModelViewText.Usage_DropNeededByEf, column, name);
+    }
 
     /// <summary>The first three callers: <c>Export.Run, Import.Run, KundenService.Run, …</c>.</summary>
     private static string Callers(IEnumerable<CodeUsage> uses)

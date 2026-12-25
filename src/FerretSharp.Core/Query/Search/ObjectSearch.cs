@@ -17,6 +17,17 @@ public static class ObjectSearch
         return terms.Length == 0 ? [] : Ranked(tables, t => RankOf(t, terms, entityName?.Invoke(t.Ref)));
     }
 
+    /// <summary>
+    /// The matching tables, best first, by the name of every entity on them: the derived types of a hierarchy, owned types
+    /// (code review of R21, 6).
+    /// </summary>
+    public static IReadOnlyList<TableSummary> FindTables(IEnumerable<TableSummary> tables, string? query, Func<TableRef, IEnumerable<string>> entityNames)
+    {
+        ArgumentNullException.ThrowIfNull(entityNames);
+        var terms = NameRank.Terms(query);
+        return terms.Length == 0 ? [] : Ranked(tables, t => entityNames(t.Ref).Select(n => RankOf(t, terms, n)).Aggregate(RankOf(t, terms, null), NameRank.Best));
+    }
+
     /// <summary>The matching PL/SQL units by the name shown and the real name, best first; none without a query.</summary>
     public static IReadOnlyList<PlSqlObjectSummary> FindPlSql(IEnumerable<PlSqlObjectSummary> units, string? query)
     {

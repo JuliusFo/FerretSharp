@@ -126,7 +126,7 @@ public static partial class BuildOutputLocator
         var assembly = Path.Combine(Path.GetDirectoryName(deps)!, assemblyName + ".dll");
         Version framework;
         bool efCore;
-        using (var stream = OpenShared(deps))
+        using (var stream = SharedFile.OpenRead(deps))
         using (var json = JsonDocument.Parse(stream))
         {
             framework = RuntimeTarget(json.RootElement);
@@ -346,7 +346,7 @@ public static partial class BuildOutputLocator
             var file = Path.Combine(directory.FullName, "Directory.Build.props");
             try
             {
-                if (File.Exists(file) && XDocument.Load(file).Descendants()
+                if (File.Exists(file) && SharedFile.LoadXml(file).Descendants()
                         .Any(e => e.Name.LocalName == "UseArtifactsOutput" && e.Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase)))
                 {
                     return directory.FullName;
@@ -383,13 +383,10 @@ public static partial class BuildOutputLocator
     }
 
     /// <summary>
-    /// Opens a file that a build or restore may be writing right now without getting in its way: <c>File.OpenRead</c> denies
-    /// writers while the file is open, so a <c>dotnet build</c> rewriting it at that moment would fail.
+    /// From <c>obj/project.assets.json</c>, also on a share: the restore on this computer wrote it, so NuGet has been there already – a
+    /// company's <c>globalPackagesFolder</c>, a user profile on a server. Left out, the helper process did not find EF Core.
+    /// Otherwise what the user set or the default folder.
     /// </summary>
-    private static FileStream OpenShared(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-
-    /// <summary>From <c>obj/project.assets.json</c>; otherwise <c>NUGET_PACKAGES</c> or the user's default folder.</summary>
     private static IReadOnlyList<string> PackageFolders(string projectDirectory)
     {
         var assets = Path.Combine(projectDirectory, "obj", "project.assets.json");
@@ -397,7 +394,7 @@ public static partial class BuildOutputLocator
         {
             try
             {
-                using var stream = OpenShared(assets);
+                using var stream = SharedFile.OpenRead(assets);
                 using var json = JsonDocument.Parse(stream);
                 if (json.RootElement.TryGetProperty("packageFolders", out var folders))
                 {
@@ -420,14 +417,17 @@ public static partial class BuildOutputLocator
         return Directory.Exists(fallback) ? [fallback] : [];
     }
 
-    /// <summary>The project and the projects it references (entities often live in another project).</summary>
+    /// <summary>
+    /// The project and the projects it references (entities often live in another project). Not one on a share the project is
+    /// not on: every load signed in there (code review of R21, 9).
+    /// </summary>
     private static IEnumerable<string> SourceDirectories(string projectDirectory, ProjectInfo project)
     {
         yield return projectDirectory;
         foreach (var reference in project.ProjectReferences)
         {
             var path = Path.GetFullPath(Path.Combine(projectDirectory, reference.Replace('\\', Path.DirectorySeparatorChar)));
-            if (Path.GetDirectoryName(path) is { } directory && Directory.Exists(directory))
+            if (GitFolder.Followed(path, projectDirectory) && Path.GetDirectoryName(path) is { } directory && Directory.Exists(directory))
             {
                 yield return directory;
             }

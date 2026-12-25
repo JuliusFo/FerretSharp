@@ -12,7 +12,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
 | **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-123 |
-| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R20 beides in einem Release) | R1 … R20 |
+| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R23 beides in einem Release) | R1 … R23 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
 
@@ -259,6 +259,8 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-flaky-tests.md) | Wacklige Tests und rote CI; drei Fehler dahinter | `OracleContainerFixture`, `tests/Shared/Growth`; `LinqConsoleHost`, `ServerLoadService`, `ActiveConnection` | – | – |
 | [Fixes](fix-backlog-ui.md) | Bekannte Fehler der Oberfläche aus dem Backlog: Commit auf Prod, Auswahl, Tippen, Tabs | UI State (`WorkspaceEditing`, `WorkspaceLifecycle`, `FormCursor`, `RowBlocks`), `grid.js`, `ClipboardText` | – | – |
 | [Fixes](fix-backlog-core.md) | Bekannte Fehler in Core und Oracle; Lücke in der Lesesperre | `StatementGuard`, `SqlTokenizer`, `SqlAnalysis`, `ExplorerSession`, `ReadSession`, `DdlWriter`, `TableDesign`; `tools/sample-db` | – | (0058) |
+| [R21](r21-review-clr-model.md) | Fehler, Tests, Doku nach dem Tiefen-Review von C#-Modell und Verwendung im Code | Core `ClrModelMapping.Rank`, `CodeUseState`, `BuildOutputWatcher`, `SharedFile`; ModelHost `FilterMembers`; UI `CodeUsageRows` | – | – |
+| [R22](r22-review-code-write.md) | Fehler, Tests, Doku nach dem Tiefen-Review „C#-Code erzeugen und ins Projekt schreiben“ | Core `PropertyCode`, `EntityCode`, `LinqFilter`, `CSharpCode`, `ConfigurationSites`, `CodeChangeWriter`; UI `ProjectCodeChange` | – | (0040, 0050) |
 | [R23](r23-review-outside-input.md) | Fehler, Tests, Doku nach dem Tiefen-Review der Eingaben von außen (Agenten, Links, Import) | Core `AgentToolbox`, `ConnectionImportPlan`, `VisibleText`; Mcp `MessageLimitStream`; UI `TableTab.WaitsForModel` | – | (0026, 0058) |
 
 ## Neues Protokoll

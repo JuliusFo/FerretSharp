@@ -82,13 +82,16 @@ public static class CSharpCode
 
     /// <summary>
     /// A character that makes code read as something else than it is, or does not survive the file (deep review 3.84.0 code-write,
-    /// GG2): a control character, a line separator, one that turns the writing direction or has no width, half of a pair. The
-    /// joiner of an emoji stays.
+    /// GG2): a control character, a line separator, any format character (writing direction, no width, a soft hyphen, tags – code
+    /// review of R22, finding 8), half of a pair. The two joiners stay: emojis and some scripts need them to be read.
     /// </summary>
-    private static bool Hides(string text, int at) => text[at] is var c
-        && (ModelFileCheck.IsUnsafe(c) || c is '\u200B' or '\u2060' or '\uFEFF'
-            || char.IsHighSurrogate(c) && !(at + 1 < text.Length && char.IsLowSurrogate(text[at + 1]))
-            || char.IsLowSurrogate(c) && !(at > 0 && char.IsHighSurrogate(text[at - 1])));
+    private static bool Hides(string text, int at)
+    {
+        var c = text[at];
+        var start = at > 0 && char.IsSurrogatePair(text[at - 1], c) ? at - 1 : at;
+        return ModelFileCheck.IsUnsafe(c)
+               || c is not ('\u200C' or '\u200D') && CharUnicodeInfo.GetUnicodeCategory(text, start) is UnicodeCategory.Format or UnicodeCategory.Surrogate;
+    }
 
     /// <summary>A regular string literal; control characters, line breaks and what else hides (<see cref="Hides"/>) as escapes.</summary>
     public static string String(string value)

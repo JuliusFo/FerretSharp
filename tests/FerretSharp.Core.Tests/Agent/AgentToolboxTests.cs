@@ -74,7 +74,8 @@ public sealed class AgentToolboxTests
         var auftrag = new EntityExport("Shop.Auftrag", "Shop.Auftrag", false, null, "AUFTRAG", null, null, null,
             [Prop("Id", "ID", "int"), Prop("KundeId", "KUNDE_ID", "int"), Prop("LieferId", "LIEFER_ID", "int")],
             ["Id"], [new ForeignKeyExport(["LieferId"], "Shop.Kunde", ["Id"], "Lieferkunde", null, false)], "Auftraege");
-        var mapping = await ClrModelMapping.BuildAsync(new ModelExport(4, "8.0.11", "Shop.AppDbContext", "options", null, [kunde, auftrag]), schema, Ct);
+        var firma = new EntityExport("Shop.Firma", "Shop.Firma", false, "Shop.Kunde", "KUNDEN", null, null, null, [Prop("Id", "ID", "int")], ["Id"], []);
+        var mapping = await ClrModelMapping.BuildAsync(new ModelExport(4, "8.0.11", "Shop.AppDbContext", "options", null, [firma, kunde, auftrag]), schema, Ct);
         schema.SetForeignKeys(FkSource.ClrModel, mapping.ForeignKeys);
         return mapping;
     }
@@ -94,7 +95,7 @@ public sealed class AgentToolboxTests
         _open.Add(new AgentConnection(Profile("erp-prod", AgentAccess.Off, ConnectionKind.Prod), await SchemaAsync(), "19.0", null, null, null));
 
         var listed = Assert.Single(Box.ListConnections());
-        Assert.Equal(("erp-dev", "Dev", Owner, true, (int?)2), (listed.Name, listed.Environment, listed.Schema, listed.Connected, listed.CSharpEntities));
+        Assert.Equal(("erp-dev", "Dev", Owner, true, (int?)3), (listed.Name, listed.Environment, listed.Schema, listed.Connected, listed.CSharpEntities));
         var off = Assert.Throws<AgentException>(() => Box.Resolve("erp-prod"));
         var unknown = Assert.Throws<AgentException>(() => Box.Resolve("nowhere"));
         Assert.Equal(unknown.Message.Replace("nowhere", "erp-prod", StringComparison.Ordinal), off.Message);
@@ -132,6 +133,7 @@ public sealed class AgentToolboxTests
     [InlineData("kunden", "CREATE TABLE APP.KUNDEN")] // case ignored, the connection's own schema before a public synonym
     [InlineData("\"KUNDEN\"", "CREATE TABLE APP.KUNDEN")]
     [InlineData("Kunde", "CREATE TABLE APP.KUNDEN")] // the C# entity
+    [InlineData("Firma", "CREATE TABLE APP.KUNDEN")] // derived from Kunde, in its table (code review of R21, 6)
     [InlineData("other.kunden", "CREATE TABLE OTHER.KUNDEN")]
     [InlineData("PUBLIC.KUNDEN", "CREATE TABLE OTHER.KUNDEN")] // by its synonym
     public async Task A_table_is_found_by_name_owner_synonym_or_entity(string name, string ddl)
@@ -183,6 +185,7 @@ public sealed class AgentToolboxTests
         Assert.Equal([("APP.KUNDEN", "table", "Kunde"), ("OTHER.KUNDEN", "table", null), ("APP.PKG_KUNDE", "package", null)],
             byEntity.Objects.Select(o => (o.Name, o.Kind, o.Entity)));
         Assert.Equal((1, 3), (limited.Objects.Count, limited.Found));
+        Assert.Equal([("APP.KUNDEN", "Kunde")], Box.FindObjects("erp-dev", "Firma", 50).Objects.Select(o => (o.Name, o.Entity))); // a derived type
     }
 
     [Fact]

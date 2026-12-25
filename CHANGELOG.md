@@ -31,7 +31,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An agent's proposal draws blanks at the start and end of keys and values, and spaces that only look like blanks.
 - A link with invisible characters in a column name or its address is refused, and such characters in its filter values are written out in the question before it opens.
 - A free query of an agent could write outside production: a PL/SQL function hidden behind an unusual quote character (`q'…'` with, say, an emoji as its delimiter) got past the check for plain queries. Such delimiters and queries that declare a function are refused now, in the SQL editor with a message. `DBMS_XMLGEN` opened a second way. For agents, a query is refused if it declares a function, names a package that can run SQL given as text (`DBMS_…`, `UTL_…`, except a few that only work on values) or an external table, or holds characters other than ASCII and accented letters outside its comments; other text goes into a bind.
+- Characters that are invisible or turn the writing direction are written as escapes in generated C#; the preview could show something else than the code said.
+- *Into project*: the linked clone of a connection is recognized through a junction or symbolic link, too, and never written into. Git is not started in a work clone whose `.git` file or common folder (`commondir`) lies on a foreign network share – paths in the clone's Git configuration are not checked –, and project files that are links are not read.
 - Credentials a trigger hands over (`utl_http.set_authentication('user', '…')`) no longer appear in the SQL history or the log.
+- The build configuration of a linked project must be a plain name such as *Debug*. In an imported connection it could lead to a DLL outside the project shown, which then ran on connecting; the import preview shows it next to the project now.
+- Agents get the source paths of a column's uses relative to the solution, no longer with the folders of the computer and the Windows user name.
+- A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
 - Closing a workspace while a value was being typed in one of its cells dropped the value without a word. It now asks you to finish or discard it first. (WP-121)
@@ -83,10 +88,44 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Table designer: a new constraint follows a column renamed after it, also in the columns a foreign key to the same table references; it kept the old name, and the draft was refused.
 - Table designer: a new key on exactly the columns of a bitmap index is reported before the run instead of failing with ORA-01408, and a new foreign key on the columns of a key dropped in the same draft warns that its index may go with the key.
 - Table designer: a foreign key to a table outside the list (a view, another schema) shows its name instead of the placeholder.
+- Generated configuration no longer contains `HasDefaultValueSql` for required yes/no, number, enum and time span columns whose default is a fixed value: EF Core stored that default instead of `false` or `0`. A note names the default. **Please check configuration generated earlier for this line – but keep it where the default is a sequence (`NEXTVAL`) or another expression:** without it EF Core stores 0.
+- Generated C#: a foreign key property has the type of the key it references – EF Core refused the whole model otherwise. Where that is impossible, or the referenced column has no property, a note says why there is no navigation.
+- Generated C#: an entity for a table of another schema is mapped with that schema, a property the project stores as another type (an enum as text, a `TimeSpan` as ticks) keeps its `HasConversion<…>()`, and a new entity gets the `using` of its enums. Its name can no longer be that of a Windows device or contain invisible characters.
+- Filters as LINQ and the C# of a diagram query find the same rows as the SQL in more cases: combinations of flags compile, conditions over an optional parent mind rows without one, and a condition on a `CHAR` column also works as a parameter. Parameter names and C# keywords no longer break the code.
+- Generated C# says what it cannot do like the grid instead of finding other rows without a word: a column that allows NULL behind a property that does not, a required parent without a constraint, whose missing rows EF Core leaves out, and a sort column without property.
+- Rows as C#: `HasData` with shadow properties builds, numbers beyond `decimal` and times of day in a `DateOnly` become comments instead of being cut, `required` members are set or named, and enums inside a class are written with it.
+- *Into project*: deleting two neighbouring columns, or deleting the last one and adding another, no longer blocks the whole change with "touch the same text".
+- *Into project*: a new property or configuration line stays inside its class or lambda when the closing brace is on the same line, and does not end up in a comment.
+- *Into project*: if one file cannot be written, the files written before it are put back; one that cannot be is named. Nothing is written if the work clone changed its branch or was linked by a connection since the preview, and the preview is planned again if the C# model changes meanwhile.
+- *Into project*: only configurations of the linked context are changed; one that belongs to another context of the work clone is named, also if it is the only one. An old copy of the class in another project or in a Git clone below is left alone. A column your code already maps under another property name gets no second property.
+- *Into project*: configuration in a form FerretSharp does not change (a base class, a lambda without block, an extension method, code under `#if`) is named with file and line instead of "configures no length". Files that could not be read are named, too.
+- *Into project*: a difference changes only what it names – a length no longer takes the `?` of a string along, a NULL change no longer changes the length. A property whose new type allows NULL loses `[Required]` or `IsRequired()`, and a renamed column keeps its property when a new column took its old name and was renamed too.
+- C# model: `INTERVAL YEAR TO MONTH`, `BOOLEAN` and `TIMESTAMP WITH LOCAL TIME ZONE` columns no longer show a difference that cannot be resolved.
 - When only a session beside the workspaces dies (watched tab, data diff, time travel, agent), the connection is no longer reported as lost: its next read opens a new session, and open transactions stay.
 - Disconnecting over a VPN that went silent takes at most 10 seconds per session, not up to 20.
 - Server load, *Since loading*: a statement with several execution plans shows their number; before, it was always one.
 - Over a VPN that went silent, reading the schema could hang without *Cancel* or the time limit having any effect.
+- An enum member or `false` that is stored as a blank stays that blank. Picking it, or just opening such a cell and pressing Enter, wrote NULL. It can be picked in a filter now, too.
+- Where several entities share a table (a class hierarchy, a split table, a keyless type), the table is named after the one that reads all its rows. It was the first by name, so *Open in LINQ console* on vehicles could give `db.Autos`, which finds only the cars.
+- The model report names a missing view also when the table beside it exists: every query of that entity fails. The same goes for a missing further table of an entity split over several.
+- Agents find a table by the name of any entity on it, also a derived or an owned one.
+- An entity whose table exists but is not in the list of tables (a grant without a synonym, a synonym over a database link) is no longer reported as missing; the report lists it in a group of its own.
+- With a private and a public synonym of the same name, the C# model is matched to the table of the private one, as Oracle resolves it.
+- Columns of a complex type or of an object stored as JSON, and further tables of a split entity, no longer count as missing in the C# model.
+- A many-to-many relationship without a join class no longer keeps the C# model from being exported as a file, and its table is no longer called "Dictionary".
+- A `bool` with `HasConversion<string>()` or `HasConversion<int>()` shows true and false.
+- New builds and model files are noticed again after their folder or network share was gone for a moment, after the target framework changed, after another DbContext was chosen, and for the first build into an `artifacts` folder.
+- A model file on a network share that does not answer no longer freezes the window when you disconnect, and a project whose build is still running no longer holds up the C# model and LINQ console of other connections.
+- Changes to the schema also reach a C# model that was kept after a failed load or is loading at that moment. C# names no longer stay after the project was unlinked while its model was loading, and matching a very large model file ends when you disconnect.
+- LINQ console: a query right after a build restarted it twice, and a build made while it was starting went unnoticed until the first query had used the old one. Cancelling its start no longer takes two seconds, and opening a LINQ tab or disconnecting no longer makes the window wait for it.
+- A project file with merge conflict marks gives the LINQ tab a clear message instead of an unexpected error and "starting" forever.
+- The log of a failed *Rebuild* or *Build projects* no longer stays on screen after a newer build made elsewhere or after another project was linked.
+- "Unused" in the code usage no longer marks columns the code does use through an owned type, a derived type or another entity on the same table, and the designer warns before dropping them. Columns EF Core reads itself (query filter, concurrency token, discriminator) are not marked either, and a property whose entity or base class is outside the projects read says "not checked". The designer names such columns, too, before you drop or rename them.
+- The code usage says when projects changed after their build, or when no solution was found and only the linked project was read.
+- The code usage finds queries through an interface of the context (`IAppDbContext`) and many-to-many navigations, and opens source files of a submodule or behind a `PathMap` of your own.
+- After a build, the column inspector and the table designer read the code usage again, and the report says when the model or the usage is out of date.
+- A damaged assembly or project file in the solution costs only its own uses; it could end the app or the whole index.
+- Reading your project, its solution and its clones no longer gets in the way of a save in Visual Studio or a `git checkout` at the same moment.
 
 ### Internal
 - `samples/` is a whole solution now: services, an app to attach to, tests and a project left unbuilt around the sample model. `tools/e2e/New-LinkedSample.ps1` sets up a test instance with it – database, linked clone, work clone, connections –, and `tools/large-model` generates a model with 425 entities for run times. (WP-123)

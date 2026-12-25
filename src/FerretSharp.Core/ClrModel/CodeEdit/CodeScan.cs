@@ -173,7 +173,8 @@ public sealed class CodeScan
 
     /// <summary>
     /// A repository or worktree of its own: another branch or copy of the same code, whose partial classes counted as parts of this
-    /// clone's (deep review 3.84.0 code-write, GW-11). A submodule (<c>gitdir: …/modules/…</c>) belongs to the clone.
+    /// clone's (deep review 3.84.0 code-write, GW-11). A submodule (<c>gitdir: …/modules/…</c>) belongs to the clone, also that of a
+    /// worktree (<c>…/.git/worktrees/wt/modules/sub</c>, code review of R22, finding 4).
     /// </summary>
     private static bool IsOtherClone(string folder)
     {
@@ -181,7 +182,7 @@ public sealed class CodeScan
         try
         {
             return Directory.Exists(git)
-                   || File.Exists(git) && File.ReadLines(git).FirstOrDefault()?.Replace('\\', '/').Contains("/worktrees/", StringComparison.Ordinal) == true;
+                   || File.Exists(git) && File.ReadLines(git).FirstOrDefault()?.Replace('\\', '/').TrimEnd('/', ' ').Split('/') is [.., "worktrees", _];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

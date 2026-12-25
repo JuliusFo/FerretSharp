@@ -1,6 +1,8 @@
 using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace FerretSharp.Core.Tests.ClrModel;
 
@@ -188,10 +190,11 @@ public sealed class ClrModelMappingTests
         _columns["KUNDEN"] = ["ID", "ADRESSE_STRASSE", "Extra", "FREI"];
         _columns["V_KUNDEN"] = ["ID", "STRASSE"];
         _columns["KUNDEN_TEXT"] = ["KUNDE_ID", "NOTIZ"];
-        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table), new TableSummary(Owner, "V_KUNDEN", TableKind.View), new TableSummary(Owner, "KUNDEN_TEXT", TableKind.Table));
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table), new TableSummary(Owner, "V_KUNDEN", TableKind.View), new TableSummary(Owner, "KUNDEN_TEXT", TableKind.Table),
+            new TableSummary("STAMM", "KUNDEN_BILD", TableKind.Table, new SynonymInfo(Owner, "KUNDEN_BILD_SYN")));
         var kunde = Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")) with
         {
-            View = "V_KUNDEN", SplitTables = [new("KUNDEN_TEXT", null)],
+            View = "V_KUNDEN", SplitTables = [new("KUNDEN_TEXT", null), new("KUNDEN_BILD", "STAMM")],
             OtherColumns = [new("Adresse.Strasse", "ADRESSE_STRASSE", "STRASSE"), new("Extra", "EXTRA", "ID"), new("Adresse.Ort", "ADRESSE_ORT", "ID")],
         };
 
@@ -209,19 +212,23 @@ public sealed class ClrModelMappingTests
         Assert.Null(mapping.PropertyOf(table, "ADRESSE_STRASSE"));
         Assert.Null(mapping.OtherPathOf(table, "FREI"));
         Assert.Empty(ModelReport.Build(mapping, schema, ReportExceptions.Empty).Tables); // KUNDEN_TEXT needs no entity of its own
+        Assert.True(mapping.IsSplitTable(new TableRef("STAMM", "KUNDEN_BILD")));
     }
 
     [Fact]
     public async Task A_default_schema_or_an_explicit_one_is_looked_up_there_and_views_count_too()
     {
         _columns["V_UMSATZ"] = ["SUMME"];
-        var schema = await SchemaAsync(new TableSummary(Owner, "V_UMSATZ", TableKind.View));
+        var schema = await SchemaAsync(
+            new TableSummary(Owner, "V_UMSATZ", TableKind.View), new TableSummary("STAMM", "V_UMSATZ", TableKind.View, new SynonymInfo(Owner, "STAMM_UMSATZ")));
         var view = Entity("Shop.Umsatz", null, Prop("Summe", "SUMME")) with { View = "V_UMSATZ" };
+        var ofSchema = Entity("Shop.StammUmsatz", null, Prop("Summe", "SUMME")) with { View = "V_UMSATZ", ViewSchema = "STAMM" };
         var elsewhere = Entity("Shop.Fremd", "FREMD", Prop("Id", "ID")) with { Schema = "ANDERS" };
 
-        var mapping = await ClrModelMapping.BuildAsync(Model(view, elsewhere), schema, Ct);
+        var mapping = await ClrModelMapping.BuildAsync(Model(view, ofSchema, elsewhere), schema, Ct);
 
         Assert.Equal("Shop.Umsatz", mapping.EntityOf(new TableRef(Owner, "V_UMSATZ"))!.Entity.ClrType);
+        Assert.Equal("Shop.StammUmsatz", mapping.EntityOf(new TableRef("STAMM", "V_UMSATZ"))!.Entity.ClrType);
         Assert.Equal("Fremd: Tabelle ANDERS.FREMD gibt es nicht.", Assert.Single(mapping.Issues).Message);
     }
 
@@ -328,6 +335,53 @@ public sealed class ClrModelMappingTests
         await _reader.Received(1).GetExistingAsync(Arg.Is<IReadOnlyCollection<TableRef>>(n => n.Count == 4), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// Code review of R21, 10: a further table of a split entity that is not there breaks each of its queries (ORA-00942), and
+    /// nothing said so.
+    /// </summary>
+    [Fact]
+    public async Task A_missing_table_of_a_split_entity_is_reported_like_its_first()
+    {
+        _columns["ARTIKEL"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "ARTIKEL", TableKind.Table), new TableSummary(Owner, "Artikel_Bild", TableKind.Table));
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns([new(new("STAMM", "ARTIKEL_PREIS"), null)]);
+        var artikel = Entity("Shop.Artikel", "ARTIKEL", Prop("Id", "ID")) with
+        {
+            SplitTables = [new("ARTIKEL_TEXT", null), new("ARTIKEL_PREIS", "STAMM"), new("ARTIKEL_BILD", null)],
+        };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(artikel), schema, Ct);
+
+        Assert.Equal(
+            [
+                (MappingIssueKind.EntityWithoutTable, "Shop.Artikel", "ARTIKEL_TEXT"), (MappingIssueKind.EntityNotListed, "Shop.Artikel", "ARTIKEL_PREIS"),
+                (MappingIssueKind.CaseMismatch, "Shop.Artikel", "Artikel_Bild"),
+            ],
+            mapping.Issues.Select(i => (i.Kind, i.Entity, i.Table?.Name)));
+        Assert.True(mapping.IsSplitTable(new TableRef(Owner, "Artikel_Bild")));
+    }
+
+    /// <summary>
+    /// Code review of R21, 4: the question only words an issue more exactly, but its failure (a time limit, an error of the
+    /// dictionary) left the connection without a model. A lost connection still ends the load.
+    /// </summary>
+    [Fact]
+    public async Task A_model_is_matched_without_the_answer_whether_a_missing_table_exists_elsewhere()
+    {
+        _columns["KUNDEN"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table));
+        var model = Model(Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")), Entity("Shop.Weg", "WEG"));
+        var question = _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>());
+
+        question.ThrowsAsync(new DatabaseException("no answer"));
+        var mapping = await ClrModelMapping.BuildAsync(model, schema, Ct);
+        Assert.NotNull(mapping.EntityOf(new TableRef(Owner, "KUNDEN")));
+        Assert.Equal((MappingIssueKind.EntityWithoutTable, "Shop.Weg"), Assert.Single(mapping.Issues.Select(i => (i.Kind, i.Entity))));
+
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("gone", "ORA-03113"));
+        await Assert.ThrowsAsync<DatabaseException>(() => ClrModelMapping.BuildAsync(model, schema, Ct));
+    }
+
     /// <summary>Deep review 3.84.0 clr-model, MD14: the message named the same name twice where only the schema differs.</summary>
     [Fact]
     public async Task A_schema_in_another_letter_case_is_named()
@@ -360,6 +414,8 @@ public sealed class ClrModelMappingTests
     [InlineData("Shop.Entities.Kunde", "Kunde")]
     [InlineData("Shop.Outer+Inner", "Inner")]
     [InlineData("System.Collections.Generic.Dictionary`2", "Dictionary")]
+    [InlineData("Shop.Audit`1+Line", "Line")]
+    [InlineData("Shop.Entry`1[[System.Int32, System.Private.CoreLib, Version=8.0.0.0]]", "Entry")]
     public void Short_names_drop_the_namespace(string clrType, string expected) => Assert.Equal(expected, ClrModelMapping.ShortName(clrType));
 
     private static ForeignKeyExport Fk(string principal, string[] properties, string[] principalProperties, string? navigation) =>
@@ -376,7 +432,7 @@ public sealed class ClrModelMappingTests
             new TableSummary(Owner, "V_MITARBEITER", TableKind.View), new TableSummary(Owner, "V_AUFTRAG", TableKind.View));
         _columns["V_MITARBEITER"] = ["ID"];
         var auftrag = Entity("Shop.Auftrag", "AUFTRAG", Prop("AuftragId", "AUFTRAG_ID"), Prop("BearbeiterId", "BEARBEITER_ID"))
-            with { View = "V_AUFTRAG", ForeignKeys = [Fk("Shop.Mitarbeiter", ["BearbeiterId"], ["Id"], "Bearbeiter")] };
+            with { View = "V_AUFTRAG", ForeignKeys = [Fk("Shop.Mitarbeiter", ["BearbeiterId"], ["Id"], "Bearbeiter"), Fk("Shop.Mitarbeiter", ["AuftragId"], ["Id"], null)] };
         // The principal is on a table and a view: relationships lead to its table.
         var mitarbeiter = Entity("Shop.Mitarbeiter", "MITARBEITER", Prop("Id", "ID")) with { View = "V_MITARBEITER" };
 
@@ -385,7 +441,9 @@ public sealed class ClrModelMappingTests
         Assert.Equal(
             [
                 ("Auftrag.Bearbeiter", "APP.V_AUFTRAG", "BEARBEITER_ID", "APP.MITARBEITER", "ID"),
+                ("Auftrag.AuftragId", "APP.V_AUFTRAG", "AUFTRAG_ID", "APP.MITARBEITER", "ID"), // without navigation: named by its properties
                 ("Auftrag.Bearbeiter", "APP.AUFTRAG", "BEARBEITER_ID", "APP.MITARBEITER", "ID"),
+                ("Auftrag.AuftragId", "APP.AUFTRAG", "AUFTRAG_ID", "APP.MITARBEITER", "ID"),
             ],
             mapping.ForeignKeys.Select(f => (f.Name, f.From.ToString(), string.Join(",", f.FromColumns), f.To.ToString(), string.Join(",", f.ToColumns))));
         Assert.All(mapping.ForeignKeys, f => Assert.Equal(FkSource.ClrModel, f.Source));

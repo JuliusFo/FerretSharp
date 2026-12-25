@@ -83,20 +83,7 @@ public sealed class ProjectCodeChangeViewTests : ComponentTest
     public async Task A_model_that_changes_while_the_clone_is_read_is_planned_against_anew()
     {
         using var clone = new TestFolder();
-        Directory.CreateDirectory(clone.Combine(".git"));
-        File.WriteAllText(clone.Combine(".git", "HEAD"), "ref: refs/heads/x");
-        File.WriteAllText(clone.Combine("Shop.Data.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
-        File.WriteAllText(clone.Combine("Kunde.cs"), "namespace Shop;\n\npublic class Kunde\n{\n    public int Id { get; set; }\n}\n");
-        var scope = await App.OpenWithProjectAsync(new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
-            [new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null, [new("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], "Kunden")]));
-        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(scope.Models.State.Link!.ProjectFile)!, ".git"));
-        await App.WorkClones.SetActiveAsync(scope.Active.Profile?.Group, clone.Path, Ct);
-        var view = Render<ProjectCodeChangeView>(p => p
-            .AddCascadingValue(scope.Active)
-            .AddCascadingValue(App.Shell)
-            .AddCascadingValue(scope.Models)
-            .Add(v => v.Request, new CodeChangeRequest.ForDrift(TestApp.Kunden.Ref, DriftChoice.Default)));
-        await view.WaitForAssertionAsync(() => Assert.Contains("ist nichts zu ändern", view.Markup, StringComparison.Ordinal));
+        var (view, scope) = await RenderWithCloneAsync(clone);
 
         using var reading = new ManualResetEventSlim();
         using var go = new ManualResetEventSlim();
@@ -111,11 +98,72 @@ public sealed class ProjectCodeChangeViewTests : ComponentTest
         };
         await view.InvokeAsync(() => App.WorkClones.SetActiveAsync(scope.Active.Profile?.Group, clone.Path, Ct)); // plans again
         await Wait.UntilAsync(() => reading.IsSet, "the clone is being read");
-        App.KundenDetails = App.KundenDetails with { Columns = [.. App.KundenDetails.Columns, Clob("BEMERKUNG", 2)] };
-        await scope.Models.LoadAsync();
+        await AddColumnAsync(scope, "BEMERKUNG");
         go.Set();
 
         await view.WaitForAssertionAsync(() => Assert.Contains("public string Bemerkung { get; set; }", view.Markup, StringComparison.Ordinal));
         Assert.False(view.Find("button.btn.primary").HasAttribute("disabled"));
+    }
+
+    /// <summary>
+    /// Code review of R22, finding 5: "Write" on a clone that switched its branch plans anew itself. A model that changed while that
+    /// ran left the button locked, with nothing to say why.
+    /// </summary>
+    [Fact]
+    public async Task A_model_that_changes_while_writing_plans_anew_is_planned_against_too()
+    {
+        using var clone = new TestFolder();
+        var (view, scope) = await RenderWithCloneAsync(clone);
+        using var reading = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        var hold = false;
+        view.Instance.Reading = () =>
+        {
+            if (Volatile.Read(ref hold) && !reading.IsSet)
+            {
+                reading.Set();
+                go.Wait(Ct);
+            }
+        };
+        await AddColumnAsync(scope, "BEMERKUNG");
+        await view.WaitForAssertionAsync(() => Assert.False(view.Find("button.btn.primary").HasAttribute("disabled")));
+
+        File.WriteAllText(clone.Combine(".git", "HEAD"), "ref: refs/heads/y");
+        Volatile.Write(ref hold, true);
+        var writing = view.Find("button.btn.primary").ClickAsync(new());
+        await Wait.UntilAsync(() => reading.IsSet, "writing plans anew");
+        await AddColumnAsync(scope, "KOMMENTAR");
+        go.Set();
+        await writing;
+
+        await view.WaitForAssertionAsync(() => Assert.Contains("public string Kommentar { get; set; }", view.Markup, StringComparison.Ordinal));
+        Assert.False(view.Find("button.btn.primary").HasAttribute("disabled"));
+        Assert.DoesNotContain("Bemerkung", File.ReadAllText(clone.Combine("Kunde.cs")), StringComparison.Ordinal);
+    }
+
+    private async Task AddColumnAsync(ConnectionScope scope, string name)
+    {
+        App.KundenDetails = App.KundenDetails with { Columns = [.. App.KundenDetails.Columns, Clob(name, App.KundenDetails.Columns.Count + 1)] };
+        await scope.Models.LoadAsync();
+    }
+
+    /// <summary>The view on KUNDEN with a linked project and a work clone holding its entity, planned once: nothing to change.</summary>
+    private async Task<(IRenderedComponent<ProjectCodeChangeView> View, ConnectionScope Scope)> RenderWithCloneAsync(TestFolder clone)
+    {
+        Directory.CreateDirectory(clone.Combine(".git"));
+        File.WriteAllText(clone.Combine(".git", "HEAD"), "ref: refs/heads/x");
+        File.WriteAllText(clone.Combine("Shop.Data.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        File.WriteAllText(clone.Combine("Kunde.cs"), "namespace Shop;\n\npublic class Kunde\n{\n    public int Id { get; set; }\n}\n");
+        var scope = await App.OpenWithProjectAsync(new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
+            [new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null, [new("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], "Kunden")]));
+        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(scope.Models.State.Link!.ProjectFile)!, ".git"));
+        await App.WorkClones.SetActiveAsync(scope.Active.Profile?.Group, clone.Path, Ct);
+        var view = Render<ProjectCodeChangeView>(p => p
+            .AddCascadingValue(scope.Active)
+            .AddCascadingValue(App.Shell)
+            .AddCascadingValue(scope.Models)
+            .Add(v => v.Request, new CodeChangeRequest.ForDrift(TestApp.Kunden.Ref, DriftChoice.Default)));
+        await view.WaitForAssertionAsync(() => Assert.Contains("ist nichts zu ändern", view.Markup, StringComparison.Ordinal));
+        return (view, scope);
     }
 }

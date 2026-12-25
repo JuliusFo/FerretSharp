@@ -172,6 +172,19 @@ public static class SqlTokenizer
     internal static List<SqlToken> Significant(string text) =>
         Tokenize(text).Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
 
+    /// <summary>What a token of kind <see cref="SqlTokenKind.Text"/> stands for: <c>N'O''Brien'</c> → <c>O'Brien</c>, <c>q'[J]'</c> → <c>J</c>.</summary>
+    internal static string TextOf(string literal)
+    {
+        if (QuoteStart(literal, 0) is not { } quote)
+        {
+            return literal;
+        }
+
+        var end = Math.Max(quote.Content, literal.Length - (quote.Alternative ? quote.Close.Length + 1 : 1));
+        var text = literal[quote.Content..end];
+        return quote.Alternative ? text : text.Replace("''", "'", StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// The text ends inside a literal, a quoted name or a <c>/* … */</c> comment: that token runs to the end only because its end
     /// is missing, and would swallow whatever is written behind the text (review 3.83.0 table-design, A24).

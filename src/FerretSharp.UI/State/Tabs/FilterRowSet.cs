@@ -31,7 +31,8 @@ public sealed class FilterRow
     /// <summary>
     /// The values the row was made of, with the texts they gave: a jump, a link or an agent brings a value with blanks at its end
     /// or the list's separator inside, which typed text cannot say – the bar meant another filter than the grid read (deep review
-    /// 3.83.0 read path, A12). They hold until the user changes the text or the operator.
+    /// 3.83.0 read path, A12). They hold until the user changes the text or takes an operator that reads it otherwise
+    /// (<see cref="Holds"/>).
     /// </summary>
     private (FilterOperator Op, string Value, string Value2, IReadOnlyList<string> Exact)? _origin;
 
@@ -44,9 +45,19 @@ public sealed class FilterRow
         Error = null;
     }
 
-    public FilterCondition ToCondition() => Relation is { } relation ? FilterCondition.Over(relation.ToFilter(), Enabled) : new(Column, Op, _origin is { } origin && (origin.Op, origin.Value, origin.Value2) == (Op, Value, Value2)
+    public FilterCondition ToCondition() => Relation is { } relation ? FilterCondition.Over(relation.ToFilter(), Enabled) : new(Column, Op, _origin is { } origin && (origin.Value, origin.Value2) == (Value, Value2) && Holds(origin.Op, origin.Exact)
         ? origin.Exact
         : TypedValues(), Enabled) { Group = Group?.ToGroup() };
+
+    /// <summary>
+    /// The exact values are those of the operator now chosen, too: between =, ≠ and "in", where the typed text could differ from
+    /// them only by the blanks at its ends – a picked member stored as a blank was gone after the change (code review of R21, 5).
+    /// Text with a separator is read again: <c>A;B</c> is two values for "in".
+    /// </summary>
+    private bool Holds(FilterOperator op, IReadOnlyList<string> exact) =>
+        op == Op || TakesSameValues(op) && TakesSameValues(Op) && (Op == FilterOperator.In || exact.Count == 1) && !exact.Any(v => v.Contains(ListSeparator, StringComparison.Ordinal));
+
+    private static bool TakesSameValues(FilterOperator op) => op is FilterOperator.Equals or FilterOperator.NotEquals or FilterOperator.In;
 
     private IReadOnlyList<string> TypedValues() => FilterRules.ValueCount(Op) switch
     {

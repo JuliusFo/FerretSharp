@@ -120,6 +120,9 @@ public class SynonymTests(OracleContainerFixture oracle) : IAsyncLifetime
             }.ToHashSet(),
             existing.ToHashSet());
         Assert.Equal(7, existing.Count);
+
+        // One statement asks for several schemas (code review of R21, 4): what is there under the other's name was not asked for.
+        Assert.Empty(await Reader.GetExistingAsync([new(_owner, "V_PRODUKT"), new(Other, "KUNDEN")], Ct));
     }
 
     [Fact]

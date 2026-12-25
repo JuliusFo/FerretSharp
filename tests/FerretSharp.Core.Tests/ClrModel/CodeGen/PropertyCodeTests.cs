@@ -164,13 +164,42 @@ public class PropertyCodeTests
     [InlineData("FAKTOR", "BINARY_DOUBLE", null, null, null, "1", "builder.Property(x => x.Faktor);", "0")]
     [InlineData("DAUER", "INTERVAL DAY(2) TO SECOND(6)", null, null, null, "INTERVAL '1' DAY", "builder.Property(x => x.Dauer);", "TimeSpan.Zero")]
     [InlineData("ART", "NUMBER", null, 3, 0, "2", "builder.Property(x => x.Art);", "0")]
+    [InlineData("AKTIV", "CHAR", 1, null, null, "('J') \n", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false")] // as DATA_DEFAULT has it
+    [InlineData("PRIO", "NUMBER", null, 3, 0, "(( -1.5e2 ))", "builder.Property(x => x.Prio);", "0")]
+    [InlineData("AKTIV", "BOOLEAN", null, null, null, "TRUE", "builder.Property(x => x.Aktiv);", "false")]
+    // Second code review of R22, B: DATA_DEFAULT keeps comments (measured) – such a literal counted as computed.
+    [InlineData("AKTIV", "CHAR", 1, null, null, "'J' /* ja */", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false", "'J'")]
+    [InlineData("PRIO", "NUMBER", null, 3, 0, "5 -- x\n", "builder.Property(x => x.Prio);", "0", "5")]
+    [InlineData("AKTIV", "CHAR", 1, null, null, "q'[J]'", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false")]
+    [InlineData("AKTIV", "CHAR", 1, null, null, "'a--b'", "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();", "false")] // no comment
     public void A_default_the_database_would_store_for_false_or_zero_too_is_only_named(
-        string column, string type, int? length, int? precision, int? scale, string @default, string configuration, string clrDefault)
+        string column, string type, int? length, int? precision, int? scale, string @default, string configuration, string clrDefault, string? shown = null)
     {
         var suggestion = PropertyCode.Suggest(Defaults, Col(column, type, length, precision, scale, nullable: false) with { Default = @default });
 
         Assert.Equal(configuration, suggestion.Configuration);
-        Assert.Contains(suggestion.Notes, n => n.Contains($"DB-Default {@default.Trim()} ", StringComparison.Ordinal) && n.Contains($"statt {clrDefault} ", StringComparison.Ordinal));
+        Assert.Contains(suggestion.Notes, n => n.Contains($"DB-Default {shown ?? @default.Trim()} ", StringComparison.Ordinal) && n.Contains($"statt {clrDefault} ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Code review of R22, finding 1 (measured with EF Core 8.0.34 and the Oracle provider 8.23): without
+    /// <c>HasDefaultValueSql</c> EF writes 0 into a column a sequence fills – also into a <c>decimal</c> key, which no convention
+    /// generates. What the database computes stays in the configuration; the note asks for no initializer.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, "\"APP\".\"ISEQ\".\"NEXTVAL\"", "decimal")]
+    [InlineData(18, 0, "\"APP\".\"ISEQ\".\"NEXTVAL\" \n", "long")]
+    [InlineData(9, 0, "SEQ_LAUF.NEXTVAL", "int")]
+    [InlineData(9, 0, "(seq_lauf.nextval)", "int")]
+    [InlineData(9, 0, "TO_NUMBER('5')", "int")]
+    [InlineData(9, 0, "(1)+(2)", "int")]
+    public void A_default_the_database_computes_stays_in_the_configuration(int? precision, int? scale, string @default, string type)
+    {
+        var suggestion = PropertyCode.Suggest(Defaults, Col("LAUF_NR", "NUMBER", precision: precision, scale: scale, nullable: false) with { Default = @default });
+
+        Assert.Equal($"public {type} LaufNr {{ get; set; }}", suggestion.Declaration);
+        Assert.Equal($"builder.Property(x => x.LaufNr).HasDefaultValueSql({CSharpCode.String(@default.Trim())});", suggestion.Configuration);
+        Assert.Equal([$"Die Datenbank berechnet den Default ({@default.Trim()}), deshalb bleibt er in der Konfiguration: Bei 0 überlässt EF Core ihr den Wert, jeder andere wird gespeichert wie gesetzt."], suggestion.Notes);
     }
 
     private static readonly ModelExport Defaults = Model(
@@ -182,6 +211,19 @@ public class PropertyCodeTests
     [Theory]
     [InlineData("AKTIV", "CHAR", 1, "'N'", false, "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();")]
     [InlineData("PRIO", "NUMBER", null, "0", false, "builder.Property(x => x.Prio);")]
+    [InlineData("PRIO", "NUMBER", null, "(0)", false, "builder.Property(x => x.Prio);")]
+    // Second code review of R22, C: the same value written otherwise.
+    [InlineData("PRIO", "NUMBER", null, "0.0", false, "builder.Property(x => x.Prio);")]
+    [InlineData("PRIO", "NUMBER", null, "+0", false, "builder.Property(x => x.Prio);")]
+    [InlineData("PRIO", "NUMBER", null, "00 /* none */", false, "builder.Property(x => x.Prio);")]
+    [InlineData("AKTIV", "CHAR", 1, "N'N'", false, "builder.Property(x => x.Aktiv).HasConversion<JaNeinConverter>();")]
+    [InlineData("AKTIV", "BOOLEAN", null, "FALSE", false, "builder.Property(x => x.Aktiv);")]
+    [InlineData("DAUER", "INTERVAL DAY(2) TO SECOND(6)", null, "INTERVAL '0 00:00:00' DAY TO SECOND", false, "builder.Property(x => x.Dauer);")]
+    // NULL takes a default back (MODIFY … DEFAULT NULL, measured): none, whatever the type.
+    [InlineData("PRIO", "NUMBER", null, "NULL", false, "builder.Property(x => x.Prio);")]
+    [InlineData("PRIO", "NUMBER", null, "(null) -- none", true, "builder.Property(x => x.Prio);")]
+    [InlineData("SEIT", "DATE", null, "NULL", false, "builder.Property(x => x.Seit);")]
+    [InlineData("SEIT", "DATE", null, "SYSDATE -- now", false, "builder.Property(x => x.Seit).HasDefaultValueSql(\"SYSDATE\");")]
     [InlineData("PRIO", "NUMBER", null, "5", true, "builder.Property(x => x.Prio).HasDefaultValueSql(\"5\");")]
     [InlineData("SEIT", "DATE", null, "SYSDATE", false, "builder.Property(x => x.Seit).HasDefaultValueSql(\"SYSDATE\");")]
     public void A_default_that_loses_no_value_needs_no_note(string column, string type, int? length, string @default, bool nullable, string configuration)
@@ -206,5 +248,56 @@ public class PropertyCodeTests
         Assert.Equal("builder.Property(x => x.Status).HasConversion<string>();", PropertyCode.Suggest(model, Col("STATUS", "VARCHAR2", 20)).Configuration);
         Assert.Equal("builder.Property(x => x.Status).HasConversion<StatusConverter>();", PropertyCode.Suggest(byConverter, Col("STATUS", "VARCHAR2", 20)).Configuration);
         Assert.Equal("builder.Property(x => x.Status);", PropertyCode.Suggest(number, Col("STATUS", "NUMBER", precision: 3, scale: 0)).Configuration);
+    }
+
+    /// <summary>
+    /// The same for other target types (<c>HasConversion&lt;long&gt;()</c>): a TimeSpan stored as ticks was read as an interval. What
+    /// the provider stores anyway (measured with 8.23) needs no line – the export names it all the same.
+    /// </summary>
+    [Theory]
+    [InlineData("TimeSpan", "long", 19, "5", ".HasConversion<long>()")]
+    [InlineData("DateTime", "long", 19, null, ".HasConversion<long>()")]
+    [InlineData("bool", "int", 1, "0", ".HasConversion<int>()")]
+    [InlineData("uint", "long", 10, null, "")]
+    [InlineData("ulong", "decimal", 20, null, "")]
+    [InlineData("Kundenart", "int", 3, null, "")]
+    public void Another_type_ef_stores_by_its_own_converter_keeps_its_conversion(string type, string provider, int precision, string? @default, string conversion)
+    {
+        IReadOnlyList<ValueMapping>? values = type switch
+        {
+            "bool" => [new("false", "False", "0"), new("true", "True", "1")],
+            "Kundenart" => [new("Privat", "0", "0")],
+            _ => null,
+        };
+        var model = Model(Prop("Wert", type, "WERT", provider: provider) with { Values = values });
+
+        var suggestion = PropertyCode.Suggest(model, Col("WERT", "NUMBER", precision: precision, scale: 0, nullable: false) with { Default = @default });
+
+        Assert.Equal($"public {type} Wert {{ get; set; }}", suggestion.Declaration);
+        Assert.Equal($"builder.Property(x => x.Wert){conversion};", suggestion.Configuration);
+        Assert.Equal(@default == "5", suggestion.Notes.Any(n => n.Contains("statt TimeSpan.Zero", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Code review of R22, finding 3: only enums and bools kept <c>HasConversion&lt;string&gt;()</c> – a Guid stored as text was
+    /// mapped to RAW(16), as the same column elsewhere and as the key a foreign key references. EF stores a char as text anyway.
+    /// </summary>
+    [Theory]
+    [InlineData("Guid", 36, ".HasConversion<string>()")]
+    [InlineData("int", 10, ".HasConversion<string>()")]
+    [InlineData("char", 1, "")]
+    [InlineData("List<string>", 200, "")] // JSON by itself
+    public void A_type_stored_as_text_by_ef_keeps_its_conversion(string type, int length, string conversion)
+    {
+        var key = Prop("DateiId", type, "DATEI_ID", provider: "string");
+        var model = Model(key);
+
+        var elsewhere = PropertyCode.Suggest(model, Col("DATEI_ID", "VARCHAR2", length, nullable: false));
+        var foreignKey = PropertyCode.Suggest(model, Col("ANHANG_ID", "VARCHAR2", length, nullable: false), (model.Entities[0], key));
+
+        Assert.Equal($"public {type} DateiId {{ get; set; }}", elsewhere.Declaration);
+        Assert.Equal($"builder.Property(x => x.DateiId){conversion};", elsewhere.Configuration);
+        Assert.Equal($"public {type} AnhangId {{ get; set; }}", foreignKey.Declaration);
+        Assert.Equal($"builder.Property(x => x.AnhangId){conversion};", foreignKey.Configuration);
     }
 }

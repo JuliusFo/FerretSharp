@@ -155,6 +155,9 @@ public sealed class CSharpCodeTests
     [Theory]
     [InlineData("a\u202Eb", "\"a\\u202Eb\"")]
     [InlineData("a\u2066b\u200B\uFEFF", "\"a\\u2066b\\u200B\\uFEFF\"")]
+    [InlineData("a\u00ADb\u180E", "\"a\\u00ADb\\u180E\"")] // soft hyphen, vowel separator (code review of R22, finding 8)
+    [InlineData("a\U000E0041", "\"a\\uDB40\\uDC41\"")] // a tag character: an A nobody sees
+    [InlineData("\u0645\u06CC\u200C\u062E", "\"\u0645\u06CC\u200C\u062E\"")]
     [InlineData("\uD83D\uDC69\u200D\uD83D\uDCBB", "\"\uD83D\uDC69\u200D\uD83D\uDCBB\"")]
     public void Characters_that_hide_are_escapes_in_a_text(string value, string expected)
     {

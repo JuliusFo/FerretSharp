@@ -255,6 +255,8 @@ public class ShapesContext(DbContextOptions<ShapesContext> options) : DbContext(
             e.HasMany(a => a.Tags).WithMany(t => t.Articles).UsingEntity(j => j.ToTable("ARTICLE_TAG"));
         });
         modelBuilder.Entity<Entry<int>>().ToTable("ENTRY");
+        modelBuilder.Entity<Audit<int>.Line>().ToTable("AUDIT_LINE");
+        modelBuilder.Entity<Audit<int>.Change<string>>().ToTable("AUDIT_CHANGE");
     }
 }
 
@@ -310,4 +312,24 @@ public sealed class Entry<T>
     public int Id { get; set; }
 
     public T Value { get; set; } = default!;
+}
+
+/// <summary>Entities inside a generic class: generic types whose name may say nothing of it (code review of R21, 2).</summary>
+public static class Audit<TKey>
+{
+    public sealed class Line
+    {
+        public int Id { get; set; }
+
+        public TKey Key { get; set; } = default!;
+    }
+
+    public sealed class Change<TValue>
+    {
+        public int Id { get; set; }
+
+        public TKey Key { get; set; } = default!;
+
+        public TValue Value { get; set; } = default!;
+    }
 }

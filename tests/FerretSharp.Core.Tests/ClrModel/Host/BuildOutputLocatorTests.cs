@@ -111,16 +111,85 @@ public sealed class BuildOutputLocatorTests : IDisposable
         Assert.Equal(changed, output.NewerSource);
     }
 
+    /// <summary>
+    /// Code review of R21, 9: folders on another machine were looked up at every load, which signs in there. A local folder
+    /// written like a share (<c>\\?\C:\…</c>) stands for one: it is there, so only leaving it alone keeps it out. Not the package folders:
+    /// the restore of this computer wrote them, and without the one on the share no model loaded.
+    /// </summary>
+    [Fact]
+    public void Source_folders_on_a_share_are_left_alone_package_folders_are_not()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "UNC paths are Windows paths.");
+        var entities = @"\\?\" + Project("Shop.Entities");
+        var packages = @"\\?\" + Directory.CreateDirectory(_folder.Combine("packages")).FullName;
+        Assert.True(File.Exists(entities) && Directory.Exists(packages));
+        var project = Project("Shop.Data", $"<ItemGroup><ProjectReference Include=\"{entities}\" /></ItemGroup>");
+        File.SetLastWriteTimeUtc(Built(project, "Shop.Data"), DateTime.UtcNow.AddMinutes(-10));
+        File.WriteAllText(_folder.Combine("Shop.Entities", "Kunde.cs"), "class Kunde {}");
+        Directory.CreateDirectory(_folder.Combine("Shop.Data", "obj"));
+        var local = Directory.CreateDirectory(_folder.Combine("offline")).FullName;
+        File.WriteAllText(_folder.Combine("Shop.Data", "obj", "project.assets.json"),
+            $$"""{ "packageFolders": { {{System.Text.Json.JsonSerializer.Serialize(packages + '\\')}}: {}, {{System.Text.Json.JsonSerializer.Serialize(local)}}: {} } }""");
+
+        var output = BuildOutputLocator.Find(new ClrProjectLink(project));
+
+        Assert.Null(output.NewerSource);
+        Assert.Equal([packages + '\\', local], output.PackageFolders);
+    }
+
+    /// <summary>A package added or a new version in the project file: the build does not have it yet, whatever the sources say.</summary>
+    [Fact]
+    public void A_project_file_newer_than_the_build_makes_it_stale()
+    {
+        var project = Project("Shop.Data");
+        File.SetLastWriteTimeUtc(Built(project, "Shop.Data"), DateTime.UtcNow.AddHours(-2));
+        File.SetLastWriteTimeUtc(Path.Combine(Path.GetDirectoryName(project)!, "Context.cs"), DateTime.UtcNow.AddHours(-3));
+
+        Assert.Equal(project, BuildOutputLocator.Find(new ClrProjectLink(project)).NewerSource);
+    }
+
+    /// <summary>What a build that failed or another configuration left behind is newer, but not the build of the link.</summary>
+    [Fact]
+    public void Only_a_build_with_its_assembly_and_of_the_configuration_counts()
+    {
+        var project = Project("Shop.Data");
+        var dll = Built(project, "Shop.Data");
+        File.SetLastWriteTimeUtc(Path.ChangeExtension(dll, ".deps.json"), DateTime.UtcNow.AddHours(-1));
+        File.Delete(Built(project, "Shop.Data", tfm: "net9.0")); // the deps.json alone
+
+        Assert.Equal(dll, BuildOutputLocator.Find(new ClrProjectLink(project)).Assembly);
+
+        // The artifacts layout has the configurations side by side in one folder.
+        var api = Project("Shop.Api");
+        var debug = Artifact("debug", DateTime.UtcNow.AddHours(-1));
+        Artifact("release", DateTime.UtcNow);
+
+        Assert.Equal(debug, BuildOutputLocator.Find(new ClrProjectLink(api)).Assembly);
+        Assert.Equal(debug, BuildOutputLocator.FindAssembly(api, "Debug").Assembly);
+
+        string Artifact(string configuration, DateTime writtenAt)
+        {
+            var output = Directory.CreateDirectory(_folder.Combine("artifacts", "bin", "Shop.Api", configuration)).FullName;
+            var built = Path.Combine(output, "Shop.Api.dll");
+            File.WriteAllText(built, "");
+            File.WriteAllText(Path.Combine(output, "Shop.Api.deps.json"),
+                """{ "runtimeTarget": { "name": ".NETCoreApp,Version=v8.0" }, "libraries": { "Microsoft.EntityFrameworkCore/8.0.0": {} } }""");
+            File.SetLastWriteTimeUtc(built, writtenAt);
+            File.SetLastWriteTimeUtc(Path.Combine(output, "Shop.Api.deps.json"), writtenAt);
+            return built;
+        }
+    }
+
     [Fact]
     public void Assembly_name_and_web_sdk_come_from_the_project_file()
     {
-        var project = Project("Shop.Api", "<PropertyGroup><AssemblyName>Shop</AssemblyName></PropertyGroup>", sdk: "Microsoft.NET.Sdk.Web");
+        var project = Project("Shop.Api", """<PropertyGroup><AssemblyName>Shop</AssemblyName></PropertyGroup><ItemGroup><FrameworkReference Include="Microsoft.WindowsDesktop.App" /></ItemGroup>""", sdk: "Microsoft.NET.Sdk.Web");
         var dll = Built(project, "Shop");
 
         var output = BuildOutputLocator.Find(new ClrProjectLink(project));
 
         Assert.Equal(dll, output.Assembly);
-        Assert.Equal(["Microsoft.AspNetCore.App"], output.SharedFrameworks);
+        Assert.Equal(["Microsoft.WindowsDesktop.App", "Microsoft.AspNetCore.App"], output.SharedFrameworks);
         Assert.Contains("\"Microsoft.AspNetCore.App\"", ModelHostRunner.RuntimeConfig(output));
     }
 
@@ -160,6 +229,11 @@ public sealed class BuildOutputLocatorTests : IDisposable
         var output = BuildOutputLocator.Find(new ClrProjectLink(project));
 
         Assert.Equal(new Version(8, 0), output.TargetFramework);
+
+        // Code review of R21, 8: the file that says where the first build will go, too.
+        File.WriteAllText(_folder.Combine("Directory.Build.props"), "<Project><PropertyGroup><UseArtifactsOutput>true</UseArtifactsOutput></PropertyGroup></Project>");
+        using var props = new FileStream(_folder.Combine("Directory.Build.props"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        Assert.Equal(_folder.Path, BuildOutputLocator.WatchedFolder(new ClrProjectLink(project), null));
     }
 
     [Fact]

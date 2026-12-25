@@ -51,7 +51,7 @@ public sealed class ModelHostProcessTests : IDisposable
 
         Assert.True(host.IsAlive);
         Assert.Equal("SELECT 1 FROM DUAL", Assert.Single(result.Commands).Sql);
-        Assert.Contains("Fake host starting", steps.All);
+        await Wait.UntilAsync(() => steps.All.Contains("Fake host starting"), "the step"); // the standard output comes on a thread of its own
 
         await host.DisposeAsync();
         Assert.False(host.IsAlive);

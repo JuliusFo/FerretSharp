@@ -43,6 +43,8 @@
     <ProjectReference Include="..\..\src\FerretSharp.Mcp\FerretSharp.Mcp.csproj" />
     <!-- Built first, started by the ModelHost process tests (R4b); not referenced as an assembly. -->
     <ProjectReference Include="..\FerretSharp.FakeModelHost\FerretSharp.FakeModelHost.csproj" ReferenceOutputAssembly="false" />
+    <!-- Built first, not referenced: ModelHostReferencesTests reads what it names of EF Core. -->
+    <ProjectReference Include="..\..\src\FerretSharp.ModelHost\FerretSharp.ModelHost.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 
 </Project>

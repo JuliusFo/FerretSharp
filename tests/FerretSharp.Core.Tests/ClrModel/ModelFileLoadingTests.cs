@@ -122,8 +122,8 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         Assert.Contains(_models.Mapping!.Issues, i => i.Kind == MappingIssueKind.PropertyWithoutColumn);
     }
 
-    [Fact]
-    public async Task A_project_s_model_exports_as_a_file_that_loads_like_the_project()
+    /// <summary>Links a built project instead of the file; the model host exports <paramref name="model"/>.</summary>
+    private async Task<ConnectionProfile> ProjectLoadedAsync(ModelExport model)
     {
         var project = Path.Combine(Directory.CreateDirectory(_folder.Combine("Shop.Data")).FullName, "Shop.Data.csproj");
         File.WriteAllText(project, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
@@ -133,11 +133,18 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         File.WriteAllText(Path.Combine(output.FullName, "Shop.Data.deps.json"),
             """{ "runtimeTarget": { "name": ".NETCoreApp,Version=v8.0" }, "libraries": { "Microsoft.EntityFrameworkCore/8.0.0": {} } }""");
         _runner.ReadModelAsync(Arg.Any<ClrProjectLink>(), Arg.Any<BuildOutput>(), Arg.Any<CancellationToken>(), Arg.Any<IProgress<string>?>())
-            .Returns(new ModelHostResult(Model("KundeId"), null));
+            .Returns(new ModelHostResult(model, null));
         var linked = _profile with { ClrProject = new ClrProjectLink(project, "Release"), ClrModelFile = null };
         await _connections.SaveAsync(linked, null, Ct);
         await _active.ConnectAsync(linked, Ct);
         await Wait.UntilAsync(() => _models.State is { Phase: ClrModelPhase.Loaded, Link: not null });
+        return linked;
+    }
+
+    [Fact]
+    public async Task A_project_s_model_exports_as_a_file_that_loads_like_the_project()
+    {
+        var linked = await ProjectLoadedAsync(Model("KundeId"));
         var exported = _folder.Combine("export", "Shop.Data.ferretmodel.json");
 
         await _models.ExportAsync(exported, "3.53.0", Ct);
@@ -151,6 +158,19 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         await Wait.UntilAsync(() => _models.State is { Phase: ClrModelPhase.Loaded, ModelFile: not null });
         Assert.Null(_models.State.Link);
         Assert.Equal(read.Origin, _models.State.Origin);
+    }
+
+    /// <summary>Review of WP-64: who gets the file would only see it refused – the exporter can still look at the project.</summary>
+    [Fact]
+    public async Task A_model_the_recipient_would_refuse_is_not_exported()
+    {
+        await ProjectLoadedAsync(Model("KundeId", "Kunde Id"));
+        var file = _folder.Combine("weiter.json");
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => _models.ExportAsync(file, "3.53.0", Ct));
+
+        Assert.Contains("Kunde Id", refused.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(file));
     }
 
     [Fact]

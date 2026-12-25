@@ -20,14 +20,14 @@ namespace FerretSharp.Core.ClrModel;
 public static partial class EntityCodeChanges
 {
     /// <summary>
-    /// The identifiers a scan must find files by: the entity's name, the names its configuration uses, and the linked context – it
-    /// tells which of several configurations is its own (<see cref="ConfigurationSites"/>), also if it names no entity.
+    /// The identifiers a scan must find files by: the entity's name, the names its configuration uses, and the contexts – they
+    /// tell which configuration is the linked one's own (<see cref="ConfigurationSites"/>), also if they name no entity.
     /// </summary>
     public static IReadOnlyList<string> Words(ModelExport model, EntityExport entity)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(entity);
-        return [ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", ClrModelMapping.ShortName(model.ContextType)];
+        return [ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", ConfigurationSites.OnModelCreating, ClrModelMapping.ShortName(model.ContextType)];
     }
 
     public static CodeChangePlan Plan(ClrModelMapping mapping, TableRef table, IReadOnlyList<ColumnChange> changes, CodeScan scan)
@@ -67,6 +67,11 @@ public static partial class EntityCodeChanges
             notes.Add(TextFormat.Format(CodeEditText.Note_OtherConfigurations, name, string.Join(", ", others.Select(s =>
                 TextFormat.Format(CodeEditText.FileAndLine, s.File.Relative, s.File.LineOf(s.Start)))),
                 mapping.Model.ContextType));
+        }
+
+        if (sites.Count == 0 && others.Count == 0 && changes.Any(c => c.ConcernsProject))
+        {
+            notes.AddRange(scan.OtherClones.Select(c => TextFormat.Format(CodeEditText.Note_OtherClone, c))); // it may be in there
         }
 
         var style = ProjectStyle.Of(scan, mapping.Model, Path.GetDirectoryName(types[0].File.Path)!) with { ColumnAttributes = NamesColumnsByAttribute(types, sites) };

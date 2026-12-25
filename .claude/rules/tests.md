@@ -19,13 +19,14 @@ Integrationstests: `tests-integration.md`; State-Klassen der UI: `tests-ui.md`; 
 ## Kultur und Linux
 - UI-Texte sind in Tests deutsch (`UiCulture`), englische mit `using (UiCulture.Use("en")) { … }`. `ResourceTests` prüfen beide Sprachen je Schlüssel.
 - Zahlen, Datum und Uhrzeit folgen der Kultur der **Maschine**, nicht der UI-Kultur („10.000“ lokal, „10,000“ in der Linux-CI): die Erwartung mit demselben Formatbezeichner und `CultureInfo.CurrentCulture` bauen wie der Code (`"N0"`, `"d"`, `"g"`), nie als festen Text oder festes Muster.
+- Ein halbes Surrogat (`"\uD83D"`) in `InlineData` kommt als U+FFFD an: als `[Fact]` schreiben (R22; Vorschlag, nicht bestätigt).
 - Die CI testet zuerst unter Linux: Pfade über `Path.Combine`, nie `\` oder Laufwerksbuchstaben; Dateinamen case-sensitiv; `FileShare`-Sperren dort nur beratend (Plattform-Skip); kein Test hängt von Reihenfolge oder Zustand eines anderen ab. Vor dem Push `tools/linux/Test-Linux.ps1`.
 
 ## Zeit, Abbruch, Wettläufe
 Einen flackernden Test erst nachstellen (Verzögerung an der verdächtigen Stelle), dann beheben.
 - Warten, bis ein anderer Thread etwas wahr macht: `Wait.UntilAsync(…, what)`, keine eigene Schleife und kein festes `Task.Delay`. Zeit über `FakeTimeProvider`.
 - **Vor dem Vorspulen muss der Timer stehen**, sonst verpufft `Advance`: `CountingTimeProvider` (`tests/Shared`) zählt die angelegten Timer (`Timers`) und kennt ihre Grenzen (`DueTimes`). Wartet der Code über `SessionOpening` (gleiche Uhr), erst vorspulen, wenn das Öffnen vorbei ist, sonst laufen dessen 43 s ab.
-- Falsche Uhr und echte Ereignisse (Dateien): erst auf das Ereignis warten (`BuildOutputWatcher`: `Seen`/`Handled`), dann wiederholt vorspulen, bis gemeldet wurde (`Reported`) – ein spätes Ereignis verschiebt das Ende der Ruhezeit. Auf einem Pool-Thread vorspulen (`Task.Run`), wenn der Callback weiterläuft wie mit der Systemuhr.
+- Falsche Uhr und echte Ereignisse (Dateien): erst auf das Ereignis warten (`BuildOutputWatcher`: `Seen`/`Handled`), dann wiederholt vorspulen, bis gemeldet wurde (`Reported`) – ein spätes Ereignis verschiebt das Ende der Ruhezeit. Auf einem Pool-Thread vorspulen (`Task.Run`), wenn der Callback weiterläuft wie mit der Systemuhr. Ersetzt ein Laden den Watcher, beginnt `WatcherCounts` neu: dort auf den Zustand warten statt auf den Zähler (R21; Vorschlag, nicht bestätigt).
 - `WaitAsync` einer schon fertigen Aufgabe legt keinen Timer an und ignoriert den Abbruch: Wer am Timer die gewählte Grenze abliest, hält die Arbeit fest, bis er ihn gesehen hat; eine Attrappe, die auf Abbruch zählt, prüft das Token im nächsten Schritt selbst, wie der echte Code.
 - „In einem Durchgang“ prüft `Growth.AssertLinear` (`tests/Shared`) an der CPU-Zeit des Threads, nie eine Grenze in Sekunden: Unter Last scheiterte jede, und auch das Verhältnis zweier Uhrzeiten taugt dann nichts (Vorschlag, nicht bestätigt; `fix-flaky-tests.md`).
 - Vor dem Vorspulen muss auch angekommen sein, was der Code vorher wissen soll (ein Fehler, zwölf Pings): auf ein Zeichen daraus warten, nicht nur auf den Timer.

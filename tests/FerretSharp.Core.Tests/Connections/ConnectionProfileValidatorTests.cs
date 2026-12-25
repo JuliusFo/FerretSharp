@@ -92,6 +92,7 @@ public class ConnectionProfileValidatorTests
     [InlineData("C:foreign", false)]
     [InlineData("..", false)]
     [InlineData("Debug;CustomAfterMicrosoftCommonTargets=x", false)]
+    [InlineData("Debug;Release", false)]
     [InlineData("Debug,A=1", false)]
     [InlineData("@args.rsp", false)]
     [InlineData("-o", false)]
