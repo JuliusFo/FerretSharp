@@ -102,5 +102,21 @@ public sealed class RowBlocksTests
 
         blocks.Keep(500, Unkeyed("1,2,3")); // a view: by the values
         Assert.Equal(now == "1,20,3" ? 501 : from, blocks.MovedFrom(500, Unkeyed(now), KeyNow));
+
+        // Scrolled far away the block goes; AG Grid still has its rows selected (backlog, E2E 2026-12-25). A changed key counts as moved.
+        foreach (var rows in new[] { Keyed("1,2,3"), Unkeyed("1,2,3") })
+        {
+            blocks.Keep(500, rows);
+            for (var i = 0; i < RowBlocks.MaxBlocks; i++)
+            {
+                blocks.Keep(100_000 + i * 500, Block(i, 1));
+            }
+
+            Assert.Null(blocks.Block(500));
+            Assert.Equal(now == "1,20,3" ? 501 : from, blocks.MovedFrom(500, rows[0].Key is RowKey.None ? Unkeyed(now) : Keyed(now), key => key));
+        }
+
+        blocks.Clear();
+        Assert.Null(blocks.MovedFrom(500, Keyed(now), KeyNow)); // another query
     }
 }

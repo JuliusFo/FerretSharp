@@ -12,30 +12,52 @@ public sealed class RowBlocks
 
     private readonly Dictionary<int, IReadOnlyList<RowData>> _blocks = [];
 
+    /// <summary>
+    /// Which rows stood in a block that went, as hashes (2 KB a block): AG Grid keeps rows of it selected by their index, and read again
+    /// other rows may stand there (<see cref="MovedFrom"/>).
+    /// </summary>
+    private readonly Dictionary<int, int[]> _gone = [];
+
     /// <summary>Keeps the rows of the block starting at <paramref name="startRow"/> (replacing an older read of it).</summary>
     public void Keep(int startRow, IReadOnlyList<RowData> rows)
     {
+        ArgumentNullException.ThrowIfNull(rows);
         _blocks[startRow] = rows;
+        _gone.Remove(startRow);
         while (_blocks.Count > MaxBlocks)
         {
-            _blocks.Remove(_blocks.Keys.MaxBy(start => Math.Abs(start - startRow)));
+            var farthest = _blocks.Keys.MaxBy(start => Math.Abs(start - startRow));
+            _gone[farthest] = [.. _blocks[farthest].Select(HashOf)];
+            _blocks.Remove(farthest);
         }
     }
+
+    /// <summary>Equal for what <see cref="RowData.IsSameRow"/> calls the same row.</summary>
+    private static int HashOf(RowData row) => (row.Key is RowKey.None ? new RowKey.PrimaryKey(row.Values) : row.Key).GetHashCode();
 
     /// <summary>
     /// The grid index from which rows of the held block at <paramref name="startRow"/> stand elsewhere, or are gone, in
     /// <paramref name="rows"/> read for it now (a delete was written, a row came in between): what is selected by position means
-    /// other rows from there on. Rows added behind the held ones move nothing. Null if nothing moved or the block is not held. Ask
-    /// before <see cref="Keep"/>.
+    /// other rows from there on. Rows added behind the held ones move nothing. A block that had to go (<see cref="MaxBlocks"/>) is compared
+    /// with what stood in it then. Null if nothing moved or the block was never read. Ask before <see cref="Keep"/>.
     /// </summary>
-    /// <param name="keyNow">The key a held row has now if its primary key was changed and written (<see cref="ChangeTracker.KeyNow"/>).</param>
+    /// <param name="keyNow">
+    /// The key a held row has now if its primary key was changed and written (<see cref="ChangeTracker.KeyNow"/>); in a block that went,
+    /// such a row counts as moved.
+    /// </param>
     public int? MovedFrom(int startRow, IReadOnlyList<RowData> rows, Func<RowKey, RowKey> keyNow)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(keyNow);
         if (!_blocks.TryGetValue(startRow, out var held))
         {
-            return null;
+            if (!_gone.TryGetValue(startRow, out var gone))
+            {
+                return null;
+            }
+
+            var same = gone.Zip(rows).TakeWhile(pair => pair.First == HashOf(pair.Second)).Count();
+            return same < gone.Length ? startRow + same : null;
         }
 
         for (var i = 0; i < held.Count; i++)
@@ -128,5 +150,9 @@ public sealed class RowBlocks
     }
 
     /// <summary>A new query (filter, sort order): the kept blocks are stale.</summary>
-    public void Clear() => _blocks.Clear();
+    public void Clear()
+    {
+        _blocks.Clear();
+        _gone.Clear();
+    }
 }

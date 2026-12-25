@@ -164,9 +164,10 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
         else
         {
-            // Its primary key may have been written while the editor was open: the row is found under the new one, as in the form.
+            // Its primary key may have been written while the editor was open: the row is found under the new one, as in the form. The row
+            // as the grid holds it now, not as the editor opened it: after a commit its other columns showed the values of before.
             var key = changes.KeyNow(row!.Key);
-            var target = key.Equals(row.Key) ? row : grid.IndexOf(key) is { } at && grid.RowAt(at) is { } moved ? moved : row with { Key = key };
+            var target = grid.IndexOf(key) is { } at && grid.RowAt(at) is { } now ? now : row with { Key = key };
             result = changes.SetContent(target, column, loaded, value);
             if (result.IsValid && grid.IndexOf(key) is { } index && grid.RowAt(index) is { } shown) // read again meanwhile: it may stand elsewhere (A3)
             {

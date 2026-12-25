@@ -113,6 +113,21 @@ public sealed class GridEditingTests
         Assert.Equal(1, Assert.Single(Assert.Single(_grid.Updated)).RowIndex);
     }
 
+    /// <summary>
+    /// The LOB editor stayed open over a commit: the change took the row as it was opened, and its other columns showed the values of before.
+    /// </summary>
+    [Fact]
+    public async Task A_lob_saved_after_a_commit_lies_on_the_row_as_it_is_now()
+    {
+        var opened = Row(1, "Peter");
+        _grid.Rows[0] = Row(1, "Petra"); // committed and read again meanwhile
+
+        Assert.Null(await Editing.SetContentAsync(opened, null, 3, "alt", "neu"));
+
+        var change = _grid.Changes!.Find(opened.Key)!;
+        Assert.Equal(_grid.Rows[0].Values[2], change.ValueOf(2));
+    }
+
     /// <summary>The key was changed and written while the LOB editor was open: the text went to a row that is gone (review R16, N4).</summary>
     [Fact]
     public async Task A_lob_saved_after_the_key_was_written_goes_to_the_row_under_its_new_key()
