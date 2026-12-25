@@ -234,6 +234,19 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Null(service.NotSaving);
     }
 
+    /// <summary>E2E of WP-100: a file written by hand without the expected structure was reported as empty, although it had content.</summary>
+    [Theory]
+    [InlineData("""{ "theme": "dark" }""")]
+    [InlineData("null")]
+    public async Task A_file_without_the_expected_structure_is_not_called_empty(string content)
+    {
+        await File.WriteAllTextAsync(_store.FilePath, content, Ct);
+
+        var error = await Assert.ThrowsAsync<SettingsStoreException>(() => _store.LoadAsync(Ct));
+
+        Assert.Equal($"{_store.FilePath} hat nicht den erwarteten Aufbau.", error.Message);
+    }
+
     /// <summary>R5b (review 3.31.0, B2): a newer file with a value this version does not know said "no valid settings file".</summary>
     [Fact]
     public async Task A_newer_file_with_an_unknown_value_is_newer_not_broken()

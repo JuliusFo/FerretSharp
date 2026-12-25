@@ -21,8 +21,8 @@
   <data name="NameTooLong" xml:space="preserve">
     <value>{0}: Der Name ist länger als {1} Byte.</value>
   </data>
-  <data name="FileEmpty" xml:space="preserve">
-    <value>{0} ist leer.</value>
+  <data name="FileUnexpected" xml:space="preserve">
+    <value>{0} hat nicht den erwarteten Aufbau.</value>
   </data>
   <data name="FileNotUtf8" xml:space="preserve">
     <value>Die Datei ist nicht als UTF-8 gespeichert.</value>

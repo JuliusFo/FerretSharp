@@ -24,9 +24,9 @@
     <value>{0}: the name is longer than {1} bytes.</value>
     <comment>{0}: the name as typed; {1}: Oracle's limit in bytes (128)</comment>
   </data>
-  <data name="FileEmpty" xml:space="preserve">
-    <value>{0} is empty.</value>
-    <comment>{0}: path of the file</comment>
+  <data name="FileUnexpected" xml:space="preserve">
+    <value>{0} does not have the expected structure.</value>
+    <comment>{0}: path of the file; JSON, but not what the store needs (null, or without its main part)</comment>
   </data>
   <data name="FileNotUtf8" xml:space="preserve">
     <value>The file is not saved as UTF-8.</value>

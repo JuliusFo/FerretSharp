@@ -136,7 +136,7 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
                 JsonFileState.Ok when !string.Equals(name, Path.GetFileName(PathOf(read.Document!.Workspace.Id)), StringComparison.OrdinalIgnoreCase) =>
                     (file, null, TextFormat.Format(WorkspaceText.FileNameNotId, name, read.Document.Workspace.Id), read.Document.Workspace.ConnectionId),
                 JsonFileState.Ok => (file, read.Document, null, read.Document!.Workspace.ConnectionId),
-                JsonFileState.Empty => (file, null, TextFormat.Format(CoreText.FileEmpty, name), null),
+                JsonFileState.Empty => (file, null, TextFormat.Format(CoreText.FileUnexpected, name), null),
                 JsonFileState.Newer => (file, null, TextFormat.Format(CoreText.FileFromNewerVersion, name, read.Version), await OwnerOfAsync(file)),
                 JsonFileState.Broken => (file, null, TextFormat.Format(WorkspaceText.InvalidFile, name, read.Error!.Message), await OwnerOfAsync(file)),
                 _ => (file, null, $"{name}: {read.Error!.Message}", null), // unreadable: rights, locked
