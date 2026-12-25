@@ -206,6 +206,32 @@ public sealed class CellCopiesTests
         Assert.Equal(GridText.Marks_Shifted, _shell.Notice?.Text);
     }
 
+    /// <summary>
+    /// Review WP-106: another filter applied while the rest was read. The rows around the gap may match all the same – both parts
+    /// line up here –, and the copy held rows of two filters.
+    /// </summary>
+    [Fact]
+    public async Task A_range_read_across_two_filters_copies_nothing()
+    {
+        Load(0, 2);
+        Load(9, 9);
+        var current = true;
+        var grid = Grid() with { IsCurrent = () => current };
+        var read = grid.ReadRows;
+
+        await CopyAsync(grid with
+        {
+            ReadRows = (start, count, token) =>
+            {
+                current = false;
+                return read(start, count, token);
+            },
+        }, new GridMarks(0, 9, ["c0"], false), MarksCopy.Cells);
+
+        Assert.Empty(_copied);
+        Assert.Equal(GridText.Marks_Shifted, _shell.Notice?.Text);
+    }
+
     /// <summary>Review 3.83.0, C10: rows gone since – the read ends before the loaded row behind the gap – threw instead of saying so.</summary>
     [Fact]
     public async Task A_gap_whose_rows_are_gone_copies_nothing()

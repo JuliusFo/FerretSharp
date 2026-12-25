@@ -47,7 +47,14 @@ public sealed record MarkedCells(
     Func<IReadOnlyList<int>, AllColumnValues>? AllOf,
     Func<IReadOnlyList<int>, int> PendingIn,
     Guid? WorkspaceId,
-    Action? ResetSession = null);
+    Action? ResetSession = null)
+{
+    /// <summary>
+    /// The grid still shows the query these cells were marked in: false once another filter or order was applied, or the rows
+    /// were read again. Reading the rest of a range then would join rows of two queries (<see cref="CellCopies.RowsAsync"/>).
+    /// </summary>
+    public Func<bool> IsCurrent { get; init; } = () => true;
+}
 
 /// <summary>
 /// Copies the marked cells of a grid (WP-58): a rectangle as shown – pending values included (A21), rows not loaded read
@@ -141,7 +148,7 @@ public static class CellCopies
         var missing = Missing(grid.RowAt, from, to);
         if (missing == 0)
         {
-            return (await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, CancellationToken.None, all: all), false);
+            return (await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, CancellationToken.None, all: all, isCurrent: grid.IsCurrent), false);
         }
 
         // On this thread: the loop reads the grid's loaded rows, each read leaves the thread itself. With the workspace,
@@ -149,7 +156,7 @@ public static class CellCopies
         var read = await shell.CallInBackgroundAsync(logger, connection, label, missing, title, grid.WorkspaceId,
             async (progress, token) =>
             {
-                var found = await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, token, progress, all);
+                var found = await RowsAsync(grid.RowAt, grid.ReadRows, from, to, refused, token, progress, all, grid.IsCurrent);
                 token.ThrowIfCancellationRequested(); // a cancelled read says null, like a failed one
                 return found;
             }, grid.ResetSession);
@@ -199,10 +206,21 @@ public static class CellCopies
     /// </param>
     /// <param name="all">The range is every row of the result (whole columns): there is nothing it could shift onto.</param>
     /// <param name="progress">Rows read so far (not those already loaded).</param>
+    /// <param name="isCurrent">
+    /// <see cref="MarkedCells.IsCurrent"/>, asked after every wait: a filter applied while the rows were read refuses the range –
+    /// the rows around a gap often matched all the same, and the copy held rows of both filters.
+    /// </param>
     internal static async Task<IReadOnlyList<RowData>?> RowsAsync(
         Func<int, RowData?> rowAt, Func<int, int, CancellationToken, Task<IReadOnlyList<RowData>?>> read, int from, int to,
-        Action<string> refused, CancellationToken cancellationToken, IProgress<long>? progress = null, bool all = false)
+        Action<string> refused, CancellationToken cancellationToken, IProgress<long>? progress = null, bool all = false,
+        Func<bool>? isCurrent = null)
     {
+        if (isCurrent?.Invoke() == false)
+        {
+            refused(GridText.Marks_Shifted); // it changed while this waited for another read
+            return null;
+        }
+
         if (!all && Missing(rowAt, from, to) == to - from + 1 && (from == 0 || rowAt(from - 1) is null) && rowAt(to + 1) is null)
         {
             refused(GridText.Marks_NotLoaded);
@@ -232,6 +250,12 @@ public static class CellCopies
             var start = before is null ? i : i - 1;
             if (await read(start, count + (before is null ? 0 : 1) + (after is null ? 0 : 1), cancellationToken) is not { } found)
             {
+                return null;
+            }
+
+            if (isCurrent?.Invoke() == false)
+            {
+                refused(GridText.Marks_Shifted);
                 return null;
             }
 

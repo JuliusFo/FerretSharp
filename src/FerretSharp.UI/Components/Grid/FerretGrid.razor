@@ -524,6 +524,7 @@
     /// <summary>The numbers of the old query go at once, not only when the new one's first block is asked for (A7).</summary>
     private void BeginQuery()
     {
+        _queryVersion++; // already now: what still reads for the old query (marked rows, a watch round) must not go on under the new filter
         _querySorts = null;
         Tab.Loaded.Begin();
     }
@@ -1253,14 +1254,24 @@
     /// The grid's side of copying marked cells: columns as presented, the loaded rows as shown (A21), rows not loaded read
     /// under the tab's applied filters and sort order, whole columns read again like "Copy values" (WP-57).
     /// </summary>
-    private MarkedCells Marked => new(
-        column => PresentedExport.Column(Presentation, column, Details.Columns[column].Name, column),
-        rowIndex => Blocks.At(rowIndex) is { } row ? Shown(row) : null,
-        ReadShownRowsAsync,
-        columns => ColumnValueCopies.ForTable(Tab, Details, columns, TabData.Of(Tab, Workspaces, Active), TabData.ResetOf(Tab, Active)),
-        columns => Tab.Changes?.PendingIn([.. columns]) ?? 0,
-        Tab.WorkspaceId,
-        TabData.ResetOf(Tab, Active));
+    private MarkedCells Marked
+    {
+        get
+        {
+            var version = _queryVersion;
+            return new MarkedCells(
+                column => PresentedExport.Column(Presentation, column, Details.Columns[column].Name, column),
+                rowIndex => Blocks.At(rowIndex) is { } row ? Shown(row) : null,
+                ReadShownRowsAsync,
+                columns => ColumnValueCopies.ForTable(Tab, Details, columns, TabData.Of(Tab, Workspaces, Active), TabData.ResetOf(Tab, Active)),
+                columns => Tab.Changes?.PendingIn([.. columns]) ?? 0,
+                Tab.WorkspaceId,
+                TabData.ResetOf(Tab, Active))
+            {
+                IsCurrent = () => version == _queryVersion && !Tab.RowsStale,
+            };
+        }
+    }
 
     /// <summary>
     /// Rows of a marked range that are not loaded: read like a block, as the database has them; null if it failed or was

@@ -140,6 +140,34 @@ public sealed class ResultPaneTests : ComponentTest
         Assert.Null(grid.RowAt(500));
     }
 
+    /// <summary>A click on a header while rows of marked cells are read (review WP-106): the parts would come from two orders.</summary>
+    [Fact]
+    public async Task Marked_cells_are_not_read_on_in_another_order()
+    {
+        var (asked, release) = (new TaskCompletionSource(), new TaskCompletionSource());
+        App.ReadSqlPage = async (query, skip, take, _) =>
+        {
+            if (skip == 499)
+            {
+                asked.SetResult();
+                await release.Task;
+            }
+
+            return Numbers(query, skip, take);
+        };
+        var pane = await RenderAsync(FirstPage(last: false));
+        var grid = pane.Instance.Grid!;
+        await pane.InvokeAsync(() => grid.GetRows(0, 500, []));
+        var copy = pane.InvokeAsync(() => grid.OnCopyCells(new GridMarks(490, 510, ["c0"], false), false));
+        await asked.Task.WaitAsync(Wait.Limit, Ct);
+
+        await pane.InvokeAsync(() => grid.GetRows(0, 500, Down));
+        release.SetResult();
+        await copy.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal(Resources.GridText.Marks_Shifted, App.Shell.Notice?.Text);
+    }
+
     /// <summary>Rows held of a result that had more (WP-81): "≥".</summary>
     [Fact]
     public async Task Held_rows_of_a_larger_result_say_so()

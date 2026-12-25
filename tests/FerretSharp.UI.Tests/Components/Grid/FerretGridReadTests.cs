@@ -410,6 +410,30 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.Equal(6, pages.Count);
     }
 
+    /// <summary>
+    /// Another filter while rows of a marked range are read (review WP-106): the grid asks for the new query's rows only later,
+    /// the range is refused from the moment the filter is applied – also for the part still to read.
+    /// </summary>
+    [Fact]
+    public async Task Marked_rows_are_not_read_on_under_another_filter()
+    {
+        var (grid, _, data, view) = await OpenAsync();
+        var gap = new TaskCompletionSource<RowPage>();
+        var asked = new TaskCompletionSource();
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(
+            _ => Task.FromResult(Page(0, 500, false)), _ => { asked.SetResult(); return gap.Task; });
+        await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        string? refused = null;
+        var reading = view.InvokeAsync(() => ((IEditableGrid)grid).RangeRowsAsync(490, 510, why => refused = why, all: false));
+        await asked.Task.WaitAsync(Ct);
+
+        await view.InvokeAsync(() => grid.RefreshAsync());
+        gap.SetResult(Page(499, 12, false)); // joins row 499 all the same
+
+        Assert.Null(await reading.WaitAsync(Ct));
+        Assert.Equal(Resources.GridText.Marks_Shifted, refused);
+    }
+
     /// <summary>A written row takes what the database holds (review 3.75.0 write path, A1): the grid hands its blocks to the tracker.</summary>
     [Fact]
     public async Task A_written_row_shows_what_the_reload_found()
