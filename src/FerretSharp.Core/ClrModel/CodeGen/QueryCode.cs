@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Relations;
 using FerretSharp.Core.Resources;
@@ -67,7 +68,7 @@ public sealed record QueryCode(
 /// p.AuftragId == a.Id &amp;&amp; …)</c>, and every member that needs it takes the context as a parameter. Parts without a C#
 /// form (no entity, a key column without property) stay out with a note; the SQL has them.
 /// </summary>
-public static class QueryCodeBuilder
+public static partial class QueryCodeBuilder
 {
     private const string Indent = "    ";
 
@@ -89,6 +90,9 @@ public static class QueryCodeBuilder
     public static bool IsName(string? name) =>
         name is { Length: > 0 } && (char.IsLetter(name[0]) || name[0] == '_') && name.All(c => char.IsLetterOrDigit(c) || c == '_')
         && CSharpCode.Identifier(name) == name;
+
+    [GeneratedRegex(@"\{(Entity|Dto|Expression|Property)\}")]
+    private static partial Regex TemplatePlaceholder();
 
     private sealed class Writer
     {
@@ -687,11 +691,14 @@ public static class QueryCodeBuilder
         /// <summary>The project's own mapping: the template's head, a line per value, its foot – text filled in, nothing more.</summary>
         private string Mapping(QueryLineTemplate template, IReadOnlyList<Value> values)
         {
-            string Fill(string text, Value? value) => text
-                .Replace("{Entity}", _root, StringComparison.Ordinal)
-                .Replace("{Dto}", _options.DtoName, StringComparison.Ordinal)
-                .Replace("{Expression}", value is null ? "" : value.Node.IsRoot || !_options.LinqKit ? $"{_rootParameter} => {ValueBody(value, RootAnchor)}" : FieldCall(value), StringComparison.Ordinal)
-                .Replace("{Property}", value?.Name ?? "", StringComparison.Ordinal);
+            // In one pass: a condition's value inside the expression may look like a placeholder (deep review 3.84.0 code-write, GG4).
+            string Fill(string text, Value? value) => TemplatePlaceholder().Replace(text, match => match.Value switch
+            {
+                "{Entity}" => _root,
+                "{Dto}" => _options.DtoName,
+                "{Property}" => value?.Name ?? "",
+                _ => value is null ? "" : value.Node.IsRoot || !_options.LinqKit ? $"{_rootParameter} => {ValueBody(value, RootAnchor)}" : FieldCall(value),
+            });
 
             var lines = new List<string> { Fill(template.Head, null) };
             lines.AddRange(values.Select(v => Indent + Fill(template.Line, v)));

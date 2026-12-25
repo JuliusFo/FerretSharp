@@ -695,4 +695,22 @@ public class QueryCodeTests
         Assert.Contains("    @event = a.@event,", code.Code, StringComparison.Ordinal);
         Assert.Contains("public int @event { get; init; }", code.Code, StringComparison.Ordinal);
     }
+
+    /// <summary>Deep review 3.84.0 code-write, GG4: a placeholder in a condition's value was filled in like one of the template – another literal.</summary>
+    [Fact]
+    public async Task A_placeholder_in_a_value_is_no_placeholder()
+    {
+        var state = QueryDesignState.Empty.Add([], Up(AuftragKunde)).Add([Up(AuftragKunde)], Down(AuftragKunde))
+            .Update([Up(AuftragKunde), Down(AuftragKunde)], n => Columns(n, "NR"));
+        state = state.Add([Up(AuftragKunde), Down(AuftragKunde)], Up(AuftragBearbeiter)).Update([Up(AuftragKunde), Down(AuftragKunde), Up(AuftragBearbeiter)],
+            n => n with { Filters = [new QueryFilter(FilterCondition.Of("NAME", FilterOperator.Equals, "a{Property}b"))] });
+
+        var code = await BuildAsync(state, QueryCodeOptions.For("Auftrag") with
+        {
+            LinqKit = false, Template = new QueryLineTemplate("Map<{Entity}, {Dto}>()", ".Bind({Expression}, d => d.{Property})", ".Build();"),
+        });
+
+        Assert.Contains("== \"a{Property}b\"", code.Code, StringComparison.Ordinal);
+        Assert.Contains(", d => d.FirstAuftragNr)", code.Code.Replace("KundeFirst", "First", StringComparison.Ordinal), StringComparison.Ordinal);
+    }
 }
