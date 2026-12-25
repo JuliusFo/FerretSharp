@@ -48,6 +48,9 @@ internal sealed class FileEdits(string root)
 
     /// <summary>Whole lines that go (<see cref="RemoveLines"/>); the blank lines around them are settled when all changes are known.</summary>
     private readonly Dictionary<ScannedFile, List<TextSpan>> _lines = [];
+
+    /// <summary>Nodes that go and share their line with another member or statement (<see cref="RemoveLines"/>), settled then too.</summary>
+    private readonly Dictionary<ScannedFile, List<TextSpan>> _shared = [];
     private readonly List<FileChange> _created = [];
 
     public string Root => root;
@@ -141,9 +144,77 @@ internal sealed class FileEdits(string root)
         var rest = text[node.Span.End..lineEnd].Trim();
         if (text[LineStart(text, node.SpanStart)..node.SpanStart].Trim().Length > 0 || (rest.Length > 0 && !rest.StartsWith("//", StringComparison.Ordinal)))
         {
-            // It shares its line with another member or statement: only the node goes, with the spaces after it – at the end of
-            // the line with those before it (review WP-41).
-            var (from, to) = (node.SpanStart, node.Span.End);
+            Of(_shared, file).Add(node.Span);
+            return;
+        }
+
+        Of(_lines, file).Add(TextSpan.FromBounds(WithCommentsAbove(text, node.SpanStart), lineEnd));
+    }
+
+    /// <summary>The start of the line of <paramref name="position"/>, or of the first comment line right above it.</summary>
+    private static int WithCommentsAbove(string text, int position)
+    {
+        var start = LineStart(text, position);
+        while (start > 0)
+        {
+            var above = LineStart(text, start - 1);
+            var line = text[above..start].Trim();
+            if (!line.StartsWith("//", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            start = above;
+        }
+
+        return start;
+    }
+
+    private static List<T> Of<T>(Dictionary<ScannedFile, List<T>> byFile, ScannedFile file)
+    {
+        if (!byFile.TryGetValue(file, out var list))
+        {
+            byFile[file] = list = [];
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// The removed nodes that share their line: only the node goes, with the spaces after it – at the end of the line with those
+    /// before it (review WP-41). Neighbours on one line go as one: both took the spaces between them, which overlapped, and nothing
+    /// of the plan could be written; if nothing else is left there, the whole line goes (code review of R22, finding 6).
+    /// </summary>
+    private static (List<TextSpan> Lines, List<TextChange> Parts) SharedRemovals(string text, List<TextSpan> nodes, List<TextChange> others)
+    {
+        var blocks = new List<TextSpan>();
+        foreach (var span in nodes.OrderBy(n => n.Start))
+        {
+            if (blocks is [.., var last] && (span.Start < last.End
+                                             || text.AsSpan(last.End, span.Start - last.End).Trim(" \t").IsEmpty
+                                             && !others.Any(o => o.Span.Length == 0 && o.Span.Start >= last.End && o.Span.Start <= span.Start)))
+            {
+                blocks[^1] = TextSpan.FromBounds(last.Start, Math.Max(last.End, span.End));
+            }
+            else
+            {
+                blocks.Add(span);
+            }
+        }
+
+        var lines = new List<TextSpan>();
+        var parts = new List<TextChange>();
+        foreach (var block in blocks)
+        {
+            var (from, to) = (block.Start, block.End);
+            var lineEnd = LineEnd(text, to);
+            var rest = text[to..lineEnd].Trim();
+            if (text[LineStart(text, from)..from].Trim().Length == 0 && (rest.Length == 0 || rest.StartsWith("//", StringComparison.Ordinal)))
+            {
+                lines.Add(TextSpan.FromBounds(WithCommentsAbove(text, from), lineEnd));
+                continue;
+            }
+
             if (rest.Length == 0)
             {
                 while (from > 0 && text[from - 1] is ' ' or '\t')
@@ -159,29 +230,10 @@ internal sealed class FileEdits(string root)
                 }
             }
 
-            Remove(file, TextSpan.FromBounds(from, to));
-            return;
+            parts.Add(new TextChange(TextSpan.FromBounds(from, to), ""));
         }
 
-        var start = LineStart(text, node.SpanStart);
-        while (start > 0)
-        {
-            var above = LineStart(text, start - 1);
-            var line = text[above..start].Trim();
-            if (!line.StartsWith("//", StringComparison.Ordinal))
-            {
-                break;
-            }
-
-            start = above;
-        }
-
-        if (!_lines.TryGetValue(file, out var lines))
-        {
-            _lines[file] = lines = [];
-        }
-
-        lines.Add(TextSpan.FromBounds(start, lineEnd));
+        return (lines, parts);
     }
 
     /// <summary>
@@ -275,15 +327,7 @@ internal sealed class FileEdits(string root)
 
     public void Create(FileChange file) => _created.Add(file);
 
-    private void Add(ScannedFile file, TextChange change)
-    {
-        if (!_changes.TryGetValue(file, out var list))
-        {
-            _changes[file] = list = [];
-        }
-
-        list.Add(change);
-    }
+    private void Add(ScannedFile file, TextChange change) => Of(_changes, file).Add(change);
 
     /// <summary>
     /// The files with their new text. Changes that overlap, or a text that would have more syntax errors than before, are
@@ -293,10 +337,12 @@ internal sealed class FileEdits(string root)
     {
         var files = new List<FileChange>();
         var problems = new List<string>();
-        foreach (var file in _changes.Keys.Union(_lines.Keys).OrderBy(f => f.Relative, StringComparer.Ordinal))
+        foreach (var file in _changes.Keys.Union(_lines.Keys).Union(_shared.Keys).OrderBy(f => f.Relative, StringComparer.Ordinal))
         {
             var made = _changes.GetValueOrDefault(file) ?? [];
-            var changes = made.Select(c => Shortened(file.File.Text, c, made)).Concat(LineRemovals(file.File.Text, _lines.GetValueOrDefault(file) ?? [], made));
+            var (lines, parts) = SharedRemovals(file.File.Text, _shared.GetValueOrDefault(file) ?? [], made);
+            var changes = made.Concat(parts).Select(c => Shortened(file.File.Text, c, made))
+                .Concat(LineRemovals(file.File.Text, [.. _lines.GetValueOrDefault(file) ?? [], .. lines], made));
 
             // An insertion before what goes or changes at the same place; insertions there in the order they were made in.
             var ordered = changes.OrderBy(c => c.Span.Start).ThenBy(c => c.Span.Length > 0).ToList();

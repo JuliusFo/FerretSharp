@@ -49,6 +49,19 @@ public sealed class CodeChangePlacementTests
         "    public int KundeId { get; set; }\n\n    public List<Auftrag> Auftraege { get; set; }\n", "NAME", "NOTIZ")] // the groups stay apart
     [InlineData("    public string Name { get; set; }\n\n    public string Notiz { get; set; }\n    public List<Auftrag> Auftraege { get; set; }\n", false,
         "    public List<Auftrag> Auftraege { get; set; }\n", "NAME", "NOTIZ")]
+    // On one line (code review of R22, finding 6): both took the spaces between them – "overlap".
+    [InlineData("    public int KundeId { get; set; }\n\n    // both\n    public string Name { get; set; }     public string Notiz { get; set; } // old\n\n    public List<Auftrag> Auftraege { get; set; }\n", false,
+        "    public int KundeId { get; set; }\n\n    public List<Auftrag> Auftraege { get; set; }\n", "NAME", "NOTIZ")]
+    [InlineData("    public int KundeId { get; set; }  public string Name { get; set; }  public string Notiz { get; set; }\n", false,
+        "    public int KundeId { get; set; }\n", "NAME", "NOTIZ")]
+    [InlineData("    public string Name { get; set; }  public string Notiz { get; set; }  public int KundeId { get; set; }\n", false,
+        "    public int KundeId { get; set; }\n", "NAME", "NOTIZ")]
+    [InlineData("    public int KundeId { get; set; }  public string Name { get; set; }\n    public string Notiz { get; set; }  public List<Auftrag> Auftraege { get; set; }\n", false,
+        "    public int KundeId { get; set; }\n    public List<Auftrag> Auftraege { get; set; }\n", "NAME", "NOTIZ")] // two lines stay two
+    [InlineData("    public string Name { get; set; }  public string Notiz { get; set; }\n", true,
+        "    public decimal? Rabatt { get; set; }\n", "NAME", "NOTIZ")]
+    [InlineData("    public string Name { get; set; }  public string Notiz { get; set; }  public List<Auftrag> Auftraege { get; set; }\n", true,
+        "     public decimal? Rabatt { get; set; }  public List<Auftrag> Auftraege { get; set; }\n", "NAME", "NOTIZ")] // spaces too many, all in its place
     public async Task Neighbouring_removals_and_a_new_property_share_the_blank_lines_between_them(string members, bool add, string expected, params string[] dropped)
     {
         string Class(string body) => $"namespace Shop;\n\npublic class Kunde\n{{\n{body}}}\n";
