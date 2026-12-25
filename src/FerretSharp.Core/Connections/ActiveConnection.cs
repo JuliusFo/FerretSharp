@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Resources;
@@ -87,6 +88,9 @@ public sealed class ActiveConnection(
 
     /// <summary>The columns named like a key could not be read (review WP-87): the schema has no inferred relationships.</summary>
     public event Action<DatabaseException>? KeyNamedColumnsFailed;
+
+    /// <summary>The schema as read last could not be shown although its file looked complete: it is read from the database.</summary>
+    public event Action<Exception>? CachedSchemaUnusable;
 
     /// <summary>While connecting: what is being done right now, since <see cref="StepStartedAt"/>; null otherwise.</summary>
     public string? Step { get; private set; }
@@ -369,25 +373,35 @@ public sealed class ActiveConnection(
         if (schemaStates.UseCache)
         {
             StartStep(ConnectionText.Step_ReadingCachedSchema);
-            if (await schemaStates.ReadAsync(connection, schema.Owner, cancellationToken) is { } cached && TryFill(schema, cached))
+            if (await schemaStates.ReadAsync(connection, schema.Owner, cancellationToken) is { } cached)
             {
-                return;
+                if (TryFill(schema, cached, out var problem))
+                {
+                    return;
+                }
+
+                CachedSchemaUnusable?.Invoke(problem);
             }
         }
 
         await schema.LoadAsync(new SyncProgress<string>(StartStep), cancellationToken);
     }
 
-    /// <summary>The store hands out only complete states (<see cref="SchemaStateStore.IsComplete"/>); anything else is read as before.</summary>
-    private static bool TryFill(SchemaCache schema, SchemaState cached)
+    /// <summary>
+    /// The store hands out only complete states (<see cref="SchemaStateStore.IsComplete"/>); whatever slips through is read as before.
+    /// Any exception: the file stays until the schema was read, and would keep the connection from opening every time (review WP-87).
+    /// </summary>
+    internal static bool TryFill(SchemaCache schema, SchemaState cached, [NotNullWhen(false)] out Exception? problem)
     {
         try
         {
             schema.Fill(cached);
+            problem = null;
             return true;
         }
-        catch (ArgumentException)
+        catch (Exception ex)
         {
+            problem = ex;
             return false;
         }
     }

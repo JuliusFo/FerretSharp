@@ -621,4 +621,21 @@ public sealed class ActiveConnectionTests : IDisposable
         var file = await new SchemaStateStore(store.Directory).ReadAsync(_profile.Id, "APP_USER", Ct);
         Assert.Equal(kept ? "AUFTRAG" : "KUNDEN", Assert.Single(file!.Tables).Name); // read from the database: kept for next time
     }
+
+    /// <summary>
+    /// Review WP-87: a kept state that is damaged in a way its check does not see. Only an <see cref="ArgumentException"/> was caught,
+    /// any other kept the connection from opening every time, as long as the file was there.
+    /// </summary>
+    [Fact]
+    public async Task A_damaged_kept_schema_is_not_shown_and_the_schema_is_read()
+    {
+        var schema = new SchemaCache(_reader, "APP_USER");
+
+        Assert.False(ActiveConnection.TryFill(schema, new SchemaState("APP_USER", DateTimeOffset.Now, [null!], [], [], []), out var problem));
+
+        Assert.IsType<NullReferenceException>(problem);
+        Assert.False(schema.IsFromCache);
+        await schema.LoadAsync(Ct);
+        Assert.Equal("KUNDEN", Assert.Single(schema.Tables).Name);
+    }
 }

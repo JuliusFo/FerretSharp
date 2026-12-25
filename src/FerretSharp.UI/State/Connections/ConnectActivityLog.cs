@@ -30,7 +30,13 @@ public sealed class ConnectActivityLog : IDisposable
         _active.SessionOpenEnded += OnSessionOpenEnded;
         _active.ExplorerGivenUp += OnExplorerGivenUp;
         _active.KeyNamedColumnsFailed += OnKeyNamedColumnsFailed;
+        _active.CachedSchemaUnusable += OnCachedSchemaUnusable;
     }
+
+    /// <summary>Review WP-87: type and place only, the message may name objects.</summary>
+    private void OnCachedSchemaUnusable(Exception error) =>
+        _logger.LogWarning("{Connection}: the schema as read last could not be shown ({Error} in {Method}); it is read from the database",
+            _connection, error.GetType().Name, error.TargetSite?.Name);
 
     /// <summary>Review WP-87: the schema loaded without inferred relationships (code only: the message may name objects).</summary>
     private void OnKeyNamedColumnsFailed(DatabaseException error) =>
@@ -101,5 +107,6 @@ public sealed class ConnectActivityLog : IDisposable
         _active.SessionOpenEnded -= OnSessionOpenEnded;
         _active.ExplorerGivenUp -= OnExplorerGivenUp;
         _active.KeyNamedColumnsFailed -= OnKeyNamedColumnsFailed;
+        _active.CachedSchemaUnusable -= OnCachedSchemaUnusable;
     }
 }
