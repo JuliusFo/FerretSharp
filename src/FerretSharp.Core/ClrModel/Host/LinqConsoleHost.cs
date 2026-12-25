@@ -294,24 +294,26 @@ public sealed class LinqConsoleHost : ILinqConsole
         // InvalidOperationException, which escaped before the kill, and the process ran on (flaky test, 2026-12-25). A host at
         // work would not read it anyway.
         var idle = _gate.Wait(0);
-        if (idle && IsAlive)
+        try
         {
-            try
+            if (idle && IsAlive)
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                 await _writer.WriteLineAsync(JsonSerializer.Serialize(new LinqRequest(LinqProtocol.Shutdown, 0), LinqProtocol.JsonOptions).AsMemory(), timeout.Token);
                 await _process.WaitForExitAsync(timeout.Token);
             }
-            catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
-            {
-                // killed below
-            }
         }
-
-        Kill();
-        if (idle)
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
         {
-            _gate.Release(); // whoever waits hears that the console is gone
+            // killed below
+        }
+        finally
+        {
+            Kill(); // whatever went wrong
+            if (idle)
+            {
+                _gate.Release(); // whoever waits hears that the console is gone
+            }
         }
 
         try

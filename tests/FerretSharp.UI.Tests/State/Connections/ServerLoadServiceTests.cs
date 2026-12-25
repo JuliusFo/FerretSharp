@@ -232,11 +232,28 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         await _service.ShowAsync(_profile);
         await held.Task.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
 
-        var refresh = _service.RefreshAsync(_profile);
+        var refresh = Task.WhenAll(_service.RefreshAsync(_profile), _service.RefreshAsync(_profile)); // a double click
         release.Set();
         await refresh.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
 
         await Wait.UntilAsync(() => view.Status == ServerLoadStatus.Watching, "the new loop to look");
+        Assert.Equal(2, _reader.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IServerLoadReader.ReadEnvironmentAsync)));
+    }
+
+    /// <summary>The page left while "Refresh" waits for the old loop: a new one would look at the server for nobody.</summary>
+    [Fact]
+    public async Task Refresh_of_a_page_left_meanwhile_starts_nothing()
+    {
+        _reader.ReadEnvironmentAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new ServerLoadUnavailableException("no rights"));
+        await _service.ShowAsync(_profile);
+        var view = _service.For(_profile.Id);
+        await Wait.UntilAsync(() => view.Stopped, "the loop to give up");
+
+        await _service.HideAsync(_profile.Id);
+        await _service.RefreshAsync(_profile);
+
+        Assert.True(view.Stopped);
+        await _connector.Received(1).OpenAsync(_profile, "secret", ServerLoadService.SessionAction, Arg.Any<CancellationToken>());
     }
 
     /// <summary>

@@ -140,6 +140,23 @@ public sealed class ActiveConnectionTests : IDisposable
         Assert.Equal(ConnectionText.Step_OpeningSession, _active.Steps[1].Name);
     }
 
+    /// <summary>A real wait is named; one of the machine alone is not (<c>Connect_reports_each_step…</c> failed on that under load).</summary>
+    [Fact]
+    public async Task Waiting_for_a_disconnect_still_closing_is_a_step()
+    {
+        await _active.ConnectAsync(_profile, Ct);
+        var closed = new TaskCompletionSource();
+        _connection.DisposeAsync().Returns(_ => new ValueTask(closed.Task));
+        var disconnecting = _active.DisconnectAsync();
+
+        var connecting = _active.ConnectAsync(_profile, Ct);
+        await Task.Delay(200, Ct); // longer than what counts as noticeable
+        closed.SetResult();
+        await Task.WhenAll(disconnecting, connecting).WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal(ConnectionText.Step_WaitingForPrevious, _active.Steps[0].Name);
+    }
+
     /// <summary>
     /// Review 2026-12-21 (M2): the sessions closed one after another – over a silent VPN up to 10 s each before the next connect
     /// began. All of them are asked to close before the first has.
