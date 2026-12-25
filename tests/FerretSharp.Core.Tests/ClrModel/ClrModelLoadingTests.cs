@@ -934,4 +934,32 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         Assert.True(ReportsFax);
         Assert.Contains(_models.Mapping!.NewColumns, c => c.Column == "FAX"); // as after a remap: a rename pair with it is preselected
     }
+
+    /// <summary>MS7: the log of a failed build stayed under a model loaded from a later build made elsewhere, and under another project.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_log_of_a_failed_build_goes_with_a_newer_build_or_another_project(bool relinked)
+    {
+        CustomersOf(() => ["KUNDE_ID"]);
+        await _connections.SaveAsync(_profile, null, Ct);
+        await LoadedAsync();
+        _runner.BuildAsync(Arg.Any<ClrProjectLink>(), Arg.Any<CancellationToken>(), Arg.Any<Action?>()).Returns(new DotNetRun(1, "CS1002"));
+        await _models.BuildAsync();
+        await _models.LoadAsync(); // the same output: the build has still failed
+        Assert.Equal("CS1002", _models.LastBuild?.Output);
+
+        if (relinked)
+        {
+            await _connections.SaveAsync(_profile with { ClrProject = new ClrProjectLink(_folder.Combine("Other", "Other.csproj")) }, null, Ct);
+            await Wait.UntilAsync(() => _models.State is { Phase: ClrModelPhase.Failed }, "the other project is not found");
+        }
+        else
+        {
+            await File.WriteAllTextAsync(_dll, "built in Visual Studio", Ct);
+            await _models.LoadAsync();
+        }
+
+        Assert.Null(_models.LastBuild);
+    }
 }

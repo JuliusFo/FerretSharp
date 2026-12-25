@@ -108,6 +108,17 @@ public sealed class ClrModelManager : IDisposable
     /// <summary>The files of the build output the current model was read from (to ignore watcher events without a change).</summary>
     private IReadOnlyDictionary<string, FileStamp>? _loadedFiles;
 
+    private IReadOnlyDictionary<string, FileStamp>? LoadedFiles
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _loadedFiles;
+            }
+        }
+    }
+
     /// <param name="cache">Exported models to reuse while the build is unchanged (WP-16); null = always run the host.</param>
     /// <param name="buildQuiet">How long the build output must be unchanged before the model is reloaded.</param>
     /// <param name="time">The clock of the build watcher's quiet period and of the load times (tests); the system's if null.</param>
@@ -137,8 +148,16 @@ public sealed class ClrModelManager : IDisposable
 
     public bool IsBuilding { get; private set; }
 
-    /// <summary>Output of the last "Neu bauen".</summary>
-    public DotNetRun? LastBuild { get; private set; }
+    /// <summary>
+    /// Output of the last "Neu bauen"; null again once another project is linked, or a build made elsewhere is read – the log
+    /// of the failed one stayed under a model loaded since (deep review 3.84.0 clr-model, MS7).
+    /// </summary>
+    public DotNetRun? LastBuild => _lastBuild?.Run;
+
+    /// <param name="Files">The build output as the build left it; empty without one.</param>
+    private sealed record FinishedBuild(DotNetRun Run, ClrProjectLink Link, IReadOnlyDictionary<string, FileStamp> Files);
+
+    private FinishedBuild? _lastBuild;
 
     /// <summary>The mapping if a model is loaded (also while it reloads).</summary>
     public ClrModelMapping? Mapping => State.Mapping;
@@ -260,6 +279,13 @@ public sealed class ClrModelManager : IDisposable
             return;
         }
 
+        // The build as it was when this load began: one that ends meanwhile is newer than what this load reads.
+        var build = Volatile.Read(ref _lastBuild);
+        if (build is not null && build.Link != link)
+        {
+            Interlocked.CompareExchange(ref _lastBuild, null, build);
+        }
+
         var previous = State.Link == link && State.ModelFile == modelFile ? State.Mapping : null;
         var loadedAt = State.LoadedAt;
         using var measure = DbMeasure.Begin(DbAction.ModelLoad); // WP-86: what each step reads, and a tab says it waits for it
@@ -312,6 +338,11 @@ public sealed class ClrModelManager : IDisposable
             {
                 // Also without a build: the first one is noticed.
                 Watch(link, output, cts);
+            }
+
+            if (build is not null && LoadedFiles is { } files && !BuildFiles.Same(build.Files, files))
+            {
+                Interlocked.CompareExchange(ref _lastBuild, null, build);
             }
 
             CachedModel? cached = null;
@@ -481,9 +512,9 @@ public sealed class ClrModelManager : IDisposable
             {
                 _building = null;
                 WaitingForBuild = false;
-                if (run is not null)
+                if (run is not null && CurrentLink == link)
                 {
-                    LastBuild = run;
+                    Volatile.Write(ref _lastBuild, new FinishedBuild(run, link, await Task.Run(() => FilesOf(link))));
                 }
             }
 
@@ -497,6 +528,19 @@ public sealed class ClrModelManager : IDisposable
         }
 
         return run;
+    }
+
+    /// <summary>The files of the link's build output; none without one, or while it cannot be read.</summary>
+    private static IReadOnlyDictionary<string, FileStamp> FilesOf(ClrProjectLink link)
+    {
+        try
+        {
+            return BuildFiles.List(Path.GetDirectoryName(BuildOutputLocator.Find(link, checkSources: false).DepsFile)!);
+        }
+        catch (Exception ex) when (ex is ClrModelException or IOException or UnauthorizedAccessException)
+        {
+            return new Dictionary<string, FileStamp>();
+        }
     }
 
     public void Dispose()
