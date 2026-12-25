@@ -321,10 +321,17 @@ public static partial class TableDesign
                 // Checked rows: the existing ones must fit the new constraint – a table without rows has nothing to break.
                 WarnRowsChecked();
 
-                if (added.Type == ConstraintType.ForeignKey && !_indexes.Any(i => IndexAdvice.Backs(i, added.Columns))
-                    && !keys.Any(k => StartsWith(k.Columns, added.Columns)))
+                if (added.Type == ConstraintType.ForeignKey && !keys.Any(k => StartsWith(k.Columns, added.Columns)))
                 {
-                    if (added.WithIndex)
+                    if (_indexes.Where(i => IndexAdvice.Backs(i, added.Columns)).OrderBy(OfDroppedKey).FirstOrDefault() is { } backing)
+                    {
+                        // Creating one as well would be refused where the key's stays (ORA-01408).
+                        if (OfDroppedKey(backing))
+                        {
+                            Warnings.Add(TextFormat.Format(DesignText.ForeignKeyMayLoseIndex, Label(added), backing.Name));
+                        }
+                    }
+                    else if (added.WithIndex)
                     {
                         var name = IndexDesign.SuggestName(current.Table.Name, added.Columns, indexNames);
                         indexNames.Add(name);
@@ -389,6 +396,13 @@ public static partial class TableDesign
         }
 
         /// <summary>
+        /// An index named like a key this plan drops is that key's own: it stays only if it was created before the key (Oracle
+        /// does not say which; an implicit one goes with the key). Any other index stays for sure.
+        /// </summary>
+        private bool OfDroppedKey(IndexInfo index) => _dropped.Contains(index.Name)
+            && context.Constraints.Any(c => c.Name == index.Name && c.Type is ConstraintType.PrimaryKey or ConstraintType.Unique);
+
+        /// <summary>
         /// The tablespace for the index a new key creates (WP-67). None if an index of the table backs the key already
         /// (<see cref="IndexAdvice.BacksKey"/>): Oracle takes that one, and refuses <c>USING INDEX TABLESPACE</c> on its column
         /// list (ORA-01408, measured against Oracle 23); the user learns where the key's index is. The index of a key this plan
@@ -398,10 +412,6 @@ public static partial class TableDesign
         /// </summary>
         private string? KeyIndexTablespace(ConstraintDraft added)
         {
-            // An index named like a key this plan drops is that key's own: it stays only if it was created before the key
-            // (Oracle does not say which; an implicit one goes with the key). Any other backing index stays for sure.
-            bool OfDroppedKey(IndexInfo index) => _dropped.Contains(index.Name)
-                && context.Constraints.Any(c => c.Name == index.Name && c.Type is ConstraintType.PrimaryKey or ConstraintType.Unique);
             var backing = _indexes.Where(i => IndexAdvice.BacksKey(i, added.Columns)).OrderBy(OfDroppedKey).FirstOrDefault();
             if (backing is null)
             {
@@ -475,6 +485,15 @@ public static partial class TableDesign
                 foreach (var column in columns.Where(c => added.Columns.Contains(c.Name, StringComparer.Ordinal) && !OracleTypes.CanBeKey(c.DataType)))
                 {
                     Problems.Add(TextFormat.Format(DesignText.KeyColumnType, label, column.Name, OracleTypes.DisplayType(column))); // ORA-02329
+                }
+
+                // The key needs an index of its own, and Oracle takes no second one on the same columns in the same order – with or
+                // without USING INDEX (ORA-01408, measured against Oracle 23; code review of WP-67).
+                if (_indexes.FirstOrDefault(i => i.IndexType.Contains("BITMAP", StringComparison.Ordinal) && i.Columns.All(c => !c.IsExpression && !c.Descending)
+                        && i.Columns.Select(c => c.Name).SequenceEqual(added.Columns, StringComparer.Ordinal)) is { } bitmap
+                    && !_indexes.Any(i => IndexAdvice.BacksKey(i, added.Columns)))
+                {
+                    Problems.Add(TextFormat.Format(DesignText.KeyOnBitmapIndex, label, bitmap.Name));
                 }
             }
 

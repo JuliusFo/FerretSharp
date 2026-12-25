@@ -204,14 +204,29 @@ else
     {
         if (_draft is not null && _elsewhere is null && Active.Schema is { } schema)
         {
-            var table = Table.Ref;
+            var (table, token) = (Table.Ref, _closed.Token);
             // Two reads: without the tablespaces the default is left, the names still guard against ORA-00955.
-            var names = await Shell.RunDbAsync(Logger, Active, () => schema.GetNamesElsewhereAsync(table, CancellationToken.None));
+            var names = await Shell.RunDbAsync(Logger, Active, () => schema.GetNamesElsewhereAsync(table, token), token);
             _elsewhere = names.Value?.Indexes;
-            var tablespaces = await Shell.RunDbAsync(Logger, Active, () => schema.GetTablespacesAsync(table, CancellationToken.None));
+            var tablespaces = await Shell.RunDbAsync(Logger, Active, () => schema.GetTablespacesAsync(table, token), token);
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
             _tablespaces = tablespaces.Value ?? Tablespaces.None;
             StateHasChanged();
         }
+    }
+
+    /// <summary>The view is gone. Not the token of its load: a reload (F5) keeps the draft and what is read for it.</summary>
+    private readonly CancellationTokenSource _closed = new();
+
+    public override void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+        base.Dispose();
     }
 
     private async Task OnRanAsync()

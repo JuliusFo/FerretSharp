@@ -292,6 +292,9 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>Names of the schema's other constraints and indexes.</summary>
     public SchemaNames NamesElsewhere { get; set; } = SchemaNames.None;
 
+    /// <summary>What reading <see cref="NamesElsewhere"/> waits for, with the token of the read; completes at once unless a test holds it.</summary>
+    public Func<CancellationToken, Task>? OnNamesElsewhere { get; set; }
+
     public Tablespaces SchemaTablespaces { get; set; } = Tablespaces.None;
 
     /// <summary>A cancelled call holds the sessions since then (a VPN gone silent); null: every cancel is answered.</summary>
@@ -450,7 +453,11 @@ internal sealed class TestApp : IAsyncDisposable
         // What the designer's plan reads besides the columns (WP-105 plans in the background): none, as for a plain table.
         reader.GetConstraintsAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => Constraints);
         reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => Indexes);
-        reader.GetNamesElsewhereAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => NamesElsewhere);
+        reader.GetNamesElsewhereAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            await (OnNamesElsewhere?.Invoke(call.Arg<CancellationToken>()) ?? Task.CompletedTask);
+            return NamesElsewhere;
+        });
         reader.GetTablespacesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => SchemaTablespaces);
         reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(_ => ForeignKeys);
         // The columns of a schema, as a C# model maps them (WP-98): the structures its tables report – a table named twice
