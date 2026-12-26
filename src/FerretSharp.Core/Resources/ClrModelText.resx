@@ -565,6 +565,10 @@
     <value>the structure or the C# model of its tables is not loaded</value>
     <comment>Why a relationship filter stays out of the LINQ</comment>
   </data>
+  <data name="RelationOfDerivedType" xml:space="preserve">
+    <value>only the derived type {1} has the navigation {0} in the C# model, not {2}</value>
+    <comment>Why a relationship filter stays out of the LINQ; {0} = navigation, {1} = derived entity, {2} = the table's entity</comment>
+  </data>
   <data name="RelationDerivedEntity" xml:space="preserve">
     <value>{0} is a derived type in the C# model: EF would read only its rows of {1}, the grid reads all</value>
     <comment>Why a relationship filter stays out of the LINQ; {0} = entity, {1} = table</comment>

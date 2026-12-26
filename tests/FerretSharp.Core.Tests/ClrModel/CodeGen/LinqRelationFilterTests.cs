@@ -14,9 +14,9 @@ public class LinqRelationFilterTests
 
     private static async Task<(string Text, IReadOnlyList<string> Warnings)> BuildAsync(
         TableDetails table, RelationMatch match, (ForeignKeyInfo Relation, bool ToChild)[] path, FilterCondition[] conditions, IEnumerable<ForeignKeyInfo>? known = null,
-        Func<EntityExport, EntityExport>? change = null)
+        Func<EntityExport, EntityExport>? change = null, Func<EntityExport[], EntityExport[]>? changeAll = null)
     {
-        var mapping = await Model.MappingAsync(change is null ? null : entities => [.. entities.Select(change)]);
+        var mapping = await Model.MappingAsync(change is null ? changeAll : entities => [.. entities.Select(change)]);
         var graph = new RelationGraph(known ?? Known);
         var filter = FilterCondition.Over(new(match, [.. path.Select(p => RelationFilterStep.Of(p.Relation, p.ToChild, table.Table.Ref))], conditions));
         var linq = LinqFilter.Build(TablePresentation.Create(table, mapping, ClrNameDisplay.Beside), [filter], null,
@@ -84,6 +84,30 @@ public class LinqRelationFilterTests
 
         Assert.StartsWith("// ", text, StringComparison.Ordinal);
         Assert.Contains("AuftragPosition ist im C#-Modell ein abgeleiteter Typ", Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A navigation only a derived type of the table has, up or down: the reason said the model has none. The query starts at the class
+    /// that stands for the table.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_navigation_of_a_derived_type_is_named_as_one(bool toChild)
+    {
+        var (text, warnings) = await BuildAsync(Model.Auftrag, RelationMatch.Has, [toChild ? (Model.PositionAuftrag, true) : (Model.AuftragBearbeiter, false)], [], changeAll: entities =>
+        [
+            .. entities.Select(e => e.Name switch
+            {
+                "Shop.Auftrag" => e with { ForeignKeys = [] },
+                "Shop.AuftragPosition" => e with { ForeignKeys = [e.ForeignKeys[0] with { PrincipalEntity = "Shop.Eilauftrag" }] },
+                _ => e,
+            }),
+            entities[0] with { Name = "Shop.Eilauftrag", ClrType = "Shop.Eilauftrag", BaseType = "Shop.Auftrag", DbSet = null },
+        ]);
+
+        Assert.StartsWith("// ", text, StringComparison.Ordinal);
+        Assert.Contains($"die Navigation {(toChild ? "Positionen" : "Bearbeiter")} hat im C#-Modell nur der abgeleitete Typ Eilauftrag, nicht Auftrag", Assert.Single(warnings), StringComparison.Ordinal);
     }
 
     /// <summary>EF joins a required parent INNER: "has no customer" would lose the orphan rows the grid shows, unless a constraint rules them out.</summary>
