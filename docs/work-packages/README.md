@@ -271,6 +271,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fix](fix-lob-conflict-without-key.md) | Geänderte LOBs in Tabellen ohne Primärschlüssel werden auf Konflikt geprüft | Core `ChangeTracker.UpdateOf` | – | (0007, 0008) |
 | [R25](r25-review-ui.md) | Oberfläche an der laufenden App geprüft: Tastatur, Kontrast, schmale Fenster, Texte | `keyboard.js`, `ModalFrame` (`dom.js openDialog`), Text-Tokens in `ferretsharp.css`, `TabBar`, `FkJumpLists.ColumnsOf`; `ContrastTests` | – | – |
 | [Fixes](fix-foreign-changes-overwritten.md) | Fremde Änderungen, die ↷ oder eine Kopie ohne Frage überschrieb | Core `ChangeTracker.UpdateOf`, `IWriteSession.LockAsync`, `SubgraphCopy`; UI `FerretGrid.UpdateColumnsAsync` | – | (0007, 0018, 0032) |
+| [Fixes](fix-csharp-leftovers.md) | Reste zum C#-Modell: „Als C#“, neue FK-Spalten, `using`, Konfiguration, LINQ mit NULL | Core `CSharpRows`, `EntityCodeChanges`, `ConfigurationSites`, `LinqFilter`; `ModelReader`; UI `TableDesignerDraft` | – | (0009, 0050, 0076) |
 
 ## Neues Protokoll
 
