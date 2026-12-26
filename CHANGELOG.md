@@ -50,6 +50,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- Two writes of the same row taken back with ↶ and repeated with ↷: a value a colleague had changed in between was overwritten, or their row deleted, by the second ↷ without asking. The first one now asks.
+- *Copy with related rows* in the mode *Update* replaced a CLOB or BLOB somebody had changed in the target since the preview without a word. The copy stops now and says so.
+- Writing a CLOB or BLOB that somebody else had replaced by a very large one read all of it before asking.
+- A C# model that finished loading or was built anew closed the cell you were typing in, and the text was gone. The columns wait for you now.
+- After a column was dropped, a tab with pending changes showed ORA-00904 instead of its rows.
 - After a menu, *Find column*, quick open or a dialog closed, the keyboard was dead until you clicked: the focus now goes back to the cell or editor it came from.
 - Some dialogs (import, export, environments, copy) opened without the focus: Escape did nothing, and Enter pressed the button behind them.
 - In a narrow window or beside an open dock, *Apply* of the filter bar ran under the bar at the right, and the footer of the grid was cut off.

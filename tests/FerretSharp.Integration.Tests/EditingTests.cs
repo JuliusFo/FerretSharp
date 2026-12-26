@@ -623,6 +623,48 @@ public sealed class EditingTests(OracleContainerFixture oracle) : IAsyncLifetime
     }
 
     /// <summary>
+    /// Two writes of one row are taken back and somebody else changes what the second one wrote. The first redo locks the row and must
+    /// ask: from then on the value found counts as this transaction's own, and the second redo replaced (or deleted) it without a word.
+    /// </summary>
+    [Theory]
+    [InlineData(745, false)]
+    [InlineData(746, true)]
+    public async Task Redoing_two_writes_of_a_row_asks_about_a_value_changed_by_someone_else(int id, bool deletes)
+    {
+        await ExecuteAsync($"INSERT INTO ED_TYPES (ID, TXT, BETRAG) VALUES ({id}, 'a', 10)");
+        await using var a = await OpenAsync("Workspace A");
+        var table = await DetailsAsync(a, "ED_TYPES");
+        var tracker = new ChangeTracker(table);
+        await a.Editor.ExecuteAsync(new QuerySpec("INSERT INTO ED_TYPES (ID, TXT) VALUES (:id, 'offen')", [new("id", id + 10_000, OracleTypeHint.Number)]), Ct); // keeps the transaction open
+        var row = (await RowAsync(a, table, id))!;
+        tracker.SetValue(row, I(table, "TXT"), "mein");
+        var first = await FlushAsync(a, tracker);
+        var firstAction = a.Editor.Actions[^1];
+        if (deletes)
+        {
+            tracker.Delete(row);
+        }
+        else
+        {
+            tracker.SetValue(row, I(table, "BETRAG"), "20");
+        }
+
+        var second = await FlushAsync(a, tracker);
+        await a.Editor.UndoToAsync(firstAction.Id, a.Editor.Actions[^1].Id, Ct);
+        tracker.UndoFlush(second);
+        tracker.UndoFlush(first);
+        await ExecuteAsync($"UPDATE ED_TYPES SET BETRAG = 99 WHERE ID = {id}");
+
+        var redo = tracker.PendingOperations(first);
+        var conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => a.Editor.FlushAsync(table, redo, new FlushOptions(RedoOf: firstAction.Id), Ct));
+
+        var difference = Assert.Single(conflict.Differences);
+        Assert.Equal((I(table, "BETRAG"), 10m, 99m), (difference.Column, difference.Expected, difference.Actual));
+        await a.Editor.RollbackAsync(Ct);
+    }
+
+    /// <summary>
     /// WP-30: undo up to a chosen action rolls back to its savepoint – the later statement goes along – and the actions
     /// taken back can be applied again in order: the grid write by a flush of its pending changes, the statement by
     /// running it again with its bind values.

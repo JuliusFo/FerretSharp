@@ -1813,6 +1813,11 @@ export async function finishEdit(elementId) {
   return !api || api.getEditingCells().length === 0 || await finishEditing();
 }
 
+/** Whether a cell editor is open: relabelling (updateColumns) would end it without a word. */
+export function isEditing(elementId) {
+  return (grids.get(elementId)?.getEditingCells().length ?? 0) > 0;
+}
+
 /** Known total (after COUNT): the scrollbar then reflects the full table. */
 export function setRowCount(elementId, count) {
   grids.get(elementId)?.setRowCount(count, true);
