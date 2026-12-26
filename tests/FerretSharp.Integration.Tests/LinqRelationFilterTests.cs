@@ -25,7 +25,7 @@ public sealed class LinqRelationFilterTests(OracleContainerFixture oracle) : IAs
     private static readonly string[] Setup =
     [
         "CREATE TABLE RL_KUNDEN (KUNDE_ID NUMBER(10) PRIMARY KEY, NAME VARCHAR2(100 CHAR) NOT NULL, UMSATZ NUMBER(12,2))",
-        "CREATE TABLE RL_MITARBEITER (ID NUMBER(10) PRIMARY KEY, BEZEICHNUNG VARCHAR2(100 CHAR) NOT NULL, ERSTELLT_AM DATE)",
+        "CREATE TABLE RL_MITARBEITER (ID NUMBER(10) PRIMARY KEY, BEZEICHNUNG VARCHAR2(100 CHAR) NOT NULL, ERSTELLT_AM DATE, AKTIV NUMBER(1))",
         // KUNDE_ID and BEARBEITER_ID without a constraint: both hold an orphan (99).
         "CREATE TABLE RL_AUFTRAG (AUFTRAG_ID NUMBER(10) PRIMARY KEY, KUNDE_ID NUMBER(10) NOT NULL, STATUS VARCHAR2(20) NOT NULL, BEARBEITER_ID NUMBER(10))",
         "CREATE TABLE RL_AUFTRAG_POSITION (AUFTRAG_ID NUMBER(10) NOT NULL REFERENCES RL_AUFTRAG, POS_NR NUMBER(4) NOT NULL, MENGE NUMBER, PRIMARY KEY (AUFTRAG_ID, POS_NR))",
@@ -33,8 +33,8 @@ public sealed class LinqRelationFilterTests(OracleContainerFixture oracle) : IAs
         "INSERT INTO RL_KUNDEN VALUES (1, 'Meier', 1000)",
         "INSERT INTO RL_KUNDEN VALUES (2, 'Schulz', NULL)",
         "INSERT INTO RL_KUNDEN VALUES (3, 'Ohne', 9000)",
-        "INSERT INTO RL_MITARBEITER VALUES (1, 'Anna', DATE '2026-01-01')",
-        "INSERT INTO RL_MITARBEITER VALUES (2, 'Bert', NULL)",
+        "INSERT INTO RL_MITARBEITER VALUES (1, 'Anna', DATE '2026-01-01', 1)",
+        "INSERT INTO RL_MITARBEITER VALUES (2, 'Bert', NULL, NULL)",
         "INSERT INTO RL_AUFTRAG VALUES (1, 1, 'OFFEN', 1)",
         "INSERT INTO RL_AUFTRAG VALUES (2, 1, 'VERSANDT', NULL)",
         "INSERT INTO RL_AUFTRAG VALUES (3, 2, 'OFFEN', 2)",
@@ -152,6 +152,9 @@ public sealed class LinqRelationFilterTests(OracleContainerFixture oracle) : IAs
         { "AUFTRAG", "clerk", [Of("ERSTELLT_AM", FilterOperator.IsNull)], [3] },
         { "AUFTRAG", "clerk", [Of("ERSTELLT_AM", FilterOperator.Lt, "2026-06-01")], [1, 5] },
         { "AUFTRAG", "clerk", [Not("ERSTELLT_AM", FilterOperator.Lt, "2026-06-01")], [3] },
+        { "AUFTRAG", "clerk", [Of("AKTIV", FilterOperator.Equals, "1")], [1, 5] }, // NULL in the column, the model's bool is not nullable
+        { "AUFTRAG", "clerk", [Not("AKTIV", FilterOperator.Equals, "1")], [3] },
+        { "AUFTRAG", "clerk", [Of("AKTIV", FilterOperator.NotEquals, "1")], [3] },
         { "AUFTRAG", "*order", [Of("MENGE", FilterOperator.IsNull)], [1] },
         { "AUFTRAG_POSITION", "order", [Of("STATUS", FilterOperator.NotEquals, "OFFEN")], [] },
         { "AUFTRAG_POSITION", "order/clerk", [Of("ERSTELLT_AM", FilterOperator.IsNull)], [3] },

@@ -251,11 +251,8 @@ public static partial class SqlRedaction
     /// </remarks>
     public static string WithoutLiterals(string sql)
     {
-        if (sql.AsSpan().IndexOfAny('\'', '"') < 0 && !sql.Contains("--", StringComparison.Ordinal) && !sql.Contains("/*", StringComparison.Ordinal))
-        {
-            return sql;
-        }
-
+        // No shortcut for a text without quotes: what opens a literal, a name or a comment only the tokenizer knows (’, ”, full-width
+        // signs) – pasted from a document, the value stayed in the log (R26).
         var tokens = SqlTokenizer.Tokenize(sql);
         var significant = tokens.Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -399,11 +396,6 @@ public static partial class SqlRedaction
     /// </summary>
     public static string WithoutValues(string sql, bool numbers)
     {
-        if (!sql.Contains('\'') && !sql.Contains("--", StringComparison.Ordinal) && !sql.Contains("/*", StringComparison.Ordinal) && !numbers)
-        {
-            return sql;
-        }
-
         return Masked(sql, SqlTokenizer.Tokenize(sql), token => token.Kind switch
         {
             SqlTokenKind.Text => $"'{Mask}'",

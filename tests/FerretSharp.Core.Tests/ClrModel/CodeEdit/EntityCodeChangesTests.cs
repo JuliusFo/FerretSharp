@@ -462,13 +462,20 @@ public sealed class EntityCodeChangesTests
     }
 
     /// <summary>
-    /// Deep review 3.84.0 code-write, GD13: a new property in an existing class may have an enum the class did not use yet – its namespace
-    /// is not known here, so the plan says the using may be missing. An enum the class has already needs no word.
+    /// Deep review 3.84.0 code-write, GD13: a new property in an existing class may have an enum the class did not use yet. It gets the
+    /// <c>using</c> if the clone says where the enum is; found nowhere or twice, or with the usings behind an <c>#if</c>, it is only
+    /// named. An enum the class has already needs neither.
     /// </summary>
     [Theory]
-    [InlineData("FARBE", true)]
-    [InlineData("ART", false)]
-    public async Task A_new_property_with_an_enum_new_to_the_class_names_its_using(string column, bool named)
+    [InlineData("FARBE", "Shop.Enums", null, "using Shop.Enums;\n\n")]
+    [InlineData("FARBE", "Shop.Enums", "using System;\n", "using System;\nusing Shop.Enums;\n")]
+    [InlineData("FARBE", "Shop.Enums", "using Shop.Enums;\n", "using Shop.Enums;\n")]
+    [InlineData("FARBE", "Shop.Enums", "#if !X\nusing System;\n#endif\n", null)]
+    [InlineData("FARBE", "Shop.Enums", "#define X\n", null)]
+    [InlineData("FARBE", "Shop", null, "")]
+    [InlineData("FARBE", null, null, null)]
+    [InlineData("ART", null, null, "")]
+    public async Task A_new_property_with_an_enum_new_to_the_class_gets_its_using(string column, string? enumNamespace, string? usings, string? expected)
     {
         PropertyExport Enum(string name, string type, string of) => new(name, type, false, false, of, null, null, "int", false, [new("A", "1", "1")]);
         var mapping = await MappingAsync(extra: [new EntityExport("Shop.Auto", "Shop.Auto", false, null, "AUTO", null, null, null,
@@ -477,10 +484,68 @@ public sealed class EntityCodeChangesTests
         {
             Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, new ColumnInfo(column, "NUMBER", null, false, 2, 0, false, false, null, 13))],
         };
+        var changes = ColumnChanges.Of(Kunden, draft);
+        using var clone = new FerretSharp.Testing.TestFolder();
+        File.WriteAllText(clone.Combine("Kunde.cs"), usings + (column == "ART" ? Entity.Replace("KundeStatus? Status", "Kundenart? Status", StringComparison.Ordinal) : Entity));
+        if (enumNamespace is not null)
+        {
+            File.WriteAllText(clone.Combine("Farbe.cs"), $"namespace {enumNamespace};\n\npublic enum Farbe {{ A = 1 }}\n");
+        }
 
-        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
+        var words = EntityCodeChanges.Words(mapping.Model, mapping.EntityOf(Kunden.Table.Ref)!.Entity, changes);
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, changes, CodeScan.Read(clone.Path, words, TestContext.Current.CancellationToken));
 
-        Assert.Contains(named ? "public Farbe Farbe { get; set; }" : "public Kundenart Art { get; set; }", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
-        Assert.Equal(named, plan.Notes.Contains("Der Namespace von Farbe ist unbekannt – das using bitte von Hand ergänzen."));
+        var text = TextOf(plan, "Kunde.cs");
+        Assert.True(plan.CanWrite, string.Join("\n", plan.Problems));
+        Assert.StartsWith((expected ?? usings) + "namespace Shop;\n", text, StringComparison.Ordinal);
+        Assert.Contains(column == "FARBE" ? "public Farbe Farbe { get; set; }" : "public Kundenart Art { get; set; }", text, StringComparison.Ordinal);
+        Assert.Equal(expected is null, plan.Notes.Any(n => n.StartsWith("Der Namespace von", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Code review, 9: the foreign key references the table's own key, which the same draft renames – the draft and, after the run, the
+    /// schema name it anew, the model as before. The name it gave up belongs to a new column.
+    /// </summary>
+    [Theory]
+    [InlineData("KUNDE_NR", "int")]
+    [InlineData("KUNDE_ID", "long")]
+    public async Task A_foreign_key_on_a_key_renamed_in_the_same_draft_has_its_type(string references, string type)
+    {
+        var number = new ColumnInfo("WERBER_ID", "NUMBER", null, false, 10, 0, true, false, null, 13);
+        var draft = TableDraft.Of(Kunden) with
+        {
+            Columns = [.. TableDraft.Of(Kunden).Columns.Select(c => c.Original == "KUNDE_ID" ? c with { Column = c.Column with { Name = "KUNDE_NR" } } : c),
+                new ColumnDraft(null, number), new ColumnDraft(null, number with { Name = "KUNDE_ID" })],
+            AddedConstraints = [new ConstraintDraft("FK_WERBER", ConstraintType.ForeignKey, ["WERBER_ID"], References: Kunden.Table.Ref, ReferencedColumns: [references])],
+        };
+        var renamed = Kunden.Columns.Select(c => c.Name == "KUNDE_ID" ? c with { Name = "KUNDE_NR" } : c).ToList();
+
+        foreach (var mapping in new[] { await MappingAsync(), await MappingAsync(kunden: renamed) }) // before and after the run
+        {
+            var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(), ColumnChanges.ForeignKeysOf(Kunden.Table.Ref, draft));
+
+            Assert.Contains($"    public {type}? WerberId {{ get; set; }}\n", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD9: the property of a new foreign key column was <c>long</c> for its <c>NUMBER(10)</c> while the key
+    /// is an <c>int</c> – EF Core builds no model with a navigation over the two. A key the draft has not finished says nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "int")]
+    [InlineData(false, "long")]
+    public async Task A_new_foreign_key_column_gets_the_type_of_the_key_it_references(bool complete, string type)
+    {
+        var column = new ColumnInfo("WERBER_ID", "NUMBER", null, false, 10, 0, true, false, null, 13);
+        var draft = TableDraft.Of(Kunden) with
+        {
+            Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, column)],
+            AddedConstraints = [new ConstraintDraft("FK_WERBER", ConstraintType.ForeignKey, ["WERBER_ID"], References: Kunden.Table.Ref, ReferencedColumns: complete ? ["KUNDE_ID"] : [])],
+        };
+
+        var plan = EntityCodeChanges.Plan(await MappingAsync(), Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(), ColumnChanges.ForeignKeysOf(Kunden.Table.Ref, draft));
+
+        Assert.Contains($"    public {type}? WerberId {{ get; set; }}\n", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
     }
 }

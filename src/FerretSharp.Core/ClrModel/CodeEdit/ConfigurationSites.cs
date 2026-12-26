@@ -24,9 +24,11 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
             : scan.Types.Where(t => t.Declaration.Members.OfType<MethodDeclarationSyntax>().Any(m => m.Identifier.ValueText == OnModelCreating)).Select(t => t.FullName)
                 .Except(context.Select(p => p.FullName)).ToHashSet(StringComparer.Ordinal);
 
-        // Also a single class (code review of R22, finding 2): the new line went to the other context without a word.
+        // Also a single class (code review of R22, finding 2): the new line went to the other context without a word. The table it
+        // names speaks against it only where it is not clear whose it is: code may name the tables (review since 3.84.0, A).
         var others = sites.Where(s => s.Kind == ConfigSiteKind.Class
-            ? !Registers(scan, context, s) && (NotRegistered(scan, otherContexts, context, s) || NamesTable(s, entity) == false)
+            ? !Registers(scan, context, s) && (NotRegistered(scan, otherContexts, context, s) || NamesTable(s, entity) == false && !IsOnlyOurs(scan, otherContexts, context, s)
+                                               || NamesTable(s, entity) is null && MayBeEithers(scan, otherContexts, context, s))
             : TypeOf(s) is { } type && otherContexts.Contains(CodeScan.FullName(type))).ToList();
         var classes = sites.Where(s => s.Kind == ConfigSiteKind.Class).Except(others).ToList();
         if (classes.Count > 1)
@@ -93,17 +95,131 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
 
     /// <summary>
     /// Whether the method around a place, of a class that is no context, may work for the linked one: not if only other contexts call
-    /// it (second pass of the review of the last fixes, A). By its name – and yes, if nobody recognizable calls it.
+    /// it, directly or through further methods of such classes (second pass of the review of the last fixes, A). Yes, if nobody
+    /// recognizable calls one on the way, or no other context turned up (an overload that only calls the other; code review, 5).
     /// </summary>
-    private static bool MayServe(CodeScan scan, HashSet<string> otherContexts, SyntaxNode place)
+    private static bool MayServe(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, SyntaxNode place)
     {
-        if (place.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText is not { } method)
+        var seen = new HashSet<(string Type, string Method)>();
+        var theirs = false;
+        for (var pending = new Queue<SyntaxNode>([place]); pending.TryDequeue(out var at);)
         {
-            return true;
+            if (at.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault() is not { Parent: TypeDeclarationSyntax declaring } method)
+            {
+                return true;
+            }
+
+            var (type, name) = (CodeScan.FullName(declaring), method.Identifier.ValueText);
+            if (!seen.Add((type, name)))
+            {
+                continue;
+            }
+
+            var callers = scan.Types.SelectMany(t => CallsOf(scan, t, type, name), (t, call) => (Type: t, Call: call)).ToList();
+            if (callers.Count == 0 || callers.Any(c => context.Contains(c.Type)))
+            {
+                return true;
+            }
+
+            foreach (var (caller, call) in callers)
+            {
+                if (otherContexts.Contains(caller.FullName))
+                {
+                    theirs = true;
+                }
+                else
+                {
+                    pending.Enqueue(call);
+                }
+            }
         }
 
-        var callers = scan.Types.Where(t => t.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(c => EntityCodeChanges.MethodName(c) == method)).ToList();
-        return callers.Count == 0 || callers.Any(c => !otherContexts.Contains(c.FullName));
+        return !theirs;
+    }
+
+    /// <summary>
+    /// The calls of a method in the type's own code: <c>x.Method(…)</c> on a value, by the name only; on a type of the scan
+    /// (<c>ArchivModel.Method(…)</c>) and without a dot only where that one has or inherits it (code review, 4).
+    /// </summary>
+    private static IEnumerable<InvocationExpressionSyntax> CallsOf(CodeScan scan, TypeSite caller, string type, string method)
+    {
+        return caller.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(c => c.Expression switch
+        {
+            IdentifierNameSyntax bare => bare.Identifier.ValueText == method && MayBe(Declaring(scan, caller, method)),
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name, Expression: var on } => name == method && MayBe(TypesNamed(scan, caller, on)),
+            _ => false,
+        });
+
+        // Not known: by the name, it may be the method.
+        bool MayBe(HashSet<string> types) => types.Count == 0 || types.Any(t => WithBases(scan, t).Contains(type));
+    }
+
+    /// <summary>The types a method called without a dot is of: the caller or a base class that declares it, else those of a <c>using static</c>; empty if not known.</summary>
+    private static HashSet<string> Declaring(CodeScan scan, TypeSite caller, string method)
+    {
+        bool Declares(string type) => scan.TypesNamed(type).Any(t => t.Declaration.Members.OfType<MethodDeclarationSyntax>().Any(m => m.Identifier.ValueText == method));
+        var own = WithBases(scan, caller.FullName).Where(Declares).ToHashSet(StringComparer.Ordinal);
+        return own.Count > 0 ? own
+            : [.. UsingsOf(scan, caller).Where(u => u.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)).SelectMany(u => TypesWritten(scan, u.NamespaceOrType.ToString())).Where(Declares)];
+    }
+
+    /// <summary>The types of the scan a method is called on: <c>ShopModel</c>, <c>Shop.ShopModel</c>, <c>new ShopModel()</c>, an alias; empty for a value.</summary>
+    private static HashSet<string> TypesNamed(CodeScan scan, TypeSite caller, ExpressionSyntax expression)
+    {
+        switch (expression)
+        {
+            case ObjectCreationExpressionSyntax { Type: var type }:
+                return [.. scan.Types.Select(t => t.FullName).Where(t => scan.Names(type, t, caller.File))];
+            case IdentifierNameSyntax name:
+                var written = name.Identifier.ValueText;
+                if (WithBases(scan, caller.FullName).SelectMany(scan.TypesNamed).SelectMany(t => t.Declaration.Members).Any(m => m is PropertyDeclarationSyntax p && p.Identifier.ValueText == written
+                        || m is FieldDeclarationSyntax f && f.Declaration.Variables.Any(v => v.Identifier.ValueText == written)))
+                {
+                    return []; // a value of that name comes before a type
+                }
+
+                return UsingsOf(scan, caller).FirstOrDefault(u => u.Alias?.Name.Identifier.ValueText == written) is { } alias
+                    ? TypesWritten(scan, alias.NamespaceOrType.ToString())
+                    : [.. scan.Types.Select(t => t.FullName).Where(t => scan.Names(name, t, caller.File))];
+            case MemberAccessExpressionSyntax qualified:
+                return TypesWritten(scan, qualified.ToString());
+            default:
+                return [];
+        }
+    }
+
+    /// <summary>The types a qualified name may mean, <c>Shop.ShopModel</c> or <c>global::Shop.ShopModel</c>.</summary>
+    private static HashSet<string> TypesWritten(CodeScan scan, string name)
+    {
+        var whole = name.StartsWith("global::", StringComparison.Ordinal);
+        var text = whole ? name["global::".Length..] : name;
+        return [.. scan.Types.Select(t => t.FullName).Where(t => t.Replace('+', '.') is var full && (full == text || !whole && full.EndsWith("." + text, StringComparison.Ordinal)))];
+    }
+
+    /// <summary>The usings a type's code sees: around it, of its file, the global ones of its project.</summary>
+    private static IEnumerable<UsingDirectiveSyntax> UsingsOf(CodeScan scan, TypeSite type) =>
+        type.Declaration.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => n.Usings).Concat(type.File.Root.Usings)
+            .Concat(scan.Files.Where(f => f != type.File && ProjectOf(scan, f) == ProjectOf(scan, type.File)).SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))));
+
+    /// <summary>The type and the classes of the scan it derives from, by their full names.</summary>
+    private static HashSet<string> WithBases(CodeScan scan, string type)
+    {
+        var all = new HashSet<string>(StringComparer.Ordinal) { type };
+        for (var pending = new Queue<string>(all); pending.TryDequeue(out var name);)
+        {
+            foreach (var site in scan.TypesNamed(name))
+            {
+                foreach (var above in (site.Declaration.BaseList?.Types ?? []).SelectMany(b => scan.Types.Select(t => t.FullName).Where(t => scan.Names(b.Type, t, site.File))))
+                {
+                    if (all.Add(above))
+                    {
+                        pending.Enqueue(above);
+                    }
+                }
+            }
+        }
+
+        return all;
     }
 
     /// <summary>
@@ -115,23 +231,46 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
     {
         var helpers = scan.Types.Where(t => !otherContexts.Contains(t.FullName)).Except(context).ToList();
         if (Registers(scan, context, site) || Registers(scan, helpers, site, MayServe)
-            || helpers.Any(t => FromAssembly(scan, [t], site, t, MayServe) is AssemblyUse.Holds or AssemblyUse.Unknown))
+            || helpers.Any(t => FromAssembly(scan, [t], site, t, MayServe) >= AssemblyUse.Unknown))
         {
             return false;
         }
 
-        var theirs = scan.Types.Where(t => otherContexts.Contains(t.FullName)).ToList();
         return FromAssembly(scan, context, site, context.FirstOrDefault()) switch
         {
             AssemblyUse.Elsewhere => true,
-            AssemblyUse.None => Registers(scan, theirs, site) || theirs.Any(t => FromAssembly(scan, [t], site, t) == AssemblyUse.Holds),
+            AssemblyUse.None => OthersHave(scan, otherContexts, context, site, AssemblyUse.Filtered),
             _ => false,
         };
 
-        bool MayServe(SyntaxNode place) => ConfigurationSites.MayServe(scan, otherContexts, place);
+        bool MayServe(SyntaxNode place) => ConfigurationSites.MayServe(scan, otherContexts, context, place);
     }
 
-    /// <summary>What <c>ApplyConfigurationsFromAssembly</c> of a context says about a configuration class.</summary>
+    /// <summary>The linked context takes the class from its assembly, and no other context of the clone has it or may have it.</summary>
+    private static bool IsOnlyOurs(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site) =>
+        FromAssembly(scan, context, site, context.FirstOrDefault()) == AssemblyUse.Holds && !OthersHave(scan, otherContexts, context, site, AssemblyUse.Unknown);
+
+    /// <summary>
+    /// The linked context takes some classes of the assembly, another one some or all of them: which has this one, only the predicate knows
+    /// (second pass of the code review, 2).
+    /// </summary>
+    private static bool MayBeEithers(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site) =>
+        FromAssembly(scan, context, site, context.FirstOrDefault()) == AssemblyUse.Filtered && OthersHave(scan, otherContexts, context, site, AssemblyUse.Filtered)
+        && !Registers(scan, scan.Types.Where(t => !otherContexts.Contains(t.FullName)).Except(context), site, place => MayServe(scan, otherContexts, context, place));
+
+    /// <summary>Another context creates the configuration or takes it from an assembly, itself or in a method only such contexts call.</summary>
+    /// <param name="use">What an assembly must say at least: <see cref="AssemblyUse.Unknown"/> for "may have it".</param>
+    private static bool OthersHave(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site, AssemblyUse use)
+    {
+        var theirs = scan.Types.Where(t => otherContexts.Contains(t.FullName)).ToList();
+        var helpers = scan.Types.Except(theirs).Except(context).ToList();
+        return Registers(scan, theirs, site) || theirs.Any(t => FromAssembly(scan, [t], site, t) >= use)
+               || Registers(scan, helpers, site, OnlyTheirs) || helpers.Any(t => FromAssembly(scan, [t], site, t, OnlyTheirs) >= use);
+
+        bool OnlyTheirs(SyntaxNode place) => !MayServe(scan, otherContexts, context, place);
+    }
+
+    /// <summary>What <c>ApplyConfigurationsFromAssembly</c> of a context says about a configuration class, the surest last.</summary>
     private enum AssemblyUse
     {
         /// <summary>The context has no such call.</summary>
@@ -140,6 +279,9 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
         /// <summary>Only assemblies of other projects than the class lies in (second code review of R22, A).</summary>
         Elsewhere,
         Unknown,
+
+        /// <summary>The assembly of the class, but with a predicate: some of its classes (code review, 2).</summary>
+        Filtered,
         Holds,
     }
 
@@ -151,7 +293,7 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
         return context.SelectMany(part => part.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>()
                 .Where(c => EntityCodeChanges.MethodName(c) == "ApplyConfigurationsFromAssembly" && counts?.Invoke(c) != false)
                 .Select(c => own is null || AssemblyProject(scan, part, self ?? part, c.ArgumentList.Arguments.FirstOrDefault()?.Expression) is not { } project ? AssemblyUse.Unknown
-                    : project == own ? AssemblyUse.Holds : AssemblyUse.Elsewhere))
+                    : project != own ? AssemblyUse.Elsewhere : c.ArgumentList.Arguments.Count > 1 ? AssemblyUse.Filtered : AssemblyUse.Holds))
             .DefaultIfEmpty(AssemblyUse.None).Max();
     }
 
@@ -170,7 +312,10 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
         _ => null,
     };
 
-    /// <summary>Whether <c>ToTable</c>/<c>ToView</c> names the entity's table or view; null if it names none as text.</summary>
+    /// <summary>
+    /// Whether <c>ToTable</c>/<c>ToView</c> names the entity's table or view; null if it names none as text. The model has the final
+    /// name: code in <c>OnModelCreating</c> may make <c>AUFTRAG_POSITION</c> of <c>ToTable("AuftragPosition")</c>.
+    /// </summary>
     private static bool? NamesTable(ConfigSite site, EntityExport entity)
     {
         // The table of an owned type or a join entity is not the entity's: b.OwnsOne(…).ToTable("ADRESSEN").
@@ -180,9 +325,11 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
             .Select(c => c.ArgumentList.Arguments.FirstOrDefault()?.Expression)
             .OfType<LiteralExpressionSyntax>().Where(l => l.IsKind(SyntaxKind.StringLiteralExpression)).Select(l => l.Token.ValueText)
             .ToList();
-        return names.Count == 0 ? null : names.Any(n => n == entity.Table || n == entity.View);
+        return names.Count == 0 ? null : names.Any(n => Fits(n, entity.Table) || Fits(n, entity.View));
+
+        static bool Fits(string written, string? name) =>
+            string.Equals(written, name, StringComparison.OrdinalIgnoreCase) || string.Equals(PropertyCode.UpperSnake(written), name, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string? ProjectOf(CodeScan scan, ScannedFile file) =>
-        CodeProject.Of(scan.Root, Path.GetDirectoryName(file.Path)!) is [var project] ? project : null;
+    private static string? ProjectOf(CodeScan scan, ScannedFile file) => scan.ProjectOf(file.Path);
 }

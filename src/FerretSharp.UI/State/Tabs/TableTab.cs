@@ -894,6 +894,12 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public bool LacksColumns { get; set; }
 
     /// <summary>
+    /// Held to columns its table no longer has: reading its rows again only failed (<c>FerretGrid.ReloadAsync</c> draws them), and it is
+    /// built anew once its changes or the value being typed are done.
+    /// </summary>
+    public bool KeepsItsRows => StructureStale && LacksColumns;
+
+    /// <summary>
     /// A value is being typed in the tab: a stale one waits with the new structure until it is finished
     /// (<see cref="WorkspaceLifecycle.TypingRecheck"/>). Not saved.
     /// </summary>

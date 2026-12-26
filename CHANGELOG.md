@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The server load's list *Since loaded* says when it was read, and is read again when you come back to the page.
 
 ### Security
+- Values between typographic quotes (`’…’`, pasted from a document) stayed readable in the log of a production connection.
 - Reading the C# model no longer sends anything to your project's own database through EF Core. Code in the constructor of the DbContext, in its design-time factory or in `OnModelCreating` that opened a connection or ran a command through EF Core did so for real, at each connect and after each build. It is stopped now; a project that cannot build its model without a database says so instead of loading, one that catches the error (a `DbException`) loads.
 - The connection dialog no longer undoes what another window changed while it was open: a connection made read-only or taken back from agents in the meantime stays so. If both changed address, user, environment, protection or agents, nothing is saved and the dialog shows the current state; the production flag of its environment counts as well. Managing environments, renaming a group and moving a connection no longer write over another window's changes either.
 - The connection dialog refuses a user that also holds a password (`app/secret`); it ended up in the connections file.
@@ -61,11 +62,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Sorting the list *Since loaded* twice in a row showed the lines of the first sort for a moment.
 - After daylight saving time ended on the database server, "last 5 min" counted up to an hour too much.
 - The server load needs less memory over an hour with statements that hold literals, and the list of app statements stays quick with very long statements.
+- A cell you were typing in closed without a word when a long statement or DDL of the workspace ended. The rows are read again once you are done.
+- Right after a changed primary key was written, a value typed in the same row could be lost or go to another row. The row takes no value until it is read again.
+- *Set value* on rows not loaded, and Ctrl+Y after *Refresh*, could keep somebody else's value although the grid showed yours.
+- The CLOB/BLOB editor, open while another window wrote the same value, reported a conflict with yourself.
+- A filter preset over a relationship of the C# model was switched off for good if the model was still loading; it is applied afterwards now.
+- Renaming a connection group failed if one of its connections had been saved before a newer check existed.
+- The import refused connections with the user `/` (login of the operating system).
 - Two writes of the same row taken back with ↶ and repeated with ↷: a value a colleague had changed in between was overwritten, or their row deleted, by the second ↷ without asking. The first one now asks.
 - *Copy with related rows* in the mode *Update* replaced a CLOB or BLOB somebody had changed in the target since the preview without a word. The copy stops now and says so.
 - Writing a CLOB or BLOB that somebody else had replaced by a very large one read all of it before asking.
 - A C# model that finished loading or was built anew closed the cell you were typing in, and the text was gone. The columns wait for you now.
 - After a column was dropped, a tab with pending changes showed ORA-00904 instead of its rows.
+- *Copy as C#* wrote code that does not compile for a join table without a class, for a generic entity and for an abstract base class. The first two are right now; for an abstract class the menu says why there is none.
+- The property of a new foreign key column gets the type of the key it references, in the designer and with *Into project*. It became `long` for a `NUMBER(10)` although the key in the project is an `int`, and EF Core then builds no model with a navigation over it.
+- *Into project* adds the `using` for an enum or another type of your project that the class did not use yet, and after a dropped column names attributes of other entities that still refer to it (`[ForeignKey("KundeId")]`, `[InverseProperty]`).
+- *Into project* wrote a second `[Column]` attribute when a column was renamed whose property already had one for its type.
+- *Into project* no longer takes a `global using` of another project of the solution for one of the file it changes, and a new property keeps the blank lines the class has between its properties.
+- Suggested configurations no longer use `HasConversion<T>()` for a converter that needs arguments, such as `BoolToStringConverter`, and write a converter inside a class with that class (`Kunde.JaNein`).
+- LINQ from a filter over an optional parent left out rows whose column is NULL, with NOT or "≠", if the property in the C# model is not nullable.
+- The C# model report, the status bar and *Columns* listed a difference of an inherited property once per derived class.
+- The query from the relationship diagram that reads each child once no longer writes `x.x.Nr` for an entity that begins with X.
+- In the table designer, a second column of a foreign key got the referenced key's only column again. It gets the column of its own name, or you are asked to choose one.
 - After a menu, *Find column*, quick open or a dialog closed, the keyboard was dead until you clicked: the focus now goes back to the cell or editor it came from.
 - Some dialogs (import, export, environments, copy) opened without the focus: Escape did nothing, and Enter pressed the button behind them.
 - In a narrow window or beside an open dock, *Apply* of the filter bar ran under the bar at the right, and the footer of the grid was cut off.

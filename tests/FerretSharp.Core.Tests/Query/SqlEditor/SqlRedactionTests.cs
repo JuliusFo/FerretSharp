@@ -102,6 +102,9 @@ public class SqlRedactionTests
     [InlineData("UPDATE \"S\".\"T\" SET \"A\" = \"Muster\", \"B\" = NVL(:p1, 'x'), \"C\" = 1 WHERE \"ID\" = :k0",
         "UPDATE \"S\".\"T\" SET \"A\" = \"***\", \"B\" = NVL(:p1, '***'), \"C\" = 1 WHERE \"ID\" = :k0")]
     [InlineData("SELECT * FROM t WHERE x IN (\"a\", \"b\" = 1)", "SELECT * FROM t WHERE x IN (\"***\", \"***\" = 1)")]
+    // R26: pasted from a document – no plain quote at all, and still a literal for Oracle and the tokenizer.
+    [InlineData("SELECT * FROM KUNDE WHERE NAME = \u2019Muster\u2019", "SELECT * FROM KUNDE WHERE NAME = '***'")]
+    [InlineData("SELECT * FROM KUNDE WHERE NAME = \u201DMuster\u201D", "SELECT * FROM KUNDE WHERE NAME = \"***\"")]
     public void Without_literals_masks_every_string_literal_and_keeps_the_rest(string sql, string expected) =>
         Assert.Equal(expected, SqlRedaction.WithoutLiterals(sql));
 
