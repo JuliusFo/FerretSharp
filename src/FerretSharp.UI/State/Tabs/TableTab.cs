@@ -893,7 +893,10 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public bool LacksColumns { get; set; }
 
-    /// <summary>Held to columns its table no longer has: its rows are not read again, that only failed.</summary>
+    /// <summary>
+    /// Held to columns its table no longer has: reading its rows again only failed (<c>FerretGrid.ReloadAsync</c> draws them), and it is
+    /// built anew once its changes or the value being typed are done.
+    /// </summary>
     public bool KeepsItsRows => StructureStale && LacksColumns;
 
     /// <summary>

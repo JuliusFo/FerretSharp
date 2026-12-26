@@ -735,12 +735,23 @@ public sealed class FerretGridReadTests : ComponentTest
         if (columnDropped)
         {
             (tab.StructureStale, tab.LacksColumns) = (true, true);
-            await view.InvokeAsync(grid.ReloadAsync);
+        }
+
+        var drawn = js.Invocations["setNewRows"].Count;
+        editing.SetResult(false);
+        if (columnDropped)
+        {
+            await Wait.UntilAsync(
+                () =>
+                {
+                    App.Time.Advance(WorkspaceLifecycle.TypingRecheck);
+                    return js.Invocations["setNewRows"].Count > drawn; // drawn, not read: a new row discarded meanwhile goes
+                },
+                "the rows drawn again");
             Assert.Empty(js.Invocations["reload"]);
             return;
         }
 
-        editing.SetResult(false);
         await Wait.UntilAsync(
             () =>
             {

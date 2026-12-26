@@ -1013,6 +1013,37 @@ public class EditingTests
         }
     }
 
+    /// <summary>Code review R26, 8 and 10: what is known of a LOB goes along with a key written later, and ends where nobody knows.</summary>
+    [Fact]
+    public void What_is_known_of_a_written_lob_goes_along_with_its_row()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        RowKey one = new RowKey.PrimaryKey([1m]), nine = new RowKey.PrimaryKey([9m]);
+        tracker.SetContent(Row(1, "Anna"), I("NOTIZ"), loaded: "alt", value: "neu");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.SetValue(Row(1, "Anna"), I("ID"), "9");
+        var key = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [tracker.Find(one)!.Id] = nine });
+        Assert.Equal((true, "neu"), Follow(nine));
+        Assert.Equal((true, "gelesen"), Follow(one)); // another row may take the key
+
+        tracker.UndoFlush(key);
+        Assert.Equal((true, "neu"), Follow(one));
+
+        opened = ChangeTracker.Now; // read "neu"; then a PL/SQL block ends the transaction – committed or rolled back, nobody knows
+        tracker.SetValue(Row(1, "Anna"), I("NAME"), "Anne");
+        tracker.DiscardPending();
+        tracker.SetValue(Row(1, "Anna"), I("NAME"), "Anne");
+        tracker.ForgetFlushed();
+        Assert.Equal((false, "gelesen"), Follow(one));
+
+        (bool, object?) Follow(RowKey row)
+        {
+            object? reference = "gelesen";
+            return (tracker.TryFollowLob(row, I("NOTIZ"), opened, ref reference), reference);
+        }
+    }
+
     /// <summary>
     /// R26: "Set value" reads rows of the range that are not loaded. One edited before F5 brought somebody else's value was compared with
     /// the value of before: the same one again counted as no change, and the other's stayed in the database.

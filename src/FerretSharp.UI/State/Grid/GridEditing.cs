@@ -172,7 +172,12 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
                 return grid.RowNotLoaded;
             }
 
-            (row, newRow, loaded, since) = (stored, null, committed.ValueOf(column), ChangeTracker.Now);
+            if (committed.ValueOf(column) is LobValue)
+            {
+                return GridText.Lob_WrittenMeanwhile; // a trigger filled it: only its preview is known, no reference for a change
+            }
+
+            (row, newRow, loaded, since, readAt) = (stored, null, committed.ValueOf(column), ChangeTracker.Now, ChangeTracker.Now);
         }
 
         EditResult result;

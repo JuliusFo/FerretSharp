@@ -35,3 +35,9 @@ Eigener Reviewer-Agent über `fix-foreign-changes-overwritten` und R26, mit Test
 - **4 (K):** Ctrl+Z über 10.000 Zeilen suchte jede Zeile einzeln (gemessen 10 s, davon war die Hälfte schon vorher da). `RowBlocks.Places` bildet das Verzeichnis einmal, auch für das Neuzeichnen.
 - **5 (K), Grenze, nicht behoben:** Setzt ein wiederholtes eigenes Statement einen Zeitstempel und folgt ein zurückgenommenes Löschen derselben Zeile, fragt das ↷ nach dem Ergebnis des eigenen Statements. „Überschreiben“ hilft. Die Alternative ließe fremde Änderungen durch.
 - **6 (K):** Eine gespeicherte Verbindung mit altem Fehler durfte auch mit einem **anderen** falschen Wert gespeichert werden; verglichen wird jetzt das Feld (`ConnectionProfileValidator.SameField`).
+
+**Zweiter Durchgang** (`69b94833..86e4529a`): kein S, 1× M, 3× K, alle behoben; die Befunde 1 bis 4 und 6 sind mit den Szenarien des Reviewers bestätigt weg.
+- **7 (M):** Ein Tab, den eine gelöschte Spalte festhält, zeigte verworfene und geschriebene Änderungen weiter als ausstehend, weil das Kommando zum Neulesen geschluckt wurde. `FerretGrid.ReloadAsync` zeichnet jetzt neu, ohne zu lesen.
+- **8 (K):** Änderte ein zweiter Schreibvorgang den Schlüssel, verlor `TryFollowLob` die Zelle; der Zeitpunkt zieht jetzt mit dem Schlüssel um.
+- **9 (K):** Der LOB einer neuen Zeile, bei offenem Editor committet, wurde wegen des eigenen INSERT abgelehnt.
+- **10 (K):** Nach einem PL/SQL-Block, der die Transaktion beendet hat, folgte der Editor dem Wert von davor; jetzt gilt er als unbekannt.

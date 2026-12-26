@@ -1031,6 +1031,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
         IReadOnlyList<PendingOperation> operations, IReadOnlyDictionary<Guid, RowKey> newKeys, IReadOnlyDictionary<Guid, RowData>? stored = null)
     {
         var batch = new FlushBatch();
+        var moved = new List<(RowKey, RowKey)>();
         _rows.BeginMoves();
         foreach (var operation in operations)
         {
@@ -1049,6 +1050,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             else if (!Equals(oldKey, change.Key))
             {
                 _rows.Rekey(change, oldKey);
+                moved.Add((oldKey, change.Key));
             }
         }
 
@@ -1060,7 +1062,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             }
         }
 
-        NoteWritten(operations.Select(o => (o.Change.Key, (IEnumerable<int>)o.Values.Keys)));
+        NoteWritten(operations.Select(o => (o.Change.Key, (IEnumerable<int>)o.Values.Keys)), moved);
         ForgetEdits();
         RefreshAsUndone(); // a redo: the next write taken back is pending as this one left it
         return batch;
@@ -1110,16 +1112,34 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// <summary>The last moment (<see cref="Now"/>) a write, its undo or the end of the transaction changed what the tab's rows hold.</summary>
     public long WrittenAt { get; private set; } = -1;
 
-    private readonly Dictionary<(RowKey Row, int Column), long> _lobsWritten = [];
+    /// <summary>When a LOB cell was written last, and whether the tracker could know what it holds since.</summary>
+    private readonly Dictionary<(RowKey Row, int Column), (long At, bool Known)> _lobsWritten = [];
 
-    private void NoteWritten(IEnumerable<(RowKey Row, IEnumerable<int> Columns)> written)
+    /// <param name="written">The rows under the key they have now, and the columns written or taken back.</param>
+    /// <param name="moved">Rows whose key that changed: what is known of their LOBs goes along, all at once – two may swap their keys.</param>
+    /// <param name="known">False if nobody can say what the cells hold now (<see cref="ForgetFlushed"/>).</param>
+    private void NoteWritten(IEnumerable<(RowKey Row, IEnumerable<int> Columns)> written, IEnumerable<(RowKey From, RowKey To)>? moved = null, bool known = true)
     {
         WrittenAt = RowIndex.Next();
+        var lobs = Enumerable.Range(0, Table.Columns.Count).Where(c => OracleTypeMapper.IsLob(Table.Columns[c])).ToList();
+        if (lobs.Count == 0)
+        {
+            return;
+        }
+
+        var along = new List<((RowKey, int), (long, bool))>();
+        foreach (var (from, to) in moved?.Where(m => !Equals(m.From, m.To)).ToList() ?? [])
+        {
+            along.AddRange(lobs.Where(c => _lobsWritten.ContainsKey((from, c))).Select(c => ((to, c), _lobsWritten[(from, c)])));
+            lobs.ForEach(c => _lobsWritten.Remove((from, c)));
+        }
+
+        along.ForEach(a => _lobsWritten[a.Item1] = a.Item2);
         foreach (var (row, columns) in written)
         {
-            foreach (var column in columns.Where(c => OracleTypeMapper.IsLob(Table.Columns[c])))
+            foreach (var column in columns.Intersect(lobs))
             {
-                _lobsWritten[(row, column)] = WrittenAt;
+                _lobsWritten[(row, column)] = (WrittenAt, known);
             }
         }
     }
@@ -1132,12 +1152,12 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// <param name="reference">What the editor read before, and what counts now.</param>
     public bool TryFollowLob(RowKey key, int column, long moment, ref object? reference)
     {
-        if (!_lobsWritten.TryGetValue((key, column), out var written) || written <= moment)
+        if (!_lobsWritten.TryGetValue((key, column), out var written) || written.At <= moment)
         {
             return true;
         }
 
-        if (_rows.Find(key) is not { } change || change.ExpectedOf(column) is LobValue)
+        if (!written.Known || _rows.Find(key) is not { } change || change.ExpectedOf(column) is LobValue)
         {
             return false;
         }
@@ -1156,6 +1176,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// <summary>The flush was rolled back (to its savepoint): its changes are pending again.</summary>
     public void UndoFlush(FlushBatch batch)
     {
+        var moved = new List<(RowKey, RowKey)>();
         _rows.BeginMoves();
         // Back to front, each new row before the ones already back: they stand in the order they were added, also over several writes taken
         // back – turned around, a row was written before the one it points to (deep review 3.84.0 write path, A8).
@@ -1176,6 +1197,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             else if (!Equals(writtenKey, change.Key))
             {
                 _rows.Rekey(change, writtenKey); // the changed primary key is pending again: the row has its old key back
+                moved.Add((writtenKey, change.Key));
             }
             else
             {
@@ -1183,7 +1205,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             }
         }
 
-        NoteWritten(batch.Items.Select(i => (i.Change.Key, (IEnumerable<int>)i.Values.Keys)));
+        NoteWritten(batch.Items.Select(i => (i.Change.Key, (IEnumerable<int>)i.Values.Keys)), moved);
         ForgetEdits();
         foreach (var (change, _, _, _) in batch.Items)
         {
@@ -1251,7 +1273,9 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     public void Clear(bool rolledBack = false)
     {
         // Committed, a cell holds what its write noted already.
-        NoteWritten(rolledBack ? [.. _rows.Loaded.Where(c => !c.IsNew).Select(c => (c.LoadedKey, c.FlushedColumns))] : []);
+        NoteWritten(
+            rolledBack ? [.. _rows.Loaded.Where(c => !c.IsNew).Select(c => (c.LoadedKey, c.FlushedColumns))] : [],
+            rolledBack ? _rows.Loaded.Where(c => !c.IsNew).Select(c => (c.Key, c.LoadedKey)) : null);
         if (rolledBack)
         {
             _rows.BeginMoves();
@@ -1281,7 +1305,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     public int ForgetFlushed()
     {
         var all = _rows.Loaded.ToList();
-        NoteWritten([.. all.Select(c => (c.Key, c.FlushedColumns))]);
+        NoteWritten([.. all.Select(c => (c.Key, c.FlushedColumns))], known: false);
         // A written change of the primary key goes as well (review WP-94, second pass B): which key the row has now is not
         // known, and its pending edits would hang on a key the reloaded row may not have.
         var kept = all.Where(c => c.HasPending && !c.IsInserted && c.Deleted != ChangeStage.Flushed && Equals(c.Key, c.LoadedKey)).ToList();

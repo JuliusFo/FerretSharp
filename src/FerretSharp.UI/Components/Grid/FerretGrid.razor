@@ -557,7 +557,11 @@
     {
         if (Tab.KeepsItsRows)
         {
-            return; // also after waiting for a cell: a column may have been dropped meanwhile
+            // Asked here, also after waiting for a cell: a column may have been dropped meanwhile. Drawn all the same – what was discarded
+            // or written still stood there as pending (code review R26, 7).
+            await RedrawAllAsync();
+            await SetNewRowsAsync();
+            return;
         }
 
         // Names may read differently after writing, commit or rollback – also when the first block is no longer held and

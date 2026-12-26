@@ -261,6 +261,7 @@ public sealed class GridEditingTests
     {
         var changes = _grid.Changes!;
         var added = changes.AddRow();
+        changes.SetContent(added, 3, "eins"); // its own INSERT is no write of another window (code review R26, 9)
         changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey> { [added.Id] = new RowKey.PrimaryKey([7m]) });
         changes.Clear(); // committed
 
@@ -270,6 +271,7 @@ public sealed class GridEditingTests
 
         var operation = Assert.Single(changes.PendingOperations());
         Assert.Equal((OperationKind.Update, (RowKey)new RowKey.PrimaryKey([7m]), "Text"), (operation.Kind, operation.Key, operation.Values[3]));
+        Assert.Equal("eins", operation.Expected[3]);
     }
 
     [Fact]
