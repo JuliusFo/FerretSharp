@@ -409,7 +409,7 @@ public sealed class AppTraceServiceTests : IAsyncDisposable
 
         public IReadOnlyList<TraceableProcess> ListProcesses() => ListError is { } error ? throw error : Processes;
 
-        public async IAsyncEnumerable<EfEvent> AttachAsync(int processId, [EnumeratorCancellation] CancellationToken ct)
+        public async IAsyncEnumerable<EfEvent> AttachAsync(TraceableProcess process, [EnumeratorCancellation] CancellationToken ct)
         {
             if (AttachError is { } error)
             {

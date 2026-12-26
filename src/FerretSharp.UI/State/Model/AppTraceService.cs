@@ -375,7 +375,7 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
         try
         {
             var first = true;
-            await foreach (var e in source.AttachAsync(process.Id, cts.Token))
+            await foreach (var e in source.AttachAsync(process, cts.Token))
             {
                 if (first)
                 {

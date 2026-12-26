@@ -57,7 +57,7 @@ public sealed class AppStatementsPageTests : ComponentTest
 
         public IReadOnlyList<TraceableProcess> ListProcesses() => [];
 
-        public async IAsyncEnumerable<EfEvent> AttachAsync(int processId, [EnumeratorCancellation] CancellationToken ct)
+        public async IAsyncEnumerable<EfEvent> AttachAsync(TraceableProcess process, [EnumeratorCancellation] CancellationToken ct)
         {
             await foreach (var e in Events.Reader.ReadAllAsync(ct))
             {

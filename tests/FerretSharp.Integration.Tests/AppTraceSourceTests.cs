@@ -4,6 +4,7 @@ using FerretSharp.AppTrace;
 using FerretSharp.Core.AppTrace;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Oracle;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Oracle.ManagedDataAccess.Client;
 
@@ -142,7 +143,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         var recording = new StatementRecording();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         limit.CancelAfter(TimeSpan.FromSeconds(30)); // the trace ends then, and the asserts say what is missing
-        await foreach (var e in source.AttachAsync(app.Id, limit.Token))
+        await foreach (var e in source.AttachAsync(app.Listed, limit.Token))
         {
             recording.Apply(e);
             if (e.Name == EfEvents.MethodsMissing)
@@ -161,7 +162,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         Assert.Empty(statement.Callers);
 
         var again = new StatementRecording();
-        await foreach (var e in _source.AttachAsync(app.Id, limit.Token))
+        await foreach (var e in _source.AttachAsync(app.Listed, limit.Token))
         {
             again.Apply(e);
             if (again.Snapshot() is { CallerReading: CallerReading.Ready, Statements: [{ Callers.Count: > 0 }] })
@@ -178,7 +179,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
     {
         await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        await using var events = _source.AttachAsync(app.Id, cts.Token).GetAsyncEnumerator(cts.Token);
+        await using var events = _source.AttachAsync(app.Listed, cts.Token).GetAsyncEnumerator(cts.Token);
         var first = FirstEfEventAsync(events); // attaches
 
         await app.SendAsync("warm");
@@ -198,7 +199,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var source = new EventPipeTraceSource(NullLogger<EventPipeTraceSource>.Instance) { StopAfter = TimeSpan.FromMilliseconds(500) };
-        await using var events = source.AttachAsync(app.Id, cts.Token).GetAsyncEnumerator(cts.Token);
+        await using var events = source.AttachAsync(app.Listed, cts.Token).GetAsyncEnumerator(cts.Token);
         var first = FirstEfEventAsync(events);
         await app.SendAsync("warm");
         await first;
@@ -217,7 +218,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         app.Resume();
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         limited.CancelAfter(TimeSpan.FromMinutes(1));
-        await using var again = source.AttachAsync(app.Id, limited.Token).GetAsyncEnumerator(limited.Token);
+        await using var again = source.AttachAsync(app.Listed, limited.Token).GetAsyncEnumerator(limited.Token);
         await FirstEfEventAsync(again);
     }
 
@@ -270,7 +271,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         for (var round = 0; round < 8; round++)
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-            await using var events = source.AttachAsync(app.Id, cts.Token).GetAsyncEnumerator(cts.Token);
+            await using var events = source.AttachAsync(app.Listed, cts.Token).GetAsyncEnumerator(cts.Token);
             var next = events.MoveNextAsync().AsTask(); // attaches: refused after ten seconds by an app that no longer answers
             var asked = halted.WaitAsync(Ct);
             Assert.True(await Task.WhenAny(asked, next) == asked, $"The app did not answer the attach of round {round}");
@@ -287,7 +288,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         halting = false;
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         limited.CancelAfter(TimeSpan.FromMinutes(1));
-        await using var again = source.AttachAsync(app.Id, limited.Token).GetAsyncEnumerator(limited.Token); // the same one: it waits for the last stop
+        await using var again = source.AttachAsync(app.Listed, limited.Token).GetAsyncEnumerator(limited.Token); // the same one: it waits for the last stop
         var first = FirstEfEventAsync(again);
         await app.SendAsync("warm");
         await first;
@@ -309,7 +310,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
         {
-            await foreach (var _ in _source.AttachAsync(app.Id, cts.Token))
+            await foreach (var _ in _source.AttachAsync(app.Listed, cts.Token))
             {
             }
         });
@@ -320,7 +321,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         // attach either (code review of WP-45).
         app.Resume();
         await app.SendAsync("warm");
-        await using var events = _source.AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
+        await using var events = _source.AttachAsync(app.Listed, Ct).GetAsyncEnumerator(Ct);
         await FirstEfEventAsync(events);
     }
 
@@ -339,7 +340,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
     {
         // Stopping the debugger kills the app: the stream breaks off in the middle of a block.
         await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
-        await using var events = _source.AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
+        await using var events = _source.AttachAsync(app.Listed, Ct).GetAsyncEnumerator(Ct);
         var first = FirstEfEventAsync(events);
         await app.SendAsync("warm");
         await first;
@@ -356,17 +357,74 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
     public async Task A_process_that_ended_is_refused()
     {
         await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
-        var id = app.Id;
+        var listed = app.Listed;
         await app.DisposeAsync();
 
         var error = await Assert.ThrowsAsync<RefusedException>(async () =>
         {
-            await foreach (var _ in _source.AttachAsync(id, Ct))
+            await foreach (var _ in _source.AttachAsync(listed, Ct))
             {
             }
         });
 
-        Assert.Contains(id.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Message);
+        Assert.Contains(listed.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Message);
+    }
+
+    /// <summary>Review 3.84.0 app statements, AS9: the app ended and another process has its id by now.</summary>
+    [Fact]
+    public async Task Another_process_with_the_id_of_the_app_is_not_attached_to()
+    {
+        await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
+        var listed = Assert.Single(_source.ListProcesses(), p => p.Id == app.Id);
+
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limited.CancelAfter(TimeSpan.FromSeconds(30)); // attached to after all, it would read on for good
+        var error = await Assert.ThrowsAsync<RefusedException>(async () =>
+        {
+            await foreach (var _ in _source.AttachAsync(listed with { Name = "Erp.Api", StartTime = listed.StartTime!.Value.AddHours(-1) }, limited.Token))
+            {
+            }
+        });
+
+        Assert.Contains("Erp.Api", error.Message, StringComparison.Ordinal);
+        await using var same = _source.AttachAsync(listed, Ct).GetAsyncEnumerator(Ct);
+        Assert.True(await same.MoveNextAsync()); // the app itself, by its real start
+    }
+
+    /// <summary>
+    /// Review 3.84.0 app statements, AS10: another tool holds the only connection the halted app would take, so the stop is never
+    /// sent. The app ran on with the session, and nothing could attach to it any more.
+    /// </summary>
+    [Fact]
+    public async Task An_app_whose_stop_could_not_be_sent_can_be_attached_to_again()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holds the named pipe of the app's diagnostics server.");
+        await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null);
+        var failed = new WarningLogger();
+        var source = new EventPipeTraceSource(failed) { StopAfter = TimeSpan.FromMilliseconds(200) };
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        await using var events = source.AttachAsync(app.Listed, cts.Token).GetAsyncEnumerator(cts.Token);
+        var first = FirstEfEventAsync(events);
+        await app.SendAsync("warm");
+        await first;
+
+        app.Suspend();
+        await using (var tool = new System.IO.Pipes.NamedPipeClientStream(".", $"dotnet-diagnostic-{app.Id}", System.IO.Pipes.PipeDirection.InOut))
+        {
+            await tool.ConnectAsync(Ct);
+            await cts.CancelAsync();
+            while (await events.MoveNextAsync())
+            {
+            }
+
+            await failed.Warned.Task.WaitAsync(TimeSpan.FromMinutes(1), Ct); // the client gives up connecting after a while
+        }
+
+        app.Resume();
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limited.CancelAfter(TimeSpan.FromMinutes(1));
+        await using var again = source.AttachAsync(app.Listed, limited.Token).GetAsyncEnumerator(limited.Token);
+        await FirstEfEventAsync(again);
     }
 
     [Fact]
@@ -426,7 +484,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
             ready.SetResult();
         }
 
-        await using var events = (source ?? _source).AttachAsync(app.Id, Ct).GetAsyncEnumerator(Ct);
+        await using var events = (source ?? _source).AttachAsync(app.Listed, Ct).GetAsyncEnumerator(Ct);
         var next = events.MoveNextAsync(); // attaching happens here, before the first event
         await app.SendAsync("warm");
         Task? done = null;
@@ -469,6 +527,25 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
     [LibraryImport("ntdll.dll")]
     private static partial int NtResumeProcess(IntPtr process);
 
+    /// <summary>Tells when the source logs its first warning.</summary>
+    private sealed class WarningLogger : ILogger<EventPipeTraceSource>
+    {
+        public TaskCompletionSource Warned { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Warned.TrySetResult();
+            }
+        }
+    }
+
     /// <summary>
     /// tests/FerretSharp.FakeEfApp as a process: "ready" once its tables are there, "warm" runs a marker query until "go",
     /// "go" runs it, "done" when through, "exit" ends it.
@@ -486,6 +563,8 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         }
 
         public int Id => _process.Id;
+
+        public TraceableProcess Listed => new(Id, "FerretSharp.FakeEfApp", null, null);
 
         public bool HasExited => _process.HasExited;
 
