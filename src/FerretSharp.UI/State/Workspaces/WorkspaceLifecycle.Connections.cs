@@ -217,7 +217,7 @@ public sealed partial class WorkspaceLifecycle
             // Its window may have closed while the sessions did, seconds over a silent VPN: then the main one takes it.
             var there = (hub.IsOpen(home) ? home.Controller : null) ?? hub.MainWindow.Controller;
             await (there?.Lifecycle ?? this).ConnectHereAsync(profile);
-        }) { EndsSessions = true, Closing = () => StillOpen([scope]) });
+        }) { EndsSessions = true, Closing = () => StillOpen([scope]), RefusedByTyping = () => RefusedByTypingAsync(scope) });
     }
 
     /// <summary>Disconnects an open connection, shown or not, after asking about its uncommitted work.</summary>
@@ -249,7 +249,12 @@ public sealed partial class WorkspaceLifecycle
     {
         var page = shell.Page;
         await SaveBeforeClosingAsync(scopes);
-        await GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes, page)) { EndsSessions = true, Closing = () => StillOpen(scopes) });
+        await GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes, page))
+        {
+            EndsSessions = true,
+            Closing = () => StillOpen(scopes),
+            RefusedByTyping = () => RefusedByTypingAsync([.. StillOpen(scopes).Where(s => s.Lost is null)], workspaceId: null),
+        });
     }
 
     private IReadOnlyList<ConnectionScope> StillOpen(IReadOnlyList<ConnectionScope> scopes) => [.. scopes.Where(hub.Open.Contains)];
@@ -279,7 +284,7 @@ public sealed partial class WorkspaceLifecycle
             }
 
             await DeleteCoreAsync(profile);
-        }) { EndsSessions = true });
+        }) { EndsSessions = true, RefusedByTyping = () => RefusedByTypingAsync(scope) });
     }
 
     /// <summary>

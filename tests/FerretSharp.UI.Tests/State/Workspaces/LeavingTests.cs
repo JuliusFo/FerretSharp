@@ -563,6 +563,61 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.Null(_app.Hub.Find(scope.Id));
     }
 
+    /// <summary>
+    /// R26, 5: a question locks only its own window. What was typed meanwhile into a cell of a tab in a window of its own went without a
+    /// word once the question was answered; quitting asked again already.
+    /// </summary>
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("delete")]
+    [InlineData("reconnect changed")]
+    [InlineData("close pinned")]
+    public async Task A_value_typed_while_the_question_was_open_keeps_the_connection(string way)
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var id = scope.Workspaces.Active!.Id;
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(tab)!;
+        var typing = false;
+        satellite.Typing = () => Task.FromResult(typing);
+        if (way == "close pinned")
+        {
+            await scope.Workspaces.CreateAsync();
+            _app.Pump();
+            scope.Workspaces.SetPinned(id, true);
+        }
+        else
+        {
+            _app.Shell.OpenNewTable("APP_USER")!.Designer.AddColumn().Name = "PLZ";
+        }
+
+        async Task LeaveAsync()
+        {
+            await (way switch
+            {
+                "disconnect" => _app.Lifecycle.DisconnectAsync(scope),
+                "delete" => _app.Lifecycle.DeleteAsync(profile),
+                "reconnect changed" => _app.Lifecycle.ReconnectChangedAsync(profile),
+                _ => _app.Lifecycle.RequestCloseWorkspaceAsync(id),
+            });
+        }
+
+        Task AnswerAsync() => way == "close pinned" ? _app.Lifecycle.CloseWorkspaceAsync(id) : _app.Lifecycle.DropAndContinueAsync();
+        bool Stays() => _app.Hub.Open.Contains(scope) && scope.Workspaces.Find(id) is { IsOpen: true };
+
+        await LeaveAsync();
+        typing = true;
+        await AnswerAsync();
+        Assert.True(Stays());
+        Assert.NotNull(_app.Shell.Notice);
+
+        typing = false;
+        await LeaveAsync();
+        await AnswerAsync();
+        Assert.False(Stays());
+    }
+
     /// <summary>A SQL tab whose text cannot be saved: the disk is full from now on.</summary>
     private SqlTab UnsavedSql(ConnectionScope scope)
     {

@@ -300,23 +300,26 @@ public sealed partial class WorkspaceLifecycle(
     /// Closes a workspace – not the last open one – after asking what happens to its uncommitted changes. What the editing
     /// kept of it goes too (R4b: closing from the workspace bar left its write history behind until the connection closed).
     /// </summary>
-    public Task CloseWorkspaceAsync(Guid workspaceId)
+    public async Task CloseWorkspaceAsync(Guid workspaceId)
     {
+        var asked = ConfirmClosePinned == workspaceId;
         ConfirmClosePinned = null;
-        var workspaces = ScopeOf(workspaceId).Workspaces;
-        if (workspaces.Open.Count <= 1)
+        var scope = ScopeOf(workspaceId);
+        var workspaces = scope.Workspaces;
+        Task<bool> RefusedAsync() => RefusedByTypingAsync([scope], workspaceId);
+        if ((asked && await RefusedAsync()) || workspaces.Open.Count <= 1)
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return GuardAsync(new Leaving(TextFormat.Format(ShellText.Workspaces_CloseWhat, WorkspaceName(workspaceId)),
+        await GuardAsync(new Leaving(TextFormat.Format(ShellText.Workspaces_CloseWhat, WorkspaceName(workspaceId)),
             () => [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
         {
             // Before the session closes, seconds on a silent path: opened again meanwhile, the workspace lost the history of what
             // it had written since (review 3.83.0, A15).
             editing.Forget(workspaceId);
             await workspaces.CloseAsync(workspaceId);
-        }) { EndsSessions = true });
+        }) { EndsSessions = true, RefusedByTyping = RefusedAsync });
     }
 
     /// <summary>
@@ -675,6 +678,12 @@ public sealed partial class WorkspaceLifecycle(
         /// </summary>
         public Func<IReadOnlyList<ConnectionScope>> Closing { get; init; } = () => [];
 
+        /// <summary>
+        /// Whether a value is being typed in what closes, saying so. Asked again after a question: it locks only its own window, and
+        /// what was typed meanwhile in a tab's own window went without a word (R26, 5). Null: the caller asks itself, or nothing closes.
+        /// </summary>
+        public Func<Task<bool>>? RefusedByTyping { get; init; }
+
         /// <summary>The unsaved states the user agreed to drop.</summary>
         public List<Workspace> AgreedUnsaved { get; } = [];
 
@@ -755,7 +764,7 @@ public sealed partial class WorkspaceLifecycle(
             && (leaving.OnlyUncommitted ? editing.SummaryOf(w).HasWork : LostWork.IsUnfinished(editing, w))).ToList();
         if (open.Count == 0)
         {
-            return leaving.Then();
+            return leaving is { Asked: true, RefusedByTyping: { } typing } ? UnlessTypingAsync(typing) : leaving.Then();
         }
 
         PendingLeave = new LeaveRequest(leaving.What, [.. open.Select(w => w.WorkspaceId)], () => GuardAsync(leaving))
@@ -770,6 +779,15 @@ public sealed partial class WorkspaceLifecycle(
         };
         Asked();
         return Task.CompletedTask;
+
+        async Task UnlessTypingAsync(Func<Task<bool>> typing)
+        {
+            leaving.Asked = false;
+            if (!await typing())
+            {
+                await GuardAsync(leaving); // what came up while the pages were asked is asked about
+            }
+        }
     }
 
     /// <summary>
