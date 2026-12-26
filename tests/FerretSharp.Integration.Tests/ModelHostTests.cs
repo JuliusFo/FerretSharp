@@ -233,7 +233,8 @@ public sealed class ModelHostTests
 
     /// <summary>
     /// Deep review 3.84.0 code-write: an enum inside its class is named with it (GD14, <c>Size.Large</c> alone does not compile elsewhere), and
-    /// the members an object cannot go without are exported, navigations too (GD19).
+    /// the members an object cannot go without are exported, navigations too (GD19). So are a converter inside its class, an abstract
+    /// class and the further view of a split entity.
     /// </summary>
     [Fact]
     public async Task A_nested_enum_and_required_members_are_exported_as_code_needs_them()
@@ -246,6 +247,9 @@ public sealed class ModelHostTests
         Assert.Equal("Parcel.Size", parcel.Properties.Single(p => p.Name == "ParcelSize").ClrType);
         Assert.Equal(["Label", "Content"], parcel.RequiredMembers!);
         Assert.Null(result.Model.Entities.Single(e => e.Name.EndsWith(".Thing", StringComparison.Ordinal)).RequiredMembers);
+        Assert.Equal("Parcel.YesNo", parcel.Properties.Single(p => p.Name == "Fragile").Converter);
+        Assert.Equal(["Carrier"], result.Model.Entities.Where(e => e.IsAbstract).Select(e => ClrModelMapping.ShortName(e.ClrType)));
+        Assert.Equal([new SplitTableExport("V_READING_REMARK", null, IsView: true)], result.Model.Entities.Single(e => e.View == "V_READING").SplitTables!);
     }
 
     [Fact]

@@ -60,6 +60,9 @@
   <data name="ValueNotMember" xml:space="preserve">
     <value>{0} ist kein Wert von {1}</value>
   </data>
+  <data name="EntityAbstract" xml:space="preserve">
+    <value>{0} ist abstrakt – die Zeilen sind Objekte einer abgeleiteten Klasse.</value>
+  </data>
   <data name="HasDataNoKey" xml:space="preserve">
     <value>HasData braucht einen Schlüssel – die Entity ist keyless.</value>
   </data>

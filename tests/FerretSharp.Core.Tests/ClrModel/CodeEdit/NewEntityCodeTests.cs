@@ -348,4 +348,27 @@ public sealed class NewEntityCodeTests
             plan.Files.Single(f => f.Relative == Path.Combine("App", "Data", "AuftragConfiguration.cs")).NewText, StringComparison.Ordinal);
         Assert.StartsWith("namespace Shop;\n", plan.Files.Single(f => f.Relative == Path.Combine("App", "Ctx.cs")).NewText, StringComparison.Ordinal);
     }
+
+    /// <summary>GD14: a converter inside a class is written with it (<c>JaNein</c> alone is CS0246) and seen where that class is; an older export names it alone.</summary>
+    [Theory]
+    [InlineData("Umwandlung.JaNein", true)]
+    [InlineData("JaNein", false)]
+    public async Task A_nested_converter_is_written_with_its_class_and_gets_the_using_of_it(string converter, bool inClass)
+    {
+        var mapping = await MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Converter == "JaNeinConverter" ? p with { Converter = converter } : p)],
+        });
+        using var clone = new TestFolder();
+        Write(clone, "App/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
+        Write(clone, "App/Umwandlung.cs", "namespace Shop.Values;\n\npublic static class Umwandlung\n{\n    public class JaNein : ValueConverter<bool, string>;\n}\n");
+
+        var plan = Plan(mapping, clone);
+
+        var configuration = plan.Files.Single(f => f.Relative == Path.Combine("App", "AuftragConfiguration.cs")).NewText;
+        Assert.Contains($".HasConversion<{converter}>();", configuration, StringComparison.Ordinal);
+        Assert.Contains("using Shop.Values;\n", configuration, StringComparison.Ordinal);
+        Assert.Equal(inClass, NewEntityCode.Words(mapping.Model, "Auftrag").Contains("Umwandlung"));
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("Der Namespace von", StringComparison.Ordinal));
+    }
 }

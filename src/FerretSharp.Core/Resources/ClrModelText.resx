@@ -76,6 +76,10 @@
     <value>{0} is not a value of {1}</value>
     <comment>Comment in generated code. {0} = value as Oracle literal, {1} = enum type</comment>
   </data>
+  <data name="EntityAbstract" xml:space="preserve">
+    <value>{0} is abstract – its rows are objects of a derived class.</value>
+    <comment>Why rows cannot be copied as C# objects. {0} = entity name</comment>
+  </data>
   <data name="HasDataNoKey" xml:space="preserve">
     <value>HasData needs a key – the entity is keyless.</value>
   </data>

@@ -100,7 +100,8 @@ internal static class ModelReader
             SetType: queriedByName || entity.ClrType.IsGenericType ? TypeName(entity.ClrType) : null,
             IsSharedType: queriedByName,
             SkipNavigations: entity.GetSkipNavigations().Select(n => new SkipNavigationExport(n.Name, n.TargetEntityType.Name, n.JoinEntityType?.Name)).ToList(),
-            RequiredMembers: RequiredMembers(entity.ClrType));
+            RequiredMembers: RequiredMembers(entity.ClrType),
+            IsAbstract: entity.ClrType.IsAbstract);
     }
 
     /// <summary>The members with the keyword <c>required</c> – by name: a project for an older framework brings the attribute itself.</summary>
@@ -141,8 +142,8 @@ internal static class ModelReader
 
     /// <summary>The further tables and views of an entity split over several (<c>SplitToTable</c>, <c>SplitToView</c>).</summary>
     private static List<SplitTableExport> SplitTables(IEntityType entity) =>
-        entity.GetMappingFragments(StoreObjectType.Table).Concat(entity.GetMappingFragments(StoreObjectType.View))
-            .Select(f => new SplitTableExport(f.StoreObject.Name, f.StoreObject.Schema))
+        entity.GetMappingFragments(StoreObjectType.Table).Select(f => new SplitTableExport(f.StoreObject.Name, f.StoreObject.Schema))
+            .Concat(entity.GetMappingFragments(StoreObjectType.View).Select(f => new SplitTableExport(f.StoreObject.Name, f.StoreObject.Schema, IsView: true)))
             .ToList();
 
     /// <summary><c>Shop.Entry`1</c> for <c>Entry&lt;int&gt;</c>, as the compiled code names it too.</summary>
@@ -177,7 +178,7 @@ internal static class ModelReader
             property.PropertyInfo is null || property.IsIndexerProperty(),
             store is { } s ? property.GetColumnName(s) : property.GetColumnName(),
             TryGet(property.GetColumnType),
-            userConverter is null ? null : TypeName(userConverter.GetType()),
+            userConverter is null ? null : PropertyTypeName(userConverter.GetType()),
             converter is null ? null : TypeName(converter.ProviderClrType),
             underlying.IsEnum && underlying.IsDefined(typeof(FlagsAttribute), false),
             // A target type alone (HasConversion<string>()) is configured too, EF then picks the converter (deep review 3.84.0 clr-model, MD15).
@@ -278,8 +279,8 @@ internal static class ModelReader
     }
 
     /// <summary>
-    /// A property's type as code outside its class writes it: <c>Kunde.Art</c> for an enum inside Kunde (deep review 3.84.0 code-write,
-    /// GD14). Only here – a type a script of the LINQ console declares is nested in the compiler's own class.
+    /// A property's type or converter as code outside its class writes it: <c>Kunde.Art</c> for an enum inside Kunde (deep review 3.84.0
+    /// code-write, GD14). Only here – a type a script of the LINQ console declares is nested in the compiler's own class.
     /// </summary>
     private static string PropertyTypeName(Type type) =>
         type is { IsNested: true, IsGenericType: false, DeclaringType: { IsGenericType: false } outer } ? $"{PropertyTypeName(outer)}.{type.Name}" : TypeName(type);

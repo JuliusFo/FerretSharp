@@ -24,7 +24,7 @@ public static class NewEntityCode
     public static IReadOnlyList<string> Words(ModelExport model, string name) =>
     [
         .. model.Entities.Select(e => ClrModelMapping.ShortName(e.ClrType)),
-        .. model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>().Select(ConverterName),
+        .. model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>().Select(c => OutermostType(ConverterName(c))),
         .. EnumsOf(model).Select(OutermostType),
         ClrModelMapping.ShortName(model.ContextType), ConfigurationInterface, name, name + "Configuration",
     ];
@@ -141,7 +141,8 @@ public static class NewEntityCode
         var converterUsings = new List<string>();
         foreach (var converter in converters)
         {
-            var declared = scan.Types.Where(t => ClrModelMapping.ShortName(t.FullName) == converter).Select(t => t.Namespace).Distinct().ToList();
+            // A nested one (Kunde.JaNein) is seen where its class is; an older export names it alone.
+            var declared = scan.Types.Where(t => ClrModelMapping.ShortName(t.FullName) == OutermostType(converter)).Select(t => t.Namespace).Distinct().ToList();
             if (declared is [var only])
             {
                 converterUsings.Add(only);
@@ -390,10 +391,6 @@ public static class NewEntityCode
     private static string NamespaceOf(string clrType) =>
         clrType.LastIndexOf('.') is var dot and > 0 && !clrType[..dot].Contains('+', StringComparison.Ordinal) ? clrType[..dot] : "";
 
-    /// <summary><c>Shop.Data.JaNeinConverter</c> → <c>JaNeinConverter</c>; generic converters by their name before <c>&lt;</c>.</summary>
-    private static string ConverterName(string converter)
-    {
-        var generic = converter.IndexOf('<', StringComparison.Ordinal);
-        return ClrModelMapping.ShortName(generic >= 0 ? converter[..generic] : converter);
-    }
+    /// <summary>As code writes it (<c>JaNeinConverter</c>, <c>Kunde.JaNein</c>); generic converters by their name before <c>&lt;</c>.</summary>
+    private static string ConverterName(string converter) => converter.Split('<')[0];
 }

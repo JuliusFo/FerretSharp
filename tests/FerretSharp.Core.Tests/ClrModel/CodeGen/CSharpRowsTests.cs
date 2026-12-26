@@ -252,4 +252,45 @@ public sealed class CSharpRowsTests
         Assert.Contains("    // LEGACY_CODE = 'X1' (Property Alt eines anderen Entity-Typs der Tabelle)\r\n", result.Text, StringComparison.Ordinal);
         Assert.Contains(result.Warnings, w => w.Contains("Property Alt eines anderen Entity-Typs", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// <c>new ArtikelTag { … }</c> and <c>new Entry { … }</c> do not compile: a join entity without a class is a dictionary, whose
+    /// entries keep the literal's own type (EF casts the <c>object</c> to <c>long</c>), a generic class needs its argument.
+    /// </summary>
+    [Fact]
+    public async Task An_entity_whose_name_is_no_type_is_written_with_the_type_of_its_set()
+    {
+        async Task<TablePresentation> Of(string setType, bool shadow)
+        {
+            var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with
+            {
+                SetType = setType, RequiredMembers = ["Betreuer"],
+                Properties = [.. e.Properties.Where(p => p.Name is "KundeId" or "Name").Select(p => p with { IsShadow = shadow, ClrType = p.Name == "Name" ? "string" : "long" })],
+            });
+            return TablePresentation.Create(CodeGenerationModel.Kunden with { Columns = [.. CodeGenerationModel.Kunden.Columns.Take(2)] }, mapping, ClrNameDisplay.Beside);
+        }
+
+        var row = new RowData(new RowKey.PrimaryKey([1m]), [1m, "A"]);
+        var bag = await Of("Dictionary<string, object>", shadow: true);
+        var one = CSharpRows.Initializers(bag, [row]);
+
+        Assert.Equal("var kunde = new Dictionary<string, object>\r\n{\r\n    [\"KundeId\"] = (long)1,\r\n    [\"Name\"] = \"A\",\r\n};", one.Text);
+        Assert.Empty(one.Warnings);
+        Assert.StartsWith("List<Dictionary<string, object>> kunden =\r\n[\r\n    new()\r\n    {\r\n        [\"KundeId\"] = (long)1,", CSharpRows.Initializers(bag, [row, row]).Text, StringComparison.Ordinal);
+        Assert.StartsWith("builder.HasData(\r\n    new\r\n    {\r\n        KundeId = (long)1,", CSharpRows.HasData(bag, [row]).Text, StringComparison.Ordinal);
+        Assert.StartsWith("var kunde = new Entry<int>\r\n{\r\n    KundeId = 1,", CSharpRows.Initializers(await Of("Entry<int>", shadow: false), [row]).Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>An abstract class has no objects (CS0144), and which derived class a row belongs to is not known.</summary>
+    [Fact]
+    public async Task Rows_of_an_abstract_entity_are_not_written()
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with { IsAbstract = true });
+        var presentation = TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside);
+
+        const string reason = "Kunde ist abstrakt – die Zeilen sind Objekte einer abgeleiteten Klasse.";
+        Assert.Equal((reason, reason), (CSharpRows.InitializersUnavailable(presentation), CSharpRows.HasDataUnavailable(presentation)));
+        Assert.Throws<InvalidOperationException>(() => CSharpRows.Initializers(presentation, [Row(1, "A")]));
+        Assert.Null(CSharpRows.InitializersUnavailable(await CodeGenerationModel.PresentationAsync()));
+    }
 }

@@ -189,7 +189,7 @@ public sealed class ClrModelMapping
         }
 
         // The further tables of an entity split over several; without them each of its queries fails, too (code review of R21, 10).
-        var splitTables = model.Entities.SelectMany(e => e.SplitTables ?? [], (e, s) => (Entity: e, Table: new Candidate(new TableRef(s.Schema ?? defaultOwner, s.Table), false)))
+        var splitTables = model.Entities.SelectMany(e => e.SplitTables ?? [], (e, s) => (Entity: e, Table: new Candidate(new TableRef(s.Schema ?? defaultOwner, s.Table), s.IsView)))
             .DistinctBy(s => s.Table.Name).ToList();
 
         // The list holds the browsed schema and the targets of its synonyms, one entry per object: what is missing there may exist

@@ -347,7 +347,7 @@ public sealed class ClrModelMappingTests
         _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns([new(new("STAMM", "ARTIKEL_PREIS"), null)]);
         var artikel = Entity("Shop.Artikel", "ARTIKEL", Prop("Id", "ID")) with
         {
-            SplitTables = [new("ARTIKEL_TEXT", null), new("ARTIKEL_PREIS", "STAMM"), new("ARTIKEL_BILD", null)],
+            SplitTables = [new("ARTIKEL_TEXT", null), new("ARTIKEL_PREIS", "STAMM"), new("ARTIKEL_BILD", null), new("V_ARTIKEL", null, IsView: true)],
         };
 
         var mapping = await ClrModelMapping.BuildAsync(Model(artikel), schema, Ct);
@@ -355,9 +355,10 @@ public sealed class ClrModelMappingTests
         Assert.Equal(
             [
                 (MappingIssueKind.EntityWithoutTable, "Shop.Artikel", "ARTIKEL_TEXT"), (MappingIssueKind.EntityNotListed, "Shop.Artikel", "ARTIKEL_PREIS"),
-                (MappingIssueKind.CaseMismatch, "Shop.Artikel", "Artikel_Bild"),
+                (MappingIssueKind.CaseMismatch, "Shop.Artikel", "Artikel_Bild"), (MappingIssueKind.EntityWithoutTable, "Shop.Artikel", "V_ARTIKEL"),
             ],
             mapping.Issues.Select(i => (i.Kind, i.Entity, i.Table?.Name)));
+        Assert.Equal("Artikel: View V_ARTIKEL gibt es nicht.", mapping.Issues[^1].Message);
         Assert.True(mapping.IsSplitTable(new TableRef(Owner, "Artikel_Bild")));
     }
 
