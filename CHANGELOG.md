@@ -52,7 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
-- *App statements* left out every statement the app canceled – often the slow one you were looking for – and showed `ExecuteDelete` as unknown origin.
+- *App statements* left out every statement the app canceled – often the slow one you were looking for –, showed it as an error with Oracle, and showed `ExecuteDelete` as unknown origin.
 - *Attach again* could attach to another program that had got the process id of your app after it ended, and showed its statements under your app's name.
 - After detaching from an app halted at a breakpoint, attaching to it could fail until you restarted FerretSharp, if another diagnostics tool was connected to it at that moment.
 - With the server load open in two windows, the first one stopped looking but kept saying "every 30 s".

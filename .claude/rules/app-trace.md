@@ -23,7 +23,7 @@ paths:
 - Namen des Compilers sind verschachtelt (`<<Main>$>b__0_1`, `<<Load>b__3_0>d`): nur über `Callers.Of` auflösen.
 - Vom Compiler Erzeugtes ist keine Stelle: `<>n__0` ruft `base.SaveChangesAsync()` für ein `async`-Override auf.
 - Ein Test, der Stellen prüft, wartet vor dem Start der App auf `MethodsRead` und schreibt jede Abfrage als eine Anweisung: Im Release-Build zeigt `var q = …; q.ToList();` auf die erste Zeile.
-- **Ein Ereignis über 64 KB kommt nie an** (Text ab etwa 32.000 Zeichen), und `EventsLost` von TraceEvent bleibt live 0. Dass etwas fehlt, zeigt nur ein `CommandExecuting` ohne Ende (`StatementRecording.Lost`): Wer in einem Test Ereignisse weglässt, lässt sie wie in einer Pause weg, sonst zählen sie als verloren.
-- Was EF Core meldet, im Quelltext nachsehen: `CommandCanceled` kommt statt `CommandError`, `ExecuteDelete` hat eine eigene `CommandSource` (R27).
+- **Ein Ereignis über 64 KB kommt nie an** (Text ab etwa 32.000 Zeichen), und `EventsLost` von TraceEvent bleibt live 0. Dass etwas fehlt, zeigt nur ein `CommandExecuting` ohne Ende (`StatementRecording.Lost`), und das Ende kann nach dem Dispose des Contexts noch kommen. Wer in einem Test Ereignisse weglässt, lässt sie wie in einer Pause weg, sonst zählen sie als verloren.
+- Was EF Core meldet, im Quelltext nachsehen: `CommandCanceled` kommt statt `CommandError`, `ExecuteDelete` hat eine eigene `CommandSource` (R27). Und dann **mit Oracles Provider messen**: Er meldet einen Abbruch als `CommandError` (`HResult` oder ORA-01013, nie der übersetzte Text); mit SQLite fiel das nicht auf.
 - `EventPipeSession.Stop` geht nur einmal, auch wenn es scheitert. Danach bleibt nur, den Strom zu schließen (`EventPipeTraceSource.Stop`).
 - Ein Prozess ist PID **und** Startzeit (`TraceableProcess`), nie die PID allein.

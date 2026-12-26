@@ -39,7 +39,7 @@ Orte ab `src/`: `AT` = `FerretSharp.AppTrace`, `CA` = `FerretSharp.Core/AppTrace
 | # | Ort | Befund → Lösung | Beleg | Stand |
 |---|---|---|---|---|
 | AS1 | `AT/EventPipeTraceSource`, `CA/StatementRecording` | **Verlorene Ereignisse zeigte der Mitschnitt nie.** Die Runtime verwirft jedes Ereignis über 64 KB, also jedes Statement ab rund 32.000 Zeichen (lange `IN`-Liste, großer `SaveChanges`-Block), und alles, was nicht mehr in den Puffer passt. Summen und Anteile waren zu klein, oft fehlte das teuerste Statement.<br>→ Zählen, was begann und ohne Ergebnis endete, und es auf der Seite nennen. | gemessen an der Test-App | behoben |
-| AS2 | `CA/EfEvents` | **Abgebrochene Commands fehlten ganz.** EF Core meldet `CommandCanceled` statt `CommandError`; das Ereignis stand nicht in der Feldliste. Oft ist es das langsame Statement, wegen dem man sich anhängt.<br>→ Anfordern, als Lauf mit eigener Zahl zeigen. | gemessen an der Test-App | behoben |
+| AS2 | `CA/EfEvents` | **Abgebrochene Commands fehlten ganz.** EF Core meldet `CommandCanceled` statt `CommandError`; das Ereignis stand nicht in der Feldliste. Oracles Provider meldet stattdessen einen Fehler (im Nachgang gefunden). Oft ist es das langsame Statement, wegen dem man sich anhängt.<br>→ Anfordern, als Lauf mit eigener Zahl zeigen. | gemessen an der Test-App | behoben |
 | AS3 | `CA/StatementOrigin` | **`ExecuteDelete` erschien als „Unbekannt“** und konnte nach einem Lazy-Load-Ereignis ohne Abfrage als Lazy Loading zählen. EF hat dafür seit Version 7 einen eigenen Namen.<br>→ `ExecuteUpdate` und `ExecuteDelete` gehören zur selben Herkunft wie `BulkUpdate`. | gemessen an der Test-App | behoben |
 | AS4 | `UI/State/Connections/ServerLoadService` | **Zwei Fenster mit „Serverlast“: Die Seite des ersten stand still und behauptete „alle 30 s“.** Der Dienst kannte nur eine Schleife; „Aktualisieren“ weckte niemanden.<br>→ Eine Schleife je gezeigter Verbindung. | nachgestellt | behoben |
 | AS5 | `FerretSharp.Core/Oracle/OracleServerLoadReader` | **Von mehreren Schemas und Modulen eines Statements zählte nur das alphabetisch letzte.** Liegt dieselbe App in zwei Schemas, fand der Filter auf das erste nichts, auch für Agenten.<br>→ Alle lesen (begrenzt) und jedes filtern. | am Code; der neue Stand gemessen | behoben |
@@ -56,7 +56,7 @@ Orte ab `src/`: `AT` = `FerretSharp.AppTrace`, `CA` = `FerretSharp.Core/AppTrace
 | AS11 | Schnelles Umsortieren in „Seit Laden“ zeigte kurz die Zeilen der vorigen Sortierung. → Nur das jüngste Lesen zählt. | nachgestellt | behoben |
 | AS12 | Das Zeitfenster hielt jede `SQL_ID` jedes Blicks eine Stunde lang; die Grenze von 20.000 galt nur für „seit Öffnen“. → Grenze auch dort. | nachgestellt, Größe geschätzt | behoben |
 | AS13 | Die Liste zeichnete volle SQL-Texte, und die Serverlast rechnete alle `SQL_ID`s bei jedem Rendern neu. → Kürzen und merken. | nachgestellt (Zwischenspeicher), Dauer nicht gemessen | behoben |
-| AS14 | Nach dem Ende der Sommerzeit am Server zählten „letzte 5/15/60 min“ bis zu eine Stunde zu viel. → Fenster neu beginnen. | nachgestellt | behoben |
+| AS14 | Nach dem Ende der Sommerzeit am Server zählten „letzte 5/15/60 min“ bis zu eine Stunde zu viel. → Die Zeiten rücken mit der Uhr mit. | nachgestellt | behoben |
 
 ## Ohne Befund geprüft (Auszug)
 
