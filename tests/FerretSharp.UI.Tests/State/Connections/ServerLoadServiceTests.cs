@@ -541,6 +541,29 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         Assert.Null(_service.For(_profile.Id).Connection);
     }
 
+    /// <summary>
+    /// Review 3.84.0 app statements, AS7: an error nobody expected ended the loop, the page went on saying "every 30 s", and leaving
+    /// it threw the same error.
+    /// </summary>
+    [Fact]
+    public async Task A_look_that_fails_unexpectedly_stops_with_a_word_and_refresh_starts_again()
+    {
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        var view = _service.For(_profile.Id);
+        _reader.ReadStatementsAsync(Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<IReadOnlyList<StatementCounters>>(new OverflowException("too large")), _ => Task.FromResult<IReadOnlyList<StatementCounters>>([]));
+
+        _time.Advance(ServerLoadService.Interval);
+
+        await Wait.UntilAsync(() => view.Stopped, "the stop");
+        Assert.Equal((ServerLoadStatus.Failed, "too large", ServerLoadText.ServerLoad_StoppedRetry), (view.Status, view.Error, view.StoppedHint));
+        await _connection.Received(1).DisposeAsync();
+        await _service.RefreshAsync(_profile);
+        await Wait.UntilAsync(() => view.Status == ServerLoadStatus.Watching, "the new loop to look");
+        await _service.HideAsync(_profile.Id);
+    }
+
     /// <summary>Review 3.83.0, A16: a cancel that is not the page's own (a DBA) ended the loop without a word; now it shows, and the next look goes on.</summary>
     [Fact]
     public async Task A_look_cancelled_by_the_database_shows_and_the_next_one_goes_on()

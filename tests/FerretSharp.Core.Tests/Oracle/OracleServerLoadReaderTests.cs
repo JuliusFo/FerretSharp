@@ -1,3 +1,4 @@
+using System.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.ServerLoad;
 
@@ -23,5 +24,28 @@ public sealed class OracleServerLoadReaderTests
         Assert.Equal(size, parameters.Count);
         Assert.Contains($":id{size - 1})", sql, StringComparison.Ordinal);
         Assert.Equal(sqlIds, parameters.Select(p => (string)p.Value!).Distinct());
+    }
+
+    /// <summary>
+    /// Review 3.84.0 app statements, AS7: a counter below zero reads as about 1.8E19 and threw an overflow – one such cursor ended
+    /// the looks. The statement is left out: with 0 it would count as loaded again.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_statement_with_a_figure_beyond_a_long_is_left_out(bool beyond)
+    {
+        using var table = new DataTable();
+        table.Columns.Add("sql_id", typeof(string));
+        for (var i = 1; i <= 12; i++)
+        {
+            table.Columns.Add($"n{i}", typeof(decimal)); // plan hash, container, ten figures
+        }
+
+        table.Rows.Add(["abc", 4711m, 3m, .. Enumerable.Range(1, 9).Select(i => (object)(decimal)i), beyond ? 18_446_744_073_709_551_615m : DBNull.Value]);
+        using var reader = table.CreateDataReader();
+        reader.Read();
+
+        Assert.Equal(beyond ? null : new StatementCounters("abc", 4711, 3, new StatementFigures(1, 2, 3, 4, 5, 6, 7, 8, 9, 0)), OracleServerLoadReader.ReadCounters(reader));
     }
 }

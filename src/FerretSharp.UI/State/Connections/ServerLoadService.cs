@@ -578,6 +578,18 @@ public sealed class ServerLoadService(
                 logger.LogWarning(ex, "A look at the server load failed");
                 await FailAsync(view, ServerLoadStatus.Failed, ex.Message);
             }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                return; // whatever closing the session under the look brought up
+            }
+            catch (Exception ex)
+            {
+                // Nothing a look is known to throw: uncaught it ended the loop, and the page went on saying it looks (review 3.84.0
+                // app statements, AS7). It would come again with every look.
+                logger.LogError(ex, "A look at the server load failed unexpectedly");
+                await FailAsync(view, ServerLoadStatus.Failed, ex.Message, stop: true, ServerLoadText.ServerLoad_StoppedRetry);
+                return;
+            }
 
             try
             {

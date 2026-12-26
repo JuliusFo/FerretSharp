@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -234,9 +235,13 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
         });
 
     public Task<IReadOnlyList<StatementCounters>> ReadStatementsAsync(DateTime? activeSince, CancellationToken cancellationToken) =>
-        GuardAsync<IReadOnlyList<StatementCounters>>(async () => activeSince is { } since
-            ? await session.ReadListAsync(StatementsSinceSql, [new QueryParameter("since", since, OracleTypeHint.Date)], ReadCounters, cancellationToken, many: true)
-            : await session.ReadListAsync(AllStatementsSql, [], ReadCounters, cancellationToken, many: true));
+        GuardAsync<IReadOnlyList<StatementCounters>>(async () =>
+        {
+            var rows = activeSince is { } since
+                ? await session.ReadListAsync(StatementsSinceSql, [new QueryParameter("since", since, OracleTypeHint.Date)], ReadCounters, cancellationToken, many: true)
+                : await session.ReadListAsync(AllStatementsSql, [], ReadCounters, cancellationToken, many: true);
+            return [.. rows.OfType<StatementCounters>()];
+        });
 
     public Task<IReadOnlyList<StatementInfo>> ReadStatementInfoAsync(IReadOnlyList<string> sqlIds, CancellationToken cancellationToken)
     {
@@ -295,14 +300,27 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
 
     private static string? Part(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static StatementCounters ReadCounters(DbDataReader reader) =>
-        new(Text(reader, 0) ?? "", Long(reader, 1) ?? 0, Int(reader, 2) ?? 0, ReadFigures(reader, 3));
+    /// <summary>
+    /// Null for a statement with a figure no counter reaches: Oracle keeps them unsigned, and one that went below zero reads as
+    /// about 1.8E19 – beyond a long. As 0 the statement would count as loaded again, with all its figures; left out, it keeps
+    /// what is held until its figures make sense again.
+    /// </summary>
+    internal static StatementCounters? ReadCounters(DbDataReader reader) =>
+        Enumerable.Range(3, FigureColumns.Length).All(i => Figure(reader, i) is not null)
+            ? new(Text(reader, 0) ?? "", Long(reader, 1) ?? 0, Int(reader, 2) ?? 0, ReadFigures(reader, 3))
+            : null;
+
+    /// <summary>A figure, 0 for NULL; null beyond a long (<see cref="ReadCounters"/>).</summary>
+    private static long? Figure(DbDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? 0
+        : Convert.ToDecimal(reader.GetValue(ordinal), CultureInfo.InvariantCulture) is >= long.MinValue and <= long.MaxValue and var value ? (long)value
+        : null;
 
     /// <summary>The figures in the order of <see cref="FigureColumns"/> from <paramref name="first"/> on.</summary>
     private static StatementFigures ReadFigures(DbDataReader reader, int first) =>
-        new(Long(reader, first) ?? 0, Long(reader, first + 1) ?? 0, Long(reader, first + 2) ?? 0, Long(reader, first + 3) ?? 0,
-            Long(reader, first + 4) ?? 0, Long(reader, first + 5) ?? 0, Long(reader, first + 6) ?? 0, Long(reader, first + 7) ?? 0,
-            Long(reader, first + 8) ?? 0, Long(reader, first + 9) ?? 0);
+        new(Figure(reader, first) ?? 0, Figure(reader, first + 1) ?? 0, Figure(reader, first + 2) ?? 0, Figure(reader, first + 3) ?? 0,
+            Figure(reader, first + 4) ?? 0, Figure(reader, first + 5) ?? 0, Figure(reader, first + 6) ?? 0, Figure(reader, first + 7) ?? 0,
+            Figure(reader, first + 8) ?? 0, Figure(reader, first + 9) ?? 0);
 
     private static async Task<T> GuardAsync<T>(Func<Task<T>> read)
     {
