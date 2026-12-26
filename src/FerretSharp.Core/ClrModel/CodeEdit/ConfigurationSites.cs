@@ -94,18 +94,50 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
 
     /// <summary>
     /// Whether the method around a place, of a class that is no context, may work for the linked one: not if only other contexts call
-    /// it (second pass of the review of the last fixes, A). By its name – and yes, if nobody recognizable calls it.
+    /// it, directly or through further methods of such classes (second pass of the review of the last fixes, A). By its name – and
+    /// yes, if nobody recognizable calls one on the way.
     /// </summary>
-    private static bool MayServe(CodeScan scan, HashSet<string> otherContexts, SyntaxNode place)
+    private static bool MayServe(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, SyntaxNode place)
     {
-        if (place.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText is not { } method)
+        var seen = new HashSet<(string Type, string Method)>();
+        for (var pending = new Queue<SyntaxNode>([place]); pending.TryDequeue(out var at);)
         {
-            return true;
+            if (at.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault() is not { Parent: TypeDeclarationSyntax declaring } method)
+            {
+                return true;
+            }
+
+            var (type, name) = (CodeScan.FullName(declaring), method.Identifier.ValueText);
+            if (!seen.Add((type, name)))
+            {
+                continue;
+            }
+
+            var callers = scan.Types.SelectMany(t => CallsOf(t, type, name), (t, call) => (Type: t, Call: call)).ToList();
+            if (callers.Count == 0 || callers.Any(c => context.Contains(c.Type)))
+            {
+                return true;
+            }
+
+            foreach (var (_, call) in callers.Where(c => !otherContexts.Contains(c.Type.FullName)))
+            {
+                pending.Enqueue(call);
+            }
         }
 
-        var callers = scan.Types.Where(t => t.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(c => EntityCodeChanges.MethodName(c) == method)).ToList();
-        return callers.Count == 0 || callers.Any(c => !otherContexts.Contains(c.FullName));
+        return false;
     }
+
+    /// <summary>
+    /// The calls of a method in the type's own code: <c>x.Method(…)</c>, and <c>Method(…)</c> unless that is another one of the type.
+    /// </summary>
+    private static IEnumerable<InvocationExpressionSyntax> CallsOf(TypeSite caller, string type, string method) =>
+        caller.Declaration.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(c => c.Expression switch
+        {
+            IdentifierNameSyntax bare => bare.Identifier.ValueText == method
+                && (caller.FullName == type || !caller.Declaration.Members.OfType<MethodDeclarationSyntax>().Any(m => m.Identifier.ValueText == method)),
+            _ => EntityCodeChanges.MethodName(c) == method,
+        });
 
     /// <summary>
     /// The linked context, which does not create the configuration itself, does not have it: it takes its configurations from the
@@ -121,35 +153,33 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
             return false;
         }
 
-        var theirs = scan.Types.Where(t => otherContexts.Contains(t.FullName)).ToList();
         return FromAssembly(scan, context, site, context.FirstOrDefault()) switch
         {
             AssemblyUse.Elsewhere => true,
-            AssemblyUse.None => Registers(scan, theirs, site) || theirs.Any(t => FromAssembly(scan, [t], site, t) == AssemblyUse.Holds),
+            AssemblyUse.None => OthersHave(scan, otherContexts, context, site, AssemblyUse.Holds),
             _ => false,
         };
 
-        bool MayServe(SyntaxNode place) => ConfigurationSites.MayServe(scan, otherContexts, place);
+        bool MayServe(SyntaxNode place) => ConfigurationSites.MayServe(scan, otherContexts, context, place);
     }
 
-    /// <summary>The linked context takes the class from its assembly, and no other context of the clone creates it or may take it from one.</summary>
-    private static bool IsOnlyOurs(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site)
-    {
-        if (FromAssembly(scan, context, site, context.FirstOrDefault()) != AssemblyUse.Holds)
-        {
-            return false;
-        }
+    /// <summary>The linked context takes the class from its assembly, and no other context of the clone has it or may have it.</summary>
+    private static bool IsOnlyOurs(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site) =>
+        FromAssembly(scan, context, site, context.FirstOrDefault()) == AssemblyUse.Holds && !OthersHave(scan, otherContexts, context, site, AssemblyUse.Unknown);
 
+    /// <summary>Another context creates the configuration or takes it from an assembly, itself or in a method only such contexts call.</summary>
+    /// <param name="use">What an assembly must say at least: <see cref="AssemblyUse.Unknown"/> for "may have it".</param>
+    private static bool OthersHave(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site, AssemblyUse use)
+    {
         var theirs = scan.Types.Where(t => otherContexts.Contains(t.FullName)).ToList();
         var helpers = scan.Types.Except(theirs).Except(context).ToList();
-        return !Registers(scan, theirs, site) && !Registers(scan, helpers, site, NotForUs)
-               && !theirs.Any(t => FromAssembly(scan, [t], site, t) is AssemblyUse.Holds or AssemblyUse.Unknown)
-               && !helpers.Any(t => FromAssembly(scan, [t], site, t, NotForUs) is AssemblyUse.Holds or AssemblyUse.Unknown);
+        return Registers(scan, theirs, site) || theirs.Any(t => FromAssembly(scan, [t], site, t) >= use)
+               || Registers(scan, helpers, site, OnlyTheirs) || helpers.Any(t => FromAssembly(scan, [t], site, t, OnlyTheirs) >= use);
 
-        bool NotForUs(SyntaxNode place) => !MayServe(scan, otherContexts, place);
+        bool OnlyTheirs(SyntaxNode place) => !MayServe(scan, otherContexts, context, place);
     }
 
-    /// <summary>What <c>ApplyConfigurationsFromAssembly</c> of a context says about a configuration class.</summary>
+    /// <summary>What <c>ApplyConfigurationsFromAssembly</c> of a context says about a configuration class, the surest last.</summary>
     private enum AssemblyUse
     {
         /// <summary>The context has no such call.</summary>

@@ -186,6 +186,10 @@ public sealed class EntityCodeChangeSitesTests
     [InlineData(null, "extension", true)]
     [InlineData("typeof(Ctx).Assembly", "their extension", false)] // only the other context calls it
     [InlineData("typeof(Ctx).Assembly", "their new", false)]
+    [InlineData("typeof(Ctx).Assembly", "their chain", false)] // through a second method of the helper, called without a dot
+    [InlineData("typeof(Ctx).Assembly", "chain", true)] // the linked context calls the first one, too
+    [InlineData("typeof(Ctx).Assembly", "circle", false)]
+    [InlineData(null, "their chain", false)] // takes none, and only the other one's helper has the class
     public async Task Configurations_from_an_assembly_are_those_of_its_project(string? assembly, string theirs, bool changed)
     {
         using var clone = new FerretSharp.Testing.TestFolder();
@@ -202,15 +206,19 @@ public sealed class EntityCodeChangeSitesTests
         var scan = CodeScan.Of(clone.Path,
         [
             (Path.Combine("Shop", "Kunde.cs"), Kunde), (file, Configuration(Length, "Shop.Archiv")),
-            (Path.Combine("Shop", "Ctx.cs"), "using Shop.Archiv;\n" + Context(assembly is null ? "" : $"modelBuilder.ApplyConfigurationsFromAssembly({assembly});")),
+            (Path.Combine("Shop", "Ctx.cs"), "using Shop.Archiv;\n" + Context((assembly is null ? "" : $"modelBuilder.ApplyConfigurationsFromAssembly({assembly});") + (theirs == "chain" ? " modelBuilder.AddStammdaten();" : ""))),
             (Path.Combine("Archiv", "ArchivCtx.cs"), Context(theirs switch
             {
                 "new" => "modelBuilder.ApplyConfiguration(new KundeConfiguration());",
                 "assembly" or "extension" => "modelBuilder.ApplyConfigurationsFromAssembly(typeof(ArchivCtx).Assembly);",
-                "their extension" or "their new" => "modelBuilder.AddStammdaten();",
+                "their extension" or "their new" or "their chain" or "chain" or "circle" => "modelBuilder.AddStammdaten();",
                 _ => "",
             }, "Shop.Archiv", "ArchivCtx")),
-            (Path.Combine("Archiv", "ModelBuilderExtensions.cs"), theirs == "their new"
+            (Path.Combine("Archiv", "ModelBuilderExtensions.cs"), theirs is "their chain" or "chain" or "circle"
+                ? "namespace Shop.Archiv;\npublic static class ModelBuilderExtensions\n{\n    public static void AddStammdaten(this ModelBuilder modelBuilder) => Kunden(modelBuilder);\n\n"
+                  + "    private static void Kunden(ModelBuilder modelBuilder)\n    {\n        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n"
+                  + (theirs == "circle" ? "        if (Again) { AddStammdaten(modelBuilder); }\n" : "") + "    }\n}\n"
+                : theirs == "their new"
                 ? "namespace Shop.Archiv;\npublic static class ModelBuilderExtensions\n{\n    public static void AddStammdaten(this ModelBuilder modelBuilder) =>\n        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n}\n"
                 : theirs.EndsWith("extension", StringComparison.Ordinal)
                 ? "namespace Shop.Archiv;\npublic static class ModelBuilderExtensions\n{\n    public static void AddStammdaten(this ModelBuilder modelBuilder) =>\n        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ModelBuilderExtensions).Assembly);\n}\n"
