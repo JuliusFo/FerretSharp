@@ -33,6 +33,14 @@ public enum ExportCopy
 public sealed class ExportActions(
     ShellState shell, DomModule dom, IClipboardService clipboard, IFileSaveService files, int missingRows, Func<Task> close, ILogger logger, ActiveConnection? connection)
 {
+    private readonly Guid? _connectionId = connection?.Profile?.Id;
+
+    /// <summary>
+    /// The shell of the window the connection is in now, for what a file export says after a dialog and a read of minutes: this
+    /// one may be closed by then, or the connection moved (code review of small-index-hints-and-copy-limit, 5; WP-112).
+    /// </summary>
+    private ShellState Now => _connectionId is { } id ? shell.OtherWindowOf(id) ?? shell : shell;
+
     /// <summary>"1 row", "3 rows" – for headings and notices.</summary>
     public static string RowsText(long rows) => TextFormat.Plural(rows, GridText.Export_RowsOne, GridText.Export_RowsOther);
 
@@ -234,6 +242,39 @@ public sealed class ExportActions(
         Action? resetSession = null, int pending = 0) =>
         SaveFileAsync(fileName, filter, total, write, warnings => [.. warnings, .. ColumnValueCopies.PendingLeftOut(pending)], workspaceId, resetSession);
 
+    /// <summary>All rows of a grid's query as CSV.</summary>
+    /// <param name="shown">The columns the grid shows (<see cref="TableDetails.ShownColumns"/>, WP-119); null writes all.</param>
+    /// <param name="name">The offered file name without extension.</param>
+    public Task SaveAllCsvAsync(AllRowsExport all, TableDetails table, IReadOnlyList<int>? shown, string name) =>
+        SaveAllRowsAsync(name + ".csv", GridText.Export_CsvFilter, all.Total, all.WorkspaceId, (stream, progress, ct) =>
+            RowExport.WriteAsync(all.Read, DelimitedExport.CreateWriter(stream, table, shown), null, progress, ct), all.ResetSession, all.Pending?.Invoke() ?? 0);
+
+    /// <summary>All rows of a grid's query as an Excel file.</summary>
+    /// <param name="excel">The columns and the names they write, looked up while reading.</param>
+    /// <param name="name">The offered file name without extension.</param>
+    public Task SaveAllXlsxAsync(AllRowsExport all, AllRowsExcel excel, string name) =>
+        SaveAllRowsAsync(name + ".xlsx", GridText.Export_XlsxFilter, all.Total, all.WorkspaceId, async (stream, progress, ct) =>
+            await RowExport.WriteAsync(all.Read, await XlsxExport.CreateWriterAsync(stream, excel.Columns, name, null, ct), excel.Names, progress, ct),
+            all.ResetSession, all.Pending?.Invoke() ?? 0);
+
+    /// <summary>
+    /// The way out of a copy with too many cells: "all rows" of the export menu as links of its notice, one per format – the
+    /// export has no dialog of its own to open.
+    /// </summary>
+    /// <param name="shown">As in <see cref="SaveAllCsvAsync"/>.</param>
+    public IReadOnlyList<NoticeLink> AllRowsLinks(AllRowsExport all, TableDetails table, IReadOnlyList<int>? shown, string name, ConnectionHub hub)
+    {
+        // The history keeps the link longer than the connection may be open. Connected anew the workspace has the same id, but the
+        // sessions the link reads on are those of the scope that is gone (code review, 2). A closed workspace has none either (8).
+        bool IsOpen() => connection is not null && hub.OwnerOf(all.WorkspaceId) is { } scope && scope.Active == connection
+            && scope.Workspaces.Find(all.WorkspaceId) is { IsOpen: true };
+        return
+        [
+            new(GridText.GridMenu_SaveCsv, all.TitleOf(GridText.GridMenu_SaveCsvTitle), () => SaveAllCsvAsync(all, table, shown, name)) { IsAvailable = IsOpen },
+            new(GridText.GridMenu_SaveXlsx, all.TitleOf(GridText.GridMenu_SaveXlsxTitle), () => SaveAllXlsxAsync(all, all.Excel(), name)) { IsAvailable = IsOpen },
+        ];
+    }
+
     /// <summary>
     /// An export to a file (review 3.40.0 A13, WP-54): the native dialog first, then the file is written in the background,
     /// block by block, shown in the status bar with its rows and a cancel button. It goes into a temporary file beside the
@@ -253,16 +294,16 @@ public sealed class ExportActions(
         }
 
         var label = Path.GetFileName(path);
-        if (shell.BackgroundReads.IsWriting(path))
+        if (Now.BackgroundReads.IsWriting(path))
         {
             // The dialog asks before it replaces a file, but this one is not there yet: the export done last won, both said "saved".
-            shell.Notify(TextFormat.Format(GridText.Export_SameFile, label), level: NoticeLevel.Warning, on: NoticeSource.Of(connection));
+            Now.Notify(TextFormat.Format(GridText.Export_SameFile, label), level: NoticeLevel.Warning, on: NoticeSource.Of(connection));
             return;
         }
 
         try
         {
-            var result = await shell.RunInBackgroundAsync(logger, connection, label, total, null, workspaceId,
+            var result = await Now.RunInBackgroundAsync(logger, connection, label, total, null, workspaceId,
                 (progress, token) => AtomicFile.WriteExportAsync(path, (stream, ct) => write(stream, progress, ct), token), resetSession: resetSession, path: path);
             if (result.Value is { } summary)
             {
@@ -271,22 +312,22 @@ public sealed class ExportActions(
                     QueryErrorLog.Log(logger, failure, connection?.Profile); // names left out: the toast says so, the log says why
                 }
 
-                shell.Notify(TextFormat.Plural(summary.Rows, GridText.Export_SavedOne, GridText.Export_SavedOther, path), warnings(summary.Warnings),
+                Now.Notify(TextFormat.Plural(summary.Rows, GridText.Export_SavedOne, GridText.Export_SavedOther, path), warnings(summary.Warnings),
                     level: summary.Failures.Count > 0 ? NoticeLevel.Warning : null, on: NoticeSource.Of(connection),
                     error: summary.Failures.Count > 0 ? new AggregateException(summary.Failures) : null);
             }
             else if (result.Cancelled)
             {
-                shell.Notify(TextFormat.Format(GridText.Export_Cancelled, label), on: NoticeSource.Of(connection));
+                Now.Notify(TextFormat.Format(GridText.Export_Cancelled, label), on: NoticeSource.Of(connection));
             }
             else
             {
-                shell.ShowFailure(result, inBackground: true);
+                Now.ShowFailure(result, inBackground: true);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            shell.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message), on: NoticeSource.Of(connection), error: ex);
+            Now.Notify(TextFormat.Format(CommonText.SaveFailed, ex.Message), on: NoticeSource.Of(connection), error: ex);
         }
     }
 

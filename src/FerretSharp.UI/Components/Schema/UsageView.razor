@@ -1,7 +1,7 @@
 @* "Usage" view (WP-40, ADR 0030): where the linked solution's compiled code uses the table's columns and queries the
    table, with file and line; a click opens the use in the editor. The index is built when the view is first shown. Two
    sub-tabs (decision of the user, 2026-10-20): the columns first, the queries beside, each with its counter. Columns the
-   code filters by without an index are marked: their queries may read the whole table. *@
+   code filters by without an index are marked: their queries may read the whole table; "Create index" opens a draft. *@
 @using FerretSharp.Core.ClrModel
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Schema
@@ -9,7 +9,6 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject CodeUsageOpener Opener
-@inject ILogger<UsageView> Logger
 
 @{
     var mapping = Models.Mapping;
@@ -74,7 +73,7 @@ else
             var rows = result is null ? [] : CodeUsageRows.Columns(mapping, result.Index, Details);
             var unused = CodeUsageRows.UnusedCount(rows);
             var unusedTitle = result is null ? "" : CodeUsageRows.UnusedTitle(result); // once, not per row
-            var unindexed = CodeUsageRows.FilteredWithoutIndex(rows, _indexes);
+            var unindexed = CodeUsageRows.FilteredWithoutIndex(rows, Indexes.Indexes);
         }
         <div class="usage-bar">
             <div class="segmented small usage-tabs" role="tablist">
@@ -140,18 +139,8 @@ else
         else if (result is not null)
         {
             @* Only while the code filters: after a build without filters, a failed read has nothing left to explain. *@
-            <DetailStatus Error="@(rows.Any(r => r.Filtered) ? _indexesError : null)" Hint="@ModelViewText.Usage_IndexesFailed" />
-            @if (unindexed.Count > 0)
-            {
-                <div class="advice" role="note">
-                    <strong>@TextFormat.Plural(unindexed.Count, ModelViewText.Usage_NoIndexOne, ModelViewText.Usage_NoIndexOther)</strong>
-                    @foreach (var row in unindexed)
-                    {
-                        <span class="mono">@row.Column</span>
-                    }
-                    <span class="muted">@ModelViewText.Usage_NoIndexHint</span>
-                </div>
-            }
+            <DetailStatus Error="@(rows.Any(r => r.Filtered) ? Indexes.Error : null)" Hint="@ModelViewText.Usage_IndexesFailed" />
+            <UnindexedColumnsNote Rows="unindexed" Details="Details" OnCreateIndex="OnCreateIndex" />
             var shown = _order.Apply(CodeUsageRows.Filter(rows, _access), ValueOf);
             @if (shown.Count == 0)
             {
@@ -244,16 +233,15 @@ else
     [Parameter]
     public int Version { get; set; }
 
+    /// <summary>The table's indexes, for the columns filtered without one: the tab's, shared with the "Columns" view.</summary>
+    [Parameter, EditorRequired]
+    public CodeUsageIndexes Indexes { get; set; } = null!;
+
+    /// <summary>"Create index" at a column filtered without one: the tab opens a draft in the "Indexes" view.</summary>
+    [Parameter]
+    public EventCallback<string> OnCreateIndex { get; set; }
+
     private bool _wasShown;
-
-    /// <summary>The table's indexes, for the columns filtered without one; null until read (never for a view).</summary>
-    private IReadOnlyList<IndexInfo>? _indexes;
-
-    /// <summary>The <see cref="Version"/> the indexes were (or are being) read for.</summary>
-    private int? _indexesVersion;
-
-    /// <summary>Reading the indexes failed: no marks, a note says why (a reload reads again).</summary>
-    private DatabaseException? _indexesError;
 
     private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
 
@@ -412,38 +400,13 @@ else
         StateHasChanged();
     }
 
-    /// <summary>
-    /// Reads the table's indexes once per <see cref="Version"/>, and only once the code filters by one of its columns: three
-    /// queries, over the VPN not for nothing (a view has none to read). A failure is shown above the columns, the marks then
-    /// stay away – also those of the last read, they may be from before the DDL.
-    /// </summary>
+    /// <summary>Reads the table's indexes if the code filters by one of its columns (<see cref="CodeUsageIndexes"/>).</summary>
     private async Task LoadIndexesAsync()
     {
-        if (_disposed)
+        if (!_disposed && await Indexes.EnsureAsync(Version, Details, Models.Mapping, Usage.State.Result) && !_disposed)
         {
-            return;
+            StateHasChanged();
         }
-
-        if (_indexesVersion == Version || Details.Table.Kind == TableKind.View || Models.Mapping is not { } mapping
-            || Usage.State.Result is not { } usage || !CodeUsageRows.Columns(mapping, usage.Index, Details).Any(r => r.Filtered)
-            || Active.Schema is not { } schema)
-        {
-            return;
-        }
-
-        var version = Version;
-        _indexesVersion = version;
-        var table = Details.Table.Ref;
-        var token = _lifetime.Token;
-        var result = await Shell.RunDbAsync(Logger, Active, () => schema.GetIndexesAsync(table, token), token);
-        if (result.Cancelled || _indexesVersion != version)
-        {
-            return;
-        }
-
-        _indexes = result.Succeeded ? result.Value : null;
-        _indexesError = result.Error;
-        StateHasChanged();
     }
 
     private async Task RefreshAsync()

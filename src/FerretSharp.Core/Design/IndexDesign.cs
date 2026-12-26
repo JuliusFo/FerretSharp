@@ -71,6 +71,14 @@ public static partial class IndexDesign
         return new IndexDraft(SuggestName(foreignKey.From.Name, foreignKey.FromColumns, indexes.Select(i => i.Name)), foreignKey.FromColumns);
     }
 
+    /// <summary>The draft for "create an index" on one column the code filters by without one (WP-40).</summary>
+    public static IndexDraft ForColumn(TableRef table, string column, IReadOnlyList<IndexInfo> indexes)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentException.ThrowIfNullOrEmpty(column);
+        return new IndexDraft(SuggestName(table.Name, [column], indexes.Select(i => i.Name)), [column]);
+    }
+
     /// <summary>Checks the draft against the table's columns and its existing indexes.</summary>
     /// <param name="elsewhere">
     /// Index names of the owner's other tables (<see cref="SchemaNames.Indexes"/>), null while not read: Oracle would refuse the

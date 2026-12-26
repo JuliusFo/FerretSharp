@@ -400,7 +400,7 @@
         _ => ShellText.Dialogs_CloseTabsTypedValue,
     };
 
-    /// <summary>Toasts disappear by themselves; with warnings they stay longer.</summary>
+    /// <summary>Toasts disappear by themselves (<see cref="Notice.ShownFor"/>).</summary>
     protected override void OnParametersSet()
     {
         if (Shell.Notice is { } notice && notice != _scheduledNotice)
@@ -412,7 +412,7 @@
 
     private async Task DismissLaterAsync(Notice notice)
     {
-        await Task.Delay(notice.Warnings.Count > 0 ? TimeSpan.FromSeconds(12) : TimeSpan.FromSeconds(5));
+        await Task.Delay(notice.ShownFor);
         await InvokeAsync(() => Shell.DismissNotice(notice));
     }
 }

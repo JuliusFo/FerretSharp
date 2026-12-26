@@ -162,7 +162,7 @@
                             @switch (mode)
                             {
                                 case TabMode.Structure:
-                                    <ColumnsView @ref="_columns" Details="_details" Version="_version" WorkspaceId="Tab.WorkspaceId" Tab="Tab" Shown="IsShown(TabMode.Structure)" OnSchemaChanged="() => _version++" />
+                                    <ColumnsView @ref="_columns" Details="_details" Version="_version" WorkspaceId="Tab.WorkspaceId" Tab="Tab" Shown="IsShown(TabMode.Structure)" Indexes="UsageIndexes" OnSchemaChanged="() => _version++" />
                                     break;
                                 case TabMode.Constraints:
                                     <ConstraintsView Details="_details" Version="_version" WorkspaceId="Tab.WorkspaceId" OnEdit="() => OpenDesigner(DesignerSection.Constraints)"
@@ -188,7 +188,7 @@
                                     <DdlView @ref="_ddl" Details="_details" Version="_version" />
                                     break;
                                 case TabMode.Usage:
-                                    <UsageView Details="_details" Version="_version" Shown="IsShown(TabMode.Usage)" />
+                                    <UsageView Details="_details" Version="_version" Shown="IsShown(TabMode.Usage)" Indexes="UsageIndexes" OnCreateIndex="CreateIndex" />
                                     break;
                             }
                         </div>
@@ -764,6 +764,22 @@ else if (_dockShown == DockPanel.Inspector)
         }
     }
 
+    /// <summary>The table's indexes for the columns the code filters by without one: read once for the views that mark them.</summary>
+    private CodeUsageIndexes UsageIndexes => _usageIndexes ??= new(Shell, Logger, Active);
+
+    private CodeUsageIndexes? _usageIndexes;
+
+    /// <summary>"Create index" at a column in the "Usage" view: a draft in the "Indexes" view, as for a foreign key without index.</summary>
+    private void CreateIndex(string column)
+    {
+        if (!Tab.WantIndex(column))
+        {
+            Shell.Notify(TextFormat.Format(SchemaViewText.Indexes_DraftOpen, column), on: Shell.SourceOf(Tab.WorkspaceId));
+        }
+
+        SetMode(TabMode.Indexes);
+    }
+
     private void SetMode(TabMode mode)
     {
         Tab.Mode = mode;
@@ -1284,6 +1300,7 @@ else if (_dockShown == DockPanel.Inspector)
     public void Dispose()
     {
         _closed = true;
+        _usageIndexes?.Dispose();
         _modelWait?.Cancel();
         _relatedLoad?.Wait.Cancel();
         _structureRead.Cancel(); // never disposed: the structure read may still cancel it after the tab closed

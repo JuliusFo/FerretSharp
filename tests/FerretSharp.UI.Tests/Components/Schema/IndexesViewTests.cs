@@ -1,5 +1,6 @@
 using Bunit;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.Testing;
 using FerretSharp.UI.Components.Schema;
 using FerretSharp.UI.State;
@@ -49,5 +50,33 @@ public sealed class IndexesViewTests : ComponentTest
 
         await Wait.UntilAsync(() => Volatile.Read(ref ended), "the read ended");
         await opened;
+    }
+
+    /// <summary>
+    /// Code review of small-index-hints-and-copy-limit, 1 and 6: a draft open by the time a wanted column is taken is not replaced;
+    /// one without columns takes it and keeps what the user entered.
+    /// </summary>
+    [Theory]
+    [InlineData("EMAIL", "EMAIL", true)]
+    [InlineData("NAME", "NAME", false)]
+    [InlineData(null, "NAME", false)]
+    public async Task A_wanted_column_never_replaces_a_draft_begun(string? open, string columns, bool told)
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenTable(TestApp.Kunden, TabMode.Indexes)!;
+        var draft = tab.IndexDraft = new IndexDraftEditor(TestApp.Kunden.Ref, []) { Unique = true, Tablespace = "IDX" };
+        draft.TypeName("MEINER");
+        draft.Add(open);
+        tab.IndexWanted = "NAME";
+
+        var view = Render<IndexesView>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Models).AddCascadingValue(scope.Usage)
+            .AddCascadingValue(scope.Presentations).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(c => c.Tab, tab).Add(c => c.Details, App.KundenDetails).Add(c => c.WorkspaceId, tab.WorkspaceId));
+
+        await view.WaitForAssertionAsync(() => Assert.Null(tab.IndexWanted));
+        Assert.Same(draft, tab.IndexDraft);
+        Assert.Equal((columns, "MEINER", true, "IDX"), (string.Join(',', draft.Columns), draft.Name, draft.Unique, draft.Tablespace));
+        Assert.Equal(told, App.Shell.Notice is not null);
     }
 }

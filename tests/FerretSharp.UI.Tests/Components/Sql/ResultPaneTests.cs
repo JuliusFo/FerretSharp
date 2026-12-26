@@ -180,6 +180,19 @@ public sealed class ResultPaneTests : ComponentTest
         await pane.WaitForAssertionAsync(() => Assert.Equal("≥ 2", pane.Find(".tab-footer strong").TextContent));
     }
 
+    /// <summary>A result whose rows are all there offers its export instead of a copy with too many cells.</summary>
+    [Fact]
+    public async Task Too_many_cells_of_a_whole_column_are_offered_as_a_file()
+    {
+        var rows = Enumerable.Range(1, ColumnValues.MaxValues + 1).Select(i => new RowData(RowKey.None.Instance, [(decimal)i])).ToList();
+        var pane = await RenderAsync(FirstPage(last: true), p => p.Add(c => c.Held, new HeldRows([Id], rows, Complete: true)).Add(c => c.ExportsAllRows, true));
+
+        await pane.InvokeAsync(() => pane.Instance.Grid!.OnCopyCells(new GridMarks(-1, -1, ["c0"], true), false));
+
+        Assert.StartsWith(Resources.SqlEditorText.Result_DefaultExportName + ": ", App.Shell.Notice!.Text, StringComparison.Ordinal);
+        Assert.Equal([Resources.GridText.GridMenu_SaveCsv, Resources.GridText.GridMenu_SaveXlsx], App.Shell.Notice.Links.Select(l => l.Label));
+    }
+
     private static SqlPage FirstPage(bool last) => new([Id], [.. Enumerable.Range(1, last ? 3 : 500).Select(i => (IReadOnlyList<object?>)[(decimal)i])], last, TimeSpan.FromMilliseconds(5));
 
     private async Task<IRenderedComponent<ResultPane>> RenderAsync(SqlPage first, Action<ComponentParameterCollectionBuilder<ResultPane>>? more = null)

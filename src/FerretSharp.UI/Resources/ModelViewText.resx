@@ -262,6 +262,10 @@
   <data name="Usage_NoIndexHint" xml:space="preserve">
     <value>A query filtering by such a column may read the whole table (full table scan). Read from the code, without data volumes or statistics – only the execution plan tells for sure.</value>
   </data>
+  <data name="Usage_CreateIndexTitle" xml:space="preserve">
+    <value>Opens a draft of an index on {0} in the “Indexes” view</value>
+    <comment>Tooltip of “Create index”; {0}: column</comment>
+  </data>
   <data name="Usage_IndexesFailed" xml:space="preserve">
     <value>Without the indexes, columns filtered without one are not marked.</value>
   </data>
