@@ -28,3 +28,7 @@ Auftrag des Nutzers: „/branch-code-review auto“. Erster Durchgang über 260c
 - K2: `Without_its_workspace_…` – `OpenRecords` ohne Zeilen konnte nicht scheitern; Skripte, Zeitreise und verknüpfte Tabs fehlten.
 - K3: Beschreibung von `JsTests`.
 - Vorher schon da, in den Backlog (`bugs.md`): keine Meldung, wenn der Workspace während der Rückfrage geschlossen wird.
+
+Zweiter Durchgang über die Korrekturen (69e81281..4a2a8ff1): 0 S, 0 M, 1 K – der neue Satz in `tests.md` trug keinen Vermerk „Vorschlag, nicht bestätigt“; ergänzt. Diese letzte Änderung hat niemand unabhängig gelesen.
+
+Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt: die nachgebaute Seite für die Zelleditoren (Nachtrag ADR 0031; sonst bliebe der Rundlauf Handarbeit im Browser) und der Satz „jede Stelle einzeln brechen“ in `tests.md`.

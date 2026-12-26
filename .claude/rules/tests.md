@@ -45,4 +45,4 @@ Jeder Test kostet Laufzeit und Pflege; ein neuer muss einen Fehler fangen, den k
 - Ein Test, der einen Wettlauf nur zufällig trifft, sichert nichts: im Fake anhalten.
 - Treiber-Tests eines Spikes weichen den Tests des eigenen Wegs; es bleibt nur, was eine Sperre voraussetzt und der eigene Weg nicht trifft (`PlSqlBehaviorTests`).
 - Nie weg: Tests, die einen Review-Befund oder Bugfix festhalten (auch auf einem anderen Weg), und die Invarianten-Tests (`ReadOnlyTests`, `SafeDeleteTests`, `ArchitectureTests`, `ResourceTests`, `DocsTests`) – außer ein anderer Test fängt genau denselben Fehler.
-- Vor dem Zusammenlegen jeden Assert der alten Tests abhaken und die Gegenprobe machen (Code brechen, der verbliebene Test muss scheitern). Jede Stelle einzeln brechen: In einem Lauf verdeckt ein Fehler den anderen (Review small-test-gaps).
+- Vor dem Zusammenlegen jeden Assert der alten Tests abhaken und die Gegenprobe machen (Code brechen, der verbliebene Test muss scheitern). Jede Stelle einzeln brechen: In einem Lauf verdeckt ein Fehler den anderen (Review small-test-gaps; Vorschlag, nicht bestätigt).
