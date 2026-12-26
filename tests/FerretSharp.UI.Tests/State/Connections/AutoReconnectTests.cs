@@ -106,6 +106,29 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         Assert.Equal(attempts, _app.OpenAttempts);
     }
 
+    /// <summary>Review 3.84.0 saved-state, GS2: it waits while a workspace cannot be saved, and tries to save it each time it looks.</summary>
+    [Fact]
+    public async Task An_unsaved_workspace_is_waited_for()
+    {
+        await SwitchOnAsync();
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.WorkspaceStore.FailSaves = new IOException("Datenträger voll");
+        _app.Shell.OpenSql("SELECT 1 FROM dual");
+        _app.Shell.MarkDirty();
+        await test.Workspaces.FlushAsync();
+
+        await LoseAsync(test);
+
+        Assert.NotNull(test.Lost);
+        Assert.True(_reconnect.RunOf(test) is { Phase: ReconnectPhase.Holding, WaitsForSaving: true });
+        _app.WorkspaceStore.FailSaves = null;
+        await AdvanceAsync(AutoReconnect.HoldRecheck);
+
+        Assert.Null(test.Lost);
+        Assert.Null(_reconnect.RunOf(test));
+        Assert.Single(_app.WorkspaceStore.Saved[test.Workspaces.Active!.Id].Tabs);
+    }
+
     [Fact]
     public async Task Switched_off_nothing_happens()
     {

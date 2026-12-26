@@ -27,6 +27,9 @@ public sealed class WorkspaceManager : IAsyncDisposable
     /// <summary>Guards the registry; taken before the sessions' own lock, never the other way round.</summary>
     private readonly Lock _lock = new();
     private List<Workspace> _workspaces = [];
+
+    /// <summary>Workspaces that could not be saved before their connection was closed: they come back from here, not from the file.</summary>
+    private List<Workspace> _kept = [];
     private Guid? _activeId;
     private ConnectionProfile? _profile;
 
@@ -92,6 +95,34 @@ public sealed class WorkspaceManager : IAsyncDisposable
 
     /// <summary>Set while a workspace could not be saved; cleared after the next successful save.</summary>
     public string? SaveError => _saver.Error;
+
+    /// <summary>
+    /// The workspaces whose last save failed, also after <see cref="DetachAsync"/> until <see cref="AttachAsync"/> of the same
+    /// profile takes them up again: their state is only in memory and gone with this manager (review 3.84.0 saved-state, GS2).
+    /// </summary>
+    public IReadOnlyList<Workspace> Unsaved
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _workspaces.Concat(_kept).Where(w => _saver.HasFailed(w.Id))];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes all pending changes now and waits at most <paramref name="limit"/>; what is not written by then counts as
+    /// <see cref="Unsaved"/> until it is.
+    /// </summary>
+    public async Task SaveWithinAsync(TimeSpan limit)
+    {
+        var flush = FlushAsync();
+        if (await Task.WhenAny(flush, Task.Delay(limit, _time)) != flush)
+        {
+            _saver.Unanswered();
+        }
+    }
 
     /// <summary>Transaction of the workspace's session; null while the session is not open (yet).</summary>
     public TransactionInfo? TransactionOf(Guid workspaceId) => _sessions.Connection(workspaceId)?.Transaction;
@@ -191,7 +222,8 @@ public sealed class WorkspaceManager : IAsyncDisposable
         {
             _profile = profile;
             _sessions.Attach(profile);
-            _workspaces = result.Workspaces.ToList();
+            _workspaces = WithKept(result.Workspaces, profile.Id);
+            _kept = [];
             LoadErrors = result.Errors;
 
             var chosen = WillBeActive(_workspaces);
@@ -222,13 +254,13 @@ public sealed class WorkspaceManager : IAsyncDisposable
     public async Task OpenAheadAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {
         var result = await _store.LoadAsync(profile.Id, cancellationToken);
-        if (WillBeActive(result.Workspaces) is not { Tabs.Count: > 0 } workspace)
-        {
-            return;
-        }
-
         lock (_lock)
         {
+            if (WillBeActive(WithKept(result.Workspaces, profile.Id)) is not { Tabs.Count: > 0 } workspace)
+            {
+                return;
+            }
+
             if (_profile is not null)
             {
                 return; // attached already: its tabs open their sessions themselves
@@ -240,6 +272,16 @@ public sealed class WorkspaceManager : IAsyncDisposable
                 _ = WorkspaceSessions.ObserveAsync(_sessions.GetOrOpen(workspace.Id, workspace.Name));
             }
         }
+    }
+
+    /// <summary>
+    /// The workspaces of the files, those that could not be saved as they were in memory (still marked for saving, or saved since
+    /// the files were read). Caller holds the lock.
+    /// </summary>
+    private List<Workspace> WithKept(IReadOnlyList<Workspace> loaded, Guid connectionId)
+    {
+        var kept = _kept.Where(w => w.ConnectionId == connectionId).ToList();
+        return [.. loaded.Where(l => kept.TrueForAll(k => k.Id != l.Id)), .. kept];
     }
 
     /// <summary>
@@ -279,7 +321,9 @@ public sealed class WorkspaceManager : IAsyncDisposable
         await FlushAsync();
         lock (_lock)
         {
-            _saver.Reset();
+            // Dropped here, the tabs came back from the older file, and the notice went, too (review 3.84.0 saved-state, GS2).
+            _kept = [.. _workspaces.Where(w => _saver.HasFailed(w.Id))];
+            _saver.Reset([.. _kept.Select(w => w.Id)]);
             _profile = null;
             _workspaces = [];
             _activeId = null;
@@ -602,7 +646,15 @@ public sealed class WorkspaceManager : IAsyncDisposable
     /// <summary>Writes all pending changes now.</summary>
     public Task FlushAsync() => _saver.FlushAsync();
 
-    public ValueTask DisposeAsync() => new(DetachAsync());
+    public async ValueTask DisposeAsync()
+    {
+        await DetachAsync();
+        lock (_lock)
+        {
+            _kept = [];
+            _saver.Reset([]);
+        }
+    }
 
     private async Task<IDatabaseConnection> GetConnectionAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
@@ -626,7 +678,7 @@ public sealed class WorkspaceManager : IAsyncDisposable
     {
         lock (_lock)
         {
-            return _workspaces.Where(w => workspaceIds.Contains(w.Id)).ToList();
+            return _workspaces.Concat(_kept).Where(w => workspaceIds.Contains(w.Id)).ToList();
         }
     }
 

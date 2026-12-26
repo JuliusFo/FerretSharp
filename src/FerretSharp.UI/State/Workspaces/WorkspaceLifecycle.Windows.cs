@@ -278,6 +278,6 @@ public sealed partial class WorkspaceLifecycle
             AgentProposal?.WorkspaceId, shell.PendingUnlock, .. PendingLeave?.WorkspaceIds.Select(id => (Guid?)id) ?? [],
             .. ConfirmDrop?.Items.Select(i => (Guid?)i.Workspace.WorkspaceId) ?? [], .. ConfirmStopExports?.Exports.Select(e => e.WorkspaceId) ?? [],
         ];
-        return asked.OfType<Guid>().Any(id => scope.Workspaces.Find(id) is not null);
+        return asked.OfType<Guid>().Any(id => scope.Workspaces.Find(id) is not null) || ConfirmDrop?.Unsaved.Any(u => u.State.ConnectionId == scope.Id) == true;
     }
 }

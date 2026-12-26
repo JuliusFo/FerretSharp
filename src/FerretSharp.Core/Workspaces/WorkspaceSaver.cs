@@ -15,6 +15,10 @@ internal sealed class WorkspaceSaver(
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly HashSet<Guid> _dirty = [];
+    private readonly HashSet<Guid> _failed = [];
+
+    /// <summary>What the save under way still has to write.</summary>
+    private IReadOnlyList<Workspace> _writing = [];
     private ITimer? _timer;
 
     /// <summary>Set while a workspace could not be saved; cleared after the next successful save.</summary>
@@ -26,6 +30,32 @@ internal sealed class WorkspaceSaver(
         {
             _dirty.Add(workspaceId);
         }
+    }
+
+    /// <summary>The last save of this workspace failed: its state is only in memory (review 3.84.0 saved-state, GS2).</summary>
+    public bool HasFailed(Guid workspaceId)
+    {
+        lock (_lock)
+        {
+            return _failed.Contains(workspaceId);
+        }
+    }
+
+    /// <summary>The save under way does not answer (a share behind a silent VPN): what it has not written counts as failed until it is.</summary>
+    public void Unanswered()
+    {
+        lock (_lock)
+        {
+            if (_writing.Count == 0)
+            {
+                return;
+            }
+
+            _failed.UnionWith(_writing.Select(w => w.Id));
+            Error = TextFormat.Format(WorkspaceText.SaveFailed, _writing[0].Name, CoreText.FileNotAnswering);
+        }
+
+        errorChanged();
     }
 
     /// <summary>Saves the dirty workspaces after <see cref="WorkspaceManager.SaveDelay"/>; changes until then go along.</summary>
@@ -48,17 +78,25 @@ internal sealed class WorkspaceSaver(
         lock (_lock)
         {
             _dirty.Remove(workspaceId);
+            _failed.Remove(workspaceId);
         }
     }
 
-    /// <summary>Disconnected: no timer, nothing dirty (the caller flushed before).</summary>
-    public void Reset()
+    /// <summary>
+    /// Disconnected (the caller flushed before): nothing dirty but the workspaces of <paramref name="kept"/>, which could not be
+    /// saved and are tried again as before.
+    /// </summary>
+    public void Reset(IReadOnlyCollection<Guid> kept)
     {
         lock (_lock)
         {
-            _timer?.Dispose();
-            _timer = null;
-            _dirty.Clear();
+            _dirty.IntersectWith(kept);
+            _failed.IntersectWith(kept);
+            if (_dirty.Count == 0)
+            {
+                _timer?.Dispose();
+                _timer = null;
+            }
         }
     }
 
@@ -85,18 +123,39 @@ internal sealed class WorkspaceSaver(
             }
 
             string? error = null;
-            foreach (var workspace in current(ids))
+            var writing = current(ids);
+            for (var i = 0; i < writing.Count; i++)
             {
+                var workspace = writing[i];
+                lock (_lock)
+                {
+                    _writing = [.. writing.Skip(i)];
+                }
+
                 try
                 {
                     await store.SaveAsync(workspace, CancellationToken.None);
+                    lock (_lock)
+                    {
+                        _failed.Remove(workspace.Id);
+                    }
                 }
                 catch (Exception ex)
                 {
                     // Any failure (locked file, a value that does not serialize …): keep the changes for the next save and say so.
-                    MarkDirty(workspace.Id);
+                    lock (_lock)
+                    {
+                        _dirty.Add(workspace.Id);
+                        _failed.Add(workspace.Id);
+                    }
+
                     error = TextFormat.Format(WorkspaceText.SaveFailed, workspace.Name, ex.Message);
                 }
+            }
+
+            lock (_lock)
+            {
+                _writing = [];
             }
 
             if (Error != error)

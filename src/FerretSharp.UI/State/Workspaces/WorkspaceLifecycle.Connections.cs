@@ -204,6 +204,7 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
+        await SaveBeforeClosingAsync([scope]);
         await GuardAsync(new Leaving(TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, profile.Name), () => WorkspacesOf([scope]), async () =>
         {
             if (!hub.Open.Contains(scope))
@@ -216,7 +217,7 @@ public sealed partial class WorkspaceLifecycle
             // Its window may have closed while the sessions did, seconds over a silent VPN: then the main one takes it.
             var there = (hub.IsOpen(home) ? home.Controller : null) ?? hub.MainWindow.Controller;
             await (there?.Lifecycle ?? this).ConnectHereAsync(profile);
-        }) { EndsSessions = true });
+        }) { EndsSessions = true, Closing = () => StillOpen([scope]) });
     }
 
     /// <summary>Disconnects an open connection, shown or not, after asking about its uncommitted work.</summary>
@@ -244,8 +245,14 @@ public sealed partial class WorkspaceLifecycle
         scope.Lost is null && await RefusedByTypingAsync([scope], workspaceId: null);
 
     /// <summary>Whoever calls it has made sure that no value is being typed there.</summary>
-    private Task AskAndDisconnectAsync(IReadOnlyList<ConnectionScope> scopes, string what) =>
-        GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes)) { EndsSessions = true });
+    private async Task AskAndDisconnectAsync(IReadOnlyList<ConnectionScope> scopes, string what)
+    {
+        var page = shell.Page;
+        await SaveBeforeClosingAsync(scopes);
+        await GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes, page)) { EndsSessions = true, Closing = () => StillOpen(scopes) });
+    }
+
+    private IReadOnlyList<ConnectionScope> StillOpen(IReadOnlyList<ConnectionScope> scopes) => [.. scopes.Where(hub.Open.Contains)];
 
     public async Task DeleteAsync(ConnectionProfile profile)
     {
@@ -281,9 +288,10 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     /// <remarks>
     /// Also with the work of a lost connection (review 3.83.0 windows, A4; it went without a word), a table draft or a value
-    /// typed in a form (A5), and while a statement or DDL runs (A6).
+    /// typed in a form (A5), and while a statement or DDL runs (A6), or with a workspace that could not be saved (review 3.84.0
+    /// saved-state, GS2).
     /// </remarks>
-    public bool CanExit => !SchemaRunRunning && shell.BackgroundReads.Running.Count == 0
+    public bool CanExit => !SchemaRunRunning && shell.BackgroundReads.Running.Count == 0 && hub.Open.All(s => s.Workspaces.Unsaved.Count == 0)
         && LostWork.Of(shell, editing, shell.AllWorkspaces, w => IsLost(w.WorkspaceId)).Count == 0
         && !shell.AllWorkspaces.Any(w => !IsLost(w.WorkspaceId) && LostWork.IsUnfinished(editing, w));
 
@@ -322,13 +330,14 @@ public sealed partial class WorkspaceLifecycle
 
             approve();
             return Task.CompletedTask;
-        }) { ToFront = true };
+        }) { ToFront = true, Closing = () => hub.Open };
         return ExitAsync(exit);
     }
 
     /// <summary>Quits unless something holds it up; asks about what is open. Again after every answer, until nothing is new.</summary>
     private async Task ExitAsync(Leaving exit)
     {
+        await SaveBeforeClosingAsync(hub.Open);
         if (await RefusedByTypingAsync(hub.Windows, shell.Work.Satellites.Open))
         {
             return;
@@ -393,7 +402,8 @@ public sealed partial class WorkspaceLifecycle
 
     private Task DisconnectCoreAsync(ConnectionScope scope) => DisconnectCoreAsync([scope]);
 
-    private async Task DisconnectCoreAsync(IReadOnlyList<ConnectionScope> asked)
+    /// <param name="page">Where the user was at the click: gone elsewhere since, they stay there (A23).</param>
+    private async Task DisconnectCoreAsync(IReadOnlyList<ConnectionScope> asked, ShellPage? page = null)
     {
         var scopes = asked.Where(hub.Open.Contains).ToList();
         if (scopes.Count == 0)
@@ -416,7 +426,7 @@ public sealed partial class WorkspaceLifecycle
         }
 
         var closing = hub.CloseAsync(scopes); // they have left the window already
-        if (window.Current is null)
+        if (window.Current is null && (page is null || page == shell.Page))
         {
             // Not once the sessions have closed: over a silent VPN that took the user out of the settings seconds later (A23).
             shell.ShowConnections();

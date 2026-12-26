@@ -563,6 +563,96 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.Null(_app.Hub.Find(scope.Id));
     }
 
+    /// <summary>A SQL tab whose text cannot be saved: the disk is full from now on.</summary>
+    private SqlTab UnsavedSql(ConnectionScope scope)
+    {
+        _app.WorkspaceStore.FailSaves = new IOException("Datenträger voll");
+        var tab = _app.Shell.OpenSql("SELECT 1 FROM dual")!;
+        _app.Shell.MarkDirty();
+        return tab;
+    }
+
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS2: what could not be saved went without a word when disconnecting or quitting. It is asked about;
+    /// "try again" saves it, "discard" goes on without.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task What_could_not_be_saved_is_asked_about_before_leaving(bool quit, bool tryAgain)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var id = scope.Workspaces.Active!.Id;
+        UnsavedSql(scope);
+        await _app.OpenAsync(TestApp.Profile("Dev")); // shown: the other one is in the background
+        var approved = false;
+
+        Task LeaveAsync() => quit ? _app.Lifecycle.RequestExitAsync(() => approved = true) : _app.Lifecycle.DisconnectAsync(scope);
+        await LeaveAsync();
+
+        Assert.False(_app.Lifecycle.CanExit);
+        var question = Assert.IsType<DropWorkQuestion>(_app.Lifecycle.ConfirmDrop);
+        var unsaved = question.Unsaved.Single(u => u.State.Id == id);
+        Assert.Contains("Datenträger voll", unsaved.Error);
+        Assert.Contains("Test", unsaved.Name);
+        Assert.Contains(_app.Lifecycle.DescribeOpenWork(), line => line.StartsWith(unsaved.Name, StringComparison.Ordinal));
+        Assert.NotNull(_app.Hub.Find(scope.Id));
+
+        if (tryAgain)
+        {
+            await _app.Lifecycle.RetryDropAsync(); // still full: asked again
+            Assert.NotNull(_app.Lifecycle.ConfirmDrop);
+            _app.WorkspaceStore.FailSaves = null;
+            await _app.Lifecycle.RetryDropAsync();
+        }
+        else
+        {
+            await _app.Lifecycle.DropAndContinueAsync();
+        }
+
+        Assert.Null(_app.Lifecycle.ConfirmDrop);
+        Assert.Equal(quit, approved);
+        Assert.Equal(quit, _app.Hub.Find(scope.Id) is not null);
+        Assert.Equal(tryAgain, _app.WorkspaceStore.Saved[id].Tabs.Count == 1);
+    }
+
+    /// <summary>GS2: the answer counts for the state it was asked about, not for what was written since in a tab's own window.</summary>
+    [Fact]
+    public async Task An_unsaved_workspace_changed_since_the_question_is_asked_about_again()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = UnsavedSql(scope);
+        await _app.Lifecycle.DisconnectAsync(scope);
+
+        tab.Text = "SELECT 2 FROM dual";
+        _app.Shell.MarkDirty();
+        await _app.Lifecycle.DropAndContinueAsync();
+
+        Assert.NotNull(_app.Lifecycle.ConfirmDrop);
+        Assert.NotNull(_app.Hub.Find(scope.Id));
+        await _app.Lifecycle.DropAndContinueAsync();
+        Assert.Null(_app.Hub.Find(scope.Id));
+    }
+
+    /// <summary>GS2: connecting a lost connection again keeps what could not be saved, so there is nothing to ask.</summary>
+    [Fact]
+    public async Task Reconnecting_keeps_what_could_not_be_saved()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        UnsavedSql(scope);
+        Assert.True(scope.Active.ReportLost(TestApp.LostError()));
+
+        await _app.Lifecycle.ReconnectInPlaceAsync(scope);
+        _app.Pump();
+
+        Assert.Null(_app.Lifecycle.ConfirmDrop);
+        Assert.True(scope.Active.IsConnected);
+        Assert.Equal("SELECT 1 FROM dual", Assert.IsType<SqlTab>(Assert.Single(_app.WorkspaceOf(scope).Tabs)).Text);
+        Assert.NotNull(scope.Workspaces.SaveError);
+    }
+
     /// <summary>A23: the sessions close for seconds over a silent VPN.</summary>
     [Fact]
     public async Task Disconnecting_does_not_leave_the_page_seconds_later()

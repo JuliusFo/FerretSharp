@@ -24,7 +24,21 @@ public sealed record LostWorkItem(WorkspaceTabs Workspace, EditSummary Summary, 
 
 /// <summary>Asked before work nobody can write any more is dropped; <paramref name="Continue"/> runs once the user agreed.</summary>
 /// <param name="What">What was asked for ("Reconnect …", "Disconnect …", "Quit").</param>
-public sealed record DropWorkQuestion(string What, string ConfirmLabel, IReadOnlyList<LostWorkItem> Items, Func<Task> Continue);
+public sealed record DropWorkQuestion(string What, string ConfirmLabel, IReadOnlyList<LostWorkItem> Items, Func<Task> Continue)
+{
+    /// <summary>
+    /// Workspaces whose file could not be written: tabs, SQL texts and filters since the last save go (review 3.84.0 saved-state, GS2).
+    /// </summary>
+    public IReadOnlyList<UnsavedWorkspace> Unsaved { get; init; } = [];
+
+    /// <summary>"Try again": saves the <see cref="Unsaved"/> once more, then goes on or asks again; null without any.</summary>
+    public Func<Task>? Retry { get; init; }
+}
+
+/// <summary>A workspace that could not be saved, as it was when it was asked about: changed since, it is asked about again.</summary>
+/// <param name="Name">With its connection.</param>
+/// <param name="Error">Why it could not be saved.</param>
+public sealed record UnsavedWorkspace(string Name, Core.Workspaces.Workspace State, string? Error);
 
 /// <summary>Asked before exports still running are cancelled (review 3.44.0, A5; 3.83.0, A8).</summary>
 /// <param name="What">What was asked for ("Quit", "Disconnect …").</param>

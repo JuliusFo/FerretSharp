@@ -716,6 +716,66 @@ public sealed class WorkspaceManagerTests
         Assert.Single(_store.Saved[id].Tabs);
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS2: the disk was full, the connection dropped, and connecting again put the state of the older
+    /// file in the place of the one in memory – and the notice went, too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_could_not_be_saved_comes_back_from_memory_when_connecting_again(bool savedMeanwhile)
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var id = _manager.Active!.Id;
+        _store.FailSaves = new IOException("Datenträger voll");
+        _manager.UpdateTabs(id, [Tab("KUNDEN")], 0);
+
+        await _manager.DetachAsync();
+
+        Assert.Equal([id], _manager.Unsaved.Select(w => w.Id));
+        Assert.Contains("Datenträger voll", _manager.SaveError);
+        if (savedMeanwhile)
+        {
+            _store.FailSaves = null;
+            _time.Advance(WorkspaceSaver.RetryDelay);
+            await Wait.UntilAsync(() => _manager.Unsaved.Count == 0, "the save tried again while not connected");
+        }
+
+        await _manager.AttachAsync(_profile, Ct);
+
+        Assert.Single(_manager.Active!.Tabs);
+        Assert.Equal(savedMeanwhile, _manager.SaveError is null);
+        _store.FailSaves = null;
+        await _manager.FlushAsync();
+        Assert.Empty(_manager.Unsaved);
+        Assert.Single(_store.Saved[id].Tabs);
+    }
+
+    /// <summary>GS2: a share behind a silent VPN does not fail, it does not answer; leaving must not wait for its timeout.</summary>
+    [Fact]
+    public async Task A_save_that_does_not_answer_counts_as_unsaved_until_it_does()
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var id = _manager.Active!.Id;
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _store.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        _manager.UpdateTabs(id, [Tab("KUNDEN")], 0);
+
+        var waiting = _manager.SaveWithinAsync(TimeSpan.FromSeconds(3));
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+        _time.Advance(TimeSpan.FromSeconds(3));
+        await waiting.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal([id], _manager.Unsaved.Select(w => w.Id));
+        Assert.NotNull(_manager.SaveError);
+        answer.SetResult();
+        await Wait.UntilAsync(() => _manager.Unsaved.Count == 0 && _manager.SaveError is null, "the answer to count");
+    }
+
     [Fact]
     public async Task Delete_for_connection_removes_its_stored_workspaces()
     {

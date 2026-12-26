@@ -435,13 +435,36 @@ public sealed partial class WorkspaceLifecycle(
     /// </summary>
     public ConnectionProfile? ReconnectOffer => PendingLeave is null && ConfirmDrop is null && ConfirmStopExports is null ? shell.ReconnectOffer : null;
 
-    public Task DropAndContinueAsync()
+    public Task DropAndContinueAsync() => AnswerDrop(question => question.Continue);
+
+    /// <summary>"Try again" of the same question (<see cref="DropWorkQuestion.Retry"/>).</summary>
+    public Task RetryDropAsync() => AnswerDrop(question => question.Retry);
+
+    private Task AnswerDrop(Func<DropWorkQuestion, Func<Task>?> answer)
     {
         var question = ConfirmDrop;
         ConfirmDrop = null;
         shell.NotifyChanged();
-        return question?.Continue() ?? Task.CompletedTask;
+        return (question is null ? null : answer(question))?.Invoke() ?? Task.CompletedTask;
     }
+
+    /// <summary>How long leaving waits for the workspace files; behind a silent VPN a share answers after its timeout.</summary>
+    internal static readonly TimeSpan SaveWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Before connections close: their workspaces are saved now, so that what cannot be written is asked about while it is still
+    /// there (review 3.84.0 saved-state, GS2).
+    /// </summary>
+    private Task SaveBeforeClosingAsync(IReadOnlyList<ConnectionScope> scopes)
+    {
+        SaveTabs();
+        return Task.WhenAll(scopes.Select(s => s.Workspaces.SaveWithinAsync(SaveWait)));
+    }
+
+    /// <summary>The workspaces of the connections whose file could not be written.</summary>
+    private IEnumerable<UnsavedWorkspace> UnsavedIn(IEnumerable<ConnectionScope> scopes) =>
+        scopes.SelectMany(s => s.Workspaces.Unsaved.Select(w => new UnsavedWorkspace(
+            ConnectionLabel.WorkspaceName(s.Profile, w.Name, shell.CurrentSettings()), w, s.Workspaces.SaveError)));
 
     /// <summary>
     /// Asking before giving up the session of a workspace whose write, commit or rollback does not return (review 3.40.0,
@@ -646,6 +669,15 @@ public sealed partial class WorkspaceLifecycle(
         /// <summary>What the user agreed to drop so far; more than that is asked about again.</summary>
         public List<LostWorkItem> Agreed { get; } = [];
 
+        /// <summary>
+        /// The connections it closes for good: what of their workspaces could not be saved is only in memory and gone with them.
+        /// Connecting again in place keeps it (<see cref="WorkspaceManager.Unsaved"/>).
+        /// </summary>
+        public Func<IReadOnlyList<ConnectionScope>> Closing { get; init; } = () => [];
+
+        /// <summary>The unsaved states the user agreed to drop.</summary>
+        public List<Workspace> AgreedUnsaved { get; } = [];
+
         /// <summary>Quitting, asked for in whichever window or by the app: the question must not wait behind another window (review 3.83.0 windows, A17).</summary>
         public bool ToFront { get; init; }
 
@@ -697,13 +729,23 @@ public sealed partial class WorkspaceLifecycle(
         {
             var items = LostWork.Of(shell, editing, leaving.OnlyLost ? scope.Where(w => IsLost(w.WorkspaceId)) : scope, w => IsLost(w.WorkspaceId), leaving.Closes)
                 .Where(item => !leaving.Agreed.Any(agreed => agreed.Covers(item))).ToList();
-            if (items.Count > 0)
+            var unsaved = UnsavedIn(leaving.Closing()).Where(u => !leaving.AgreedUnsaved.Exists(agreed => ReferenceEquals(agreed, u.State))).ToList();
+            if (items.Count > 0 || unsaved.Count > 0)
             {
                 ConfirmDrop = new DropWorkQuestion(leaving.What, leaving.DropLabel, items, () =>
                 {
                     leaving.Agreed.AddRange(items);
+                    leaving.AgreedUnsaved.AddRange(unsaved.Select(u => u.State));
                     return GuardAsync(leaving);
-                });
+                })
+                {
+                    Unsaved = unsaved,
+                    Retry = unsaved.Count == 0 ? null : async () =>
+                    {
+                        await SaveBeforeClosingAsync(leaving.Closing());
+                        await GuardAsync(leaving);
+                    },
+                };
                 Asked();
                 return Task.CompletedTask;
             }
@@ -842,6 +884,7 @@ public sealed partial class WorkspaceLifecycle(
             }
         }
 
+        await SaveBeforeClosingAsync(hub.Open);
         return CanExit;
     }
 
@@ -863,6 +906,7 @@ public sealed partial class WorkspaceLifecycle(
             .. shell.AllWorkspaces.Where(w => !IsLost(w.WorkspaceId) && LostWork.IsUnfinished(editing, w))
                 .Select(w => $"{FullName(w)}: {LeaveText.Of(editing.SummaryOf(w), editing.WorksOn(w.WorkspaceId))}"),
             .. lost.Select(i => $"{FullName(i.Workspace)}: {LeaveText.Of(i)}{(i.IsLost ? $" ({ConnectionViewText.Connection_Lost})" : "")}"),
+            .. UnsavedIn(hub.Open).Select(u => $"{u.Name}: {ShellText.Status_WorkspaceNotSaved}"),
             .. shell.BackgroundReads.Running.Select(r => TextFormat.Format(ShellText.Exit_Export, r.Label)),
             .. SchemaRunRunning ? new[] { ShellText.Exit_SchemaRun } : [],
         ];

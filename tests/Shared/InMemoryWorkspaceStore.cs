@@ -20,21 +20,31 @@ public sealed class InMemoryWorkspaceStore : IWorkspaceStore
         set => Volatile.Write(ref _failNextSave, value);
     }
 
+    /// <summary>Thrown by every save until it is reset: the disk is full, the file is held.</summary>
+    public Exception? FailSaves { get; set; }
+
+    /// <summary>Held at the start of a save; completes at once unless a test holds it.</summary>
+    public Func<Workspace, Task>? OnSave { get; set; }
+
     public int SaveCount => Volatile.Read(ref _saveCount);
 
     public Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken) =>
         Task.FromResult(new WorkspaceLoadResult(Saved.Values.Where(w => w.ConnectionId == connectionId).ToList(), LoadErrors.ToList()));
 
-    public Task SaveAsync(Workspace workspace, CancellationToken cancellationToken)
+    public async Task SaveAsync(Workspace workspace, CancellationToken cancellationToken)
     {
-        if (Interlocked.Exchange(ref _failNextSave, null) is { } failure)
+        if (OnSave is { } hold)
         {
-            return Task.FromException(failure);
+            await hold(workspace);
+        }
+
+        if ((Interlocked.Exchange(ref _failNextSave, null) ?? FailSaves) is { } failure)
+        {
+            throw failure;
         }
 
         Interlocked.Increment(ref _saveCount);
         Saved[workspace.Id] = workspace;
-        return Task.CompletedTask;
     }
 
     public Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken)

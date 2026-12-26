@@ -8,7 +8,10 @@ namespace FerretSharp.UI.State;
 
 public enum ReconnectPhase
 {
-    /// <summary>A write, commit or export still holds a session of the connection, or a value is being typed: it starts once that has ended.</summary>
+    /// <summary>
+    /// A write, commit or export still holds a session of the connection, a value is being typed, or a workspace could not be saved: it
+    /// starts once that has ended.
+    /// </summary>
     Holding,
 
     Connecting,
@@ -28,6 +31,12 @@ public sealed class ReconnectRun
 
     /// <summary>While <see cref="ReconnectPhase.Holding"/>: it waits for a value being typed in a cell, which only the user can finish.</summary>
     public bool WaitsForTyping { get; internal set; }
+
+    /// <summary>
+    /// While <see cref="ReconnectPhase.Holding"/>: a workspace could not be saved, and it tries again each time it looks (review 3.84.0
+    /// saved-state, GS2). Its state survives connecting again, but not an end of the app meanwhile.
+    /// </summary>
+    public bool WaitsForSaving { get; internal set; }
 
     /// <summary>Attempts started so far.</summary>
     public int Attempts { get; internal set; }
@@ -159,6 +168,10 @@ public sealed class AutoReconnect(
 
         // Asked before the checks below, so nothing changes between them and the attempt.
         var isTyping = run.Attempts == 0 && typing is not null && await typing(scope);
+        if (run.Attempts == 0 && scope.Workspaces.Unsaved.Count > 0)
+        {
+            await scope.Workspaces.SaveWithinAsync(HoldRecheck);
+        }
         if (!IsCurrent(scope, run) || run.Phase == ReconnectPhase.Connecting)
         {
             return;
@@ -179,13 +192,15 @@ public sealed class AutoReconnect(
             return;
         }
 
-        if (run.Attempts == 0 && (isTyping || Busy(scope)))
+        var unsaved = scope.Workspaces.Unsaved.Count > 0;
+        if (run.Attempts == 0 && (isTyping || unsaved || Busy(scope)))
         {
             // Rendered only on the way in: every recheck rendered the whole shell, every 2 s for as long as an export ran
             // (review 3.54.0, A17).
             var waitsForTyping = isTyping && !Busy(scope);
-            var entering = run.Phase != ReconnectPhase.Holding || run.WaitsForTyping != waitsForTyping;
-            (run.Phase, run.WaitsForTyping) = (ReconnectPhase.Holding, waitsForTyping);
+            var waitsForSaving = unsaved && !isTyping && !Busy(scope);
+            var entering = run.Phase != ReconnectPhase.Holding || run.WaitsForTyping != waitsForTyping || run.WaitsForSaving != waitsForSaving;
+            (run.Phase, run.WaitsForTyping, run.WaitsForSaving) = (ReconnectPhase.Holding, waitsForTyping, waitsForSaving);
             Schedule(scope, run, HoldRecheck);
             if (entering)
             {

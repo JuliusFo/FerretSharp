@@ -15,7 +15,7 @@
             @* The leading blanks are text: Razor drops the whitespace between tags in a code block. *@
             @if (Reconnect.RunOf(Scope) is { Phase: ReconnectPhase.Holding } holding)
             {
-                <span class="muted">@(" " + (holding.WaitsForTyping ? ShellText.LostBanner_AutoHoldingTyping : ShellText.LostBanner_AutoHolding))</span>
+                <span class="muted">@(" " + (holding.WaitsForTyping ? ShellText.LostBanner_AutoHoldingTyping : holding.WaitsForSaving ? ShellText.LostBanner_AutoHoldingSaving : ShellText.LostBanner_AutoHolding))</span>
             }
             else
             {

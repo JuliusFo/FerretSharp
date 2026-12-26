@@ -1725,6 +1725,15 @@
   <data name="Dialogs_DropText" xml:space="preserve">
     <value>{0}: Die Verbindung ist verloren. Diese Änderungen lassen sich nicht mehr schreiben und werden verworfen.</value>
   </data>
+  <data name="Dialogs_DropNotSavedText" xml:space="preserve">
+    <value>{0}: Diese Workspaces ließen sich nicht speichern. Was sich an Tabs, SQL-Texten und Filtern seit dem letzten Speichern geändert hat, ginge verloren.</value>
+  </data>
+  <data name="LostBanner_AutoHoldingSaving" xml:space="preserve">
+    <value>Verbindet sich von selbst neu, sobald sich der Workspace speichern lässt. „Neu verbinden“ wartet nicht und behält deine Tabs.</value>
+  </data>
+  <data name="Status_ReconnectHoldingSaving" xml:space="preserve">
+    <value>Verbindung verloren – verbindet neu, sobald der Workspace gespeichert ist</value>
+  </data>
   <data name="Dialogs_DropDraftsOne" xml:space="preserve">
     <value>{0} Entwurf oder getippter Wert</value>
   </data>
