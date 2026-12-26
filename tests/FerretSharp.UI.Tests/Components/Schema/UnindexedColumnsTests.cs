@@ -139,6 +139,31 @@ public sealed class UnindexedColumnsTests : ComponentTest
         Assert.Null(App.Shell.Notice);
     }
 
+    /// <summary>
+    /// Code review, 1: while the indexes are read again (F5, after a CREATE INDEX, over the VPN) nothing was seen, and a draft
+    /// begun meanwhile was gone once they came.
+    /// </summary>
+    [Fact]
+    public async Task While_the_indexes_are_read_again_the_draft_opens_at_once()
+    {
+        var (view, tab) = await OpenAsync(TabMode.Indexes);
+        await view.WaitForElementAsync("table.columns");
+        await ShowAsync(view, TabMode.Usage);
+        await view.WaitForElementAsync(".usage-section .advice button");
+        var read = new TaskCompletionSource();
+        App.HoldIndexRead = read.Task;
+        await view.InvokeAsync(() => App.Shell.RequestTabCommand(tab, TabCommand.Refresh));
+        await Wait.UntilAsync(() => App.IndexReads >= 4, "both views read the indexes again");
+
+        await ClickCreateAsync(view, "NAME");
+
+        await view.WaitForElementAsync(".index-draft");
+        await view.InvokeAsync(() => tab.IndexDraft!.Add("EMAIL")); // the user goes on
+        read.SetResult();
+        await view.InvokeAsync(App.Shell.NotifyChanged);
+        await view.WaitForAssertionAsync(() => Assert.Equal(["NAME", "EMAIL"], tab.IndexDraft?.Columns));
+    }
+
     /// <summary>The draft in the "Indexes" view is not in sight from "Usage": another one stays, and the user is told.</summary>
     [Theory]
     [InlineData("EMAIL", true)]

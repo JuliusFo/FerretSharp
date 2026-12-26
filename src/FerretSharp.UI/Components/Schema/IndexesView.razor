@@ -223,14 +223,48 @@ else
         }
     }
 
-    /// <summary>"Create index" of the "Usage" view (<see cref="TableTab.IndexWanted"/>): its draft, once the indexes are there.</summary>
+    /// <summary>
+    /// "Create index" of the "Usage" view: its draft at once if there are indexes, also while they are read again – over the
+    /// VPN nothing was seen until then –, else as soon as they are (code review, 1).
+    /// </summary>
     protected override async Task OnParametersSetAsync()
     {
-        await base.OnParametersSetAsync();
-        if (!Loading && Data is { } indexes && Tab?.IndexWanted is { } column)
+        var loading = base.OnParametersSetAsync();
+        var draft = TakeWantedAsync();
+        if (!loading.IsCompleted)
         {
-            Tab.IndexWanted = null;
+            await loading;
+            var later = TakeWantedAsync();
+            StateHasChanged(); // the indexes and the draft: the names it must avoid are still read
+            await later;
+        }
+
+        await draft;
+    }
+
+    /// <summary>
+    /// The draft for <see cref="TableTab.IndexWanted"/>. One the user has begun stays: without columns it takes the column (a
+    /// typed name, UNIQUE and the tablespace stay, code review, 6), with others the user is told.
+    /// </summary>
+    private async Task TakeWantedAsync()
+    {
+        if (Data is not { } indexes || Tab?.IndexWanted is not { } column)
+        {
+            return;
+        }
+
+        Tab.IndexWanted = null;
+        if (_draft is not { } open)
+        {
             await StartDraftAsync(IndexDesign.ForColumn(Table.Ref, column, indexes));
+        }
+        else if (open.Columns is not [var first, ..])
+        {
+            open.Add(column);
+        }
+        else if (first != column)
+        {
+            Shell.Notify(TextFormat.Format(SchemaViewText.Indexes_DraftOpen, column), on: Shell.SourceOf(WorkspaceId));
         }
     }
 

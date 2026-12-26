@@ -1013,12 +1013,15 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public IndexDraftEditor? IndexDraft { get; set; }
 
     /// <summary>
-    /// "Create index" in the "Usage" view asked for an index on this column: the "Indexes" view opens a draft once it has read
-    /// the indexes, and clears the request.
+    /// "Create index" in the "Usage" view asked for an index on this column: the "Indexes" view opens a draft as soon as it has
+    /// indexes, and clears the request.
     /// </summary>
     public string? IndexWanted { get; set; }
 
-    /// <summary>Asks for a draft of an index on the column (<see cref="IndexWanted"/>); one already open for it stays as it is.</summary>
+    /// <summary>
+    /// Asks for a draft of an index on the column (<see cref="IndexWanted"/>); one already open for it stays as it is, one
+    /// without columns takes it.
+    /// </summary>
     /// <returns>False if another draft is open: it is not in sight where the user asks, so it is not replaced.</returns>
     public bool WantIndex(string column)
     {

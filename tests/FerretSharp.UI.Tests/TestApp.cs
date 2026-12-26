@@ -304,6 +304,9 @@ internal sealed class TestApp : IAsyncDisposable
 
     private int _indexReads;
 
+    /// <summary>What reading the indexes waits for; null reads at once.</summary>
+    public Task? HoldIndexRead { get; set; }
+
     /// <summary>Reading the indexes fails with this; null reads them.</summary>
     public Exception? FailIndexRead { get; set; }
 
@@ -493,10 +496,11 @@ internal sealed class TestApp : IAsyncDisposable
             FailDdlRead is { } ddlFailure ? Task.FromException<string>(ddlFailure) : Task.FromResult(Ddl));
         // What the designer's plan reads besides the columns (WP-105 plans in the background): none, as for a plain table.
         reader.GetConstraintsAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => Constraints);
-        reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(async _ =>
         {
             Interlocked.Increment(ref _indexReads);
-            return FailIndexRead is { } failure ? Task.FromException<IReadOnlyList<IndexInfo>>(failure) : Task.FromResult(Indexes);
+            await (HoldIndexRead ?? Task.CompletedTask);
+            return FailIndexRead is { } failure ? throw failure : Indexes;
         });
         reader.GetNamesElsewhereAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(async call =>
         {
