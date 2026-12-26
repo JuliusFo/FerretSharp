@@ -13,6 +13,46 @@ public static class LinkPipeRetry
     }
 }
 
+/// <summary>
+/// A start whose data folder cannot be reached or written – a share before the VPN is up. It went on without the instance lock
+/// and without a word: no connections, default settings, and the first save replaced the files once the share answered (review
+/// 3.84.0 saved-state, GS1).
+/// </summary>
+public static class DataFolderStart
+{
+    /// <summary>The lock file of an instance ending right now refuses for a moment: tried once more before asking.</summary>
+    public static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(500);
+
+    /// <param name="acquire">Takes the folder's lock; false if a running instance holds it.</param>
+    /// <param name="again">Says why the folder cannot be used and asks whether to try again.</param>
+    /// <returns>What <paramref name="acquire"/> said; null if the user gave up: the app must not start.</returns>
+    public static bool? Acquire(Func<bool> acquire, Func<Exception, bool> again, Action<TimeSpan> sleep)
+    {
+        ArgumentNullException.ThrowIfNull(acquire);
+        ArgumentNullException.ThrowIfNull(again);
+        ArgumentNullException.ThrowIfNull(sleep);
+        for (var paused = false; ;)
+        {
+            try
+            {
+                return acquire();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (!paused)
+                {
+                    paused = true;
+                    sleep(Pause);
+                }
+                else if (!again(ex))
+                {
+                    return null;
+                }
+            }
+        }
+    }
+}
+
 /// <summary>What became of the instance a second start met (<see cref="SecondStart.Await"/>).</summary>
 public enum SecondStartOutcome
 {

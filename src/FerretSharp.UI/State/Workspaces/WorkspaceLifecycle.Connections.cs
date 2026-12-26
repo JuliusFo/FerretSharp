@@ -53,6 +53,8 @@ public sealed partial class WorkspaceLifecycle
             }
         }
 
+        AllowHistories(profile);
+
         // Showing (and opening the scope) here on the UI thread; only connecting runs in the background – ActiveConnection
         // reports progress through its Changed event and never throws.
         var scope = window.Show(profile);
@@ -90,6 +92,7 @@ public sealed partial class WorkspaceLifecycle
             return false;
         }
 
+        AllowHistories(profile);
         var scope = window.OpenInBackground(profile);
         await Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None));
         return true;
@@ -189,7 +192,12 @@ public sealed partial class WorkspaceLifecycle
     public async Task ReconnectChangedAsync(ConnectionProfile profile)
     {
         var scope = hub.Find(profile.Id);
-        if (scope is not null && await RefusedByTypingAsync(scope))
+        if (scope is not null)
+        {
+            await SaveBeforeClosingAsync([scope]);
+        }
+
+        if (scope is not null && await RefusedByTypingAsync(scope)) // after the wait for the files: typed meanwhile it counts, too (code review 2)
         {
             return; // the offer stays: without it the session would go on with the profile of before, also one marked as production
         }
@@ -216,7 +224,7 @@ public sealed partial class WorkspaceLifecycle
             // Its window may have closed while the sessions did, seconds over a silent VPN: then the main one takes it.
             var there = (hub.IsOpen(home) ? home.Controller : null) ?? hub.MainWindow.Controller;
             await (there?.Lifecycle ?? this).ConnectHereAsync(profile);
-        }) { EndsSessions = true });
+        }) { EndsSessions = true, Closing = () => StillOpen([scope]), RefusedByTyping = () => RefusedByTypingAsync(scope) });
     }
 
     /// <summary>Disconnects an open connection, shown or not, after asking about its uncommitted work.</summary>
@@ -233,19 +241,29 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public async Task DisconnectAllAsync(IReadOnlyList<ConnectionScope> scopes, string what)
     {
-        if (!await RefusedByTypingAsync([.. scopes.Where(s => s.Lost is null)], workspaceId: null))
+        var page = shell.Page;
+        await SaveBeforeClosingAsync(scopes);
+        Task<bool> RefusedAsync() => RefusedByTypingAsync([.. StillOpen(scopes).Where(s => s.Lost is null)], workspaceId: null);
+        if (await RefusedAsync()) // after the wait for the files, as before quitting: typed meanwhile it was dropped (code review 2)
         {
-            await AskAndDisconnectAsync(scopes, what);
+            return;
         }
+
+        await GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes, page))
+        {
+            EndsSessions = true,
+            Closing = () => StillOpen(scopes),
+            RefusedByTyping = RefusedAsync,
+        });
     }
 
     /// <summary>A value is being typed in one of its tabs, and it is not lost: said, and nothing closes.</summary>
     private async Task<bool> RefusedByTypingAsync(ConnectionScope scope) =>
         scope.Lost is null && await RefusedByTypingAsync([scope], workspaceId: null);
 
-    /// <summary>Whoever calls it has made sure that no value is being typed there.</summary>
-    private Task AskAndDisconnectAsync(IReadOnlyList<ConnectionScope> scopes, string what) =>
-        GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes)) { EndsSessions = true });
+
+
+    private IReadOnlyList<ConnectionScope> StillOpen(IReadOnlyList<ConnectionScope> scopes) => [.. scopes.Where(hub.Open.Contains)];
 
     public async Task DeleteAsync(ConnectionProfile profile)
     {
@@ -272,7 +290,7 @@ public sealed partial class WorkspaceLifecycle
             }
 
             await DeleteCoreAsync(profile);
-        }) { EndsSessions = true });
+        }) { EndsSessions = true, RefusedByTyping = () => RefusedByTypingAsync(scope) });
     }
 
     /// <summary>
@@ -281,9 +299,10 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     /// <remarks>
     /// Also with the work of a lost connection (review 3.83.0 windows, A4; it went without a word), a table draft or a value
-    /// typed in a form (A5), and while a statement or DDL runs (A6).
+    /// typed in a form (A5), and while a statement or DDL runs (A6), or with a workspace that could not be saved (review 3.84.0
+    /// saved-state, GS2).
     /// </remarks>
-    public bool CanExit => !SchemaRunRunning && shell.BackgroundReads.Running.Count == 0
+    public bool CanExit => !SchemaRunRunning && shell.BackgroundReads.Running.Count == 0 && hub.Open.All(s => s.Workspaces.Unsaved.Count == 0)
         && LostWork.Of(shell, editing, shell.AllWorkspaces, w => IsLost(w.WorkspaceId)).Count == 0
         && !shell.AllWorkspaces.Any(w => !IsLost(w.WorkspaceId) && LostWork.IsUnfinished(editing, w));
 
@@ -322,13 +341,14 @@ public sealed partial class WorkspaceLifecycle
 
             approve();
             return Task.CompletedTask;
-        }) { ToFront = true };
+        }) { ToFront = true, Closing = () => hub.Open };
         return ExitAsync(exit);
     }
 
     /// <summary>Quits unless something holds it up; asks about what is open. Again after every answer, until nothing is new.</summary>
     private async Task ExitAsync(Leaving exit)
     {
+        await SaveBeforeClosingAsync(hub.Open);
         if (await RefusedByTypingAsync(hub.Windows, shell.Work.Satellites.Open))
         {
             return;
@@ -393,7 +413,8 @@ public sealed partial class WorkspaceLifecycle
 
     private Task DisconnectCoreAsync(ConnectionScope scope) => DisconnectCoreAsync([scope]);
 
-    private async Task DisconnectCoreAsync(IReadOnlyList<ConnectionScope> asked)
+    /// <param name="page">Where the user was at the click: gone elsewhere since, they stay there (A23).</param>
+    private async Task DisconnectCoreAsync(IReadOnlyList<ConnectionScope> asked, ShellPage? page = null)
     {
         var scopes = asked.Where(hub.Open.Contains).ToList();
         if (scopes.Count == 0)
@@ -416,13 +437,27 @@ public sealed partial class WorkspaceLifecycle
         }
 
         var closing = hub.CloseAsync(scopes); // they have left the window already
-        if (window.Current is null)
+        if (window.Current is null && (page is null || page == shell.Page))
         {
             // Not once the sessions have closed: over a silent VPN that took the user out of the settings seconds later (A23).
             shell.ShowConnections();
         }
 
         await closing;
+    }
+
+    /// <summary>
+    /// A connection deleted here may be back with its id: "Save" in a dialog that was open in another window (code review of R28, 9).
+    /// Not waited for – every entry of a history comes after it in the same gate.
+    /// </summary>
+    private void AllowHistories(ConnectionProfile profile)
+    {
+        if (connections.Profiles.Any(p => p.Id == profile.Id))
+        {
+            _ = history.AllowAsync(profile.Id, CancellationToken.None);
+            _ = conditions.AllowAsync(profile.Id, CancellationToken.None);
+            _ = recentObjects.AllowAsync(profile.Id, CancellationToken.None);
+        }
     }
 
     private async Task DeleteCoreAsync(ConnectionProfile profile)
@@ -433,10 +468,15 @@ public sealed partial class WorkspaceLifecycle
             satellite.End(); // it waited for a connection that is gone now (WP-115)
         }
 
-        await window.Shown.Workspaces.DeleteForConnectionAsync(profile.Id);
-        history.Delete(profile.Id);
-        conditions.Delete(profile.Id);
-        recentObjects.Delete(profile.Id);
-        schemaStates?.Forget(profile.Id); // WP-47: the schema as read last and what was seen of it
+        List<string> left = [.. await window.Shown.Workspaces.DeleteForConnectionAsync(profile.Id)];
+        left.AddRange(await history.DeleteAsync(profile.Id, CancellationToken.None));
+        left.AddRange(await conditions.DeleteAsync(profile.Id, CancellationToken.None));
+        left.AddRange(await recentObjects.DeleteAsync(profile.Id, CancellationToken.None));
+        await Task.Run(() => schemaStates?.Forget(profile.Id)); // WP-47: the schema as read last and what was seen of it
+        if (left.Count > 0)
+        {
+            // SQL and filter values nobody can reach any more through the app (review 3.84.0 saved-state, GS7).
+            shell.Notify(TextFormat.Format(ShellText.Lifecycle_DeletedFilesLeft, profile.Name), left, level: NoticeLevel.Warning, on: NoticeSource.App);
+        }
     }
 }

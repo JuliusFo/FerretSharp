@@ -38,7 +38,8 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
     /// <summary>The version of files with the list of environments (WP-103), without templates.</summary>
     public const int VersionWithEnvironments = 2;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
+    private readonly JsonFileWriter _writer = new(filePath);
 
     public string FilePath { get; } = filePath;
 
@@ -49,10 +50,10 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
     /// </exception>
     public async Task<ConnectionsFile> LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.ReadAsync(async () =>
         {
             var read = await VersionedJsonFile.ReadAsync<ConnectionsDocument>(FilePath, CurrentVersion, JsonFiles.Options, cancellationToken);
+            _writer.Read(read.State);
             // Anything but a readable file of this version refuses: the manager then never overwrites it.
             return read.State switch
             {
@@ -70,28 +71,19 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
                 JsonFileState.Newer => throw new ConnectionStoreException(TextFormat.Format(CoreText.FileFromNewerVersion, FilePath, read.Version)),
                 _ => throw new ConnectionStoreException(TextFormat.Format(ConnectionText.InvalidFile, FilePath, read.Error!.Message), read.Error),
             };
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     public async Task SaveAsync(ConnectionsFile file, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(file);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.SaveAsync(async () =>
         {
             var templates = file.Templates ?? [];
             var (version, environments) = VersionOf([.. file.Profiles, .. templates], file.Environments, templates.Count > 0);
-            await AtomicJsonFile.WriteAsync(
-                FilePath, new ConnectionsDocument(version, environments, file.Profiles, templates.Count > 0 ? templates : null), JsonFiles.Options, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            await _writer.WriteAsync(
+                new ConnectionsDocument(version, environments, file.Profiles, templates.Count > 0 ? templates : null), JsonFiles.Options, cancellationToken);
+        }, cancellationToken);
     }
 
     /// <summary>

@@ -74,6 +74,11 @@ Das Protokoll liegt in {1}.</value>
   <data name="UnexpectedErrorBar" xml:space="preserve">
     <value>Unerwarteter Fehler.</value>
   </data>
+  <data name="DataFolderUnavailable" xml:space="preserve">
+    <value>FerretSharp kann seinen Datenordner {0} nicht benutzen: {1}
+
+Darin liegen deine Verbindungen, Einstellungen und Workspaces. Liegt er auf einer Netzfreigabe, stell zuerst die Verbindung zum Netz her. Erneut versuchen? „Nein“ beendet FerretSharp.</value>
+  </data>
   <data name="AlreadyRunning" xml:space="preserve">
     <value>FerretSharp läuft schon mit dem Datenordner {0}, aber sein Fenster ließ sich nicht nach vorn holen.</value>
   </data>

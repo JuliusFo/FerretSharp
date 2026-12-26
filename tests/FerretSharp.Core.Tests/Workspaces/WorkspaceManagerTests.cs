@@ -716,6 +716,203 @@ public sealed class WorkspaceManagerTests
         Assert.Single(_store.Saved[id].Tabs);
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS2: the disk was full, the connection dropped, and connecting again put the state of the older
+    /// file in the place of the one in memory – and the notice went, too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_could_not_be_saved_comes_back_from_memory_when_connecting_again(bool savedMeanwhile)
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var id = _manager.Active!.Id;
+        _store.FailSaves = new IOException("Datenträger voll");
+        _manager.UpdateTabs(id, [Tab("KUNDEN")], 0);
+
+        await _manager.DetachAsync();
+
+        Assert.Equal([id], _manager.Unsaved.Select(w => w.Id));
+        Assert.Contains("Datenträger voll", _manager.SaveError);
+        if (savedMeanwhile)
+        {
+            _store.FailSaves = null;
+            _time.Advance(WorkspaceSaver.RetryDelay);
+            await Wait.UntilAsync(() => _manager.Unsaved.Count == 0, "the save tried again while not connected");
+        }
+
+        await _manager.AttachAsync(_profile, Ct);
+
+        Assert.Single(_manager.Active!.Tabs);
+        Assert.Equal(savedMeanwhile, _manager.SaveError is null);
+        _store.FailSaves = null;
+        await _manager.FlushAsync();
+        Assert.Empty(_manager.Unsaved);
+        Assert.Single(_store.Saved[id].Tabs);
+    }
+
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS5: the workspace that stands in for one whose file cannot be read was saved at once, and was the one
+    /// shown from then on.
+    /// </summary>
+    [Fact]
+    public async Task A_workspace_standing_in_for_an_unreadable_one_is_saved_only_once_used()
+    {
+        _store.LoadErrors.Add("x.json: gesperrt");
+
+        await _manager.AttachAsync(_profile, Ct);
+        Assert.NotNull(_manager.Active);
+        Assert.Empty(_store.Saved);
+
+        _manager.UpdateTabs(_manager.Active.Id, [Tab("KUNDEN")], 0);
+        await _manager.FlushAsync();
+        Assert.Single(_store.Saved);
+    }
+
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS6: a save under way held the state of a workspace deleted meanwhile and wrote its file again.
+    /// </summary>
+    [Fact]
+    public async Task A_workspace_deleted_during_a_save_stays_deleted()
+    {
+        var (a, b) = (Stored("A"), Stored("B", isOpen: false));
+        await _manager.AttachAsync(_profile, Ct);
+        var (saving, go) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _store.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return go.Task;
+        };
+        _manager.SetNotes(a.Id, "eins");
+        _manager.SetNotes(b.Id, "zwei");
+        var flush = _manager.FlushAsync();
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+
+        var deleting = _manager.DeleteAsync(b.Id);
+        go.SetResult();
+        await Task.WhenAll(flush, deleting).WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal([a.Id], _store.Saved.Keys);
+        Assert.Null(_manager.Find(b.Id));
+    }
+
+    /// <summary>GS6: a file that cannot be removed keeps its workspace in the list – it was gone there and back with the next connect.</summary>
+    [Fact]
+    public async Task A_workspace_whose_file_cannot_be_removed_stays()
+    {
+        Stored("A");
+        var b = Stored("B", isOpen: false);
+        await _manager.AttachAsync(_profile, Ct);
+        _store.FailDeletes = new IOException("Datei gesperrt");
+
+        await Assert.ThrowsAsync<IOException>(() => _manager.DeleteAsync(b.Id));
+
+        Assert.NotNull(_manager.Find(b.Id));
+    }
+
+    /// <summary>GS2: a share behind a silent VPN does not fail, it does not answer; leaving must not wait for its timeout.</summary>
+    [Fact]
+    public async Task A_save_that_does_not_answer_counts_as_unsaved_until_it_does()
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var id = _manager.Active!.Id;
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _store.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        _manager.UpdateTabs(id, [Tab("KUNDEN")], 0);
+
+        var waiting = _manager.SaveWithinAsync(TimeSpan.FromSeconds(3));
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+        _time.Advance(TimeSpan.FromSeconds(3));
+        await waiting.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal([id], _manager.Unsaved.Select(w => w.Id));
+        Assert.NotNull(_manager.SaveError);
+        answer.SetResult();
+        await Wait.UntilAsync(() => _manager.Unsaved.Count == 0 && _manager.SaveError is null, "the answer to count");
+    }
+
+    /// <summary>
+    /// Code review of R28, 1: only what the hanging save held counted as unsaved. A workspace changed since – or while a delete held the
+    /// files – was in no question, and gone after "discard".
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_changed_behind_a_save_or_delete_that_does_not_answer_counts_as_unsaved(bool delete)
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var a = _manager.Active!.Id;
+        var b = (await _manager.CreateAsync("B")).Id;
+        var closed = (await _manager.CreateAsync("C")).Id;
+        await _manager.CloseAsync(closed);
+        var (busy, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        Task Hold()
+        {
+            busy.TrySetResult();
+            return answer.Task;
+        }
+
+        _store.OnSave = _ => Hold();
+        _store.OnDelete = Hold;
+        if (!delete)
+        {
+            _manager.UpdateTabs(a, [Tab("KUNDEN")], 0);
+        }
+
+        var hanging = delete ? _manager.DeleteAsync(closed) : _manager.FlushAsync();
+        await busy.Task.WaitAsync(Wait.Limit, Ct);
+        _manager.UpdateTabs(b, [Tab("AUFTRAG")], 0); // the user works on
+
+        var waiting = _manager.SaveWithinAsync(TimeSpan.FromSeconds(3));
+        _time.Advance(TimeSpan.FromSeconds(3));
+        await waiting.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Contains(b, _manager.Unsaved.Select(w => w.Id));
+        Assert.NotNull(_manager.SaveError);
+        _manager.UpdateTabs(a, [Tab("ARTIKEL"), Tab("KUNDEN")], 0); // also what changes while the question is open
+        Assert.Contains(a, _manager.Unsaved.Select(w => w.Id));
+
+        answer.SetResult();
+        await hanging;
+        await _manager.FlushAsync();
+        Assert.Empty(_manager.Unsaved);
+        Assert.Null(_manager.SaveError);
+        Assert.Equal(2, _store.Saved[a].Tabs.Count);
+    }
+
+    /// <summary>Code review of R28, 1: a save that had begun before the last change does not make the workspace a saved one.</summary>
+    [Fact]
+    public async Task A_workspace_changed_during_its_save_stays_unsaved()
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var id = _manager.Active!.Id;
+        _store.FailSaves = new IOException("Datenträger voll");
+        _manager.UpdateTabs(id, [Tab("KUNDEN")], 0);
+        await _manager.FlushAsync();
+        _store.FailSaves = null;
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _store.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        var flush = _manager.FlushAsync();
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+        _manager.UpdateTabs(id, [Tab("KUNDEN"), Tab("AUFTRAG")], 0);
+
+        answer.SetResult();
+        await flush;
+
+        Assert.Equal([id], _manager.Unsaved.Select(w => w.Id));
+        await _manager.FlushAsync();
+        Assert.Empty(_manager.Unsaved);
+        Assert.Null(_manager.SaveError);
+    }
+
     [Fact]
     public async Task Delete_for_connection_removes_its_stored_workspaces()
     {
@@ -763,7 +960,7 @@ public sealed class WorkspaceManagerTests
     {
         public bool Holding { get; set; }
 
-        public Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken) => inner.LoadAsync(connectionId, cancellationToken);
+        public Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken, bool waitForHeld = true) => inner.LoadAsync(connectionId, cancellationToken);
 
         public async Task SaveAsync(Workspace workspace, CancellationToken cancellationToken)
         {
@@ -777,6 +974,6 @@ public sealed class WorkspaceManagerTests
 
         public Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken) => inner.DeleteAsync(workspaceId, cancellationToken);
 
-        public Task DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken) => inner.DeleteForConnectionAsync(connectionId, cancellationToken);
+        public Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken) => inner.DeleteForConnectionAsync(connectionId, cancellationToken);
     }
 }

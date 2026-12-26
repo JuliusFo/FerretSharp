@@ -46,6 +46,58 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         Assert.Equal([query.Sql], (await _app.History.LoadAsync(profile.Id, Ct)).Select(h => h.Sql));
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS4: a history on a share that does not answer held up each result. It is waited for once, and the
+    /// entries are written in order when it answers.
+    /// </summary>
+    [Fact]
+    public async Task A_history_that_does_not_answer_holds_up_no_result()
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var workspace = scope.Workspaces.Active!.Id;
+        _app.ReadSql = (_, _) => Task.FromResult(new SqlPage([], [], IsLastPage: true, TimeSpan.Zero));
+        var answer = new TaskCompletionSource();
+        _app.History.Adding = () => answer.Task;
+
+        foreach (var sql in new[] { "SELECT 1 FROM dual", "SELECT 2 FROM dual", "SELECT 3 FROM dual" })
+        {
+            var outcome = await Runner.ReadAsync(workspace, new QuerySpec(sql, []), 500, new StatementLog(sql, []), Ct).WaitAsync(Wait.Limit, Ct);
+            Assert.NotNull(outcome.FirstPage);
+            Assert.Null(outcome.History);
+        }
+
+        answer.SetResult();
+        Assert.Equal(["SELECT 3 FROM dual", "SELECT 2 FROM dual", "SELECT 1 FROM dual"], (await _app.History.LoadAsync(profile.Id, Ct)).Select(h => h.Sql));
+    }
+
+    /// <summary>Code review of R28, 5: two statements ending together – the first took the second's entry for its own, and lost its history.</summary>
+    [Fact]
+    public async Task Two_statements_at_once_both_get_their_history()
+    {
+        var a = await _app.OpenAsync(TestApp.Profile("A"));
+        var b = await _app.OpenAsync(TestApp.Profile("B"));
+        _app.ReadSql = (_, _) => Task.FromResult(new SqlPage([], [], IsLastPage: true, TimeSpan.Zero));
+        TaskCompletionSource[] started = [new(), new()], go = [new(), new()];
+        var next = 0;
+        _app.History.Adding = () =>
+        {
+            var i = next++;
+            started[i].SetResult();
+            return go[i].Task;
+        };
+
+        var one = Runner.ReadAsync(a.Workspaces.Active!.Id, new QuerySpec("SELECT 1 FROM dual", []), 500, new StatementLog("SELECT 1 FROM dual", []), Ct);
+        await started[0].Task.WaitAsync(Wait.Limit, Ct);
+        var two = Runner.ReadAsync(b.Workspaces.Active!.Id, new QuerySpec("SELECT 2 FROM dual", []), 500, new StatementLog("SELECT 2 FROM dual", []), Ct);
+        await Task.Delay(50, Ct); // time for the second to take its place
+        go[0].SetResult();
+
+        Assert.Equal(["SELECT 1 FROM dual"], (await one.WaitAsync(Wait.Limit, Ct)).History?.Select(h => h.Sql));
+        go[1].SetResult();
+        Assert.NotNull((await two.WaitAsync(Wait.Limit, Ct)).History);
+    }
+
     [Fact]
     public async Task On_prod_the_history_keeps_no_values_and_without_a_log_nothing_goes_into_it()
     {
@@ -63,6 +115,24 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         _app.ReadSql = (_, _) => throw new DatabaseException("ORA-01722: unable to convert string value containing 'Muster' to a number", "ORA-01722");
         var failed = await Runner.ReadAsync(workspace, new QuerySpec("SELECT 1 FROM dual", []), 500, Log("SELECT 1 FROM dual"), Ct);
         Assert.Equal("ORA-01722", failed.History![0].Error);
+    }
+
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS8: marked as production later, a connection kept the values of the entries from before in its history,
+    /// and each statement wrote them again.
+    /// </summary>
+    [Fact]
+    public async Task On_prod_the_entries_from_before_lose_their_values_too()
+    {
+        var profile = TestApp.Profile("Prod", ConnectionKind.Prod);
+        await _app.History.AddAsync(profile.Id, new FerretSharp.Core.Workspaces.SqlHistoryEntry("SELECT :id FROM dual", DateTimeOffset.Now, TimeSpan.Zero, null, false, false,
+            "ORA-01722: unable to convert string value containing 'Muster' to a number", [Id]), Ct);
+        var scope = await _app.OpenAsync(profile);
+
+        await Runner.ReadAsync(scope.Workspaces.Active!.Id, new QuerySpec("SELECT 1 FROM dual", []), 500, new StatementLog("SELECT 1 FROM dual", []), Ct);
+
+        var before = (await _app.History.LoadAsync(profile.Id, Ct))[1];
+        Assert.Equal(("SELECT :id FROM dual", "ORA-01722", ""), (before.Sql, before.Error, Assert.Single(before.Variables).Value));
     }
 
     /// <summary>

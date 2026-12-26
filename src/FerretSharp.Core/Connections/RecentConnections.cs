@@ -10,11 +10,10 @@ public sealed class RecentConnections(string filePath, TimeProvider? timeProvide
     public const int CurrentVersion = 1;
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private Dictionary<Guid, DateTimeOffset> _lastUsed = [];
 
-    /// <summary>The file came from a newer FerretSharp: kept as it is, the history of this session stays in memory (R5b).</summary>
-    private bool _keepFile;
+    private readonly StateFile<Document> _file = new(filePath, CurrentVersion);
 
     public IReadOnlyDictionary<Guid, DateTimeOffset> LastUsed => _lastUsed;
 
@@ -32,27 +31,27 @@ public sealed class RecentConnections(string filePath, TimeProvider? timeProvide
     /// </summary>
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.ReadAsync(async () =>
         {
-            var read = await VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken);
-            _keepFile = read.State == JsonFileState.Newer;
-            // Entries missing, null or twice (edited by hand, review 3.31.0 A6): what is readable counts.
-            _lastUsed = (read.Document?.Entries ?? []).OfType<Entry>()
-                .GroupBy(e => e.Id)
-                .ToDictionary(g => g.Key, g => g.Max(e => e.LastUsed));
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return _lastUsed = await ReadAsync(cancellationToken);
+        }, cancellationToken);
     }
+
+    private async Task<Dictionary<Guid, DateTimeOffset>> ReadAsync(CancellationToken cancellationToken) =>
+        // Entries missing, null or twice (edited by hand, review 3.31.0 A6): what is readable counts.
+        ((await _file.ReadAsync(cancellationToken))?.Entries ?? []).OfType<Entry>()
+            .GroupBy(e => e.Id)
+            .ToDictionary(g => g.Key, g => g.Max(e => e.LastUsed));
 
     public async Task MarkUsedAsync(Guid profileId, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.SaveAsync(async () =>
         {
+            if (_file.IsUnread)
+            {
+                _lastUsed = _lastUsed.Concat(await ReadAsync(cancellationToken)).GroupBy(e => e.Key, e => e.Value).ToDictionary(g => g.Key, g => g.Max());
+            }
+
             var updated = new Dictionary<Guid, DateTimeOffset>(_lastUsed) { [profileId] = _time.GetUtcNow() };
             var entries = updated
                 .OrderByDescending(kv => kv.Value)
@@ -60,17 +59,9 @@ public sealed class RecentConnections(string filePath, TimeProvider? timeProvide
                 .Select(kv => new Entry(kv.Key, kv.Value))
                 .ToList();
 
-            if (!_keepFile)
-            {
-                await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, entries), JsonFiles.Options, cancellationToken);
-            }
-
             _lastUsed = entries.ToDictionary(e => e.Id, e => e.LastUsed);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            await _file.WriteAsync(new Document(CurrentVersion, entries), cancellationToken); // a convenience: not written, it counts until quitting
+        }, cancellationToken);
     }
 
     private sealed record Entry(Guid Id, DateTimeOffset LastUsed);

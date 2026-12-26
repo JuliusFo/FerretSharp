@@ -14,12 +14,12 @@ public sealed class ConnectionGroupState(string filePath)
 {
     public const int CurrentVersion = 1;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private IReadOnlyList<string> _order = [];
     private IReadOnlyList<string> _collapsed = [];
     private IReadOnlyDictionary<string, IReadOnlyList<Guid>> _rollout = Empty;
     private IReadOnlyList<Guid> _expanded = [];
-    private bool _keepFile;
+    private readonly StateFile<Document> _file = new(filePath, CurrentVersion);
 
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<Guid>> Empty = new Dictionary<string, IReadOnlyList<Guid>>();
 
@@ -69,32 +69,36 @@ public sealed class ConnectionGroupState(string filePath)
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.ReadAsync(async () =>
         {
-            var read = await VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken);
-            _keepFile = read.State == JsonFileState.Newer;
-            // Entries missing, null or twice (edited by hand): what is readable counts, the first place of a group wins.
-            _order = (read.Document?.Order ?? []).Select(ConnectionSearch.NormalizeGroup).OfType<string>()
-                .Distinct(ConnectionSearch.GroupNameComparer)
-                .ToList();
-            _collapsed = (read.Document?.Collapsed ?? []).OfType<string>().Select(Key)
-                .Distinct(ConnectionSearch.GroupNameComparer)
-                .ToList();
-            _rollout = (read.Document?.Rollout ?? Empty)
-                .Where(r => r.Value is not null)
-                .DistinctBy(r => Key(r.Key), ConnectionSearch.GroupNameComparer)
-                .ToDictionary(r => Key(r.Key), r => (IReadOnlyList<Guid>)[.. r.Value.Distinct()]);
-            _expanded = [.. (read.Document?.ExpandedTemplates ?? []).Distinct()];
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            await ReadAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
 
         // The lists rendered with the connections before this was read (E2E of WP-66: after a restart all groups were
         // open and alphabetical until something else rendered them again).
         Changed?.Invoke();
+    }
+
+    private async Task ReadAsync(CancellationToken cancellationToken)
+    {
+        var document = await _file.ReadAsync(cancellationToken);
+        if (_file.IsUnread)
+        {
+            return; // still held: what changed meanwhile stays in memory
+        }
+        // Entries missing, null or twice (edited by hand): what is readable counts, the first place of a group wins.
+        _order = (document?.Order ?? []).Select(ConnectionSearch.NormalizeGroup).OfType<string>()
+            .Distinct(ConnectionSearch.GroupNameComparer)
+            .ToList();
+        _collapsed = (document?.Collapsed ?? []).OfType<string>().Select(Key)
+            .Distinct(ConnectionSearch.GroupNameComparer)
+            .ToList();
+        _rollout = (document?.Rollout ?? Empty)
+            .Where(r => r.Value is not null)
+            .DistinctBy(r => Key(r.Key), ConnectionSearch.GroupNameComparer)
+            .ToDictionary(r => Key(r.Key), r => (IReadOnlyList<Guid>)[.. r.Value.Distinct()]);
+        _expanded = [.. (document?.ExpandedTemplates ?? []).Distinct()];
     }
 
     /// <returns>False if the file could not be written: the change applies all the same, until quitting (as work clones).</returns>
@@ -215,30 +219,18 @@ public sealed class ConnectionGroupState(string filePath)
     /// </summary>
     private async Task<bool> UpdateAsync(Func<GroupState, GroupState> change, CancellationToken cancellationToken)
     {
-        bool saved;
-        await _gate.WaitAsync(cancellationToken);
-        try
+        var saved = await _gate.SaveAsync(async () =>
         {
+            if (_file.IsUnread)
+            {
+                await ReadAsync(cancellationToken);
+            }
+
             var next = change(new GroupState(_order, _collapsed, _rollout, _expanded));
             (_order, _collapsed, _rollout, _expanded) = (next.Order, next.Collapsed, next.Rollout, next.Expanded);
-            saved = true;
-            if (!_keepFile)
-            {
-                try
-                {
-                    await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, next.Order, next.Collapsed, next.Rollout.Count > 0 ? next.Rollout : null,
-                        next.Expanded.Count > 0 ? next.Expanded : null), JsonFiles.Options, cancellationToken);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    saved = false;
-                }
-            }
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return await _file.WriteAsync(new Document(CurrentVersion, next.Order, next.Collapsed, next.Rollout.Count > 0 ? next.Rollout : null,
+                next.Expanded.Count > 0 ? next.Expanded : null), cancellationToken);
+        }, cancellationToken);
 
         Changed?.Invoke();
         return saved;

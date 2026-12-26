@@ -106,6 +106,7 @@ public sealed partial class WorkspaceLifecycle
         steps?.Start("Matching the C# model again");
         var remapped = await shell.RunDbAsync(logger, scope.Active, () => scope.Models.RemapAsync(CancellationToken.None));
         var drifted = remapped.Value is { } mapping ? NewModelDrift(scope, mapping, driftBefore) : [];
+        ShellOf(scope).ConfirmLinks(scope.Id, schema, scope.Models.State.Phase == ClrModelPhase.Loaded); // inferred ones could not be read before
         ShellOf(scope).NotifyChanged();
         return new SchemaRefreshResult(null, drifted, stale, remapped.Error)
         {
@@ -249,8 +250,15 @@ public sealed partial class WorkspaceLifecycle
         foreach (var tab in tabs)
         {
             var current = await shell.RunDbAsync(logger, scope.Active, () => schema.GetDetailsAsync(tab.Table, CancellationToken.None));
-            if (current.Value is not { } details || SameStructure(details, tab.Details!))
+            if (current.Value is not { } details)
             {
+                continue;
+            }
+
+            if (SameStructure(details, tab.Details!))
+            {
+                // Also again: the dropped column is back, and the tab reads its rows as ever (cross-check of 2026-12-26, 2).
+                tab.StructureStale = tab.LacksColumns = false;
                 continue;
             }
 

@@ -14,7 +14,8 @@ public sealed class SettingsStore(string filePath)
 {
     public const int CurrentVersion = 1;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
+    private readonly JsonFileWriter _writer = new(filePath);
 
     public string FilePath { get; } = filePath;
 
@@ -34,11 +35,11 @@ public sealed class SettingsStore(string filePath)
     /// <exception cref="UnauthorizedAccessException">The file cannot be read.</exception>
     public async Task<SettingsRead> ReadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.ReadAsync(async () =>
         {
             var read = await VersionedJsonFile.ReadAsync<SettingsDocument>(FilePath, CurrentVersion, JsonFiles.Options, cancellationToken,
                 complete: document => document.Settings is not null);
+            _writer.Read(read.State);
             switch (read.State)
             {
                 case JsonFileState.Missing:
@@ -58,11 +59,7 @@ public sealed class SettingsStore(string filePath)
             }
 
             throw new SettingsStoreException(TextFormat.Format(SettingsText.InvalidFile, FilePath, read.Error!.Message), read.Error);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -76,15 +73,10 @@ public sealed class SettingsStore(string filePath)
 
     public async Task SaveAsync(AppSettings settings, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.SaveAsync(async () =>
         {
-            await AtomicJsonFile.WriteAsync(FilePath, new SettingsDocument(CurrentVersion, settings), JsonFiles.Options, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            await _writer.WriteAsync(new SettingsDocument(CurrentVersion, settings), JsonFiles.Options, cancellationToken);
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -102,6 +94,7 @@ public sealed class SettingsStore(string filePath)
             AuditTemplateGroups = settings.AuditTemplateGroups ?? SettingsMap.Empty,
             ReportExceptionsGroups = settings.ReportExceptionsGroups ?? SettingsMap.Empty,
             SqlScriptsGroups = settings.SqlScriptsGroups ?? SettingsMap.Empty,
+            QueryCodeStyles = settings.QueryCodeStyles ?? SettingsMap.Empty,
         };
         foreach (var property in EnumSettings)
         {
@@ -120,8 +113,25 @@ public sealed class SettingsStore(string filePath)
             skipped.Add(JsonNamingPolicy.CamelCase.ConvertName(nameof(AppSettings.SqlFormatIndent)));
         }
 
+        // Out of range these threw where they were used: at each write that locks a row, and in the timer of the update check, which
+        // ended the app (review 3.84.0 saved-state, GS10).
+        if (normalized.LockWaitSeconds is < 0 or > Query.DmlBuilder.MaxLockWaitSeconds)
+        {
+            normalized = normalized with { LockWaitSeconds = AppSettings.Default.LockWaitSeconds };
+            skipped.Add(JsonNamingPolicy.CamelCase.ConvertName(nameof(AppSettings.LockWaitSeconds)));
+        }
+
+        if (normalized.UpdateCheckHours > MaxUpdateCheckHours)
+        {
+            normalized = normalized with { UpdateCheckHours = AppSettings.Default.UpdateCheckHours };
+            skipped.Add(JsonNamingPolicy.CamelCase.ConvertName(nameof(AppSettings.UpdateCheckHours)));
+        }
+
         return normalized;
     }
+
+    /// <summary>A year; the settings page offers a day at most.</summary>
+    private const int MaxUpdateCheckHours = 24 * 365;
 
     private static readonly System.Reflection.PropertyInfo[] EnumSettings =
         typeof(AppSettings).GetProperties().Where(p => EnumOf(p.PropertyType).IsEnum && p.CanWrite).ToArray();

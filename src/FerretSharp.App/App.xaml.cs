@@ -306,6 +306,7 @@ public partial class App : Application
 
         _host?.Services.GetService<FerretSharp.Core.Workspaces.UnfinishedExit>()?.Forget(); // ended in order: nothing to say at the next start
         CloseConnection();
+        FinishWrites();
 
         // Synchronously, off the dispatcher and with a limit (review 3.31.0, A44): in the former async void OnExit the process
         // could end at the first await, so the services were never disposed – and a continuation that wanted the UI thread
@@ -379,6 +380,15 @@ public partial class App : Application
         catch (AggregateException ex)
         {
             _logger?.LogError(ex, "Closing the connection failed");
+        }
+    }
+
+    /// <summary>A setting changed right before quitting is still being written (review 3.84.0 saved-state, GS4).</summary>
+    private void FinishWrites()
+    {
+        if (!Task.Run(FerretSharp.Core.IO.AtomicJsonFile.WhenWrittenAsync).Wait(TimeSpan.FromSeconds(2)))
+        {
+            _logger?.LogWarning("Files of the data folder were still being written after 2 seconds");
         }
     }
 

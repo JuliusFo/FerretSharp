@@ -46,15 +46,21 @@ public sealed class WindowRoutingTests : IAsyncDisposable
         await _app.OpenAsync(TestApp.Profile("Dev"));
         var profile = TestApp.Profile("Test");
         await _app.OpenInAsync(other.Window, profile);
-        var closing = new TaskCompletionSource();
-        _app.OnClose = () => closing.Task;
+        var (atIt, closing) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _app.OnClose = () =>
+        {
+            atIt.TrySetResult();
+            return closing.Task;
+        };
         var reconnecting = other.Lifecycle.ReconnectChangedAsync(profile);
-        Assert.False(await other.Lifecycle.CloseRefusedAsync());
+        await atIt.Task.WaitAsync(Wait.Limit, Ct); // until then it waits for the files, and the window stays
+        var refused = await other.Lifecycle.CloseRefusedAsync();
         _app.Hub.CloseWindow(other.Window);
         other.Dispose();
 
         _app.OnClose = null;
-        closing.SetResult();
+        closing.SetResult(); // before the asserts: the app waits for it when it is disposed
+        Assert.False(refused);
         await reconnecting.WaitAsync(Wait.Limit, Ct);
 
         Assert.True(_app.Hub.IsOpen(_app.Hub.WindowOf(profile.Id)!));

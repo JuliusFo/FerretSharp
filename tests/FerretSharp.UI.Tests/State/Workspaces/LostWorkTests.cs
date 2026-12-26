@@ -243,9 +243,10 @@ public sealed class LostWorkTests : IAsyncDisposable
         _app.Shell.OfferReconnects([second.Profile!, first.Profile!], [second.Profile! with { ReadOnly = true }, first.Profile! with { ReadOnly = true }]);
         var offer = Lifecycle.ReconnectOffer!;
 
-        var clicks = Task.WhenAll(Lifecycle.ReconnectChangedAsync(offer), Lifecycle.ReconnectChangedAsync(offer));
+        using var ui = new UiThread(); // the clicks wait for files, too: without it both would go on side by side
+        var clicks = ui.RunAsync(() => Task.WhenAll(Lifecycle.ReconnectChangedAsync(offer), Lifecycle.ReconnectChangedAsync(offer)));
         typing.SetResult(false);
-        await clicks;
+        await clicks.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
 
         Assert.Equal(offer.Id == first.Id ? second.Id : first.Id, Lifecycle.ReconnectOffer?.Id);
     }

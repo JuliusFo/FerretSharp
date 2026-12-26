@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -67,6 +68,7 @@ public sealed class CodeScan
 
     private readonly Lazy<IReadOnlyList<TypeSite>> _types;
     private readonly Lazy<ILookup<string, string>> _globalUsings; // project (empty if not known) → namespaces
+    private readonly Lazy<ILookup<string, (ScannedFile File, UsingDirectiveSyntax Directive)>> _globalDirectives; // the same, whole
     private readonly Dictionary<string, string?> _projects = new(StringComparer.Ordinal); // folder → its project
 
     private CodeScan(string root, IReadOnlyList<ScannedFile> files, IReadOnlyList<string> unreadable, IReadOnlyList<string> otherClones)
@@ -79,6 +81,9 @@ public sealed class CodeScan
         _globalUsings = new Lazy<ILookup<string, string>>(() => Files
             .SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && IsOfNamespace(u)), (f, u) => (Project: ProjectOf(f.Path) ?? "", Namespace: Name(u)))
             .ToLookup(u => u.Project, u => u.Namespace, StringComparer.OrdinalIgnoreCase));
+        _globalDirectives = new Lazy<ILookup<string, (ScannedFile File, UsingDirectiveSyntax Directive)>>(() => Files
+            .SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)), (f, u) => (File: f, Directive: u))
+            .ToLookup(u => ProjectOf(u.File.Path) ?? "", StringComparer.Ordinal));
     }
 
     public string Root { get; }
@@ -97,12 +102,19 @@ public sealed class CodeScan
     /// <summary>Every type declared in the scanned files.</summary>
     public IReadOnlyList<TypeSite> Types => _types.Value;
 
+    /// <summary>What <see cref="ConfigurationSites"/> found out about base classes; never changed once in here.</summary>
+    internal ConcurrentDictionary<string, HashSet<string>> Bases { get; } = new(StringComparer.Ordinal);
+
     /// <summary>
     /// The namespaces a file at <paramref name="path"/> (also a new one) sees by a <c>global using</c>: those of its own project only –
     /// another one's took the <c>using</c> from a file that needs it (code review, 3). None if its project is not known.
     /// </summary>
     internal IReadOnlySet<string> GlobalUsings(string path) =>
         ProjectOf(path) is { } project ? _globalUsings.Value[project].ToHashSet(StringComparer.Ordinal) : new HashSet<string>();
+
+    /// <summary>The global usings of the other files of a file's project, of every kind (namespace, static, alias).</summary>
+    internal IEnumerable<UsingDirectiveSyntax> GlobalUsingsBeside(ScannedFile file) =>
+        _globalDirectives.Value[ProjectOf(file.Path) ?? ""].Where(u => u.File != file).Select(u => u.Directive);
 
     /// <summary>The project file that compiles a file at <paramref name="path"/>; null if there is none or it is not known which.</summary>
     internal string? ProjectOf(string path)

@@ -96,14 +96,29 @@
 @if (Lifecycle.ConfirmDrop is { } drop)
 {
     <ConfirmDialog @key="drop" Title="@ShellText.Dialogs_DropTitle" ConfirmLabel="@drop.ConfirmLabel" Danger="true"
+                   SecondaryLabel="@(drop.Retry is null ? null : CommonText.TryAgain)" OnSecondary="Lifecycle.RetryDropAsync"
                    OnConfirm="Lifecycle.DropAndContinueAsync" OnCancel="Lifecycle.CancelConfirmation">
-        <p>@TextFormat.Format(drop.Items.All(i => i.IsLost) ? ShellText.Dialogs_DropText : ShellText.Dialogs_DropUnsavedText, drop.What)</p>
-        <ul class="leave-list">
-            @foreach (var item in drop.Items)
-            {
-                <li><strong>@FullName(item.Workspace.WorkspaceId)</strong> – @LeaveText.Of(item)</li>
-            }
-        </ul>
+        @if (drop.Items.Count > 0)
+        {
+            <p>@TextFormat.Format(drop.Items.All(i => i.IsLost) ? ShellText.Dialogs_DropText : ShellText.Dialogs_DropUnsavedText, drop.What)</p>
+            <ul class="leave-list">
+                @foreach (var item in drop.Items)
+                {
+                    <li><strong>@FullName(item.Workspace.WorkspaceId)</strong> – @LeaveText.Of(item)</li>
+                }
+            </ul>
+        }
+        @if (drop.Unsaved.Count > 0)
+        {
+            <p>@TextFormat.Format(ShellText.Dialogs_DropNotSavedText, drop.What)</p>
+            <ul class="leave-list">
+                @foreach (var workspace in drop.Unsaved)
+                {
+                    <li title="@workspace.Error"><strong>@workspace.Name</strong></li>
+                }
+            </ul>
+            <p class="muted">@drop.Unsaved[0].Error</p>
+        }
         @if (drop.Items.Any(i => i.Committing))
         {
             <p>@ShellText.Dialogs_DropCommitUnknown</p>

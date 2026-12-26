@@ -199,10 +199,15 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
     /// <summary>The usings a type's code sees: around it, of its file, the global ones of its project.</summary>
     private static IEnumerable<UsingDirectiveSyntax> UsingsOf(CodeScan scan, TypeSite type) =>
         type.Declaration.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => n.Usings).Concat(type.File.Root.Usings)
-            .Concat(scan.Files.Where(f => f != type.File && ProjectOf(scan, f) == ProjectOf(scan, type.File)).SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))));
+            .Concat(scan.GlobalUsingsBeside(type.File));
 
-    /// <summary>The type and the classes of the scan it derives from, by their full names.</summary>
-    private static HashSet<string> WithBases(CodeScan scan, string type)
+    /// <summary>
+    /// The type and the classes of the scan it derives from, by their full names. Kept with the scan, whose types do not change: asked
+    /// for at every call of a common name, it took seconds with 1,700 entities (cross-check of 2026-12-26, 5).
+    /// </summary>
+    private static HashSet<string> WithBases(CodeScan scan, string type) => scan.Bases.GetOrAdd(type, static (name, of) => BasesOf(of, name), scan);
+
+    private static HashSet<string> BasesOf(CodeScan scan, string type)
     {
         var all = new HashSet<string>(StringComparer.Ordinal) { type };
         for (var pending = new Queue<string>(all); pending.TryDequeue(out var name);)

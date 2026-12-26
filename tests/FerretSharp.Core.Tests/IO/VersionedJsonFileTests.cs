@@ -33,6 +33,20 @@ public sealed class VersionedJsonFileTests : IDisposable
     public async Task A_missing_file_is_missing() =>
         Assert.Equal(JsonFileState.Missing, (await VersionedJsonFile.ReadAsync<Doc>(File1, 1, JsonFiles.Options, Ct)).State);
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS1: whatever cannot be opened for another reason than "not found" is there but not readable –
+    /// File.Exists says no to a share that does not answer, too. Played by a folder: it exists, but not as a file.
+    /// </summary>
+    [Fact]
+    public async Task What_cannot_be_opened_for_another_reason_is_not_missing()
+    {
+        Assert.False(File.Exists(_folder.Path));
+
+        var read = await VersionedJsonFile.ReadAsync<Doc>(_folder.Path, 1, JsonFiles.Options, Ct);
+
+        Assert.Equal(JsonFileState.Unreadable, read.State);
+    }
+
     [Fact]
     public async Task A_good_file_is_read_and_normalized()
     {
