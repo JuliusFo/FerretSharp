@@ -278,6 +278,130 @@ public sealed class AgentWindowTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// The checks of the grid count for a proposal too (a value too long, a key its column no longer takes): what is wrong is named row by
+    /// row, and the row that would fit is not taken either.
+    /// </summary>
+    [Fact]
+    public async Task A_value_the_grid_would_refuse_keeps_the_whole_proposal_from_being_taken()
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await OpenAsync("ERP Test");
+        IReadOnlyList<IReadOnlyList<object>>? asked = null;
+        _app.ByKeys = (_, _, keys) =>
+        {
+            asked = keys;
+            return [Row(7, "Alt")];
+        };
+
+        await Ask(Proposal(scope.Id,
+            new AgentProposedRow(AgentChangeKind.Update, ["7"], [new AgentProposedValue("NAME", new string('x', 51))]),
+            new AgentProposedRow(AgentChangeKind.Delete, ["neun"], []),
+            new AgentProposedRow(AgentChangeKind.Insert, null, [new AgentProposedValue("ID", "acht")]),
+            new AgentProposedRow(AgentChangeKind.Insert, null, [new AgentProposedValue("ID", "10")])));
+        await Lifecycle.AcceptAgentProposalAsync();
+
+        Assert.Equal([7m], Assert.Single(asked!)); // the key that is no number is not asked for
+        Assert.Equal(ShellText.AgentProposal_NotApplied, _app.Shell.Notice?.Text);
+        Assert.Collection(_app.Shell.Notice!.Warnings,
+            w => Assert.StartsWith("7 · NAME: ", w, StringComparison.Ordinal),
+            w => Assert.Equal(TextFormat.Format(ShellText.AgentProposal_RowGone, "neun"), w),
+            w => Assert.StartsWith("ID: ", w, StringComparison.Ordinal));
+        var tracker = Assert.Single(_app.WorkspaceOf(scope).TableTabs).Changes!;
+        Assert.Equal(0, tracker.PendingCount);
+        Assert.Empty(tracker.UndoEdit());
+    }
+
+    /// <summary>The rows could not be read: the user hears why, and nothing is opened or pending.</summary>
+    [Fact]
+    public async Task A_proposal_whose_rows_cannot_be_read_says_why_and_changes_nothing()
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await OpenAsync("ERP Test");
+        _app.ByKeys = (_, _, _) => throw new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942");
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], [])));
+
+        await Lifecycle.AcceptAgentProposalAsync();
+
+        Assert.Contains("ORA-00942", string.Join("\n", [_app.Shell.Notice?.Text, .. _app.Shell.Notice?.Warnings ?? [], _app.Shell.ErrorDetails?.Message]), StringComparison.Ordinal);
+        Assert.Empty(_app.WorkspaceOf(scope).TableTabs);
+        Assert.Null(Lifecycle.AgentProposal);
+        Assert.Empty(_app.Shell.BackgroundReads.Running);
+    }
+
+    /// <summary>
+    /// The workspace the proposal was for is closed – before the user accepts, or while the rows are read, which closing asks about and
+    /// then stops (backlog R10, C2): nothing lands in another workspace of the connection, and the user is told.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_proposal_whose_workspace_was_closed_lands_nowhere_else(bool whileReading)
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await OpenAsync("ERP Test");
+        var first = scope.Workspaces.Active!.Id;
+        var second = (await scope.Workspaces.CreateAsync("Zweiter")).Id;
+        _app.Pump();
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], [])));
+        Assert.Equal(second, Lifecycle.AgentProposal!.WorkspaceId);
+        using var arrived = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim(!whileReading);
+        _app.ByKeys = (_, _, _) =>
+        {
+            arrived.Set();
+            release.Wait(Ct);
+            return [Row(9, "Weg")];
+        };
+
+        var accepting = whileReading ? Lifecycle.AcceptAgentProposalAsync() : Task.CompletedTask;
+        if (whileReading)
+        {
+            await Wait.UntilAsync(() => arrived.IsSet, "the rows are being read");
+        }
+
+        await Lifecycle.CloseWorkspaceAsync(second);
+        if (whileReading)
+        {
+            var closing = Lifecycle.StopExportsAsync();
+            release.Set(); // the rows come although the read was cancelled
+            await closing;
+            await accepting;
+        }
+        else
+        {
+            _app.Pump();
+            await Lifecycle.AcceptAgentProposalAsync();
+        }
+
+        _app.Pump();
+
+        var left = Assert.Single(_app.Shell.AllWorkspaces);
+        Assert.Equal(first, left.WorkspaceId);
+        Assert.Empty(left.Tabs);
+        Assert.Null(Lifecycle.AgentProposal);
+        Assert.Equal(whileReading ? ShellText.AgentProposal_NotApplied : ShellText.AgentProposal_Gone, _app.Shell.Notice?.Text);
+        Assert.Equal(whileReading ? [ShellText.AgentProposal_Cancelled] : [], _app.Shell.Notice?.Warnings);
+    }
+
+    /// <summary>Accepting asks the table's own window first: a second click meanwhile takes the proposal no second time.</summary>
+    [Fact]
+    public async Task Two_clicks_on_accept_take_the_proposal_once()
+    {
+        _app.KundenDetails = Kunden;
+        var scope = await OpenAsync("ERP Test");
+        var table = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var answer = new TaskCompletionSource<bool>();
+        _app.Shell.ShowInOwnWindow(table)!.Typing = () => answer.Task;
+        await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Insert, null, [new AgentProposedValue("ID", "10")])));
+
+        var clicks = new[] { Lifecycle.AcceptAgentProposalAsync(), Lifecycle.AcceptAgentProposalAsync() };
+        answer.SetResult(false);
+        await Task.WhenAll(clicks);
+
+        Assert.Equal(1, table.Changes!.PendingCount);
+    }
+
+    /// <summary>
     /// Review M3: a CHAR(n) key comes blank-padded from the read – the agent's "AB" found no row. Second review: a TIMESTAMP(9)
     /// key is read with all its digits (the row's value is a DateTime) – matched by the row's key, not its values.
     /// </summary>
@@ -392,13 +516,16 @@ public sealed class AgentWindowTests : IAsyncDisposable
         Assert.Contains("no longer lets agents act in the window", refused.Message, StringComparison.Ordinal);
     }
 
-    public enum Blocker { LockedProd, LockedTest, PendingWork }
+    public enum Blocker { LockedProd, LockedTest, PendingWork, Writing, OtherProposal, Disconnected }
 
     [Theory]
     [InlineData(Blocker.LockedProd)]
     [InlineData(Blocker.LockedTest)]
     [InlineData(Blocker.PendingWork)]
-    public async Task A_proposal_is_refused_in_a_locked_workspace_and_over_pending_changes(Blocker blocker)
+    [InlineData(Blocker.Writing)]
+    [InlineData(Blocker.OtherProposal)]
+    [InlineData(Blocker.Disconnected)]
+    public async Task A_proposal_is_refused_where_it_could_not_be_taken(Blocker blocker)
     {
         _app.KundenDetails = Kunden;
         var scope = await OpenAsync("ERP", blocker == Blocker.LockedProd ? ConnectionKind.Prod : ConnectionKind.Test, readOnly: blocker == Blocker.LockedTest);
@@ -407,15 +534,29 @@ public sealed class AgentWindowTests : IAsyncDisposable
             _app.AddPendingWork(scope);
         }
 
+        using var writing = blocker == Blocker.Writing ? _app.Editing.TryBegin(scope.Workspaces.Active!.Id, WorkKind.Write).Run : null;
+        if (blocker == Blocker.OtherProposal)
+        {
+            await Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["8"], [])));
+        }
+        else if (blocker == Blocker.Disconnected)
+        {
+            await scope.Active.DisconnectAsync();
+        }
+
         var refused = await Assert.ThrowsAsync<AgentException>(() =>
             Ask(Proposal(scope.Id, new AgentProposedRow(AgentChangeKind.Delete, ["9"], []))));
 
-        Assert.Null(Lifecycle.AgentProposal);
+        // One already shown stays what it is: the user is reading it.
+        Assert.Equal(blocker == Blocker.OtherProposal ? ["8"] : null, Lifecycle.AgentProposal?.Proposal.Rows.Single().Key);
         // English for the agent also from the UI thread (E2E M3: the tests run in German, as the window did).
         Assert.StartsWith(blocker switch
         {
             Blocker.LockedProd => "propose_changes is not available on Prod",
             Blocker.LockedTest => "The workspace is read-only (locked)",
+            Blocker.Writing => "The workspace is writing right now",
+            Blocker.OtherProposal => "Another proposal is waiting for the user's answer",
+            Blocker.Disconnected => "The connection is no longer connected in the window",
             _ => "The workspace has pending changes of the user's own",
         }, refused.Message, StringComparison.Ordinal);
     }
