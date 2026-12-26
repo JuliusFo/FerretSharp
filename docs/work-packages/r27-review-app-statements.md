@@ -12,7 +12,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-app-statements.md`) 
 ## Serverlast
 - **Mehrere Fenster (AS4):** `ServerLoadService` führt je gezeigter Verbindung eine Schleife und zählt die Seiten, die sie zeigen. Erst mit der letzten schließt die Session.
 - **Schemas und Module (AS5):** `StatementInfo.Users` hält bis zu 20 Paare aus Schema und Modul. Der Filter prüft Paare; in „Seit Laden“ sucht er auf dem Server über alle Cursor, auch jenseits der 20. Die Liste zeigt zwei Namen und „+N“, Excel und Agenten alle. „Herkunft im Code“ nimmt das Schema der Verbindung, wenn es dabei ist.
-- **Erneut nachfragen (AS6):** Ein Statement ohne Schema wird noch einmal gelesen, sobald es wieder lief, nach den neuen und innerhalb der 500 je Blick. Danach kommen aktive, deren Angaben älter als 10 Minuten sind (Nachtrag, 3).
+- **Erneut nachfragen (AS6):** Ein Statement ohne Schema wird noch einmal gelesen, sobald es wieder lief, innerhalb der 500 je Blick; ein Fünftel davon ist dafür reserviert (zweiter Durchgang, K2). Danach kommen aktive, deren Angaben älter als 10 Minuten sind (Nachtrag, 3).
 - **Unerwartete Fehler (AS7):** Die Schleife hält mit Meldung an, „Aktualisieren“ startet sie neu. Eine Zeile aus `V$SQLSTATS` mit einem Zähler jenseits von `long` kommt ohne Zahlen. Als 0 gelesen oder ausgelassen gälte der Cursor später als neu geladen und zählte alles noch einmal (Nachtrag, 7).
 - **„Seit Laden“ (AS8, AS11):** Über der Liste steht, wann sie gelesen wurde. Beim Wiederöffnen der Seite wird sie nach dem ersten Blick neu gelesen. Nur das jüngste Lesen zählt, das vorige wird abgebrochen; scheitert es, bleibt keine Liste einer anderen Sortierung stehen.
 - **Grenze (AS12):** Alle Blicke zusammen halten höchstens 100.000 Zeilen, danach fallen die billigsten nach CPU.
@@ -36,7 +36,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-app-statements.md`) 
 
 ## Nicht nachgestellt
 - **AS7:** ein übergelaufener Zähler auf einer echten Datenbank. Getestet sind der Leser mit 1,8E19 und die Schleife mit einer geworfenen Ausnahme.
-- **AS5:** Was die Abfragen auf einem großen Shared Pool kosten, ist nicht gemessen. Geprüft ist der Plan: Texte und „Seit Laden“ ohne Filter gehen über den Index des Library Cache, mit Filter liest „Seit Laden“ ihn wie vorher ganz.
+- **AS5:** Was die Abfragen auf einem großen Shared Pool kosten, ist nicht gemessen. Geprüft ist der Plan: Texte und „Seit Laden“ ohne Filter gehen über den Index des Library Cache, auch mit Statistiken auf der Tabelle hinter `V$SQLSTATS`. Mit Filter liest „Seit Laden“ ihn wie vorher ganz.
 - **AS12, AS13:** Speicher und Dauer nicht gemessen.
 - **AS10** unter Linux: Der Test belegt die Windows-Pipe.
 
@@ -48,6 +48,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-app-statements.md`) 
 - **AS7:** Nach einem unerwarteten Fehler anhalten. Alternative: alle 30 s weiter versuchen.
 - **AS8:** Beim Wiederöffnen neu lesen, sonst nur auf „Aktualisieren“ (wie entschieden in WP-75). Alternative: Liste leeren und nur auf Klick lesen.
 - **Nachtrag, 3:** Angaben zu Schema und Modul gelten 10 Minuten. Alternative: kürzer, mit mehr Abfragen je Blick.
+- **K2:** Ein Fünftel je Blick (100 von 500) für erneutes Nachlesen, die teuersten nach CPU zuerst. Alternative: anderer Anteil.
 - **Nachtrag, 0:** Ein abgelaufenes Zeitlimit des Commands zählt als Abbruch, weil Oracle beides mit ORA-01013 meldet. Alternative: als Fehler zeigen.
 - **AS12:** 100.000 Zeilen, die billigsten nach CPU fallen. Alternative: kürzeres Fenster.
 - **Agenten:** `lost` und `canceled` gehen mit hinaus, beides nur Zahlen.
@@ -59,7 +60,9 @@ In der laufenden App geprüft vom Koordinator des Laufs, am Stand `419a5097`, mi
 - Serverlast: ein Blick alle 30 s; „Seit Laden“ nennt, wann die Liste gelesen wurde.
 - Gefunden: Ein per Token abgebrochenes Command erschien als „6× Fehler“ (Nachtrag, 0).
 
-Nicht geprüft: zwei Fenster mit Serverlast, und das Abzeichen „N× abgebrochen“ nach dem Fix. Letzteres belegen der Integrationstest mit Oracle und der Komponententest.
+Nach dem Fix, mit Oracles Provider: Eine abgebrochene Abfrage zeigt „5× abgebrochen“. Die Zahl je Runde stimmt, der Tooltip nennt Abbruch und Zeitlimit.
+
+Nicht geprüft: zwei Fenster mit Serverlast.
 
 ## Nachtrag: Code-Review (2026-12-26)
 Unabhängiger Reviewer, erster Durchgang über `340a73c6..419a5097`: kein S, 4× M, 5× K. Dazu 0 aus dem E2E. Bis auf 9 hat jeder einen Test, der ohne den Fix scheitert.
@@ -73,3 +76,10 @@ Unabhängiger Reviewer, erster Durchgang über `340a73c6..419a5097`: kein S, 4×
 - **7, K, behoben (neu durch AS7):** Ein Statement mit unlesbarem Zähler galt beim stündlichen Vollabgleich als verschwunden und zählte später alles seit dem Laden. Es bleibt jetzt bekannt. Kommt ein Zähler kleiner zurück, beginnt dort ein neuer Stand.
 - **8, K, behoben (vorher schon da):** Eine Zeitumstellung bei geschlossener Seite oder zusammen mit einem Neustart machte die Lücke eine Stunde kürzer. Maßgeblich ist jetzt die UTC-Zeit des Servers.
 - **9, K, festgehalten:** Mehr als 20 Paare aus Schema und Modul stehen unter „Bekannte Grenzen“.
+
+### Zweiter Durchgang (2026-12-26)
+Derselbe Reviewer über `419a5097..c6c74bc4`: kein S, kein M, 4× K. Jeder ist vor dem Fix nachgestellt. **Diese letzten Korrekturen hat niemand unabhängig geprüft.**
+- **K1, behoben (neu durch 8):** Beginnt die Sommerzeit, stand die Lesegrenze eine Stunde zu spät. Was kurz vorher lief, fehlte, bis der stündliche Vollabgleich es in „letzte 5 min“ zählte. Bei einer vorgestellten Uhr lesen die zwei nächsten Blicke ab der alten Ortszeit.
+- **K2, behoben:** Kamen je Blick mehr als 500 neue `SQL_ID`s, wurde nie etwas erneut gelesen. Ein Fünftel ist jetzt dafür reserviert.
+- **K3, behoben (neu durch 2):** Lief „Seit Laden“ in einer Runde mit Grundstand über seine Grenze, nannte die Meldung 600 s statt 120 s, und es zählte als zu langsamer Grundstand. Die Grenze kommt jetzt mit der Ausnahme.
+- **K4, behoben:** Mit Statistiken auf der Tabelle hinter `V$SQLSTATS` las „Seit Laden“ ohne Filter den Library Cache ganz, mit dem Optimizer von 19.1.0 zweimal (vor R27 einmal), mit 23.1.0 einmal. Jetzt gibt es einen Join auf `V$SQL`. Für 19.1.0 braucht er zusätzlich den Hint `LEADING(s) USE_NL(c)`. Der Plan-Test läuft mit und ohne Statistiken; auf der Tabelle hinter `V$SQL` selbst nimmt Oracle keine an.

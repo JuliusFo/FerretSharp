@@ -38,7 +38,7 @@ Befunde AS4–AS8, AS12 und AS14 in `docs/reviews/review-3.84.0-app-statements.m
 - Jede gezeigte Verbindung hat ihre eigene Schleife und Session, auch in zwei Fenstern zugleich.
 - Schema und Modul kommen als Paare, bis zu 20 je Statement. Der Filter in „Seit Laden“ sucht über alle Cursor in `V$SQL`.
 - Ein Statement ohne Schema wird erneut nachgelesen, sobald es wieder lief, eines mit Schema nach 10 Minuten.
-- Die Abfrage der Texte erreicht `V$SQL` nur über einen Join mit `V$SQLSTATS`. Mit einer eigenen `IN`-Liste las Oracle bei jedem Blick den ganzen Library Cache; ein Test prüft den Plan.
+- Die Abfrage der Texte erreicht `V$SQL` nur über einen Join mit `V$SQLSTATS`. Mit einer eigenen `IN`-Liste las Oracle bei jedem Blick den ganzen Library Cache; ein Test prüft den Plan. „Seit Laden“ macht es ebenso, mit einem Hint für den Optimizer von 19c.
 - „Seit Laden“ wird auch beim Wiederöffnen der Seite gelesen und nennt seine Zeit.
 - Die Blicke einer Stunde halten zusammen höchstens 100.000 Zeilen. Bei einer Zeitumstellung am Server rücken Zeitfenster und Diagramm mit, gemessen an der UTC-Zeit.
 - Ein unerwarteter Fehler hält die Schleife an, statt sie still zu beenden.
