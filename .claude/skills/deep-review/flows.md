@@ -231,3 +231,26 @@ Entry points easily missed (review 3.84.0): a release, a hidden column or the pr
 6. Text from outside is shown as text: no control, reversing or invisible character changes what the user thinks they confirm, and none reaches the log as something else.
 
 **Angles** (proposal, not confirmed): OA agents (1, 2, 5), OL links and pages (2, 3, 5, 6), OI import and files (4, 6), OT tests.
+
+## saved-state (Gespeicherter Stand: Datenordner, Workspaces, Einstellungen)
+
+**Bounds** (proposal, not confirmed): everything the app keeps in its data folder and brings back – workspaces with their tabs, window layout, settings, shortcuts, histories, favorites, presets, comparisons, connections and groups as files – from the change in the UI to the bytes on disk and back after a restart, crash, reconnect or update. Including the start without a reachable folder and the exit that waits for saving. Not part: files in the user's folders beyond how they are read and written (outside-input), what an import brings (outside-input), the caches beyond their being caches, credentials.
+
+**Start at:** `AtomicFile`, `AtomicJsonFile`, `VersionedJsonFile`, `UserListFile`, `HistoryFileStore`, `CachedFileRead`, `InstanceLock`; `WorkspaceStore`, `WorkspaceSaver`, `WorkspaceManager` (attach, detach, save), `Workspace.Normalized`, `WindowLayout`, `UnfinishedExit`; `SettingsStore`, `AppSettingsService`; `ConnectionStore`, `ConnectionManager`, `ConnectionGroupState`, `RecentConnections`, `WorkClones`, `ScriptUsage`, `FavoriteStore`, `FilterPresetStore`, `ComparisonStore`, `SchemaStateStore`; in the UI `ShellState` (`MarkDirty`, `SyncWorkspaces`, `RestoreTab`, `ConfirmLinks`), `ToState` of every tab, `WorkspaceLifecycle.SaveTabs` and `.Connections`, `LostWork`, `ConnectionHub.DisposeAsync`; in the App `Program`, `App.OnExit`, `WindowHost`, `SessionEnd`.
+
+**Read first:** `docs/architecture.md` 1.2 and 1.7; rules `user-files.md`, `ui-settings.md`, `ui-state.md`, `ui-windows.md`; protocols of R4a and R5b.
+
+Entry points easily missed (review 3.84.0): a file that cannot be reached instead of missing (`File.Exists` says no to both); reconnecting while a save fails; relationships that come from a source of their own (C# model, key-named columns, audit template) while tabs are restored – the shell saves right after; the cleanup after a change of the connections (`ConnectionGroups`); the history written after each statement.
+
+**Size:** about 6,000 lines in full plus named members of the shared files (2026-12-26).
+
+**Invariants** (proposal, not confirmed):
+1. Nothing the user made is lost silently. A file that is damaged, newer, locked or out of reach is never replaced by an empty or older state, and the user is told.
+2. Writes are whole or not at all, and in order: the newest state wins, also with two windows, on exit and during a restore.
+3. Restoring brings back what was there, each tab on its connection and workspace; what does not fit now is kept or named, not dropped by the next save.
+4. A newer app reads every older file; an older one does not destroy a newer file.
+5. No password in any file; histories and workspace files keep what `CLAUDE.md` §2 says about production.
+6. A value changed by hand or by another program cannot stop the start, blow up memory, or lead writing or deleting outside the data folder.
+7. Saving never blocks the UI thread noticeably.
+
+**Angles** (proposal, not confirmed; the first review had one reader): GF files and order (1, 2, 4, 7), GR restore and state (1, 3), GG guards (5, 6), GT tests.
