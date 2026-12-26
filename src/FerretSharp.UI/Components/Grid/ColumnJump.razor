@@ -11,7 +11,7 @@
     @if (_open)
     {
         <div class="popover-backdrop" @onclick="Close"></div>
-        <div class="popover coljump-pop" style="@ColumnList.RoomStyle(_room)" @onkeydown="OnKeyDownAsync">
+        <div @ref="_pop" class="popover coljump-pop" style="@ColumnList.RoomStyle(_room)" @onkeydown="OnKeyDownAsync">
             <SearchBox @ref="_search" Class="popover-search" Placeholder="@GridText.ColumnJump_Search" @bind-Value="_query">
                 <span class="coljump-count">@TextFormat.Plural(Details.Columns.Count, GridText.ColumnJump_CountOne, GridText.ColumnJump_CountOther)</span>
             </SearchBox>
@@ -24,6 +24,7 @@
 
 @code {
     private ElementReference _box;
+    private ElementReference _pop;
     private DomModule? _dom;
 
     /// <summary>dom.js, imported on first use; does nothing once disposed (<see cref="DomModule"/>).</summary>
@@ -64,7 +65,7 @@
         if (_focus && _open && _search is not null)
         {
             _focus = false;
-            await _search.FocusAsync();
+            await Dom.InvokeVoidAsync("openPopover", _pop);
         }
     }
 

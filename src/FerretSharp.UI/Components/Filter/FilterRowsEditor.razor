@@ -104,7 +104,7 @@
             <ColumnPicker Details="Details" Value="@r.Column" OnChange="name => ChangeColumn(r, name)" AutoFocus="r == NewRow" />
             @* Keyed by category: with other options the browser would show the first one while the kept operator
                (e.g. "=" from DATE to VARCHAR2) did not change, so Blazor would not set the value again. *@
-            <select @key="(category, values is null)" class="field op" value="@r.Op" @onchange="e => { r.Op = Enum.Parse<FilterOperator>((string)e.Value!); return Changed(); }">
+            <select @key="(category, values is null)" class="field op" aria-label="@GridText.Filter_OperatorLabel" value="@r.Op" @onchange="e => { r.Op = Enum.Parse<FilterOperator>((string)e.Value!); return Changed(); }">
                 @* A column the table does not have (a preset's, WP-37) keeps showing its operator. *@
                 @foreach (var op in column is null ? [r.Op] : Operators(category, values, r.Op))
                 {
@@ -123,12 +123,12 @@
                 }
                 else if (valueCount == 2)
                 {
-                    <input class="field value" placeholder="@TextFormat.Format(GridText.Filter_From, Placeholder(column, category))" @bind="r.Value" @bind:event="oninput" @bind:after="Changed" @onkeydown="OnKeyDown" />
-                    <input class="field value" placeholder="@TextFormat.Format(GridText.Filter_To, Placeholder(column, category))" @bind="r.Value2" @bind:event="oninput" @bind:after="Changed" @onkeydown="OnKeyDown" />
+                    <input class="field value" aria-label="@GridText.Filter_ValueLabel" placeholder="@TextFormat.Format(GridText.Filter_From, Placeholder(column, category))" @bind="r.Value" @bind:event="oninput" @bind:after="Changed" @onkeydown="OnKeyDown" />
+                    <input class="field value" aria-label="@GridText.Filter_ValueLabel" placeholder="@TextFormat.Format(GridText.Filter_To, Placeholder(column, category))" @bind="r.Value2" @bind:event="oninput" @bind:after="Changed" @onkeydown="OnKeyDown" />
                 }
                 else
                 {
-                    <input class="field value" placeholder="@(valueCount < 0 ? GridText.Filter_ListPlaceholder : Placeholder(column, category))" data-list="@(valueCount < 0)"
+                    <input class="field value" aria-label="@GridText.Filter_ValueLabel" placeholder="@(valueCount < 0 ? GridText.Filter_ListPlaceholder : Placeholder(column, category))" data-list="@(valueCount < 0)"
                            title="@(valueCount < 0 ? GridText.Filter_ListPasteTitle : null)"
                            @bind="r.Value" @bind:event="oninput" @bind:after="Changed" @onkeydown="OnKeyDown" />
                 }

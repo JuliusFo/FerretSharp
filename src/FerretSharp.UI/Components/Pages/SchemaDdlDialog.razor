@@ -10,7 +10,7 @@
 @inject ConnectionManager Connections
 @inject ConnectionHub Hub
 
-<ModalFrame Label="@CompareViewText.CompareDdl_Title" Class="sql-dialog compare-ddl-dialog" OnCancel="CloseAsync" CloseOnBackdrop="@(!Choice.Run)" FocusOnOpen="true">
+<ModalFrame Label="@CompareViewText.CompareDdl_Title" Class="sql-dialog compare-ddl-dialog" OnCancel="CloseAsync" CloseOnBackdrop="@(!Choice.Run)">
     @* Title and buttons in the header like every dialog; the two sides in a row of their own below – with long
        connection names both selects together are wider than the dialog, and the header clipped Close away. *@
     <header>

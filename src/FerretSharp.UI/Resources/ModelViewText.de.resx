@@ -511,7 +511,7 @@
     <value>Liest das C#-Modell neu ein und gleicht es mit dem Schema ab; die Verwendung im Code ebenso, falls schon eingelesen.</value>
   </data>
   <data name="Report_ModelPage" xml:space="preserve">
-    <value>Model-Seite</value>
+    <value>Modell-Seite</value>
   </data>
   <data name="Report_NoModel" xml:space="preserve">
     <value>Die Verbindung im Verbindungsdialog mit einem C#-Projekt ({0}) oder einer Modelldatei verknüpfen, dann vergleicht der Bericht dessen Modell mit der Datenbank.</value>

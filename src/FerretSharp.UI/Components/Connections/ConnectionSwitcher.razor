@@ -39,7 +39,7 @@
     @if (Shell.SwitcherOpen)
     {
         <div class="popover-backdrop" @onclick="Shell.CloseSwitcher"></div>
-        <div class="popover switcher-pop" @onkeydown="OnKeyDown">
+        <div @ref="_pop" class="popover switcher-pop" tabindex="-1" @onkeydown="OnKeyDown">
             <SearchBox @ref="_search" Class="popover-search" Placeholder="@ConnectionViewText.Switcher_Search"
                        @bind-Value="_query" @bind-Value:after="() => _highlight = 0">
                 <Kbd Action="ShortcutAction.ConnectionSwitcher" />
@@ -137,6 +137,7 @@
     private const int RecentCount = 3;
 
     private SearchBox? _search;
+    private ElementReference _pop;
     private ContextMenuHost<ConnectionProfile>? _rowMenu;
     private ContextMenuHost<ConnectionGroup>? _groupMenu;
     private ContextMenuHost<ConnectionProfile>? _templateMenu;
@@ -278,7 +279,7 @@
         _wasOpen = Shell.SwitcherOpen;
         if (justOpened && _search is not null)
         {
-            await _search.FocusAsync();
+            await Dom.InvokeVoidAsync("openPopover", _pop);
         }
 
         if (_scrollToHighlight)

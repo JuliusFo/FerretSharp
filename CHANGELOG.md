@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Reload schema* in the command palette, as the ↻ at the top of the explorer does; give it a key under *Settings › Shortcuts*.
 
 ### Changed
+- Hints, table heads, column types and `NULL` are easier to read: text now has a contrast of at least 4.5:1 on the backgrounds of the app, in the light and the dark theme. The accent of the light theme is a little darker.
+- Tabs, the connections on the start page and the rows of *Usage*, *App statements* and *Server load* can be used with the keyboard: Tab goes to them, the arrow keys move between tabs and connections, Enter opens.
+- The cell menu names the column where two foreign keys lead to the same table.
+- *Escape* closes the question about a refused or conflicting write like *Cancel*; the changes stay pending.
 - *Close tabs* after an error of the tab bar names the pending changes of the tabs that close and drops only those; what is written stays in the transaction. It waits while a write or statement runs.
 - Copying a link says when selected rows are no longer loaded and so not in it, and when it is so long that some browsers may not hand it over; the page behind https links says the latter, too.
 - The question about a link names the foreign key columns of a relation filter, so two relationships to the same table can be told apart.
@@ -46,6 +50,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- After a menu, *Find column*, quick open or a dialog closed, the keyboard was dead until you clicked: the focus now goes back to the cell or editor it came from.
+- Some dialogs (import, export, environments, copy) opened without the focus: Escape did nothing, and Enter pressed the button behind them.
+- In a narrow window or beside an open dock, *Apply* of the filter bar ran under the bar at the right, and the footer of the grid was cut off.
+- The row comparison showed every column with a wide gap.
+- Smaller layout and wording fixes: a list without its top border in *Constraints*, headers wider than their page, *Create table* instead of *Edit table* for a new one, *Relationships* as the name of the view.
 - A new row that was written, marked for deletion and then taken back with ↶ was inserted by the next commit although the grid showed it as deleted.
 - A value typed in a cell while the grid was reading its rows again could land in another row, if the rows had moved. The editor closes now and says so, and *Del*, paste and fill wait for the rows as well.
 - What you typed in a cell or in the form no longer replaces a value that somebody else wrote meanwhile and *Refresh* brought in; it was overwritten without asking. A cell says so and shows the new value. The form keeps your text, shows the new value below it and lets you choose; nothing is written until then.

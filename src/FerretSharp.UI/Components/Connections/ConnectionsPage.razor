@@ -39,7 +39,7 @@
         }
 
         @* Connections are dragged into a group, group heads before or after another (WP-66, dom.js dragAfter). *@
-        <div class="conn-table" @ref="_table">
+        <div class="conn-table" data-arrows="y" @ref="_table">
             @for (var i = 0; i < groups.Count; i++)
             {
                 var group = groups[i];
@@ -70,7 +70,7 @@
                         {
                             var t = entry.Template;
                             var expanded = searching || Groups.IsTemplateExpanded(t.Id);
-                            <div class="conn-line conn-template @ConnectionKindInfo.CssClass(t)" title="@ConnectionViewText.Template_DoubleClickToConnect"
+                            <div class="conn-line conn-template @ConnectionKindInfo.CssClass(t)" title="@ConnectionViewText.Template_DoubleClickToConnect" tabindex="0" data-enter="2"
                                  @onclick="e => ConnectTemplateOnDoubleClick(e, t)"
                                  @oncontextmenu="e => _templateMenu!.OpenAsync(e, t)" @oncontextmenu:preventDefault="true">
                                 <button type="button" class="template-chev" disabled="@searching"
@@ -156,7 +156,7 @@
     /// (<see cref="ConnectionTemplates.ShortName"/>).
     /// </summary>
     private RenderFragment Line(ConnectionProfile p, ConnectionProfile? template) =>
-        @<div class="conn-line @ConnectionKindInfo.CssClass(p) @(template is null ? "" : "under-template")" title="@ConnectionViewText.Connections_DoubleClickToConnect"
+        @<div class="conn-line @ConnectionKindInfo.CssClass(p) @(template is null ? "" : "under-template")" title="@ConnectionViewText.Connections_DoubleClickToConnect" tabindex="0" data-enter="2"
               @onclick="e => ConnectOnDoubleClick(e, p)"
               @oncontextmenu="e => _rowMenu!.OpenAsync(e, p)" @oncontextmenu:preventDefault="true"
               @onpointerdown="e => DragConnectionAsync(p, e)">

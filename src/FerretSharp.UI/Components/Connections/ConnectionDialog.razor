@@ -76,7 +76,7 @@
                 <div class="row">
                     <input id="cn-host" class="field grow @Invalid(errors, ConnectionField.Host)" @bind="Form.Host" @bind:event="oninput" placeholder="db01.example.com" />
                     <span class="row-label">Port</span>
-                    <input class="field port @Invalid(errors, ConnectionField.Port)" @bind="Form.Port" @bind:event="oninput" />
+                    <input aria-label="Port" class="field port @Invalid(errors, ConnectionField.Port)" @bind="Form.Port" @bind:event="oninput" />
                 </div>
                 <FieldError Errors="errors" Field="@ConnectionField.Host" />
                 <FieldError Errors="errors" Field="@ConnectionField.Port" />
@@ -91,11 +91,11 @@
                     </div>
                     @if (Form.UseSid)
                     {
-                        <input class="field grow @Invalid(errors, ConnectionField.ServiceOrSid)" @bind="Form.Sid" @bind:event="oninput" placeholder="ORCL" />
+                        <input aria-label="SID" class="field grow @Invalid(errors, ConnectionField.ServiceOrSid)" @bind="Form.Sid" @bind:event="oninput" placeholder="ORCL" />
                     }
                     else
                     {
-                        <input class="field grow @Invalid(errors, ConnectionField.ServiceOrSid)" @bind="Form.ServiceName" @bind:event="oninput" placeholder="ORCLPDB1" />
+                        <input aria-label="Service Name" class="field grow @Invalid(errors, ConnectionField.ServiceOrSid)" @bind="Form.ServiceName" @bind:event="oninput" placeholder="ORCLPDB1" />
                     }
                 </div>
                 <FieldError Errors="errors" Field="@ConnectionField.ServiceOrSid" />

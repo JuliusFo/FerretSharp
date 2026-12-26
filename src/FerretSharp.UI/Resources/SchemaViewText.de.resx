@@ -1163,6 +1163,9 @@
   <data name="Designer_Heading" xml:space="preserve">
     <value>Tabelle bearbeiten</value>
   </data>
+  <data name="Designer_HeadingNew" xml:space="preserve">
+    <value>Tabelle anlegen</value>
+  </data>
   <data name="Designer_TabColumns" xml:space="preserve">
     <value>Spalten</value>
   </data>

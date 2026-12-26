@@ -1100,7 +1100,7 @@
     <value>Usage</value>
   </data>
   <data name="Tab_ViewRelations" xml:space="preserve">
-    <value>Relations</value>
+    <value>Relationships</value>
     <comment>View of a table tab: the relationship diagram</comment>
   </data>
   <data name="Relations_Levels" xml:space="preserve">
@@ -1426,6 +1426,10 @@
   </data>
   <data name="Designer_Heading" xml:space="preserve">
     <value>Edit table</value>
+  </data>
+  <data name="Designer_HeadingNew" xml:space="preserve">
+    <value>Create table</value>
+    <comment>Heading of the designer for a table that does not exist yet</comment>
   </data>
   <data name="Designer_TabColumns" xml:space="preserve">
     <value>Columns</value>

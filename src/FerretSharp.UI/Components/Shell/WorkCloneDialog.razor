@@ -10,7 +10,7 @@
     var group = Active.Profile?.Group;
     var none = Clones.ActiveFor(group) is null;
 }
-<ModalFrame Label="@ShellText.WorkClone_Title" Class="work-clone-dialog" OnCancel="OnClose" FocusOnOpen="true">
+<ModalFrame Label="@ShellText.WorkClone_Title" Class="work-clone-dialog" OnCancel="OnClose">
     <header>
         <span>@ShellText.WorkClone_Title</span>
         <span class="muted">@(FerretSharp.Core.Connections.ConnectionSearch.NormalizeGroup(group) ?? ShellText.WorkClone_NoGroup)</span>

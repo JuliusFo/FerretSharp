@@ -6,7 +6,7 @@
 @using FerretSharp.Core.Forms
 @using FerretSharp.Core.Schema
 
-<ModalFrame Label="@TextFormat.Format(GridText.Compare_Label, Title)" Class="compare-rows-dialog" OnCancel="OnClose" CloseOnBackdrop="true" FocusOnOpen="true">
+<ModalFrame Label="@TextFormat.Format(GridText.Compare_Label, Title)" Class="compare-rows-dialog" OnCancel="OnClose" CloseOnBackdrop="true">
     @{
         var fields = RowComparison.Compare(Presentation, Rows.Select(r => r.Row).ToList(), Order);
         var view = RowComparison.Visible(fields, Presentation, new CompareFilter(_query, _hideEmpty, _onlyDifferences));

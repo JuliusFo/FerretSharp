@@ -318,6 +318,9 @@
     private ErrorBoundary? _errorBoundary;
     private JsModule? _shortcuts;
     private JsModule? _tooltips;
+
+    /// <summary>keyboard.js: the focus back after dialogs and menus, Enter on rows that are no buttons (R25).</summary>
+    private JsModule? _keyboard;
     private DotNetObjectReference<Shell>? _selfRef;
     private DomModule? _dom;
 
@@ -477,6 +480,8 @@
             await RegisterShortcutsAsync();
             _tooltips = new JsModule(JS, "./_content/FerretSharp.UI/js/tooltip.js");
             await _tooltips.InvokeVoidAsync("install");
+            _keyboard = new JsModule(JS, "./_content/FerretSharp.UI/js/keyboard.js");
+            await _keyboard.InvokeVoidAsync("install");
         }
     }
 
@@ -703,6 +708,11 @@
         if (_tooltips is not null)
         {
             await _tooltips.DisposeAsync("uninstall");
+        }
+
+        if (_keyboard is not null)
+        {
+            await _keyboard.DisposeAsync("uninstall");
         }
 
         await Dom.DisposeAsync();

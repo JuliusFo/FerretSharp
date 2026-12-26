@@ -829,6 +829,14 @@
     <value>from: {0}</value>
     <comment>Placeholder of the first BETWEEN value; {0}: format hint, e.g. "DD.MM.YYYY [hh:mm]"</comment>
   </data>
+  <data name="Filter_ValueLabel" xml:space="preserve">
+    <value>Value</value>
+    <comment>Read by screen readers: the value of a filter row</comment>
+  </data>
+  <data name="Filter_OperatorLabel" xml:space="preserve">
+    <value>Operator</value>
+    <comment>Read by screen readers: the operator of a filter row</comment>
+  </data>
   <data name="Filter_To" xml:space="preserve">
     <value>to: {0}</value>
     <comment>Placeholder of the second BETWEEN value; {0}: format hint, e.g. "DD.MM.YYYY [hh:mm]"</comment>

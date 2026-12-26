@@ -31,6 +31,10 @@ else
         <span class="ctx-table">
             @FkTargets.Label(Active, Jump.Table)
             @Source
+            @if (Columns is not null)
+            {
+                <span class="ctx-via">@Columns</span>
+            }
         </span>
         @if (Jump.Direction == JumpDirection.Outgoing || !Jump.IsAvailable)
         {
@@ -86,6 +90,10 @@ else
     /// <summary>The jump goes over the clicked column: highlighted, it is usually the one meant.</summary>
     [Parameter]
     public bool Related { get; set; }
+
+    /// <summary>On one line: the columns that tell this jump from another one to the same table (<see cref="FkJumpLists.ColumnsOf"/>).</summary>
+    [Parameter]
+    public string? Columns { get; set; }
 
     /// <summary>One line (right-click menus, WP-61): the values or the count on the right, the condition in the tooltip.</summary>
     [Parameter]

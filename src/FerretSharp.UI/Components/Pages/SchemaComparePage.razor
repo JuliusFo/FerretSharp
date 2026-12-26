@@ -254,7 +254,7 @@
 
 @if (_saving)
 {
-    <ModalFrame Label="@CompareViewText.Compare_SaveTitle" Class="compare-save-dialog" OnCancel="() => _saving = false" FocusOnOpen="true">
+    <ModalFrame Label="@CompareViewText.Compare_SaveTitle" Class="compare-save-dialog" OnCancel="() => _saving = false">
         <header><span>@(_saveAsNew ? CompareViewText.Compare_SaveCopyTitle : CompareViewText.Compare_SaveTitle)</span></header>
         <div class="dialog-body form-grid">
             <label for="cmp-name">@CompareViewText.Compare_Name</label>

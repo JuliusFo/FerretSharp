@@ -649,6 +649,12 @@
   <data name="Filter_From" xml:space="preserve">
     <value>von: {0}</value>
   </data>
+  <data name="Filter_ValueLabel" xml:space="preserve">
+    <value>Wert</value>
+  </data>
+  <data name="Filter_OperatorLabel" xml:space="preserve">
+    <value>Operator</value>
+  </data>
   <data name="Filter_To" xml:space="preserve">
     <value>bis: {0}</value>
   </data>

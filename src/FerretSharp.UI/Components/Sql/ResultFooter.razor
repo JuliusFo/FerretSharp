@@ -13,7 +13,7 @@
         }
         else if (grid.Error is { } error)
         {
-            <span class="error" title="@error.Statement?.Sql">@error.Display</span>
+            <span class="error" title="@($"{error.Display}{Environment.NewLine}{error.Statement?.Sql}".TrimEnd())"><span class="footer-message">@error.Display</span></span>
             <button class="btn ghost" @onclick="() => Shell.ShowError(error, Active.Profile?.MasksValues == true)">@CommonText.Details</button>
             @ErrorActions?.Invoke(error)
         }

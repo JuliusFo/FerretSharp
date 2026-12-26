@@ -75,7 +75,7 @@
             var current = _text;
             @* A member picked by typing (dom.js typeInLists) is typed text: kept as a draft, taken with Enter, on leaving or
                before a write, dropped with Esc. Mouse and arrow keys take it at once (change). *@
-            <select class="field ff-input" @key="(RowVersion, Field.EditText)" value="@current" title="@ValueTitle"
+            <select class="field ff-input" aria-label="@Field.Label.Name" @key="(RowVersion, Field.EditText)" value="@current" title="@ValueTitle"
                     @onchange="PickAsync" @oninput="e => OnInput(e.Value as string)" @onblur="CommitAsync" @onkeydown="OnKeyDownAsync">
                 @if (Field.Info.Nullable || IsNewRow)
                 {
@@ -93,12 +93,12 @@
         }
         else if (Field.IsMultiline)
         {
-            <textarea class="field ff-input multiline" spellcheck="false" placeholder="NULL" rows="3"
+            <textarea class="field ff-input multiline" aria-label="@Field.Label.Name" spellcheck="false" placeholder="NULL" rows="3"
                       @bind:event="oninput" @bind:get="_text" @bind:set="OnInput" @onblur="CommitAsync" @onkeydown="OnKeyDownAsync"></textarea>
         }
         else
         {
-            <input class="field ff-input @(Field.Value.Unknown ? "fs-unknown-text" : "")" spellcheck="false" autocomplete="off" placeholder="NULL"
+            <input aria-label="@Field.Label.Name" class="field ff-input @(Field.Value.Unknown ? "fs-unknown-text" : "")" spellcheck="false" autocomplete="off" placeholder="NULL"
                    @bind:event="oninput" @bind:get="_text" @bind:set="OnInput" title="@ValueTitle"
                    @onblur="CommitAsync" @onkeydown="OnKeyDownAsync" />
         }

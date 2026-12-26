@@ -5,6 +5,7 @@ using FerretSharp.Core.Schema;
 using FerretSharp.UI.Components.Shell;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace FerretSharp.UI.Tests.Components.Shell;
 
@@ -50,6 +51,23 @@ public sealed class WriteProblemDialogTests : ComponentTest
         Assert.Equal(GridText.Problem_WriteRefused, dialog.Find("header span").TextContent);
         Assert.Contains("ORA-02290: check constraint violated", dialog.Find(".dialog-body").TextContent);
         Assert.Equal([CommonText.Ok], dialog.FindAll("footer button").Select(b => b.TextContent.Trim()));
+    }
+
+    /// <summary>R25: Escape did nothing, not even where OK was the only button. It is the button that has the focus: cancel, nothing is lost.</summary>
+    [Fact]
+    public async Task Escape_is_cancel()
+    {
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        tab.TrackerFor(Table, WriteGate.Open)!.SetValue(Row, 0, "Meier");
+        var operation = Assert.Single(tab.Changes!.PendingOperations());
+        ProblemChoice? choice = null;
+        var dialog = Render<WriteProblemDialog>(p => p
+            .Add(d => d.Problem, new FlushProblem(WriteAttempt.Write(tab.WorkspaceId), tab, new RowGoneException(operation), null))
+            .Add(d => d.OnChoice, c => choice = c));
+
+        await dialog.Find(".modal").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+
+        Assert.Equal(ProblemChoice.Cancel, choice);
     }
 
     [Fact]
