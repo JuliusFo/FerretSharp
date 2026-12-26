@@ -137,22 +137,41 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_page_of_another_connection_takes_over_and_the_old_page_leaving_late_does_not_stop_it()
+    public async Task Pages_of_two_connections_both_look_and_leaving_one_stops_only_its_own()
     {
         var other = Profile("Test");
         _secrets.SetPassword(other.Id, "secret");
         await _service.ShowAsync(_profile);
         await ParkedAsync();
 
-        await _service.ShowAsync(other); // the new page is built before the old one goes
+        await _service.ShowAsync(other); // in a second window, or a new page built before the old one goes
         await ParkedAsync(2);
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(4);
+        Assert.Equal(4, Looks);
+        Assert.Equal([ServerLoadStatus.Watching, ServerLoadStatus.Watching], new[] { _profile, other }.Select(p => _service.For(p.Id).Status));
+
         await _service.HideAsync(_profile.Id);
         _time.Advance(ServerLoadService.Interval);
-        await ParkedAsync(3);
+        await ParkedAsync(5);
 
         Assert.Equal(ServerLoadStatus.Idle, _service.For(_profile.Id).Status);
         Assert.Equal(ServerLoadStatus.Watching, _service.For(other.Id).Status);
-        Assert.Equal(3, Looks);
+        Assert.Equal(5, Looks);
+    }
+
+    [Fact]
+    public async Task A_page_built_anew_for_the_same_connection_goes_on_when_the_old_one_goes()
+    {
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+
+        await _service.ShowAsync(_profile);
+        await _service.HideAsync(_profile.Id);
+
+        Assert.Equal(ServerLoadStatus.Watching, _service.For(_profile.Id).Status);
+        await _service.HideAsync(_profile.Id);
+        Assert.Equal(ServerLoadStatus.Idle, _service.For(_profile.Id).Status);
     }
 
     [Fact]

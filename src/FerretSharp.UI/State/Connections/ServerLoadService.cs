@@ -172,8 +172,8 @@ public sealed class ServerLoadView(Guid profileId)
 /// <summary>
 /// Looks at the server of the connection the server load page shows (WP-75, ADR 0045): a session of its own (ACTION
 /// <see cref="SessionAction"/>, never a workspace's or the explorer's, which work one call after the other), a look every
-/// <see cref="Interval"/> while the page is shown, the session closed when it is left. One page at a time; the state of each
-/// connection stays (<see cref="ServerLoadView"/>).
+/// <see cref="Interval"/> while the page is shown, the session closed when it is left. Each connection shown has a loop of its
+/// own – two windows show two (review 3.84.0 app statements, AS4); its state stays (<see cref="ServerLoadView"/>).
 /// </summary>
 /// <remarks>
 /// Looks run on the pool; <see cref="Changed"/> comes from there. SQL texts of other sessions stay in memory: nothing here
@@ -208,10 +208,14 @@ public sealed class ServerLoadService(
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _switching = new(1, 1);
     private readonly Dictionary<Guid, ServerLoadView> _views = [];
-    private (ServerLoadView View, CancellationTokenSource Stop, Task Loop)? _running;
+    private readonly Dictionary<Guid, Running> _running = [];
 
-    /// <summary>The connection whose page is shown, also when its loop gave up.</summary>
-    private Guid? _shown;
+    /// <summary>
+    /// How many pages show a connection, also when its loop gave up: a page built anew comes before the old one goes.
+    /// </summary>
+    private readonly Dictionary<Guid, int> _shown = [];
+
+    private sealed record Running(ServerLoadView View, CancellationTokenSource Stop, Task Loop);
 
     public event Action? Changed;
 
@@ -244,20 +248,20 @@ public sealed class ServerLoadService(
         }
     }
 
-    /// <summary>The page shows <paramref name="profile"/>: look at its server from now on, and stop looking at another one.</summary>
+    /// <summary>The page shows <paramref name="profile"/>: look at its server from now on.</summary>
     public async Task ShowAsync(ConnectionProfile profile)
     {
         await _switching.WaitAsync();
         try
         {
             var view = For(profile.Id);
-            if (_running is { } running && running.View == view && !running.Loop.IsCompleted)
+            _shown[profile.Id] = _shown.GetValueOrDefault(profile.Id) + 1;
+            if (_running.TryGetValue(profile.Id, out var running) && !running.Loop.IsCompleted)
             {
                 return; // a loop that ended (missing rights) is replaced below
             }
 
-            _shown = profile.Id;
-            await StopAsync();
+            await StopAsync(profile.Id);
             if (!view.Stopped) // rights and a refused login do not mend by themselves; „Refresh“ tries again
             {
                 Start(view, profile);
@@ -272,24 +276,26 @@ public sealed class ServerLoadService(
     private void Start(ServerLoadView view, ConnectionProfile profile)
     {
         var stop = new CancellationTokenSource();
-        _running = (view, stop, Task.Run(() => RunAsync(view, profile, stop.Token), CancellationToken.None));
+        _running[profile.Id] = new Running(view, stop, Task.Run(() => RunAsync(view, profile, stop.Token), CancellationToken.None));
     }
 
     /// <summary>
-    /// The page of <paramref name="profileId"/> was left: no more looks, the session closes. What was seen stays. A page for
-    /// another connection may have started already (it is built before the old one goes): that one keeps looking.
+    /// A page of <paramref name="profileId"/> was left: with the last one no more looks, the session closes. What was seen stays.
     /// </summary>
     public async Task HideAsync(Guid profileId)
     {
         await _switching.WaitAsync();
         try
         {
-            if (_running?.View.ProfileId == profileId)
+            var left = _shown.GetValueOrDefault(profileId) - 1;
+            if (left > 0)
             {
-                await StopAsync();
+                _shown[profileId] = left;
+                return;
             }
 
-            _shown = _shown == profileId ? null : _shown;
+            _shown.Remove(profileId);
+            await StopAsync(profileId);
 
             // The statement dialog does not open by itself when the page is shown again (review: it came back as a modal).
             var view = For(profileId);
@@ -336,12 +342,12 @@ public sealed class ServerLoadService(
         await _switching.WaitAsync();
         try
         {
-            if (!view.Stopped || _shown != profile.Id)
+            if (!view.Stopped || !_shown.ContainsKey(profile.Id))
             {
                 return;
             }
 
-            await StopAsync();
+            await StopAsync(profile.Id);
             (view.Stopped, view.Status, view.Error) = (false, ServerLoadStatus.Idle, null);
             Start(view, profile);
         }
@@ -468,7 +474,7 @@ public sealed class ServerLoadService(
         await _switching.WaitAsync();
         try
         {
-            await StopAsync();
+            await Task.WhenAll(_running.Keys.ToList().Select(StopAsync));
         }
         finally
         {
@@ -478,14 +484,13 @@ public sealed class ServerLoadService(
         _switching.Dispose();
     }
 
-    private async Task StopAsync()
+    private async Task StopAsync(Guid profileId)
     {
-        if (_running is not { } running)
+        if (!_running.Remove(profileId, out var running))
         {
             return;
         }
 
-        _running = null;
         await running.Stop.CancelAsync();
         await CloseAsync(running.View); // a look hanging on a silent line ends at once (OracleSession.DisposeAsync)
         await running.Loop;
