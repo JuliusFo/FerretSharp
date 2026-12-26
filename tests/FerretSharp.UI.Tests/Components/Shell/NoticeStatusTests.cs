@@ -41,7 +41,11 @@ public sealed class NoticeStatusTests : ComponentTest
     public async Task A_link_works_while_its_target_is_there()
     {
         var (there, followed) = (true, 0);
-        App.Shell.Notify("drift", links: [new NoticeLink("KUNDEN", "opens", () => followed++) { IsAvailable = () => there }]);
+        App.Shell.Notify("drift", links: [new NoticeLink("KUNDEN", "opens", () =>
+        {
+            followed++;
+            return Task.CompletedTask;
+        }) { IsAvailable = () => there }]);
         var bell = RenderBell();
 
         await bell.Find("button.notice-status").ClickAsync(new MouseEventArgs());

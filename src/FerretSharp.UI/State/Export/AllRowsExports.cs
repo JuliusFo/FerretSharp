@@ -36,6 +36,9 @@ public sealed record AllRowsExport(string Heading, RowReader Read, long? Total, 
 
     /// <summary>What the export does, under heading and format in its tooltip: read again, or write the rows held (WP-81).</summary>
     public string Note { get; init; } = GridText.GridMenu_AllRowsTitle;
+
+    /// <summary>The tooltip of the export in a format: heading, <paramref name="format"/>, <see cref="Note"/>.</summary>
+    public string TitleOf(string format) => Heading + Environment.NewLine + format + Environment.NewLine + Note;
 }
 
 /// <summary>What "all rows" of a table tab and of a SQL editor result read and write (WP-54).</summary>

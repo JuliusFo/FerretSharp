@@ -1,0 +1,38 @@
+@* The note on columns the code filters by without an index (WP-40): in the "Usage" view, there with "Create index" at each
+   column, and in the table designer. Nothing without such a column. *@
+@using FerretSharp.Core.Schema
+
+@if (Rows.Count > 0)
+{
+    <div class="advice" role="note">
+        <strong>@TextFormat.Plural(Rows.Count, ModelViewText.Usage_NoIndexOne, ModelViewText.Usage_NoIndexOther)</strong>
+        @foreach (var row in Rows)
+        {
+            <span class="mono">
+                @($"{row.Column} ")
+                @if (OnCreateIndex.HasDelegate && CanIndex(row.Column))
+                {
+                    <button type="button" class="link-btn" title="@TextFormat.Format(ModelViewText.Usage_CreateIndexTitle, row.Column)"
+                            @onclick="() => OnCreateIndex.InvokeAsync(row.Column)">@SchemaViewText.Indexes_Create</button>
+                }
+            </span>
+        }
+        <span class="muted">@ModelViewText.Usage_NoIndexHint</span>
+    </div>
+}
+
+@code {
+    /// <summary>The columns (<see cref="CodeUsageRows.FilteredWithoutIndex"/>).</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ColumnUsageRow> Rows { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public TableDetails Details { get; set; } = null!;
+
+    /// <summary>Opens a draft of an index on the column; without it the note only names the columns.</summary>
+    [Parameter]
+    public EventCallback<string> OnCreateIndex { get; set; }
+
+    /// <summary>No index on a LOB, JSON … (ORA-02327): the draft could not run.</summary>
+    private bool CanIndex(string column) => Details.IndexOf(column) is var at and >= 0 && OracleTypes.IsComparable(Details.Columns[at].DataType);
+}

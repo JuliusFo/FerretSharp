@@ -245,7 +245,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   rows of the filter.
 - **Mark cells and whole columns** – drag across the grid (it scrolls on at the edge), Shift+click, Ctrl+click a header –
   and copy them as shown, as a table, as Markdown or as an `IN` list; rows not loaded are read in the background, with
-  cancel.
+  cancel. Up to 100,000 cells: whole columns known to have more are not read, the message offers all rows as CSV or Excel
+  instead.
 - **Copy as table for people**: *Copy as table* puts an HTML table beside the tab-separated text, so Teams, Outlook, Word
   and Confluence paste a real table – bold header, thin borders, numbers to the right, every value as plain text. Excel
   keeps text cells as text (`00123` stays `00123`). Up to 10,000 cells; a larger table goes as text only and the notice
@@ -521,7 +522,8 @@ changes, and a new build is picked up automatically:
   read from the compiled code – a click opens the line in Visual Studio. Properties no code uses are marked
   – "not checked" where the entity or its base class is outside the projects read –, and the designer warns before
   dropping a column the code still uses or EF Core itself needs. Uses open in your *work clone* of the connection group.
-  Columns your code filters on (`Where`, `Any`, `First…`) without an index that starts with them are marked.
+  Columns your code filters on (`Where`, `Any`, `First…`) without an index that starts with them are marked, in the list
+  of columns too; the table designer names them, and *Create index* next to each opens a draft of the index.
   Projects not built or changed since their build are named; *Build projects* builds the solution and shows how many of
   its projects are done.
 - **Designer changes into your project**: after the table designer ran its DDL, *Write to project* brings the entity

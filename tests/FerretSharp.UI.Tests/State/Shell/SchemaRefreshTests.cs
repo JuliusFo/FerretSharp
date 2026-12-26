@@ -412,7 +412,7 @@ public sealed class SchemaRefreshTests
         var link = Assert.Single(added.Links);
         Assert.Equal("KUNDEN", link.Label);
         Assert.True(link.IsAvailable!());
-        link.Open();
+        await link.Open();
         var tab = Assert.Single(workspace.TableTabs, t => t.Table.Ref == TestApp.Kunden.Ref);
         Assert.Equal(TabMode.Structure, tab.Mode);
         Assert.Equal(new CodeChangeRequest.ForDrift(TestApp.Kunden.Ref, DriftChoice.Default), tab.CodeChange);
@@ -420,7 +420,7 @@ public sealed class SchemaRefreshTests
         // Followed from the notice list of another window: the connection's window may be behind it (review WP-110, M5).
         ShellWindow? focused = null;
         app.Hub.FocusRequested += window => focused = window;
-        link.Open();
+        await link.Open();
         Assert.Same(app.Window, focused);
 
         // The tab in a window of its own (WP-115) comes forward last (second pass, N1: the connection's window covered it).
@@ -428,7 +428,7 @@ public sealed class SchemaRefreshTests
         var forward = new List<object>();
         app.Hub.FocusRequested += forward.Add;
         app.Shell.Work.Satellites.FocusRequested += forward.Add;
-        link.Open();
+        await link.Open();
         Assert.Equal([app.Window, satellite], forward);
         app.Shell.ReturnFromSatellite(satellite);
 
@@ -450,7 +450,7 @@ public sealed class SchemaRefreshTests
         var indexOnly = await app.Lifecycle.RefreshSchemaAsync(scope, workspace.WorkspaceId);
 
         Assert.Equal(["KUNDEN"], indexOnly.NewModelDrift.Select(t => t.Name));
-        Assert.Single(indexOnly.Links).Open();
+        await Assert.Single(indexOnly.Links).Open();
         Assert.Equal(new CodeChangeRequest.ForDrift(TestApp.Kunden.Ref, DriftChoice.Default), tab.CodeChange);
     }
 

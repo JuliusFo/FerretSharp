@@ -800,6 +800,10 @@
     <value>Create an index on the columns of {0}</value>
     <comment>{0}: foreign key name</comment>
   </data>
+  <data name="Indexes_DraftOpen" xml:space="preserve">
+    <value>Another index draft is still open here. Run or close it first, then create the one on {0}.</value>
+    <comment>Notice in the Indexes view; {0}: column</comment>
+  </data>
   <data name="Indexes_NewHeading" xml:space="preserve">
     <value>New index</value>
     <comment>Heading of the index draft</comment>

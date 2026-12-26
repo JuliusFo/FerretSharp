@@ -27,5 +27,4 @@
   - Nicht geprüft: Apps mit EF Core 9/10.
 - Reste aus R27 (2026-12-26, `docs/work-packages/r27-review-app-statements.md`):
   - Verlorene Ereignisse, von denen auch der Anfang fehlt (Puffer voll), zählt nichts. TraceEvent liefert `EventsLost` live nicht; die Sequenznummern des Stroms gibt es nur intern.
-  - In der laufenden App noch nicht angesehen: Serverlast in zwei Fenstern.
   - `StatementRecording` hält je Statement den ganzen Text, bei 2.000 langen Texten über 100 MB. Bisher nur gerechnet.

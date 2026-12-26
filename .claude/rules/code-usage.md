@@ -3,6 +3,7 @@ paths:
   - "src/FerretSharp.Core/ClrModel/Usage/**"
   - "src/FerretSharp.UI/Components/Schema/UsageView*"
   - "src/FerretSharp.UI/Components/Schema/UsageBuildNote*"
+  - "src/FerretSharp.UI/Components/Schema/UnindexedColumnsNote*"
   - "src/FerretSharp.UI/State/**/CodeUsage*"
   - "src/FerretSharp.UI/State/**/CodeOrigin*"
   - "src/FerretSharp.UI/Components/Schema/CodeOrigins*"
@@ -23,3 +24,4 @@ Aus `clr-model.md` herausgelöst (Review 3.54.0, D4): Die Fallen lud jede Datei 
 - Ob ein nicht gebautes Projekt „ungenutzt“ unsicher macht (`CodeUsageResult.Missing`), kommt aus der Projektdatei ohne MSBuild: Was sie nicht sicher verrät (Eigenschaft im Referenzpfad, `Directory.Build.props/targets`, Projekt außerhalb der Solution, `IsTestProject` unter Bedingung), zählt in die vorsichtige Richtung – lieber ein Hinweis zu viel als ein falsches „ungenutzt“. Test-Frameworks nur in `TestFrameworks` (Assembly- und Paketnamen), sonst sind gebaut und nicht gebaut verschiedener Meinung.
 - `CodeUsageIndex` füllt beim Lesen einen Cache (`Ancestors` → `_ancestors`) und wird zugleich von den Ansichten auf dem Render-Thread und von den Agenten-Werkzeugen auf einem Pool-Thread gelesen: Der Cache ist deshalb ein `ConcurrentDictionary`; ein neuer Cache im Index ebenso (Review WP-99, vorher zweiter Durchgang Review WP-76).
 - „Projekte bauen“ läuft mit `dotnet build -v minimal`, nicht `-v q`: Nur dann meldet jedes Projekt „`Name -> Pfad`“, woraus `SolutionBuildTracker` den Fortschritt zählt (nur Namen der Solution, jeder einmal). Ein in der Umgebung erzwungener Terminal-Logger (`MSBUILDTERMINALLOGGER=on`, vom Kind geerbt) ersetzt diese Zeilen auch bei umgeleiteter Ausgabe – `DotNetCli.StartInfo` setzt ihn deshalb aus (Review `small-code-origin-build-note`). Fortschritt erst melden, wenn der Build die app-weite Sperre hat (`onStart`), nicht beim Warten. Ein anderer Logger oder eine andere Ausführlichkeit bricht den Balken still – `SolutionBuildTests` (Integration) baut dafür echt.
+- Die Indizes für „kein Index“ liest je Tab nur `CodeUsageIndexes` (im `TabView`, geteilt von „Verwendung“ und „Spalten“): drei Abfragen über das VPN, einmal je `Version`, nur wenn der Code nach einer Spalte filtert, nie für Views. Der Designer nimmt die seines Plans. Eine weitere Stelle bekommt dieselbe Instanz, kein eigenes Lesen.

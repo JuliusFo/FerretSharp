@@ -62,7 +62,7 @@ In der laufenden App geprüft vom Koordinator des Laufs, am Stand `419a5097`, mi
 
 Nach dem Fix, mit Oracles Provider: Eine abgebrochene Abfrage zeigt „5× abgebrochen“. Die Zahl je Runde stimmt, der Tooltip nennt Abbruch und Zeitlimit.
 
-Nicht geprüft: zwei Fenster mit Serverlast.
+Nachgeholt am Stand `5cb2bccf`, zwei Fenster mit Serverlast: Beide sehen alle 30 s nach ihrer eigenen Verbindung. Verlässt man die Seite in einem Fenster, läuft das andere weiter.
 
 ## Nachtrag: Code-Review (2026-12-26)
 Unabhängiger Reviewer, erster Durchgang über `340a73c6..419a5097`: kein S, 4× M, 5× K. Dazu 0 aus dem E2E. Bis auf 9 hat jeder einen Test, der ohne den Fix scheitert.

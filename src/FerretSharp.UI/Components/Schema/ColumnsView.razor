@@ -34,6 +34,10 @@
     var pickable = Details.Table.Kind == TableKind.Table;
     // Once per render, not per row: it looks at every project of the solution.
     var unusedTitle = Usage.State.Result is { } read ? CodeUsageRows.UnusedTitle(read) : "";
+    // Only once the indexes were read: the rows of all columns are not worked out for nothing.
+    var usageRows = !_editing && mapping is not null && Usage.State.Result is { } used && Indexes is { Indexes: not null } or { Error: not null }
+        ? CodeUsageRows.Columns(mapping, used.Index, Details) : [];
+    var unindexed = CodeUsageRows.FilteredWithoutIndex(usageRows, Indexes?.Indexes).Select(r => r.Column).ToHashSet(StringComparer.Ordinal);
 }
 
 <section class="columns-section">
@@ -119,6 +123,8 @@
             <button type="button" class="icon-btn ghost small" title="@CommonText.Close" @onclick="() => Tab.Withdraw(offer)">@Icons.Close</button>
         </div>
     }
+    @* As in "Usage": only while the code filters by a column, else a failed read has nothing to explain. *@
+    <DetailStatus Error="@(usageRows.Any(r => r.Filtered) ? Indexes?.Error : null)" Hint="@ModelViewText.Usage_IndexesFailed" />
     <table class="columns @(pickable ? "pickable" : "")">
         <thead>
             <tr>
@@ -202,6 +208,10 @@
                                 @if (Usage.State.Result is { } usage && CodeUsageRows.Column(mapping, usage.Index, Details.Table.Ref, column.Name) is { Unused: true })
                                 {
                                     <span class="fs-badge unused" title="@unusedTitle">@ModelViewText.Usage_Unused</span>
+                                }
+                                @if (unindexed.Contains(column.Name))
+                                {
+                                    <span class="fs-badge no-index" title="@ModelViewText.Usage_NoIndexTitle">@ModelViewText.Usage_NoIndex</span>
                                 }
                                 @if (mismatches.Count > 0)
                                 {
@@ -332,9 +342,15 @@
     [Parameter]
     public bool Shown { get; set; }
 
-    /// <summary>Counted up by F5: the audit line reads its objects again (the columns come with <see cref="Details"/>).</summary>
+    /// <summary>Counted up by F5: the audit line reads its objects again (the columns come with <see cref="Details"/>), so are the indexes.</summary>
     [Parameter]
     public int Version { get; set; }
+
+    /// <summary>
+    /// The table's indexes, to mark columns the code filters by without one: the tab's, shared with the "Usage" view. Null marks none.
+    /// </summary>
+    [Parameter]
+    public CodeUsageIndexes? Indexes { get; set; }
 
     private bool _wasShown;
 
@@ -447,6 +463,11 @@
             EnsureUsage();
         }
 
+        if (Shown && Indexes is not null)
+        {
+            Fire(LoadIndexesAsync);
+        }
+
         _wasShown = Shown;
         if (Tab is { OpenEntityCode: true } && Models.Mapping is { } model && model.EntityOf(Details.Table.Ref) is null)
         {
@@ -503,10 +524,26 @@
             return;
         }
 
-        Fire(StateHasChanged);
+        Fire(async () =>
+        {
+            StateHasChanged();
+            if (Shown)
+            {
+                await LoadIndexesAsync();
+            }
+        });
         if (Shown && Usage.State.Phase == CodeUsagePhase.NotBuilt)
         {
             EnsureUsage();
+        }
+    }
+
+    /// <summary>Reads the table's indexes if the code filters by one of its columns (<see cref="CodeUsageIndexes"/>).</summary>
+    private async Task LoadIndexesAsync()
+    {
+        if (!_disposed && Indexes is { } indexes && await indexes.EnsureAsync(Version, Details, Models.Mapping, Usage.State.Result) && !_disposed)
+        {
+            StateHasChanged();
         }
     }
 

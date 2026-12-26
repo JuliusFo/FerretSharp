@@ -133,17 +133,17 @@
             new("Markdown", Marked ? null : new(GridText.GridMenu_CopyMarkdown, GridText.GridMenu_CopyMarkdownTitle, CopyMarkdownAsync)),
             new("CSV", null,
                 new(GridText.GridMenu_SaveCsv, GridText.GridMenu_SaveCsvTitle, SaveCsvAsync),
-                all is null ? null : new(GridText.GridMenu_SaveCsv, AllRowsTitle(all, GridText.GridMenu_SaveCsvTitle), () => SaveAllCsvAsync(all))),
+                all is null ? null : new(GridText.GridMenu_SaveCsv, all.TitleOf(GridText.GridMenu_SaveCsvTitle), () => Export.SaveAllCsvAsync(all, Table, Shown, FileName))),
             new("Excel", null,
                 new(GridText.GridMenu_SaveXlsx, GridText.GridMenu_SaveXlsxTitle, () => SaveXlsxAsync(XlsxColumnsToSave?.Invoke() ?? XlsxColumns)),
-                all is null ? null : new(GridText.GridMenu_SaveXlsx, AllRowsTitle(all, GridText.GridMenu_SaveXlsxTitle), () => SaveAllXlsxAsync(all, all.Excel()))),
+                all is null ? null : new(GridText.GridMenu_SaveXlsx, all.TitleOf(GridText.GridMenu_SaveXlsxTitle), () => Export.SaveAllXlsxAsync(all, all.Excel(), FileName))),
         ];
         if (raw)
         {
             rows.Add(new(GridText.Matrix_ExcelRaw, null,
                 new(GridText.GridMenu_SaveXlsxRaw, GridText.GridMenu_SaveXlsxRawTitle, () => SaveXlsxAsync(ExportColumn.Raw(Table, Shown))),
-                all is null ? null : new(GridText.GridMenu_SaveXlsxRaw, AllRowsTitle(all, GridText.GridMenu_SaveXlsxRawTitle),
-                    () => SaveAllXlsxAsync(all, new AllRowsExcel(ExportColumn.Raw(Table, Shown), null)))));
+                all is null ? null : new(GridText.GridMenu_SaveXlsxRaw, all.TitleOf(GridText.GridMenu_SaveXlsxRawTitle),
+                    () => Export.SaveAllXlsxAsync(all, new AllRowsExcel(ExportColumn.Raw(Table, Shown), null), FileName))));
         }
 
         rows.Add(new("INSERT",
@@ -156,9 +156,6 @@
     private RenderFragment Cell(ExportMatrixCell? cell, MarkupString icon) => cell is null
         ? @<span class="matrix-none">–</span>
         : @<button type="button" class="matrix-cell" disabled="@(cell.Unavailable is not null)" title="@cell.Tooltip" aria-label="@cell.Label" @onclick="cell.Run">@icon</button>;
-
-    private static string AllRowsTitle(AllRowsExport all, string format) =>
-        all.Heading + Environment.NewLine + format + Environment.NewLine + all.Note;
 
     private Task CopyTableAsync() =>
         Export.CopyTableAsync(DelimitedExport.Build(Table, Rows, DelimitedExport.ClipboardSeparator, Shown), Shown?.Count ?? Table.Columns.Count,
@@ -231,20 +228,5 @@
         var (rows, name) = (Rows, FileName);
         return Export.SaveRowsAsync(name + ".xlsx", GridText.Export_XlsxFilter, rows.Count, async (stream, progress, ct) =>
             await RowExport.WriteAsync(RowExport.FromRows(rows), await XlsxExport.CreateWriterAsync(stream, columns, name, rows.Count, ct), null, progress, ct));
-    }
-
-    private Task SaveAllCsvAsync(AllRowsExport all)
-    {
-        var (table, shown) = (Table, Shown);
-        return Export.SaveAllRowsAsync(FileName + ".csv", GridText.Export_CsvFilter, all.Total, all.WorkspaceId, (stream, progress, ct) =>
-            RowExport.WriteAsync(all.Read, DelimitedExport.CreateWriter(stream, table, shown), null, progress, ct), all.ResetSession, all.Pending?.Invoke() ?? 0);
-    }
-
-    /// <param name="excel">The columns and the names they write, looked up while reading.</param>
-    private Task SaveAllXlsxAsync(AllRowsExport all, AllRowsExcel excel)
-    {
-        var name = FileName;
-        return Export.SaveAllRowsAsync(name + ".xlsx", GridText.Export_XlsxFilter, all.Total, all.WorkspaceId, async (stream, progress, ct) =>
-            await RowExport.WriteAsync(all.Read, await XlsxExport.CreateWriterAsync(stream, excel.Columns, name, null, ct), excel.Names, progress, ct), all.ResetSession, all.Pending?.Invoke() ?? 0);
     }
 }
