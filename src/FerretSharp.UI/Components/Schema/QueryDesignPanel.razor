@@ -366,7 +366,7 @@
                 {
                     @Notes([TextFormat.Format(SchemaViewText.Query_ViewLeftOut, string.Join("; ", view.LeftOut.Select(l => $"{l.Node.Table.Name}: {FilterText.Row(l.Filter.Condition)}")))])
                 }
-                <DdlDraftPanel @key="(name, view.Sql)" WorkspaceId="Tab.WorkspaceId"
+                <DdlDraftPanel @key="ViewKey(name, view.Sql)" WorkspaceId="Tab.WorkspaceId" State="_viewRun" StopsWhenClosed="true"
                                Steps="@(problem is null && name.Length > 0 ? [ViewDdl.Create(new TableRef(schema.Owner, name), view.Sql)] : [])"
                                Problems="@(problem is null ? [] : [problem])"
                                FileName="@($"{DateTime.Now:yyyy-MM-dd}_{SuggestedFileName.Of(name.Length > 0 ? name : "VIEW")}.sql")"
@@ -376,6 +376,16 @@
     };
 
     private void OpenInSqlEditor(DesignSql sql) => Shell.OpenSql(sql.Sql + ";\n", sql.Parameters.Select(SqlBinds.FromParameter).ToList());
+
+    /// <summary>
+    /// The run of the CREATE VIEW: until its end the panel stays the one that started it, also when the query is changed meanwhile – its
+    /// error was told nobody (deep review 3.84.0 schema-objects, A1).
+    /// </summary>
+    private readonly DdlRunState _viewRun = new();
+
+    private (string Name, string Sql) _viewKey;
+
+    private (string Name, string Sql) ViewKey(string name, string sql) => _viewRun.Busy ? _viewKey : _viewKey = (name, sql);
 
     private void StartView()
     {

@@ -232,9 +232,12 @@ public sealed class GrantDraft(
     private bool IsRole(string grantee) =>
         grantee != ObjectGrant.PublicGrantee && (roles.Contains(grantee) || (_users.Count > 0 && !_users.Contains(grantee)));
 
-    /// <summary>The grantees of <paramref name="grants"/> that are no users and not PUBLIC: roles.</summary>
+    /// <summary>
+    /// The grantees of <paramref name="grants"/> that are no users and not PUBLIC: roles. None while the users are not known – every user
+    /// among them counted as a role (deep review 3.84.0 schema-objects, A11).
+    /// </summary>
     public static IReadOnlyCollection<string> RolesOf(IEnumerable<ObjectGrant> grants, IReadOnlyCollection<string> users) =>
-        grants.Select(g => g.Grantee).Where(g => g != ObjectGrant.PublicGrantee && !users.Contains(g)).ToHashSet(StringComparer.Ordinal);
+        users.Count == 0 ? [] : grants.Select(g => g.Grantee).Where(g => g != ObjectGrant.PublicGrantee && !users.Contains(g)).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// What revoking <paramref name="grant"/> does beyond the row (measured against Oracle 23): the privilege goes on every
@@ -247,13 +250,14 @@ public sealed class GrantDraft(
     public static IReadOnlyList<string> RevokeNotes(ObjectGrant grant, IReadOnlyList<ObjectGrant> all, string loginUser, IReadOnlyList<SynonymInfo>? synonyms = null)
     {
         var notes = new List<string>();
-        var siblings = all.Count(g => g.Grantee == grant.Grantee && g.Privilege == grant.Privilege && g.Grantor == grant.Grantor);
-        if (grant.Columns.Count > 0 || siblings > 1)
+        // The REVOKE takes them all along, so what holds for one of them holds for it: also the grant option of a sibling (A4).
+        var taken = all.Where(g => g.Grantee == grant.Grantee && g.Privilege == grant.Privilege && g.Grantor == grant.Grantor).ToList();
+        if (grant.Columns.Count > 0 || taken.Count > 1)
         {
             notes.Add(TextFormat.Format(SchemaViewText.Grants_RevokeAllColumns, grant.Privilege, grant.Grantee));
         }
 
-        if (grant.Grantable)
+        if (grant.Grantable || taken.Any(g => g.Grantable))
         {
             notes.Add(TextFormat.Format(SchemaViewText.Grants_RevokeCascades, grant.Grantee));
         }

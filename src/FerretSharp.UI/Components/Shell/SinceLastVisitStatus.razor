@@ -1,5 +1,5 @@
 @* "N changes since …" in the status bar (WP-47): what changed in the shown connection's schema since the user last looked.
-   A click opens the changes (they count as seen from then on), ✕ dismisses them unseen. *@
+   A click opens the changes (they count as seen from then on and stay here, muted), ✕ puts them away. *@
 @using FerretSharp.Core.ClrModel
 @using FerretSharp.Core.Compare
 @using FerretSharp.Core.Connections
@@ -7,13 +7,13 @@
 @implements IDisposable
 @inject SinceLastVisitService Visits
 
-@if (Visits.IsOn && Report is { Seen: false, Changes.Count: > 0 } report)
+@if (Visits.IsOn && Report is { Dismissed: false, Changes.Count: > 0 } report)
 {
-    <span class="visit-status">
-        <button class="status-link" title="@ShellText.Visit_ChipTitle" @onclick="OpenAsync">
+    <span class="visit-status @(report.Seen ? "muted" : "")">
+        <button class="status-link" title="@(report.Seen ? ShellText.Visit_SeenTitle : ShellText.Visit_ChipTitle)" @onclick="OpenAsync">
             @Icons.SchemaCompare @TextFormat.Plural(report.Changes.Count, ShellText.Visit_ChangesOne, ShellText.Visit_ChangesOther, Since(report))
         </button>
-        <button class="icon-btn ghost" title="@ShellText.Visit_Dismiss" aria-label="@ShellText.Visit_Dismiss" @onclick="DismissAsync">@Icons.Close</button>
+        <button class="icon-btn ghost" title="@DismissTitle(report)" aria-label="@DismissTitle(report)" @onclick="DismissAsync">@Icons.Close</button>
     </span>
 }
 
@@ -31,7 +31,7 @@
             {
                 <h4>@ShellText.Visit_Objects</h4>
                 <ul class="visit-list">
-                    @foreach (var row in SinceLastVisitRows.Of(shown.Changes.Objects, shown.Schema.Owner))
+                    @foreach (var row in SinceLastVisitRows.Of([.. shown.Changes.Objects.Take(MaxObjects)], shown.Schema.Owner))
                     {
                         <li>
                             <div class="visit-head">
@@ -74,12 +74,13 @@
                         </li>
                     }
                 </ul>
+                @More(shown.Changes.Objects.Count)
             }
             @if (shown.Changes.PlSql.Count > 0)
             {
                 <h4>@ShellText.Visit_PlSql</h4>
                 <ul class="visit-list">
-                    @foreach (var change in shown.Changes.PlSql)
+                    @foreach (var change in shown.Changes.PlSql.Take(MaxObjects))
                     {
                         <li class="visit-head">
                             <span class="visit-badge @PlSqlBadge(change.Kind)">@PlSqlText(change.Kind)</span>
@@ -96,12 +97,13 @@
                         </li>
                     }
                 </ul>
+                @More(shown.Changes.PlSql.Count)
             }
             @if (shown.Changes.ModelIssues.Count > 0)
             {
                 <h4>@ShellText.Visit_Model</h4>
                 <ul class="visit-list">
-                    @foreach (var issue in shown.Changes.ModelIssues)
+                    @foreach (var issue in shown.Changes.ModelIssues.Take(MaxObjects))
                     {
                         <li class="visit-head">
                             <span class="visit-badge added">@ShellText.Visit_New</span>
@@ -121,6 +123,7 @@
                         </li>
                     }
                 </ul>
+                @More(shown.Changes.ModelIssues.Count)
             }
         </div>
         <footer>
@@ -147,6 +150,19 @@
     private SinceLastVisitReport? Report =>
         Active.Profile is { } profile && Active.IsConnected ? Visits.ReportOf(profile.Id, Active.Schema) : null;
 
+    /// <summary>Listed per part: a delivery can change thousands of tables, and the dialog drew them all.</summary>
+    private const int MaxObjects = 300;
+
+    private static RenderFragment More(int count) => __builder =>
+    {
+        if (count > MaxObjects)
+        {
+            <p class="muted">@TextFormat.Format(ShellText.Visit_More, count - MaxObjects)</p>
+        }
+    };
+
+    private static string DismissTitle(SinceLastVisitReport report) => report.Seen ? ShellText.Visit_Hide : ShellText.Visit_Dismiss;
+
     protected override void OnInitialized() => Visits.Changed += OnChanged;
 
     /// <summary>Reports come from a background check: render on the UI thread.</summary>
@@ -165,7 +181,7 @@
         await Visits.MarkSeenAsync(report.ConnectionId);
     }
 
-    private Task DismissAsync() => Report is { } report ? Visits.MarkSeenAsync(report.ConnectionId) : Task.CompletedTask;
+    private Task DismissAsync() => Report is { } report ? Visits.DismissAsync(report.ConnectionId) : Task.CompletedTask;
 
     private void Close() => _open = null;
 

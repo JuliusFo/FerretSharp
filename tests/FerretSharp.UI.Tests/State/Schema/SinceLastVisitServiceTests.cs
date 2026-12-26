@@ -183,7 +183,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         await check.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Assert.Null(service.ReportOf(_profile.Id, schema));
-        Assert.Null(await Store().ReadSeenAsync(_profile.Id, schema.Owner, Ct));
+        Assert.Null(await Store().ReadSeenAsync(_profile.Id, schema.Owner, SchemaStateStore.SourceOf(_profile), Ct));
     }
 
     /// <summary>Review WP-47: the report of a connect goes with it (it held the schema and watched the C# model).</summary>

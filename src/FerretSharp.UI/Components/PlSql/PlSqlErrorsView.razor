@@ -7,7 +7,7 @@
         <h2>@SchemaViewText.PlSql_ViewErrors <span class="count">@errors.Count</span></h2>
         @if (errors.Count == 0)
         {
-            <p class="muted">@(Unit.IsInvalid
+            <p class="muted">@(Invalid
                 ? SchemaViewText.PlSql_NoErrorsButInvalid
                 : SchemaViewText.PlSql_NoCompileErrors)</p>
         }
@@ -29,6 +29,10 @@
 @code {
     [Parameter, EditorRequired]
     public PlSqlObjectSummary Unit { get; set; } = null!;
+
+    /// <summary>The unit (specification or body) is invalid now.</summary>
+    [Parameter]
+    public bool Invalid { get; set; }
 
     /// <summary>Null while loading.</summary>
     [Parameter]

@@ -117,7 +117,7 @@ public class ColumnQuickSearchTests
             new("ERP", "T", TableKind.Table, new SynonymInfo("APP", "X.ALT_SYN")),
         ];
 
-        var found = ColumnQuickSearch.ObjectsNamed(tables, t => t.DisplayName, query);
+        var found = ColumnQuickSearch.ObjectsNamed(tables, t => t.DisplayName, t => t.Ref.ToString(), query);
 
         Assert.Equal(expected, string.Join(",", found.Select(t => t.DisplayName)));
     }

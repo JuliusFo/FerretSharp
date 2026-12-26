@@ -1,6 +1,7 @@
 @* A PL/SQL tab (WP-28, view only): header and the views Source/Specification | Body | Parameters | Errors |
    Dependencies. Everything is read on the explorer session; views mount when first shown and stay, F5 reloads them. *@
 @using FerretSharp.Core.Connections
+@using FerretSharp.Core.Ddl
 @using FerretSharp.Core.Schema
 @inherits FerretComponent
 @implements IDisposable
@@ -39,7 +40,7 @@
     </div>
 
     <div class="tab-details">
-        <PlSqlHeader Unit="Tab.Unit" Version="_version" />
+        <PlSqlHeader Unit="Tab.Unit" Version="_version" OnRead="info => _info = info" />
         @if (_errorsError is { } failure)
         {
             <DetailStatus Error="failure" />
@@ -60,7 +61,7 @@
                             <PlSqlParametersView Unit="Tab.Unit" Version="_version" />
                             break;
                         case PlSqlView.Errors:
-                            <PlSqlErrorsView Unit="Tab.Unit" Errors="_errors" OnShow="ShowError" />
+                            <PlSqlErrorsView Unit="Tab.Unit" Invalid="Invalid" Errors="_errors" OnShow="ShowError" />
                             <DetailStatus Loading="_errors is null && _errorsError is null" Text="@SchemaViewText.PlSql_LoadingErrors" />
                             break;
                         case PlSqlView.Dependencies:
@@ -93,6 +94,11 @@
     private int _version; // F5: incremented, the views reload
     private int? _errorsVersion;
     private IReadOnlyList<PlSqlError>? _errors;
+
+    /// <summary>What the header read last: the status now, not the one from when the tab was opened (deep review 3.84.0 schema-objects, A12).</summary>
+    private PlSqlObjectInfo? _info;
+
+    private bool Invalid => _info is { } info ? info.Status == "INVALID" || info.BodyStatus == "INVALID" : (Active.Schema?.FindPlSql(Tab.Unit.Ref) ?? Tab.Unit).IsInvalid;
     private DatabaseException? _errorsError;
     private PlSqlSourceView? _spec;
     private PlSqlSourceView? _body;
@@ -119,8 +125,16 @@
         _errorsVersion = _version;
         _errorsError = null;
         var unit = Tab.Unit;
-        var result = await Shell.RunDbAsync(Logger, Active, () => schema.GetErrorsAsync(unit, CancellationToken.None));
-        (_errors, _errorsError) = result.Succeeded ? (result.Value, null) : (_errors ?? [], result.Error);
+        var result = await Shell.RunDbAsync(Logger, Active, async () =>
+        {
+            var errors = await schema.GetErrorsAsync(unit, CancellationToken.None);
+            // Those of a trigger count from its body: with the source their places are the ones the views show (deep review 3.84.0 schema-objects, A2).
+            return unit.Kind == PlSqlKind.Trigger && errors.Count > 0
+                ? TriggerDdl.SourcePositions(errors, (await schema.GetSourceAsync(unit, PlSqlPart.Spec, CancellationToken.None)).Lines)
+                : errors;
+        });
+        // Not read is not "no errors": the view says nothing below the error then.
+        (_errors, _errorsError) = result.Succeeded ? (result.Value, null) : (_errors, result.Error);
     }
 
     private void SetView(PlSqlView view)

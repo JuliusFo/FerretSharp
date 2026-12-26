@@ -6,6 +6,7 @@
 @using FerretSharp.Core.Oracle
 @using FerretSharp.Core.Schema
 @using FerretSharp.Core.Workspaces
+@using Microsoft.AspNetCore.Components.Web.Virtualization
 @inherits FerretComponent
 @implements IDisposable
 @inject ILogger<GrantListView> Logger
@@ -38,20 +39,20 @@
 
                 @if (_draft is { } draft)
                 {
-                    <GrantDraftForm @key="draft" Draft="draft" WorkspaceId="Tab.WorkspaceId" Note="@ColumnsNote(draft)" OnRan="OnRanAsync" OnPartlyRan="LoadAsync" OnClose="Close" />
+                    <GrantDraftForm @key="draft" Draft="draft" Run="_run" WorkspaceId="Tab.WorkspaceId" Note="@ColumnsNote(draft)" OnRan="OnRanAsync" OnPartlyRan="LoadAsync" OnClose="Close" />
                 }
                 else if (_revoke is { } revoke)
                 {
-                    <GrantRevokeSection Target="revoke.Object.Object" Grant="revoke.Grant" Grants="revoke.Object.Grants" Synonyms="_synonyms" WorkspaceId="Tab.WorkspaceId"
+                    <GrantRevokeSection Target="revoke.Object.Object" Grant="revoke.Grant" Grants="revoke.Object.Grants" Synonyms="_synonyms" Run="_run" WorkspaceId="Tab.WorkspaceId"
                                         OnRan="OnRanAsync" OnClose="Close" />
                 }
 
-                @if (_objects is { } all)
+                @if (_objects is not null)
                 {
                     <section>
                         @if (Tab is { OnlyWithout: true, Grantee: { } without })
                         {
-                            var shown = all.Where(o => !o.Reaches(without)).ToList();
+                            var shown = Shown.Without;
                             <div class="structure-columns-head">
                                 <h2>@TextFormat.Format(SchemaViewText.GrantList_WithoutHeading, Owner, without) <span class="count">@shown.Count</span></h2>
                             </div>
@@ -66,25 +67,23 @@
                                         <tr><th>@SchemaViewText.Head_Object</th><th>@SchemaViewText.Head_Type</th><th></th></tr>
                                     </thead>
                                     <tbody>
-                                        @foreach (var row in shown)
-                                        {
-                                            var o = row;
-                                            <tr class="@(_draft?.Target == o.Object ? "selected" : "")">
+                                        <Virtualize TItem="SchemaObjectGrants" Items="shown" ItemSize="RowHeight" SpacerElement="tr" Context="o">
+                                            <tr @key="o" class="@(_draft?.Target == o.Object ? "selected" : "")">
                                                 <td class="mono">@ObjectName(o)</td>
                                                 <td>@KindName(o.Kind)</td>
                                                 <td>
                                                     <button class="link-btn" title="@TextFormat.Format(SchemaViewText.GrantList_GrantTitle, o.Object.Name)"
-                                                            disabled="@_actions.Reading" @onclick="() => StartGrantAsync(o)">@SchemaViewText.Grants_Grant</button>
+                                                            disabled="@(_actions.Reading || _run.Busy)" @onclick="() => StartGrantAsync(o)">@SchemaViewText.Grants_Grant</button>
                                                 </td>
                                             </tr>
-                                        }
+                                        </Virtualize>
                                     </tbody>
                                 </table>
                             }
                         }
                         else
                         {
-                            var rows = all.SelectMany(o => o.Grants.Where(g => Tab.Grantee is null || g.Grantee == Tab.Grantee).Select(g => (Object: o, Grant: g))).ToList();
+                            var rows = Shown.Rows;
                             <div class="structure-columns-head">
                                 <h2>@TextFormat.Format(SchemaViewText.GrantList_Heading, Owner) <span class="count">@rows.Count</span></h2>
                             </div>
@@ -103,16 +102,15 @@
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        @foreach (var row in rows)
-                                        {
-                                            var (o, g) = row;
-                                            <GrantRow Grant="g" Selected="_revoke is { } r && r.Object == o && r.Grant == g" OnRevoke="x => StartRevokeAsync(o, x)">
+                                        <Virtualize TItem="Row" Items="rows" ItemSize="RowHeight" SpacerElement="tr" Context="row">
+                                            <GrantRow @key="row" Grant="row.Grant" Selected="_revoke is { } r && r.Object == row.Object && r.Grant == row.Grant" Locked="_run.Busy"
+                                                      OnRevoke="x => StartRevokeAsync(row.Object, x)">
                                                 <Leading>
-                                                    <td class="mono">@ObjectName(o)</td>
-                                                    <td>@KindName(o.Kind)</td>
+                                                    <td class="mono">@ObjectName(row.Object)</td>
+                                                    <td>@KindName(row.Object.Kind)</td>
                                                 </Leading>
                                             </GrantRow>
-                                        }
+                                        </Virtualize>
                                     </tbody>
                                 </table>
                             }
@@ -170,19 +168,70 @@
     /// </summary>
     private bool _disposed;
 
+    /// <summary>
+    /// How far a schema change of this view is: until its end no other row opens, and it outlives the panel (deep review 3.84.0
+    /// schema-objects, A1: the end of the first run took the draft opened meanwhile away, and its error was told nobody).
+    /// </summary>
+    private readonly DdlRunState _run = new();
+
+    private void OnRunChanged() => InvokeAsync(StateHasChanged);
+
     private string Owner => Active.Schema?.Owner ?? "";
 
     /// <summary>The browsed schema is not the login user's: Oracle shows only the grants the session takes part in.</summary>
     private bool OtherSchema => Active.Profile is { } profile && Owner.Length > 0 && Owner != OracleIdentifier.Normalize(profile.User);
 
-    /// <summary>For the filter: PUBLIC, the grantees seen in the schema (roles among them), the users – as the dictionary names them.</summary>
-    private IEnumerable<string> Grantees =>
-        new[] { ObjectGrant.PublicGrantee }
-            .Concat((_objects ?? []).SelectMany(o => o.Grants).Select(g => g.Grantee).Order(StringComparer.Ordinal))
-            .Concat(_users)
-            .Distinct(StringComparer.Ordinal);
+    private sealed record Row(SchemaObjectGrants Object, ObjectGrant Grant);
 
-    protected override void OnInitialized() => Shell.TabCommandRequested += OnTabCommand;
+    /// <summary>What the list shows: the grants, or the objects without a privilege; only one of them is filled.</summary>
+    private sealed record List(IReadOnlyList<SchemaObjectGrants>? Objects, string? Grantee, bool OnlyWithout, List<Row> Rows, List<SchemaObjectGrants> Without);
+
+    /// <summary>Estimated height of a row, for the space the rows not drawn take.</summary>
+    private const float RowHeight = 29;
+
+    private List? _list;
+    private (IReadOnlyList<SchemaObjectGrants>? Objects, IReadOnlyList<string> Users, List<string> Names)? _grantees;
+
+    /// <summary>
+    /// Worked out once per read and filter, and only the rows in view are drawn: each key typed into the filter went through all grants of
+    /// the schema and drew them all (review 3.70.0, A6; deep review 3.84.0 schema-objects, A8).
+    /// </summary>
+    private List Shown
+    {
+        get
+        {
+            if (_list is { } list && ReferenceEquals(list.Objects, _objects) && list.Grantee == Tab.Grantee && list.OnlyWithout == Tab.OnlyWithout)
+            {
+                return list;
+            }
+
+            var without = Tab.OnlyWithout ? Tab.Grantee : null;
+            return _list = new List(_objects, Tab.Grantee, Tab.OnlyWithout,
+                without is null ? [.. (_objects ?? []).SelectMany(o => o.Grants.Where(g => Tab.Grantee is null || g.Grantee == Tab.Grantee).Select(g => new Row(o, g)))] : [],
+                without is null ? [] : [.. (_objects ?? []).Where(o => !o.Reaches(without))]);
+        }
+    }
+
+    /// <summary>For the filter: PUBLIC, the grantees seen in the schema (roles among them), the users – as the dictionary names them.</summary>
+    private List<string> Grantees
+    {
+        get
+        {
+            if (_grantees is not { } known || !ReferenceEquals(known.Objects, _objects) || !ReferenceEquals(known.Users, _users))
+            {
+                var seen = (_objects ?? []).SelectMany(o => o.Grants).Select(g => g.Grantee).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+                _grantees = known = (_objects, _users, [.. seen.Prepend(ObjectGrant.PublicGrantee).Concat(_users).Distinct(StringComparer.Ordinal)]);
+            }
+
+            return known.Names;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        Shell.TabCommandRequested += OnTabCommand;
+        _run.Changed += OnRunChanged;
+    }
 
     /// <summary>
     /// Only the shown tab renders: the shell renders with every edit in any tab, and this one builds its whole list in the
@@ -238,7 +287,7 @@
     {
         _typed = typed ?? "";
         var name = OracleIdentifier.Normalize(_typed);
-        if (name.Length == 0 || Grantees.Contains(name, StringComparer.Ordinal))
+        if (name.Length == 0 || Grantees.Contains(name))
         {
             Apply(name);
         }
@@ -425,6 +474,7 @@
         _disposed = true;
         _actions.Dispose();
         Shell.TabCommandRequested -= OnTabCommand;
+        _run.Changed -= OnRunChanged;
         _cts?.Cancel();
         _cts?.Dispose();
     }

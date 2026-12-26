@@ -11,6 +11,7 @@ namespace FerretSharp.Core.Tests.Schema;
 public sealed class SchemaStateStoreTests : IDisposable
 {
     private const string Owner = "APP";
+    private const string Source = "APP@db:1521/X";
     private static readonly Guid Connection = Guid.Parse("6f1c1f0e-5d0c-4c47-9a39-3a9a3d1c2b10");
 
     private readonly TestFolder _folder = new();
@@ -46,8 +47,8 @@ public sealed class SchemaStateStoreTests : IDisposable
         var store = Store();
         var state = State();
 
-        Assert.True(await store.SaveAsync(Connection, state, Ct));
-        var read = await store.ReadAsync(Connection, Owner, Ct);
+        Assert.True(await store.SaveAsync(Connection, state, Source, Ct));
+        var read = await store.ReadAsync(Connection, Owner, Source, Ct);
 
         Assert.NotNull(read);
         Assert.Equal(state.ReadAt, read.ReadAt);
@@ -61,10 +62,10 @@ public sealed class SchemaStateStoreTests : IDisposable
     public async Task Another_schema_or_another_connection_reads_nothing()
     {
         var store = Store();
-        await store.SaveAsync(Connection, State(), Ct);
+        await store.SaveAsync(Connection, State(), Source, Ct);
 
-        Assert.Null(await store.ReadAsync(Connection, "OTHER", Ct));
-        Assert.Null(await store.ReadAsync(Guid.NewGuid(), Owner, Ct));
+        Assert.Null(await store.ReadAsync(Connection, "OTHER", Source, Ct));
+        Assert.Null(await store.ReadAsync(Guid.NewGuid(), Owner, Source, Ct));
     }
 
     public static TheoryData<string> UnusableFiles => new()
@@ -94,7 +95,7 @@ public sealed class SchemaStateStoreTests : IDisposable
         Directory.CreateDirectory(store.Directory);
         await File.WriteAllTextAsync(store.StatePath(Connection), content, Ct);
 
-        Assert.Null(await store.ReadAsync(Connection, Owner, Ct));
+        Assert.Null(await store.ReadAsync(Connection, Owner, Source, Ct));
     }
 
     /// <summary>The store reads both switches at each use; without settings (tests) both are on.</summary>
@@ -105,7 +106,7 @@ public sealed class SchemaStateStoreTests : IDisposable
 
         Assert.False(store.UseCache);
         Assert.False(store.UseSinceLastVisit);
-        Assert.True(await store.SaveAsync(Connection, State(), Ct));
+        Assert.True(await store.SaveAsync(Connection, State(), Source, Ct));
         Assert.False(File.Exists(store.StatePath(Connection)));
         Assert.True(Store().UseCache && Store().UseSinceLastVisit);
     }
@@ -118,14 +119,14 @@ public sealed class SchemaStateStoreTests : IDisposable
     public async Task A_seen_state_of_an_older_structure_counts_as_nothing_seen()
     {
         var store = Store();
-        Assert.True(await store.SaveSeenAsync(Connection, Seen([]), Ct));
+        Assert.True(await store.SaveSeenAsync(Connection, Seen([]), Source, Ct));
         var path = store.SeenPath(Connection);
         var text = await File.ReadAllTextAsync(path, Ct);
         Assert.Contains("\"version\":3", text, StringComparison.Ordinal);
 
         await File.WriteAllTextAsync(path, text.Replace("\"version\":3", "\"version\":2", StringComparison.Ordinal), Ct);
 
-        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Ct));
+        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Source, Ct));
     }
 
     /// <summary>What was seen compares with itself read back without a difference: nothing counts as changed after a restart.</summary>
@@ -135,8 +136,8 @@ public sealed class SchemaStateStoreTests : IDisposable
         var store = Store();
         var seen = Seen(["table|APP.KUNDEN"]);
 
-        Assert.True(await store.SaveSeenAsync(Connection, seen, Ct));
-        var read = await store.ReadSeenAsync(Connection, Owner, Ct);
+        Assert.True(await store.SaveSeenAsync(Connection, seen, Source, Ct));
+        var read = await store.ReadSeenAsync(Connection, Owner, Source, Ct);
 
         Assert.NotNull(read);
         Assert.Equal(seen.SeenAt, read.SeenAt);
@@ -149,10 +150,10 @@ public sealed class SchemaStateStoreTests : IDisposable
     public async Task A_seen_state_without_a_model_keeps_null()
     {
         var store = Store();
-        await store.SaveSeenAsync(Connection, Seen(), Ct);
+        await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
 
-        Assert.Null((await store.ReadSeenAsync(Connection, Owner, Ct))!.ModelIssues);
-        Assert.Null(await store.ReadSeenAsync(Connection, "OTHER", Ct));
+        Assert.Null((await store.ReadSeenAsync(Connection, Owner, Source, Ct))!.ModelIssues);
+        Assert.Null(await store.ReadSeenAsync(Connection, "OTHER", Source, Ct));
     }
 
     [Theory]
@@ -166,15 +167,15 @@ public sealed class SchemaStateStoreTests : IDisposable
         Directory.CreateDirectory(store.Directory);
         await File.WriteAllTextAsync(store.SeenPath(Connection), content, Ct);
 
-        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Ct));
+        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Source, Ct));
     }
 
     [Fact]
     public async Task Forgetting_a_connection_removes_both_files()
     {
         var store = Store();
-        await store.SaveAsync(Connection, State(), Ct);
-        await store.SaveSeenAsync(Connection, Seen(), Ct);
+        await store.SaveAsync(Connection, State(), Source, Ct);
+        await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
 
         store.Forget(Connection);
         store.Forget(Connection); // nothing left: no error

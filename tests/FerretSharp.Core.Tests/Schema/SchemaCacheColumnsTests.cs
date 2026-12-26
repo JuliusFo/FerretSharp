@@ -112,7 +112,7 @@ public class SchemaCacheColumnsTests
     {
         var cache = await LoadedAsync();
 
-        var columns = await cache.GetSearchColumnsAsync(Ct);
+        var columns = (await cache.GetSearchColumnsAsync(Ct)).Tables;
 
         Assert.Equal(["KUNDEN.KUNDE_ID", "KUNDEN.ORT", "S_PRODUKT.PRODUKT_ID"],
             columns.SelectMany(t => t.Columns.Select(c => $"{t.Table.DisplayName}.{c.Name}")));

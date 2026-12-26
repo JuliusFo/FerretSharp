@@ -30,7 +30,8 @@
                 {
                     <section class="index-draft">
                         <h2>@SchemaViewText.Synonyms_DropHeading</h2>
-                        <DdlDraftPanel @key="synonym" WorkspaceId="Tab.WorkspaceId" Steps="[SynonymDdl.Drop(synonym)]"
+                        <DdlDraftPanel @key="synonym" WorkspaceId="Tab.WorkspaceId" State="_run" StopsWhenClosed="true" Steps="[SynonymDdl.Drop(synonym)]"
+                                       Warnings="PublicWarning(synonym)" ConfirmNotes="PublicWarning(synonym)"
                                        FileName="@($"{DateTime.Now:yyyy-MM-dd}_DROP_{synonym.Name}.sql")"
                                        OnRan="OnRanAsync" OnFailed="r => OnFailed(r, synonym)" OnClose="() => (_drop, _missingPrivilege) = (null, null)" />
                         @if (_missingPrivilege is { } privilege)
@@ -67,7 +68,7 @@
                                             <td>@s.TargetType</td>
                                             <td class="state @(IsBroken(s) ? "bad" : "")" title="@StateTitle(s.State)">@StateLabel(s.State)</td>
                                             <td>
-                                                <button class="link-btn" title="@TextFormat.Format(SchemaViewText.Synonyms_DropTitle, $"{s.Owner}.{s.Name}")"
+                                                <button class="link-btn" title="@TextFormat.Format(SchemaViewText.Synonyms_DropTitle, $"{s.Owner}.{s.Name}")" disabled="@_run.Busy"
                                                         @onclick="() => (_drop, _missingPrivilege) = (s.Synonym, null)">@SchemaViewText.Synonyms_Drop</button>
                                             </td>
                                         </tr>
@@ -113,6 +114,17 @@
 
     private string Owner => Active.Schema?.Owner ?? "";
 
+    /// <summary>
+    /// How far a schema change of this view is: until its end no other row opens, and it outlives the panel (deep review 3.84.0
+    /// schema-objects, A1: the end of the first run took the draft opened meanwhile away, and its error was told nobody).
+    /// </summary>
+    private readonly DdlRunState _run = new();
+
+    private void OnRunChanged() => InvokeAsync(StateHasChanged);
+
+    /// <summary>The browsed schema may be PUBLIC: what is dropped there goes for everyone.</summary>
+    private static string[] PublicWarning(SynonymInfo synonym) => synonym.IsPublic ? [SchemaViewText.Synonyms_PublicWarning] : [];
+
     /// <summary>The browsed schema is not the login user's: Oracle hides that schema's synonyms whose target the session cannot read.</summary>
     private bool OtherSchema => Active.Profile is { } profile && Owner.Length > 0 && Owner != OracleIdentifier.Normalize(profile.User);
 
@@ -134,7 +146,11 @@
         _ => null,
     };
 
-    protected override void OnInitialized() => Shell.TabCommandRequested += OnTabCommand;
+    protected override void OnInitialized()
+    {
+        Shell.TabCommandRequested += OnTabCommand;
+        _run.Changed += OnRunChanged;
+    }
 
     /// <summary>
     /// Only the shown tab renders: the shell renders with every edit in any tab, and this one builds its whole list in the
@@ -204,6 +220,7 @@
     {
         _disposed = true;
         Shell.TabCommandRequested -= OnTabCommand;
+        _run.Changed -= OnRunChanged;
         _cts?.Cancel();
         _cts?.Dispose();
     }

@@ -31,7 +31,7 @@ public sealed record PlSqlRef(string Owner, string Name, PlSqlKind Kind)
 /// Loaded with the object list on connect. <see cref="Owner"/>/<see cref="Name"/> denote the real object; one of another
 /// schema reached through a synonym carries it in <see cref="Synonym"/>.
 /// </summary>
-/// <param name="Status"><c>ALL_OBJECTS.STATUS</c> of the unit (of a package: of its specification).</param>
+/// <param name="Status"><c>ALL_OBJECTS.STATUS</c> of the unit (of a package: of its specification); "N/A" for a trigger only <c>ALL_TRIGGERS</c> shows.</param>
 /// <param name="BodyStatus">Status of a package body; null if the package has none or the session cannot see it.</param>
 public sealed record PlSqlObjectSummary(string Owner, string Name, PlSqlKind Kind, string Status, string? BodyStatus = null, SynonymInfo? Synonym = null)
 {
@@ -114,10 +114,10 @@ public sealed record PlSqlSource(IReadOnlyList<string> Lines)
     public bool IsWrapped => PlSqlSourceText.IsWrapped(Lines);
 
     /// <summary>
-    /// The lines joined by '\n'. Line n of the text is <c>LINE</c> n of the dictionary, so compile errors point to the
-    /// right place.
+    /// The lines joined by '\n', once: the view asks on every render. Line n of the text is <c>LINE</c> n of the dictionary, so compile
+    /// errors point to the right place – those of a trigger only after <see cref="Ddl.TriggerDdl.SourcePositions"/>.
     /// </summary>
-    public string Text => string.Join('\n', Lines);
+    public string Text { get; } = string.Join('\n', Lines);
 }
 
 public static partial class PlSqlSourceText
@@ -202,10 +202,16 @@ public static class PlSqlObjectList
     /// One entry per unit, sorted by name: a package's specification and body become one entry with both statuses.
     /// A body without visible specification is left out.
     /// </summary>
-    /// <param name="disabledTriggers">Names of switched-off triggers.</param>
-    public static IReadOnlyList<PlSqlObjectSummary> Combine(string owner, IEnumerable<PlSqlObjectRow> rows, IReadOnlySet<string> disabledTriggers)
+    /// <param name="triggers">
+    /// The triggers of <c>ALL_TRIGGERS</c>, switched on or off: one <paramref name="rows"/> does not hold is hidden there for want of
+    /// rights – it is listed all the same, its status unknown.
+    /// </param>
+    public static IReadOnlyList<PlSqlObjectSummary> Combine(string owner, IEnumerable<PlSqlObjectRow> rows, IReadOnlyCollection<(string Name, bool Enabled)> triggers)
     {
         var list = rows.ToList();
+        var known = list.Where(r => r.ObjectType == "TRIGGER").Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
+        list.AddRange(triggers.Where(t => !known.Contains(t.Name)).Select(t => new PlSqlObjectRow(t.Name, "TRIGGER", "N/A")));
+        var disabledTriggers = triggers.Where(t => !t.Enabled).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
         var bodies = list.Where(r => r.ObjectType == "PACKAGE BODY").ToDictionary(r => r.Name, r => r.Status, StringComparer.Ordinal);
         return list
             .Select(r => (Row: r, Kind: PlSqlKinds.Of(r.ObjectType)))

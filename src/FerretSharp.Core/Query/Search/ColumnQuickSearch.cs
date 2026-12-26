@@ -24,13 +24,16 @@ public static class ColumnQuickSearch
 
     /// <summary>
     /// The objects whose name (<paramref name="name"/>: the shown one, a synonym's) contains the whole query, dot included,
-    /// case ignored, in list order – the rare quoted name with a dot, which the column search would hide (review WP-88).
+    /// case ignored, in list order – the rare quoted name with a dot, which the column search would hide (review WP-88). Also those
+    /// whose <c>OWNER.NAME</c> (<paramref name="qualified"/>) begins with it: the app shows and copies names so (deep review 3.84.0
+    /// schema-objects, A21).
     /// </summary>
-    public static IReadOnlyList<T> ObjectsNamed<T>(IEnumerable<T> objects, Func<T, string> name, string? query)
+    public static IReadOnlyList<T> ObjectsNamed<T>(IEnumerable<T> objects, Func<T, string> name, Func<T, string> qualified, string? query)
     {
         var text = (query ?? "").Trim();
-        return text.Contains(Separator, StringComparison.Ordinal)
-            ? [.. objects.Where(o => name(o).Contains(text, StringComparison.OrdinalIgnoreCase))]
+        return Split(text) is var (owner, rest) && owner.Length + rest.Length > 0
+            ? [.. objects.Where(o => name(o).Contains(text, StringComparison.OrdinalIgnoreCase)
+                || owner.Length > 0 && rest.Length > 0 && qualified(o).StartsWith(text, StringComparison.OrdinalIgnoreCase))]
             : [];
     }
 

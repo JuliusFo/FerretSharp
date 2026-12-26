@@ -76,13 +76,56 @@ public sealed partial class WorkspaceLifecycle
     /// one at the time of the click ("Schema neu laden", the check of a cached schema).
     /// </param>
     /// <param name="steps">Records each step with what it did on the database (WP-86: the check of a cached schema logs them).</param>
-    public async Task<SchemaRefreshResult> RefreshSchemaAsync(ConnectionScope scope, Guid? workspaceId = null, DbSteps? steps = null)
+    /// <remarks>
+    /// One after the other: "Reload schema" during the check after connecting, or two schema changes in a row, read everything side by side
+    /// over the one explorer session and told the same difference to the C# model twice (deep review 3.84.0 schema-objects, A13). Who comes
+    /// while one waits to begin gets that one's – it reads what changed until then –, without its warnings, which the first caller tells.
+    /// </remarks>
+    public Task<SchemaRefreshResult> RefreshSchemaAsync(ConnectionScope scope, Guid? workspaceId = null, DbSteps? steps = null)
     {
         if (scope.Active.Schema is not { } schema)
         {
-            return SchemaRefreshResult.None;
+            return Task.FromResult(SchemaRefreshResult.None);
         }
 
+        var refreshes = _refreshes.GetOrCreateValue(schema);
+        return refreshes.Waiting is { } waiting ? JoinAsync(waiting)
+            : refreshes.Running is { IsCompleted: false } running ? refreshes.Waiting = AfterAsync(running)
+            : Start();
+
+        Task<SchemaRefreshResult> Start()
+        {
+            var run = RefreshOnceAsync(scope, schema, workspaceId, steps);
+            refreshes.Running = run;
+            return run;
+        }
+
+        async Task<SchemaRefreshResult> AfterAsync(Task before)
+        {
+            await before.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default); // its failure is its caller's
+            refreshes.Waiting = null;
+            return ReferenceEquals(scope.Active.Schema, schema) ? await Start() : SchemaRefreshResult.None;
+        }
+
+        static async Task<SchemaRefreshResult> JoinAsync(Task<SchemaRefreshResult> waiting)
+        {
+            var result = await waiting;
+            return result.Error is null && !ReferenceEquals(result, SchemaRefreshResult.None) ? new SchemaRefreshResult(null, [], []) : result;
+        }
+    }
+
+    /// <summary>The refresh of a schema that runs and the one waiting for its end.</summary>
+    private sealed class Refreshes
+    {
+        public Task? Running { get; set; }
+
+        public Task<SchemaRefreshResult>? Waiting { get; set; }
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SchemaCache, Refreshes> _refreshes = [];
+
+    private async Task<SchemaRefreshResult> RefreshOnceAsync(ConnectionScope scope, SchemaCache schema, Guid? workspaceId, DbSteps? steps)
+    {
         var driftBefore = ModelDrift.KeysOf(scope.Models.Mapping);
         var progress = steps is null ? null : new SyncProgress<string>(steps.Start);
         var refreshed = await shell.RunDbAsync(logger, scope.Active, () => schema.RefreshAsync(progress, CancellationToken.None));
@@ -101,7 +144,11 @@ public sealed partial class WorkspaceLifecycle
         }
 
         steps?.Start("Comparing the structure of open tabs"); // log only, never shown
-        var stale = await RebuildChangedTabsAsync(scope, schema);
+        var (stale, lost) = await RebuildChangedTabsAsync(scope, schema);
+        if (lost || !ReferenceEquals(scope.Active.Schema, schema))
+        {
+            return new SchemaRefreshResult(null, [], stale); // the model is matched after reconnecting
+        }
 
         steps?.Start("Matching the C# model again");
         var remapped = await shell.RunDbAsync(logger, scope.Active, () => scope.Models.RemapAsync(CancellationToken.None));
@@ -245,8 +292,11 @@ public sealed partial class WorkspaceLifecycle
     /// Table tabs of the connection that loaded their structure compare it with the new one; a changed one counts up its
     /// <see cref="TableTab.StructureVersion"/>, and its view starts over.
     /// </summary>
-    /// <returns>The tabs left with the old structure (uncommitted changes, a value being typed).</returns>
-    private async Task<IReadOnlyList<string>> RebuildChangedTabsAsync(ConnectionScope scope, SchemaCache schema)
+    /// <returns>
+    /// The tabs left with the old structure (uncommitted changes, a value being typed), and whether the connection went meanwhile: it stops
+    /// there – each further tab waited up to 43 s for a session of its own (deep review 3.84.0 schema-objects, A14).
+    /// </returns>
+    private async Task<(IReadOnlyList<string> Stale, bool Lost)> RebuildChangedTabsAsync(ConnectionScope scope, SchemaCache schema)
     {
         var stale = new List<string>();
         // A detail pane's tab is not in the tab bar (WP-114): it takes the new structure the same way, its view starts over.
@@ -255,6 +305,11 @@ public sealed partial class WorkspaceLifecycle
         foreach (var tab in tabs)
         {
             var current = await shell.RunDbAsync(logger, scope.Active, () => schema.GetDetailsAsync(tab.Table, CancellationToken.None));
+            if (current.Error is { IsConnectionLost: true } || !ReferenceEquals(scope.Active.Schema, schema))
+            {
+                return (stale, true);
+            }
+
             if (current.Value is not { } details)
             {
                 continue;
@@ -294,7 +349,7 @@ public sealed partial class WorkspaceLifecycle
             tab.StructureVersion++;
         }
 
-        return stale.Distinct().ToList();
+        return (stale.Distinct().ToList(), false);
     }
 
     /// <summary>Whether the tab holds a value that is no pending change yet: in a cell being edited, or typed in its form or LOB editor.</summary>

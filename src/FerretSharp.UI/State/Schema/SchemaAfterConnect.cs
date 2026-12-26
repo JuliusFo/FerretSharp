@@ -34,6 +34,7 @@ public sealed class SchemaAfterConnect(WorkspaceLifecycle lifecycle, SinceLastVi
         if (schema.IsFromCache)
         {
             await lifecycle.CheckCachedSchemaAsync(scope, schema);
+            await schema.WhenRead; // the check failed: "Reload schema" or DDL makes up for it, then the changes are looked for all the same
         }
 
         if (ReferenceEquals(scope.Active.Schema, schema) && !schema.IsFromCache)

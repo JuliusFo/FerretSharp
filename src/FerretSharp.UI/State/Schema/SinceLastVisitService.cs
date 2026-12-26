@@ -9,8 +9,9 @@ namespace FerretSharp.UI.State;
 
 /// <summary>What changed in a connection's schema since the user last looked (WP-47), for the status bar and the dialog.</summary>
 /// <param name="Schema">The schema cache it was found for: a later connect of the same connection has another one.</param>
-/// <param name="Seen">The user looked at it (or dismissed it): the status bar shows nothing more, the dialog still can.</param>
-public sealed record SinceLastVisitReport(Guid ConnectionId, SchemaCache Schema, SchemaChanges Changes, bool Seen);
+/// <param name="Seen">The user looked at it (or dismissed it): the status bar shows it muted, the dialog still can.</param>
+/// <param name="Dismissed">The user put it away: the status bar shows nothing more.</param>
+public sealed record SinceLastVisitReport(Guid ConnectionId, SchemaCache Schema, SchemaChanges Changes, bool Seen, bool Dismissed = false);
 
 /// <summary>
 /// "Since your last visit" (WP-47, decisions of the user 2026-12-04): after connecting, reads the structure of the schema
@@ -28,6 +29,9 @@ public sealed class SinceLastVisitService(
 {
     /// <summary>How long reading the structure may take; then the check gives up (a hint is not worth a session for longer).</summary>
     public static readonly TimeSpan SnapshotLimit = TimeSpan.FromMinutes(5);
+
+    /// <summary>After this a file that could not be read is asked for again.</summary>
+    public static readonly TimeSpan SeenRetry = TimeSpan.FromSeconds(1);
 
     private readonly Lock _lock = new();
     private readonly Dictionary<Guid, Entry> _entries = [];
@@ -125,7 +129,19 @@ public sealed class SinceLastVisitService(
         }
 
         var units = SinceLastVisit.OwnUnits(schema.PlSqlObjects, owner);
-        var seen = await store.ReadSeenAsync(profile.Id, owner, cancellationToken);
+        var source = SchemaStateStore.SourceOf(profile);
+        SeenState? seen;
+        try
+        {
+            seen = await ReadSeenAsync(profile.Id, owner, source, cancellationToken);
+        }
+        catch (IOException ex)
+        {
+            // Not a first visit: nothing is written, the next connect compares with what is in the file.
+            logger.LogWarning(ex, "Changes since the last visit of {Connection} not checked: what was seen could not be read", profile.Name);
+            return;
+        }
+
         var firstVisit = seen is null;
 
         // Seen is the state read, not the clock: a change made while the structure was read counts next time (review WP-47).
@@ -133,7 +149,7 @@ public sealed class SinceLastVisitService(
         var changes = firstVisit
             ? new SchemaChanges(seen.SeenAt, [], [], [])
             : new SchemaChanges(seen.SeenAt, SinceLastVisit.ObjectChanges(seen.Snapshot, now), SinceLastVisit.PlSqlChanges(seen.PlSqlObjects, units), []);
-        var entry = new Entry(profile.Id, profile, scope.Active, schema, scope.Models, seen, now, units)
+        var entry = new Entry(profile.Id, profile, source, scope.Active, schema, scope.Models, seen, now, units)
         {
             Report = new SinceLastVisitReport(profile.Id, schema, changes, Seen: firstVisit),
         };
@@ -153,6 +169,20 @@ public sealed class SinceLastVisitService(
         if (firstVisit)
         {
             await SaveSeenAsync(entry);
+        }
+    }
+
+    /// <summary>A file held for a moment (a virus scanner, a backup) is asked for once more.</summary>
+    private async Task<SeenState?> ReadSeenAsync(Guid connection, string owner, string source, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await store.ReadSeenAsync(connection, owner, source, cancellationToken);
+        }
+        catch (IOException)
+        {
+            await Task.Delay(SeenRetry, _time, cancellationToken);
+            return await store.ReadSeenAsync(connection, owner, source, cancellationToken);
         }
     }
 
@@ -177,6 +207,26 @@ public sealed class SinceLastVisitService(
 
         Changed?.Invoke();
         await SaveSeenAsync(entry);
+    }
+
+    /// <summary>
+    /// The user puts the report away: it counts as seen and the status bar no longer shows it. Only looking at it keeps it there – with
+    /// the first click on an object in the dialog all the others were out of reach (deep review 3.84.0 schema-objects, A17).
+    /// </summary>
+    public async Task DismissAsync(Guid connectionId)
+    {
+        await MarkSeenAsync(connectionId);
+        lock (_lock)
+        {
+            if (!_entries.TryGetValue(connectionId, out var entry))
+            {
+                return;
+            }
+
+            entry.Report = entry.Report with { Dismissed = true };
+        }
+
+        Changed?.Invoke();
     }
 
     /// <summary>
@@ -283,7 +333,7 @@ public sealed class SinceLastVisitService(
             }
 
             // Off the UI thread (the dialog marks seen from there): the snapshot is serialized, a few megabytes (review WP-47).
-            if (!await Task.Run(() => store.SaveSeenAsync(entry.ConnectionId, seen, CancellationToken.None)))
+            if (!await Task.Run(() => store.SaveSeenAsync(entry.ConnectionId, seen, entry.Source, CancellationToken.None)))
             {
                 logger.LogWarning("What was seen of {Connection} could not be saved", entry.Profile.Name);
             }
@@ -299,7 +349,7 @@ public sealed class SinceLastVisitService(
     }
 
     private sealed class Entry(
-        Guid connectionId, ConnectionProfile profile, ActiveConnection active, SchemaCache schema, ClrModelManager models, SeenState baseline,
+        Guid connectionId, ConnectionProfile profile, string source, ActiveConnection active, SchemaCache schema, ClrModelManager models, SeenState baseline,
         SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> units)
     {
         private Action? _watching;
@@ -308,6 +358,9 @@ public sealed class SinceLastVisitService(
         public Guid ConnectionId => connectionId;
 
         public ConnectionProfile Profile => profile;
+
+        /// <summary>The database and login it was read from (<see cref="SchemaStateStore.SourceOf"/>).</summary>
+        public string Source => source;
 
         public ActiveConnection Active => active;
 

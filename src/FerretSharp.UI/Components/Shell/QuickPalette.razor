@@ -148,6 +148,9 @@
     /// </summary>
     private (object Tables, int Version)? _columnsFor;
     private IReadOnlyList<TableColumns>? _columns;
+
+    /// <summary>Other schemas whose columns could not be read: said below the hits (A9 of the deep review 3.84.0 schema-objects).</summary>
+    private IReadOnlyList<string> _columnsNotRead = [];
     private DatabaseException? _columnsError;
 
     /// <summary>The read was cancelled (its session went): said in the group, the next opening reads again – no loop of reads.</summary>
@@ -278,7 +281,7 @@
             _columnsFor = result.Value.Key; // the key after the wait for the check
         }
 
-        _columns = result.Value.Columns;
+        (_columns, _columnsNotRead) = result.Error is null ? (result.Value.Columns.Tables, result.Value.Columns.NotRead) : (null, []);
         _columnsError = result.Error; // shown until the schema is read again (the cache did not keep the failed read)
         _toFirst = true;
         StateHasChanged();
@@ -335,8 +338,9 @@
         {
             // With a dot the columns; besides them only objects whose quoted name has the whole text, dot included (review WP-88).
             _hits = columnQuery
-                ? (ColumnQuickSearch.ObjectsNamed(schema.Tables, t => t.DisplayName, query), ColumnQuickSearch.ObjectsNamed(schema.PlSqlObjects, u => u.DisplayName, query))
-                : (ObjectSearch.FindTables(schema.Tables, query, Presentation.ShownEntityNameOf), ObjectSearch.FindPlSql(schema.PlSqlObjects, query));
+                ? (ColumnQuickSearch.ObjectsNamed(schema.Tables, t => t.DisplayName, t => t.Ref.ToString(), query),
+                    ColumnQuickSearch.ObjectsNamed(schema.PlSqlObjects, u => u.DisplayName, u => u.Ref.ToString(), query))
+                : (ObjectSearch.FindTables(schema.Tables, query, Presentation.ShownEntityNameOf, schema.OtherSynonymsOf), ObjectSearch.FindPlSql(schema.PlSqlObjects, query, schema.OtherSynonymsOf));
             _hitsFor = key;
         }
 
@@ -415,7 +419,8 @@
 
         return new PaletteGroup(ShellText.Palette_Columns, [.. _columnHits.Take(QuickPaletteSearch.Limit).Select(h => new PaletteRow(Column: h))],
             Math.Max(0, _columnHits.Count - QuickPaletteSearch.Limit),
-            Note: _columnHits.Count == 0 ? NothingFound(query) : null);
+            Note: _columnsNotRead.Count > 0 ? TextFormat.Format(ShellText.Palette_ColumnsNotRead, string.Join(", ", _columnsNotRead))
+                : _columnHits.Count == 0 ? NothingFound(query) : null);
     }
 
     /// <summary>

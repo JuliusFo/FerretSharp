@@ -193,7 +193,7 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         await ModelFile.WriteAsync(_file, Model("KundeId"), Origin, Ct);
         var store = new SchemaStateStore(_folder.Combine("schema"));
         var owner = _profile.EffectiveSchema;
-        await store.SaveAsync(_profile.Id, new SchemaState(owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(owner, "ALT", TableKind.Table)], [], [], []), Ct);
+        await store.SaveAsync(_profile.Id, new SchemaState(owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(owner, "ALT", TableKind.Table)], [], [], []), SchemaStateStore.SourceOf(_profile), Ct);
         var reader = FakeDatabase.Reader();
         reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => (IReadOnlyList<TableSummary>)[new TableSummary(call.ArgAt<string>(0), "KUNDEN", TableKind.Table)]);

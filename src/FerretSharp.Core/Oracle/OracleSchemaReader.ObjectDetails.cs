@@ -62,9 +62,10 @@ public sealed partial class OracleSchemaReader
          WHERE owner = :owner AND table_name = :name
         """;
 
-    // STANDARD/DBMS_STANDARD are referenced by everything and say nothing.
+    // STANDARD/DBMS_STANDARD are referenced by everything and say nothing; a materialized view depends on its container table of the same
+    // name – it does not use itself (R29).
     private const string UsesSql = """
-        SELECT DISTINCT d.referenced_owner, d.referenced_name, d.referenced_type, o.status
+        SELECT DISTINCT d.referenced_owner, d.referenced_name, d.referenced_type, o.status, NULL
           FROM all_dependencies d
           LEFT JOIN all_objects o
             ON o.owner = d.referenced_owner AND o.object_name = d.referenced_name AND o.object_type = d.referenced_type
@@ -72,15 +73,17 @@ public sealed partial class OracleSchemaReader
            AND d.referenced_link_name IS NULL
            AND d.referenced_type <> 'NON-EXISTENT'
            AND NOT (d.referenced_owner = 'SYS' AND d.referenced_name IN ('STANDARD', 'DBMS_STANDARD'))
+           AND NOT (d.referenced_owner = :owner AND d.referenced_name = :name)
          ORDER BY d.referenced_type, d.referenced_owner, d.referenced_name
         """;
 
     private const string UsedBySql = """
-        SELECT DISTINCT d.owner, d.name, d.type, o.status
+        SELECT DISTINCT d.owner, d.name, d.type, o.status, NULL
           FROM all_dependencies d
           LEFT JOIN all_objects o ON o.owner = d.owner AND o.object_name = d.name AND o.object_type = d.type
          WHERE d.referenced_owner = :owner AND d.referenced_name = :name
            AND d.referenced_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW')
+           AND NOT (d.owner = :owner AND d.name = :name AND d.type = 'MATERIALIZED VIEW')
          ORDER BY d.type, d.owner, d.name
         """;
 
@@ -219,5 +222,5 @@ public sealed partial class OracleSchemaReader
     private async Task<IReadOnlyList<DependencyInfo>> ReadDependenciesAsync(
         string sql, IReadOnlyList<QueryParameter> parameters, CancellationToken cancellationToken) =>
         await session.ReadListAsync(sql, parameters, reader =>
-            new DependencyInfo(reader.GetString(0), reader.GetString(1), reader.GetString(2), Text(reader, 3)), cancellationToken);
+            new DependencyInfo(Text(reader, 0) ?? "", reader.GetString(1), reader.GetString(2), Text(reader, 3)) { Link = Text(reader, 4) }, cancellationToken);
 }
