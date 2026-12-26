@@ -1,5 +1,7 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -749,6 +751,35 @@ public sealed class LeavingTests : IAsyncDisposable
 
         Assert.Contains(scope, _app.Hub.Open);
         Assert.NotNull(_app.Shell.Notice);
+    }
+
+    /// <summary>
+    /// Cross-check of 2026-12-26, 3: moved to another window, or its window closed, while leaving waited for the files, the question
+    /// came up in the window of before.
+    /// </summary>
+    [Fact]
+    public async Task A_connection_about_to_close_stays_in_its_window()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var other = _app.OpenWindow();
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _app.WorkspaceStore.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        _app.Shell.OpenTable(TestApp.Kunden);
+        var leaving = _app.Lifecycle.DisconnectAsync(scope);
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+
+        _app.Lifecycle.MoveToWindow(scope, other.Window);
+        var (there, said) = (_app.Hub.WindowOf(scope), _app.Shell.Notice?.Text);
+        answer.SetResult(); // before the asserts: the app waits for the save when it is disposed
+        await leaving.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Same(_app.Window, there);
+        Assert.Equal(TextFormat.Format(ShellText.Window_RefusedLeaving, "Test"), said);
+        Assert.DoesNotContain(scope, _app.Hub.Open);
     }
 
     /// <summary>Code review of R28, 1: quitting named the workspace of the hanging save and not the one changed since.</summary>

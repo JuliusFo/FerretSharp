@@ -250,8 +250,15 @@ public sealed partial class WorkspaceLifecycle
         foreach (var tab in tabs)
         {
             var current = await shell.RunDbAsync(logger, scope.Active, () => schema.GetDetailsAsync(tab.Table, CancellationToken.None));
-            if (current.Value is not { } details || SameStructure(details, tab.Details!))
+            if (current.Value is not { } details)
             {
+                continue;
+            }
+
+            if (SameStructure(details, tab.Details!))
+            {
+                // Also again: the dropped column is back, and the tab reads its rows as ever (cross-check of 2026-12-26, 2).
+                tab.StructureStale = tab.LacksColumns = false;
                 continue;
             }
 

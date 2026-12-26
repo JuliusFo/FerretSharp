@@ -79,14 +79,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Right after a changed primary key was written, a value typed in the same row could be lost or go to another row. The row takes no value until it is read again.
 - *Set value* on rows not loaded, and Ctrl+Y after *Refresh*, could keep somebody else's value although the grid showed yours.
 - The CLOB/BLOB editor, open while another window wrote the same value, reported a conflict with yourself.
-- A filter preset over a relationship of the C# model was switched off for good if the model was still loading; it is applied afterwards now.
 - Renaming a connection group failed if one of its connections had been saved before a newer check existed.
-- The import refused connections with the user `/` (login of the operating system).
 - Two writes of the same row taken back with ↶ and repeated with ↷: a value a colleague had changed in between was overwritten, or their row deleted, by the second ↷ without asking. The first one now asks.
 - *Copy with related rows* in the mode *Update* replaced a CLOB or BLOB somebody had changed in the target since the preview without a word. The copy stops now and says so.
 - Writing a CLOB or BLOB that somebody else had replaced by a very large one read all of it before asking.
 - A C# model that finished loading or was built anew closed the cell you were typing in, and the text was gone. The columns wait for you now.
-- After a column was dropped, a tab with pending changes showed ORA-00904 instead of its rows.
+- After a column was dropped, a tab with pending changes showed ORA-00904 instead of its rows after every statement; only F5 still reads them again.
 - *Copy as C#* wrote code that does not compile for a join table without a class, for a generic entity and for an abstract base class. The first two are right now; for an abstract class the menu says why there is none.
 - The property of a new foreign key column gets the type of the key it references, in the designer and with *Into project*. It became `long` for a `NUMBER(10)` although the key in the project is an `int`, and EF Core then builds no model with a navigation over it.
 - *Into project* adds the `using` for an enum or another type of your project that the class did not use yet, and after a dropped column names attributes of other entities that still refer to it (`[ForeignKey("KundeId")]`, `[InverseProperty]`).

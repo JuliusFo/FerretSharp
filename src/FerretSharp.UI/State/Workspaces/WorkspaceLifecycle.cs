@@ -466,11 +466,29 @@ public sealed partial class WorkspaceLifecycle(
     /// Before connections close: their workspaces are saved now, so that what cannot be written is asked about while it is still
     /// there (review 3.84.0 saved-state, GS2).
     /// </summary>
-    private Task SaveBeforeClosingAsync(IReadOnlyList<ConnectionScope> scopes)
+    private async Task SaveBeforeClosingAsync(IReadOnlyList<ConnectionScope> scopes)
     {
+        scopes = [.. scopes]; // the open ones may change meanwhile
         SaveTabs();
-        return Task.WhenAll(scopes.Select(s => s.Workspaces.SaveWithinAsync(SaveWait)));
+        _leaving.AddRange(scopes);
+        try
+        {
+            await Task.WhenAll(scopes.Select(s => s.Workspaces.SaveWithinAsync(SaveWait)));
+        }
+        finally
+        {
+            foreach (var scope in scopes)
+            {
+                _leaving.Remove(scope); // one each: another way out may wait, too
+            }
+        }
     }
+
+    /// <summary>
+    /// Connections whose files are waited for before the question about leaving: moved to another window, or this one closed, the
+    /// question came up where nobody saw it (cross-check of 2026-12-26, 3).
+    /// </summary>
+    private readonly List<ConnectionScope> _leaving = [];
 
     /// <summary>The workspaces of the connections whose file could not be written.</summary>
     private IEnumerable<UnsavedWorkspace> UnsavedIn(IEnumerable<ConnectionScope> scopes) =>

@@ -2175,6 +2175,10 @@
     <value>A value is being typed in the window “{0}”: finish it first (Enter) or discard it (Esc).</value>
     <comment>{0}: window title</comment>
   </data>
+  <data name="Window_RefusedLeaving" xml:space="preserve">
+    <value>“{0}” is being saved before it closes: wait a moment.</value>
+    <comment>{0}: connection</comment>
+  </data>
   <data name="Window_RefusedQuestion" xml:space="preserve">
     <value>A question about “{0}” is still open: answer it first.</value>
     <comment>{0}: connection</comment>

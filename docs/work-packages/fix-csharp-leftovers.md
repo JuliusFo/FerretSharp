@@ -68,7 +68,7 @@ Eigener Reviewer-Agent über diesen Branch, mit Tests auf echten Dateien nachges
 - **10 (K, vorher schon da):** Auch `protected` Converter und öffentliche in einer privaten Klasse bleiben von Hand.
 - **11 (K, in der App gesehen):** Eine neue Property bekommt eine Leerzeile, wenn die meisten Properties der Klasse eine zwischen sich haben, ebenso ein neues `DbSet`.
 
-**Zweiter Durchgang** (`07eb94d9..6b90e921`): kein neues S oder M aus den Korrekturen, der Plan ist mit 425 Entities schneller als vorher. 1× M (vorher schon da), 3× K, alle behoben. Diese letzten Korrekturen hat niemand mehr unabhängig geprüft.
+**Zweiter Durchgang** (`07eb94d9..6b90e921`): kein neues S oder M aus den Korrekturen, der Plan ist mit 425 Entities schneller als vorher (gemessen vor den letzten Korrekturen; was sie kosteten, steht bei der Gegenprüfung in `r28-review-saved-state.md`). 1× M (vorher schon da), 3× K, alle behoben. Diese letzten Korrekturen hat niemand mehr unabhängig geprüft.
 - **1 (K), Befund 6 war nicht behoben:** Auch der Cast auf `decimal?` gibt CS0472/CS8073. Jetzt `(object)x.Umsatz != null`; vom Reviewer ohne `NoWarn` gemessen: keine Warnung, `IS NULL` bleibt in EF Core 8, 9 und 10. `HasValue` taugt nicht, EF Core 9 lässt die Prüfung dann weg. Ein Test übersetzt die erzeugten Ausdrücke mit Roslyn.
 - **2 (M, vorher schon da):** Nehmen zwei Kontexte dieselbe Assembly mit Prädikat und nennt eine Klasse keine Tabelle, ging die Zeile ohne Hinweis in die Klasse des anderen. Sie wird jetzt nur genannt (`ConfigurationSites.MayBeEithers`).
 - **3 (K, vorher schon da):** `using static`, ein Alias und `global::` werden aufgelöst.

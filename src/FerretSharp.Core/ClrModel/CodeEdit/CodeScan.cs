@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -96,6 +97,9 @@ public sealed class CodeScan
 
     /// <summary>Every type declared in the scanned files.</summary>
     public IReadOnlyList<TypeSite> Types => _types.Value;
+
+    /// <summary>What <see cref="ConfigurationSites"/> found out about base classes; never changed once in here.</summary>
+    internal ConcurrentDictionary<string, HashSet<string>> Bases { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The namespaces a file at <paramref name="path"/> (also a new one) sees by a <c>global using</c>: those of its own project only –

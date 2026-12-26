@@ -107,6 +107,18 @@ Eigener Reviewer, geprüft `340a73c6..2d4d1944`: 1× S, 3× M, 4× K, alle behob
 - **9, K, behoben (neu durch 6):** Wurde eine Verbindung gelöscht und aus einem noch offenen Dialog in einem anderen Fenster mit derselben Id wieder gespeichert, schrieb sie bis zum Neustart keinen Verlauf. Beim Verbinden gilt sie jetzt wieder als vorhanden (`HistoryFileStore.AllowAsync`).
 - **10, K, behoben (zum Teil vorher schon so):** Eine Workspace-Datei, die beim Löschen der Verbindung exklusiv gesperrt war, blieb ohne Meldung liegen. Jetzt wird bis zu 1 s gewartet und eine weiter gesperrte genannt. Wem sie gehört, weiß der Speicher aus diesem Lauf (`WorkspaceStore._owners`); ist es unbekannt, wird sie mit genannt, und die Meldung sagt, dass sie zu einer anderen Verbindung gehören kann.
 
+## Gegenprüfung aller fünf Pakete dieser Nacht (2026-12-26)
+
+Ein frischer Reviewer las `1caeafba..e888b2fc`: die Überschreibfehler, R26, die C#-Reste, R27 und R28 zusammen, dazu die Korrekturen, die noch niemand geprüft hatte. Kein S, 1× M, 4× K, alle hier behoben.
+
+- **1, M, behoben (R26 mit den Überschreibfehlern):** Eine Filter-Vorlage, die auf das C#-Modell wartete, las danach die Zeilen neu, während der Nutzer in eine Zelle tippte; der Text war ohne Meldung weg. Dieselbe Lücke hatte das Laden der Tabellen eines Beziehungsfilters (WP-80, auch bei F5). Beides wartet jetzt auf die Zelle (`TabView.AfterTypingAsync`).
+- **2, K, behoben:** Kam eine gelöschte Spalte genau so wieder, zeichnete ein Tab mit ausstehenden Änderungen bis Commit, Rollback oder F5 nur noch.
+- **3, K, behoben (R28 mit WP-112):** Während das Trennen auf die Dateien wartet, ließ sich die Verbindung in ein anderes Fenster verschieben oder ihr Fenster schließen; die Frage kam dann im alten. Bis dahin bleibt sie jetzt, wo sie ist, mit Meldung.
+- **4, K, behoben:** Der CHANGELOG nannte zwei Fehler, die nie ausgeliefert waren.
+- **5, K, behoben (C#-Reste):** Welche Konfiguration zum Kontext gehört, dauerte im ungünstigen Fall mit 1.700 Entities 8,2 s (425: 0,5 s; Messung des Reviewers). Die Basisklassen eines Typs werden je Suchlauf einmal bestimmt.
+
+**Grenze:** Eine Vorlage wartet nur auf das C#-Modell, nicht auf vermutete Beziehungen, die noch nicht gelesen sind. Sie geht dann mit Hinweis aus.
+
 ## E2E (2026-12-26)
 
 Vom Koordinator in der App geprüft, auf dem Stand vor den Korrekturen des Code-Reviews:

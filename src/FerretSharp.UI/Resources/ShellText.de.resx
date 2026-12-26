@@ -1788,6 +1788,9 @@
   <data name="Window_RefusedTypingIn" xml:space="preserve">
     <value>Im Fenster „{0}“ wird gerade ein Wert eingegeben: erst abschließen (Enter) oder verwerfen (Esc).</value>
   </data>
+  <data name="Window_RefusedLeaving" xml:space="preserve">
+    <value>„{0}“ wird gerade gespeichert, um sie zu schließen: einen Moment warten.</value>
+  </data>
   <data name="Window_RefusedQuestion" xml:space="preserve">
     <value>Zu „{0}“ ist noch eine Frage offen: erst beantworten.</value>
   </data>

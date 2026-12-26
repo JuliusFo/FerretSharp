@@ -248,7 +248,13 @@ public sealed partial class WorkspaceLifecycle
             return (TextFormat.Format(busy, name), false);
         }
 
-        if ((hub.WindowOf(scope).Controller?.Lifecycle ?? this).AsksAbout(scope))
+        var there = hub.WindowOf(scope).Controller?.Lifecycle ?? this;
+        if (there._leaving.Contains(scope))
+        {
+            return (TextFormat.Format(ShellText.Window_RefusedLeaving, name), false);
+        }
+
+        if (there.AsksAbout(scope))
         {
             return (TextFormat.Format(ShellText.Window_RefusedQuestion, name), false);
         }

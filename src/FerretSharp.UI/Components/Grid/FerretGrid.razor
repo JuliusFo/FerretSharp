@@ -1175,6 +1175,9 @@
     /// <summary>Ends an open cell editor and takes its value (<see cref="GridBridge.FinishEditAsync"/>); false if it was refused.</summary>
     public Task<bool> FinishEditAsync() => Bridge.FinishEditAsync();
 
+    /// <summary>Whether a cell is being edited; no once the grid is gone.</summary>
+    public Task<bool> IsEditingAsync() => Bridge.IsEditingAsync();
+
     /// <summary>The new (not yet inserted) rows, pinned at the top of the grid.</summary>
     public async Task SetNewRowsAsync()
     {
