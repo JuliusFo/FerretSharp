@@ -67,6 +67,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The property of a new foreign key column gets the type of the key it references, in the designer and with *Into project*. It became `long` for a `NUMBER(10)` although the key in the project is an `int`, and EF Core then builds no model with a navigation over it.
 - *Into project* adds the `using` for an enum or another type of your project that the class did not use yet, and after a dropped column names attributes of other entities that still refer to it (`[ForeignKey("KundeId")]`, `[InverseProperty]`).
 - *Into project* wrote a second `[Column]` attribute when a column was renamed whose property already had one for its type.
+- *Into project* no longer takes a `global using` of another project of the solution for one of the file it changes, and a new property keeps the blank lines the class has between its properties.
 - Suggested configurations no longer use `HasConversion<T>()` for a converter that needs arguments, such as `BoolToStringConverter`, and write a converter inside a class with that class (`Kunde.JaNein`).
 - LINQ from a filter over an optional parent left out rows whose column is NULL, with NOT or "≠", if the property in the C# model is not nullable.
 - The C# model report, the status bar and *Columns* listed a difference of an inherited property once per derived class.

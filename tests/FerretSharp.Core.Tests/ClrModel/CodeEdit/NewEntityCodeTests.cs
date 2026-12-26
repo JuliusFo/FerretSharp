@@ -400,4 +400,25 @@ public sealed class NewEntityCodeTests
         Assert.Equal(inClass, NewEntityCode.Words(mapping.Model, "Auftrag").Contains("Umwandlung"));
         Assert.DoesNotContain(plan.Notes, n => n.StartsWith("Der Namespace von", StringComparison.Ordinal));
     }
+
+    /// <summary>Code review of the leftovers, 3: a <c>global using</c> of the project with the configurations took the using from the entity in another one.</summary>
+    [Fact]
+    public async Task A_global_using_counts_only_for_the_new_file_in_its_project()
+    {
+        using var clone = new TestFolder();
+        Write(clone, "Data/Data.csproj", Sdk);
+        Write(clone, "Data/GlobalUsings.cs", "global using Microsoft.EntityFrameworkCore;\nglobal using Shop.Enums;\n");
+        Write(clone, "Data/KundeConfiguration.cs", "namespace Shop.Data;\n\npublic class KundeConfiguration : IEntityTypeConfiguration<Kunde>;\n");
+        Write(clone, "Entities/Entities.csproj", Sdk);
+        Write(clone, "Entities/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
+        Write(clone, "Entities/Kundenart.cs", "namespace Shop.Enums;\n\npublic enum Kundenart { Privat = 1 }\n");
+        var mapping = await MappingAsync();
+        var table = Auftrag with { Columns = [.. Auftrag.Columns, Kunden.Columns.Single(c => c.Name == "KUNDENART")] };
+
+        var plan = NewEntityCode.Plan(mapping, table, [], "Auftrag",
+            CodeScan.Read(clone.Path, NewEntityCode.Words(mapping.Model, "Auftrag"), TestContext.Current.CancellationToken));
+
+        Assert.StartsWith("using Shop.Enums;\n", plan.Files.Single(f => f.Relative == Path.Combine("Entities", "Auftrag.cs")).NewText, StringComparison.Ordinal);
+        Assert.StartsWith("using Microsoft.EntityFrameworkCore.Metadata.Builders;\n", plan.Files.Single(f => f.Relative == Path.Combine("Data", "AuftragConfiguration.cs")).NewText, StringComparison.Ordinal);
+    }
 }
