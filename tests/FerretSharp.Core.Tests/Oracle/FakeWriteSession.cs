@@ -117,10 +117,10 @@ internal sealed class FakeWriteSession : IWriteSession
         return Task.FromResult<RowData?>(null);
     }
 
-    public Task<LockedRows> LockAsync(QuerySpec spec, TableDetails table, IReadOnlyList<int> columns, CancellationToken cancellationToken)
+    public Task<LockedRows> LockAsync(QuerySpec spec, TableDetails table, IReadOnlyDictionary<int, object?> expected, CancellationToken cancellationToken)
     {
         Calls.Add("LOCK");
-        return Task.FromResult(Lock(columns));
+        return Task.FromResult(Lock([.. expected.Keys.Order()]));
     }
 
     public Task<IReadOnlyList<PlSqlError>> GetErrorsAsync(PlSqlObjectSummary unit, CancellationToken cancellationToken) =>

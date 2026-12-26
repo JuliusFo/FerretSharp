@@ -203,6 +203,26 @@ public sealed class SubgraphCopyTests(OracleContainerFixture oracle) : IAsyncLif
         Assert.Empty(editor.Actions);
     }
 
+    /// <summary>
+    /// What somebody wrote into a LOB of the target since the preview was replaced without a word: the plan knows its preview and
+    /// length, and the copy compares them when it locks the row.
+    /// </summary>
+    [Theory]
+    [InlineData("NOTIZ = 'seit der Vorschau'")]
+    [InlineData("BILD = HEXTORAW('BEEF')")]
+    public async Task A_lob_of_the_target_changed_since_the_plan_stops_the_copy(string change)
+    {
+        var (plan, _) = await PlanCustomerAsync();
+        var modes = new Dictionary<TableRef, ConflictMode> { [plan.Tables[0].Table] = ConflictMode.Update };
+        var editor = new OracleDataEditor(_target!);
+        await editor.ExecuteAsync(new QuerySpec($"UPDATE CP_KUNDE SET {change} WHERE ID = 1", []), Ct);
+
+        var ex = await Assert.ThrowsAsync<CopyFailedException>(() => editor.CopyAsync(plan.ToWrite(modes, "SOURCE", 3), Ct));
+
+        Assert.Contains(DataText.RowChangedByOthers, ex.Message);
+        Assert.Single(editor.Actions);
+    }
+
     [Fact]
     public async Task A_locked_workspace_takes_no_copy()
     {
