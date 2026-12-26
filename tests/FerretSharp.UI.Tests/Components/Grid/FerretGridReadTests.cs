@@ -643,6 +643,49 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.Equal((0, true), (tab.StructureVersion, tab.StructureStale));
     }
 
+    /// <summary>
+    /// Code review fix-write-path-leftovers: a C# model that arrives while a cell is edited relabelled the columns, which ended the editor
+    /// without a word. The grid waits for it and then takes the columns as they are.
+    /// </summary>
+    [Fact]
+    public async Task The_columns_are_not_relabelled_under_an_open_cell_editor()
+    {
+        App.KundenDetails = App.KundenDetails with
+        {
+            Columns = [App.KundenDetails.Columns[0], new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2)],
+        };
+        var scope = await App.OpenWithProjectAsync(new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
+        [
+            new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null,
+                [new("Id", "int", false, false, "ID", null, null, null, false, null), new("Name", "string", true, false, "NAME", null, null, null, false, null)], ["Id"], [], "Kunden"),
+        ]));
+        var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        js.Mode = JSRuntimeMode.Loose;
+        var editing = js.Setup<bool>("isEditing", _ => true);
+        editing.SetResult(true);
+        var workspace = App.Shell.OpenTable(TestApp.Kunden)!.WorkspaceId;
+        var tab = new TableTab(workspace, TestApp.Kunden) { Details = App.KundenDetails }; // in no bar: the schema does not rebuild it
+        var view = Render<FerretGrid>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(g => g.Tab, tab).Add(g => g.Details, App.KundenDetails));
+        await Wait.UntilAsync(() => js.Invocations["create"].Count == 1 && tab.Changes is not null, "the grid created");
+
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0]] }; // NAME loses its property
+        await view.InvokeAsync(() => App.Lifecycle.RefreshSchemaAsync(scope));
+        await Wait.UntilAsync(() => js.Invocations["isEditing"].Count > 0, "the grid asked");
+        Assert.Empty(js.Invocations["updateColumns"]);
+
+        editing.SetResult(false);
+        await Wait.UntilAsync(
+            () =>
+            {
+                App.Time.Advance(WorkspaceLifecycle.TypingRecheck);
+                return js.Invocations["updateColumns"].Count == 1;
+            },
+            "the columns relabelled");
+    }
+
     /// <summary>C: a locked workspace edits nothing in the grid either, not only in the database.</summary>
     [Fact]
     public async Task The_grid_of_a_locked_workspace_is_not_editable()

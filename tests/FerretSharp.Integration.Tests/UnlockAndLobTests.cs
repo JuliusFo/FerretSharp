@@ -163,6 +163,36 @@ public sealed class UnlockAndLobTests(OracleContainerFixture oracle) : IAsyncLif
     }
 
     /// <summary>
+    /// A LOB replaced by a much longer one is told by its length: read whole only to find it different, gigabytes came over the line.
+    /// One of the expected length still comes whole, also beyond what the prefetch of a preview brings.
+    /// </summary>
+    [Fact]
+    public async Task A_lock_reads_a_lob_whole_only_when_it_is_as_long_as_expected()
+    {
+        await using var session = await OpenAsync("LOB lock");
+        var table = await DetailsAsync(session, "UL_LOBS");
+        await ExecuteAsync("INSERT INTO UL_LOBS (ID, NOTIZ, BILD) VALUES (4, 'kurz', HEXTORAW('CAFE'))");
+        var row = await RowAsync(session, table, 4);
+        var tracker = new ChangeTracker(table);
+        tracker.SetContent(row, I(table, "NOTIZ"), "kurz", "meine");
+        tracker.SetContent(row, I(table, "BILD"), new byte[] { 0xCA, 0xFE }, null);
+        await ExecuteAsync("UPDATE UL_LOBS SET NOTIZ = TO_CLOB(RPAD('ä', 2000, 'ä')) || RPAD('b', 3000, 'b'), BILD = HEXTORAW('CAFEBABE') WHERE ID = 4");
+
+        var conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => FlushAsync(session, tracker));
+
+        Assert.Equal(
+            [new LobValue(new string('ä', 200), 5000), new LobValue(null, 4)],
+            conflict.Differences.OrderBy(d => d.Column).Select(d => d.Actual));
+
+        var text = new string('ä', 2000) + new string('b', 3000);
+        var again = new ChangeTracker(table);
+        again.SetContent(await RowAsync(session, table, 4), I(table, "NOTIZ"), text[..^1] + "c", "meine"); // differs in the last character
+        var last = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => FlushAsync(session, again));
+        Assert.Equal(text, Assert.Single(last.Differences).Actual);
+        await session.Editor.RollbackAsync(Ct);
+    }
+
+    /// <summary>
     /// Code review of the write path leftovers: a row found by its ROWID compared every column but its LOBs, also the one the user
     /// changed – somebody else's text was replaced without asking.
     /// </summary>

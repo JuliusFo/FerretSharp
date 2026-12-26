@@ -342,7 +342,7 @@ public sealed class SessionTransactionTests(OracleContainerFixture oracle) : IAs
         var batch = new BatchSpec("INSERT INTO TXS VALUES (:id, 'stapel')", [new BatchParameter("id", [61m, 62m], OracleTypeHint.Number)], 2);
 
         await Assert.ThrowsAsync<RefusedException>(() => session.ExecuteNonQueryAsync(batch, Ct));
-        await Assert.ThrowsAsync<RefusedException>(() => session.ExecuteLockingReaderAsync("SELECT * FROM TXS WHERE ID = 1 FOR UPDATE NOWAIT", [], (_, _) => Task.FromResult(0), Ct));
+        await Assert.ThrowsAsync<RefusedException>(() => session.ExecuteLockingReaderAsync("SELECT * FROM TXS WHERE ID = 1 FOR UPDATE NOWAIT", [], (_, _) => Task.FromResult(0), lobPrefetch: 0, Ct));
 
         await session.BeginTransactionAsync(Ct);
         Assert.Equal(2, await session.ExecuteNonQueryAsync(batch, Ct));

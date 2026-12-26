@@ -589,6 +589,18 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         return new LobValue(new string(buffer, 0, read), characters);
     }
 
+    /// <summary>A locked LOB against what the row should hold: whole only where that can be equal (<see cref="IWriteSession.LockAsync"/>).</summary>
+    internal static object? ReadLobToCompare(OracleDataReader reader, int ordinal, ColumnInfo column, object? expected)
+    {
+        var lob = ColumnCategories.Of(column) == ColumnCategory.Blob ? BlobLength(reader, ordinal) : ClobPreview(reader, ordinal);
+        return expected switch
+        {
+            string text when text.Length == lob.Length => ReadValue(reader, ordinal, column),
+            byte[] bytes when bytes.Length == lob.Length => ReadValue(reader, ordinal, column),
+            _ => lob,
+        };
+    }
+
     private static LobValue BlobLength(OracleDataReader reader, int ordinal)
     {
         using var blob = reader.GetOracleBlob(ordinal);

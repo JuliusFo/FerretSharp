@@ -304,6 +304,9 @@ public sealed class GridBridge(IJSRuntime js, string elementId, IDisposable self
     public async Task<bool> FinishEditAsync() =>
         !_module.IsLoaded || await _module.InvokeAsync<bool?>("finishEdit", elementId) is not false;
 
+    /// <summary>A cell editor is open in the grid.</summary>
+    public async Task<bool> IsEditingAsync() => _module.IsLoaded && await _module.InvokeAsync<bool>("isEditing", elementId);
+
     /// <summary>Reloads from the first row (grid.js asks for one block at a time: the new query would wait for the old one).</summary>
     public Task RefreshAsync()
     {

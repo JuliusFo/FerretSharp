@@ -47,10 +47,14 @@ internal interface IWriteSession
     Task<RowData?> ReadRowAsync(SelectQuery query, TableDetails table, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Locks the rows of <paramref name="spec"/> (<c>SELECT … FOR UPDATE WAIT n</c>): how many there are, and the values of
-    /// <paramref name="columns"/> in the first.
+    /// Locks the rows of <paramref name="spec"/> (<c>SELECT … FOR UPDATE WAIT n</c>): how many there are, and the values of the columns
+    /// of <paramref name="expected"/> in the first, in the order of their index.
     /// </summary>
-    Task<LockedRows> LockAsync(QuerySpec spec, TableDetails table, IReadOnlyList<int> columns, CancellationToken cancellationToken);
+    /// <param name="expected">
+    /// What the row should hold. A LOB comes whole only if a whole value is expected and its length is the same, else as preview and
+    /// length: one somebody replaced by gigabytes came over the line only to be found different.
+    /// </param>
+    Task<LockedRows> LockAsync(QuerySpec spec, TableDetails table, IReadOnlyDictionary<int, object?> expected, CancellationToken cancellationToken);
 
     /// <summary>The compile errors of a stored unit (a trigger after DDL), through the read path.</summary>
     Task<IReadOnlyList<PlSqlError>> GetErrorsAsync(PlSqlObjectSummary unit, CancellationToken cancellationToken);
@@ -93,8 +97,10 @@ internal sealed class OracleWriteSession(OracleSession session) : IWriteSession
         session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
             await reader.ReadAsync(ct) ? OracleDataAccess.ReadRow(OracleReading.Oracle(reader), query, table) : null, cancellationToken);
 
-    public Task<LockedRows> LockAsync(QuerySpec spec, TableDetails table, IReadOnlyList<int> columns, CancellationToken cancellationToken) =>
-        session.ExecuteLockingReaderAsync(spec.Sql, spec.Parameters, async (reader, ct) =>
+    public Task<LockedRows> LockAsync(QuerySpec spec, TableDetails table, IReadOnlyDictionary<int, object?> expected, CancellationToken cancellationToken)
+    {
+        var columns = expected.Keys.Order().ToList();
+        return session.ExecuteLockingReaderAsync(spec.Sql, spec.Parameters, async (reader, ct) =>
         {
             object?[]? first = null;
             var count = 0;
@@ -103,12 +109,23 @@ internal sealed class OracleWriteSession(OracleSession session) : IWriteSession
             {
                 count++;
                 first ??= columns
-                    .Select((column, i) => oracle.IsDBNull(i) ? null : OracleDataAccess.ReadValue(oracle, i, table.Columns[column]))
+                    .Select((column, i) => oracle.IsDBNull(i) ? null
+                        : OracleTypeMapper.IsLob(table.Columns[column]) ? OracleDataAccess.ReadLobToCompare(oracle, i, table.Columns[column], expected[column])
+                        : OracleDataAccess.ReadValue(oracle, i, table.Columns[column]))
                     .ToArray();
             }
 
             return new LockedRows(first, count);
-        }, cancellationToken);
+        }, expected.Values.Max(LengthOf) ?? QueryBuilder.ClobPreviewLength, cancellationToken);
+
+        // What the prefetch brings with the row: a LOB as long as expected needs no further round trip, a longer one no more than that.
+        static int? LengthOf(object? value) => Math.Max(QueryBuilder.ClobPreviewLength, value switch
+        {
+            string text => text.Length,
+            byte[] bytes => bytes.Length,
+            _ => 0,
+        });
+    }
 
     public Task<IReadOnlyList<PlSqlError>> GetErrorsAsync(PlSqlObjectSummary unit, CancellationToken cancellationToken) =>
         new OracleSchemaReader(session).GetErrorsAsync(unit, cancellationToken);

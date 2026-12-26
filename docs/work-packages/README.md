@@ -270,6 +270,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-write-path-leftovers.md) | Zwei Reste aus R24: LOB-Text über fremder Änderung, Eingabe beim Neuaufbau eines Tabs | Core `RowChange.SetLoaded`; UI `WorkspaceLifecycle.RebuildChangedTabsAsync`, `TableTab.StructureHeld` | – | (0007) |
 | [Fix](fix-lob-conflict-without-key.md) | Geänderte LOBs in Tabellen ohne Primärschlüssel werden auf Konflikt geprüft | Core `ChangeTracker.UpdateOf` | – | (0007, 0008) |
 | [R25](r25-review-ui.md) | Oberfläche an der laufenden App geprüft: Tastatur, Kontrast, schmale Fenster, Texte | `keyboard.js`, `ModalFrame` (`dom.js openDialog`), Text-Tokens in `ferretsharp.css`, `TabBar`, `FkJumpLists.ColumnsOf`; `ContrastTests` | – | – |
+| [Fixes](fix-foreign-changes-overwritten.md) | Fremde Änderungen, die ↷ oder eine Kopie ohne Frage überschrieb | Core `ChangeTracker.UpdateOf`, `IWriteSession.LockAsync`, `SubgraphCopy`; UI `FerretGrid.UpdateColumnsAsync` | – | (0007, 0018, 0032) |
 
 ## Neues Protokoll
 

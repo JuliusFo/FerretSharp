@@ -89,6 +89,38 @@ public sealed class WriteProblemDialogTests : ComponentTest
     }
 
     /// <summary>
+    /// A redo also checks what a later write taken back will change in the row (fix-foreign-changes-overwritten, seen in the app): the
+    /// dialog called that column unchanged although the next redo writes it, or deletes the row.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_redo_shows_what_the_next_write_taken_back_does_to_the_row(bool deletes)
+    {
+        var tab = new TableTab(Guid.NewGuid(), TestApp.Kunden);
+        var tracker = tab.TrackerFor(Table, WriteGate.Open)!;
+        tracker.SetValue(Row, 0, "Meier");
+        var first = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        if (deletes)
+        {
+            tracker.Delete(Row);
+        }
+        else
+        {
+            tracker.SetValue(Row, 1, "Aachen");
+        }
+
+        var second = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.UndoFlush(second);
+        tracker.UndoFlush(first);
+        var error = new ConcurrencyConflictException(Assert.Single(tracker.PendingOperations(first)), [new ConcurrencyDifference(1, "Bonn", "Köln")]);
+
+        var dialog = Render<WriteProblemDialog>(p => p.Add(d => d.Problem, new FlushProblem(WriteAttempt.Write(tab.WorkspaceId), tab, error, null)));
+
+        Assert.Equal(["ORT", "Bonn", "Köln", deletes ? GridText.Problem_Deleting : "Aachen"], dialog.FindAll(".conflict-values tbody td").Select(td => td.TextContent));
+    }
+
+    /// <summary>
     /// Deep review 3.84.0 write path, A11: two rows in conflict, "overwrite" clicked twice – the second click met the dialog of the second
     /// row, which nobody had read, and overwrote it, too.
     /// </summary>

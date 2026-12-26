@@ -103,10 +103,13 @@
     };
 
     /// <summary>What the user writes into a column that differs: a delete and a column the update does not set are no value (R11 A2).</summary>
+    // A redo also checks what later writes taken back will change in the row: those values are yours, too.
     private string YourChange(int column) => Problem.Error.Operation switch
     {
         { Kind: OperationKind.Delete } => GridText.Problem_Deleting,
         var operation when operation.Values.TryGetValue(column, out var value) => Show(Problem.Tab.Changes!.Table.Columns[column], value),
+        { Change: { Deleted: ChangeStage.Pending } } => GridText.Problem_Deleting,
+        { Change: var change } when change.PendingColumns.Contains(column) => Show(Problem.Tab.Changes!.Table.Columns[column], change.ValueOf(column)),
         _ => GridText.Problem_NotChanging,
     };
 

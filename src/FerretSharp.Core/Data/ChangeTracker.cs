@@ -923,11 +923,17 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// An update checks the columns it changes; by ROWID the whole row (R11 A2): a ROWID taken over by another row would
     /// otherwise pass if only the changed columns happen to match. The changed ones are part of it whatever their type:
     /// <see cref="WholeRow"/> leaves LOBs out, and somebody else's text was replaced without asking.
+    /// <para>
+    /// The first write of a row in the transaction also checks what else is pending in it, for a pending delete the whole row: a redo
+    /// writes only its own columns, but from then on the row is locked and what it holds counts as this transaction's own
+    /// (<see cref="Adopt"/>, <see cref="WholeRow"/>) – somebody else's value there was replaced or deleted without asking by the next redo.
+    /// </para>
     /// </summary>
     private PendingOperation UpdateOf(RowChange change, IReadOnlyDictionary<int, object?> values)
     {
-        var expected = change.IsNew ? [] : values.Keys.ToDictionary(c => c, change.ExpectedOf);
-        if (change.Key is RowKey.RowId)
+        var compared = change.HasFlushed ? values.Keys : values.Keys.Union(change.PendingColumns);
+        var expected = change.IsNew ? [] : compared.ToDictionary(c => c, change.ExpectedOf);
+        if (change.Key is RowKey.RowId || change.Deleted == ChangeStage.Pending)
         {
             foreach (var (column, value) in WholeRow(change))
             {

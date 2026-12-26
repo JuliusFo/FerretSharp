@@ -164,7 +164,7 @@ internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
                     case CopyUpdate update when check:
                         var compared = update.Expected.Keys.Order().ToList();
                         var spec = DmlBuilder.Lock(update.Table, update.Key, compared, copy.LockWaitSeconds);
-                        var (locked, lockedRows) = await session.LockAsync(spec, update.Table, compared, cancellationToken);
+                        var (locked, lockedRows) = await session.LockAsync(spec, update.Table, update.Expected, cancellationToken);
                         if (lockedRows == 0)
                         {
                             throw new CopyFailedException(step, DataText.RowGone);
@@ -592,8 +592,9 @@ internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
     private async Task LockAndCompareAsync(TableDetails table, PendingOperation operation, FlushOptions options, CancellationToken cancellationToken)
     {
         var overwrite = options.Overwrite?.Contains(operation.Change.Id) == true;
-        var columns = overwrite ? [] : operation.Expected.Keys.Order().ToList();
-        var current = await LockAsync(table, operation, columns, options.LockWaitSeconds, cancellationToken) ?? throw new RowGoneException(operation);
+        var expected = overwrite ? new Dictionary<int, object?>() : operation.Expected;
+        var columns = expected.Keys.Order().ToList();
+        var current = await LockAsync(table, operation, expected, options.LockWaitSeconds, cancellationToken) ?? throw new RowGoneException(operation);
         var differences = columns
             .Select((column, i) => (column, actual: current[i]))
             .Where(c => !OracleTypeMapper.ValuesEqual(operation.Expected[c.column], c.actual))
@@ -606,14 +607,14 @@ internal sealed class OracleDataEditor(IWriteSession session) : IDataEditor
     }
 
     /// <summary>
-    /// Current values of <paramref name="columns"/> with the row locked; null if the row is gone. A key that matches several
+    /// Current values of the columns of <paramref name="expected"/> with the row locked; null if the row is gone. A key that matches several
     /// rows (a primary key disabled after the table was opened) is refused here, before any row's values are compared.
     /// </summary>
     private async Task<object?[]?> LockAsync(
-        TableDetails table, PendingOperation operation, IReadOnlyList<int> columns, int waitSeconds, CancellationToken cancellationToken)
+        TableDetails table, PendingOperation operation, IReadOnlyDictionary<int, object?> expected, int waitSeconds, CancellationToken cancellationToken)
     {
-        var spec = DmlBuilder.Lock(table, operation.Key, columns, waitSeconds);
-        var (values, rows) = await session.LockAsync(spec, table, columns, cancellationToken);
+        var spec = DmlBuilder.Lock(table, operation.Key, expected.Keys.Order().ToList(), waitSeconds);
+        var (values, rows) = await session.LockAsync(spec, table, expected, cancellationToken);
         if (rows > 1)
         {
             throw new KeyNotUniqueException(operation, rows);

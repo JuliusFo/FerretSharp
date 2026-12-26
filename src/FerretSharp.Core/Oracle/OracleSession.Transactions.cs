@@ -303,8 +303,9 @@ public sealed partial class OracleSession
     /// (<see cref="IsLockStatement"/>) and only inside a writing transaction – a lock outside one would be released
     /// at once. Waiting longer than n seconds ends with ORA-30006.
     /// </summary>
+    /// <param name="lobPrefetch">Characters or bytes of a LOB that come with its row; the rest only if it is read.</param>
     internal async Task<T> ExecuteLockingReaderAsync<T>(
-        string sql, IReadOnlyList<QueryParameter> parameters, Func<DbDataReader, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+        string sql, IReadOnlyList<QueryParameter> parameters, Func<DbDataReader, CancellationToken, Task<T>> read, int lobPrefetch, CancellationToken cancellationToken)
     {
         if (!IsLockStatement(sql))
         {
@@ -318,7 +319,7 @@ public sealed partial class OracleSession
                 throw new RefusedException(OracleText.LockOnlyInWriteTransaction);
             }
 
-            return ReadCoreAsync(sql, parameters, read, cancellationToken);
+            return ReadCoreAsync(sql, parameters, read, cancellationToken, lobPrefetch);
         }, cancellationToken);
     }
 

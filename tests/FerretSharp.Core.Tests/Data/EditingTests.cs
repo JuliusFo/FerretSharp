@@ -741,6 +741,58 @@ public class EditingTests
         Assert.Equal(text, Assert.Single(tracker.PendingOperations()).Expected[I("NOTIZ")]);
     }
 
+    /// <summary>
+    /// Two writes of one row taken back, then the first redone: it locks the row, and from then on every value read counts as this
+    /// transaction's own. So it checks what the other write still waits to change, too – else somebody else's value there became the
+    /// reference, and the second redo replaced it without asking.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_redo_also_checks_the_columns_a_later_write_taken_back_will_change(bool byRowId)
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = WithLob(byRowId, new LobValue("alt", 3));
+        tracker.SetValue(row, I("NAME"), "Anne");
+        var first = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.SetContent(row, I("NOTIZ"), loaded: "alt", value: "neu");
+        var second = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.UndoFlush(second);
+        tracker.UndoFlush(first);
+
+        var redo = Assert.Single(tracker.PendingOperations(first));
+
+        Assert.Equal([I("NAME")], redo.Values.Keys);
+        Assert.Equal(("Anna", "alt"), (redo.Expected[I("NAME")], redo.Expected[I("NOTIZ")]));
+
+        // Written, the row is locked by this transaction: what it holds now is the reference, a trigger's value included.
+        tracker.MarkFlushed([redo], new Dictionary<Guid, RowKey>());
+        tracker.Adopt([WithLob(byRowId, new LobValue("trigger", 7))]);
+        Assert.True(OracleTypeMapper.ValuesEqual(Assert.Single(tracker.PendingOperations(second)).Expected[I("NOTIZ")], "trigger"));
+    }
+
+    /// <summary>The same with a delete taken back: once the row counts as written its delete checks nothing, so the redo before it checks the whole row.</summary>
+    [Fact]
+    public void A_redo_checks_the_whole_row_when_a_delete_taken_back_follows()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = Row(1, "Anna");
+        tracker.SetValue(row, I("NAME"), "Anne");
+        var write = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.Delete(row);
+        var delete = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        var checkedByDelete = new ChangeTracker(Kunden);
+        checkedByDelete.Delete(row);
+        var whole = Assert.Single(checkedByDelete.PendingOperations()).Expected;
+        tracker.UndoFlush(delete);
+        tracker.UndoFlush(write);
+
+        var redo = Assert.Single(tracker.PendingOperations(write));
+
+        Assert.Equal(OperationKind.Update, redo.Kind);
+        Assert.Equal(whole.Keys.Order(), redo.Expected.Keys.Order());
+    }
+
     private static RowData WithLob(bool byRowId, object? lob)
     {
         var values = Row(1, "Anna").Values.ToArray();

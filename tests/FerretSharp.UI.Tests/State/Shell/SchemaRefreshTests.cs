@@ -251,6 +251,31 @@ public sealed class SchemaRefreshTests
         Assert.Equal((stillTyping ? 0 : 1, stillTyping, stillTyping), (pending.StructureVersion, pending.StructureStale, pending.StructureHeld));
     }
 
+    /// <summary>
+    /// Code review fix-write-path-leftovers: after DDL every table tab was read again, also one its changes hold to the old columns – of a
+    /// column dropped meanwhile it showed ORA-00904 instead of its rows. With a new column only, the old ones still read.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_tab_held_to_a_dropped_column_is_not_read_again(bool dropped)
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var pending = app.AddPendingWork(scope);
+        pending.Details = pending.Changes!.Table;
+        var id = app.KundenDetails.Columns[0];
+        app.KundenDetails = app.KundenDetails with { Columns = dropped ? [id with { Name = "NR" }] : [.. app.KundenDetails.Columns, id with { Name = "FAX", Position = 9 }] };
+        await app.Lifecycle.RefreshSchemaAsync(scope);
+        Assert.True(pending.StructureStale);
+        var commands = new List<TabCommand>();
+        app.Shell.TabCommandRequested += (tab, command) => { if (tab == pending) { commands.Add(command); } };
+
+        app.Shell.ReloadTableTabs(pending.WorkspaceId);
+
+        Assert.Equal(dropped ? [] : [TabCommand.Reload], commands);
+    }
+
     /// <summary>A tab with a pending row and a value typed in its form, whose table got a column.</summary>
     private static async Task<(TestApp App, TableTab Pending)> StaleWhileTypingAsync(Func<bool> typing)
     {

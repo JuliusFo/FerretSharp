@@ -888,6 +888,12 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     public bool StructureStale { get; set; }
 
     /// <summary>
+    /// The table no longer has a column of the old structure a stale tab is held to (dropped, renamed, the table gone): reading its rows
+    /// fails with ORA-00904 until it is built anew. Only means something while <see cref="StructureStale"/>. Not saved.
+    /// </summary>
+    public bool LacksColumns { get; set; }
+
+    /// <summary>
     /// A value is being typed in the tab: a stale one waits with the new structure until it is finished
     /// (<see cref="WorkspaceLifecycle.TypingRecheck"/>). Not saved.
     /// </summary>

@@ -415,7 +415,7 @@ public class ReadOnlyTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteNonQueryAsync(Batch("BEGIN DELETE FROM t; END;"), ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteNonQueryAsync(Batch("INSERT INTO t VALUES (:p0); DROP TABLE t"), ct));
         await Assert.ThrowsAsync<ArgumentException>(() => session.ExecuteNonQueryAsync(new BatchSpec("INSERT INTO t VALUES (:p0)", [], 1), ct));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteLockingReaderAsync("SELECT * FROM t", [], (_, _) => Task.FromResult(0), ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteLockingReaderAsync("SELECT * FROM t", [], (_, _) => Task.FromResult(0), lobPrefetch: 0, ct));
         await Assert.ThrowsAsync<ArgumentException>(() => session.SavepointAsync("X; DROP TABLE t", ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecutePlSqlAsync("BEGIN DELETE FROM t; COMMIT; END;", [], ct)); // WP-94
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecutePlSqlAsync("DELETE FROM t", [], ct));

@@ -548,7 +548,7 @@ public class SubgraphCopyPlannerTests
         var update = plan.ToWrite(new Dictionary<TableRef, ConflictMode> { [plan.Tables[0].Table] = ConflictMode.Update }, "DEV", 3).Steps.OfType<CopyUpdate>().First();
         Assert.Equal(new RowKey.PrimaryKey(["A"]), update.Key);
         Assert.Equal("x", update.Values[2]); // the virtual column's value
-        Assert.Equal(new Dictionary<int, object?> { [0] = 1m, [2] = "x" }, update.Expected); // compared again when locked; a LOB is not
+        Assert.Equal(new Dictionary<int, object?> { [0] = 1m, [2] = "x", [3] = "anders" }, update.Expected); // compared again when locked, also the LOB
 
         // An existing row meets its own second key; a disabled one refuses nobody.
         var unique = target with { UniqueKeys = [["ID"]] };

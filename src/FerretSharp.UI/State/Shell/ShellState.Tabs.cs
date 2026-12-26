@@ -1354,9 +1354,18 @@ public sealed partial class ShellState
 
     /// <summary>
     /// A command for a particular tab, also an inactive one (reload after writing, commit, rollback). It goes to the window the
-    /// tab's connection is in, whichever window asked (<see cref="StateOf"/>).
+    /// tab's connection is in, whichever window asked (<see cref="StateOf"/>). A tab held to columns its table no longer has keeps its
+    /// rows: reading them again only failed, and it is built anew once its changes or the value being typed are done.
     /// </summary>
-    public void RequestTabCommand(WorkspaceTab tab, TabCommand command) => StateOf(tab.WorkspaceId).TabCommandRequested?.Invoke(tab, command);
+    public void RequestTabCommand(WorkspaceTab tab, TabCommand command)
+    {
+        if (command == TabCommand.Reload && tab is TableTab { StructureStale: true, LacksColumns: true })
+        {
+            return;
+        }
+
+        StateOf(tab.WorkspaceId).TabCommandRequested?.Invoke(tab, command);
+    }
 
     /// <summary>
     /// After a write in the workspace's transaction (a statement, undo, a lost session): its table tabs fetch the loaded rows

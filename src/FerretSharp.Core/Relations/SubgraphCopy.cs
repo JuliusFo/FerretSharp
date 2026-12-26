@@ -238,7 +238,10 @@ public sealed class SubgraphCopyPlan
                     {
                         steps.Add(new CopyUpdate(target, match.Key, values)
                         {
-                            Expected = values.Keys.Where(c => ChangeTracker.Comparable(target.Columns[c]) && OracleTypeMapper.IsEditableValue(match.Values[c]))
+                            // A LOB by the preview and length the plan read: what somebody wrote there since was replaced without a word.
+                            Expected = values.Keys
+                                .Where(c => OracleTypeMapper.IsLob(target.Columns[c])
+                                    || (ChangeTracker.Comparable(target.Columns[c]) && OracleTypeMapper.IsEditableValue(match.Values[c])))
                                 .ToDictionary(c => c, c => match.Values[c]),
                         });
                     }

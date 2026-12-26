@@ -243,7 +243,8 @@
     /// <summary>
     /// Relabels the columns in place (C# names, badges) and fetches the rows again – only if the grid would show anything
     /// different. Not while the tab waits with a new structure for a value being typed: relabelling ends the editor, and the rows would be
-    /// read with the old columns (code review fix-write-path-leftovers, 1).
+    /// read with the old columns (code review fix-write-path-leftovers, 1). In any other tab it waits for an open cell editor, too: a model
+    /// built meanwhile threw away what was being typed.
     /// </summary>
     private async Task UpdateColumnsAsync()
     {
@@ -261,11 +262,44 @@
             return;
         }
 
+        if (_awaitsEditor || await Bridge.IsEditingAsync())
+        {
+            UpdateColumnsAfterEditing();
+            return;
+        }
+
         _shownColumns = shown;
         if (await Bridge.CallAsync("updateColumns", columns, HeaderHeight))
         {
             await ReloadAsync();
         }
+    }
+
+    /// <summary>Waits for the open cell editor, once however often the columns change meanwhile, then takes them as they are.</summary>
+    private void UpdateColumnsAfterEditing()
+    {
+        if (_awaitsEditor)
+        {
+            return;
+        }
+
+        _awaitsEditor = true;
+        Fire(async () =>
+        {
+            try
+            {
+                await Lifecycle.WhenNotTypingAsync(Bridge.IsEditingAsync);
+            }
+            finally
+            {
+                _awaitsEditor = false;
+            }
+
+            if (Bridge.IsCreated)
+            {
+                await UpdateColumnsAsync();
+            }
+        });
     }
 
     /// <summary>
@@ -598,6 +632,9 @@
 
     /// <summary>The columns are to be relabelled once the value being typed is finished (<see cref="UpdateColumnsAsync"/>).</summary>
     private bool _columnsWait;
+
+    /// <summary>The columns are to be relabelled once the open cell editor is closed (<see cref="UpdateColumnsAfterEditing"/>).</summary>
+    private bool _awaitsEditor;
 
     /// <summary>
     /// A write started or ended (editing on or off), or the schema was reloaded (review 3.31.0, A15): a tab whose own
