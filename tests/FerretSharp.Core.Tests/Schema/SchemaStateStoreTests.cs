@@ -187,7 +187,7 @@ public sealed class SchemaStateStoreTests : IDisposable
         // a file from before says nothing about its database: still shown until the schema is read
         var path = store.StatePath(Connection);
         await File.WriteAllTextAsync(path, (await File.ReadAllTextAsync(path, Ct)).Replace(",\"source\":" + System.Text.Json.JsonSerializer.Serialize(Source), "", StringComparison.Ordinal), Ct);
-        Assert.DoesNotContain("source\":", await File.ReadAllTextAsync(path, Ct), StringComparison.Ordinal);
+        Assert.DoesNotContain("db:1521", await File.ReadAllTextAsync(path, Ct), StringComparison.Ordinal);
         Assert.NotNull(await store.ReadAsync(Connection, Owner, "APP@db:1521/Y", Ct));
     }
 

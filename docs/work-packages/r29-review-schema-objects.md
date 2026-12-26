@@ -1,0 +1,31 @@
+# R29 Fehler, Tests und Doku nach dem Tiefen-Review der Schemaobjekte
+Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-schema-objects.md`) in **einem** Paket, 2026-12-27. Branch `wp/r29-review-schema-objects`. Alle neun mittleren Befunde sind behoben, von den kleinen bleiben A26 und ein Teil von A23.
+
+## Was gebaut wurde
+- **Laufende Schemaänderung (A1):** Rechte-, Synonym- und View-Ansicht halten den `DdlRunState` selbst. Solange er belegt ist, sind die Knöpfe der Zeilen gesperrt, „Synonym löschen“ aus dem Objektmenü sagt es. `StopsWhenClosed` gilt jetzt auch dort: Wird der Tab geschlossen, endet der Lauf nach dem Statement, ein Fehler kommt als Meldung.
+- **Fehlerzeilen von Triggern (A2):** `TriggerDdl.SourcePositions` rechnet Oracles Zählung ab dem Rumpf auf den Quelltext aus `ALL_SOURCE` um. Dafür liest der PL/SQL-Tab bei einem Trigger mit Fehlern den Quelltext mit.
+- **Fremdes Schema (A3):** `ALL_TRIGGERS` sagt, welche Trigger es gibt; zeigt `ALL_OBJECTS` einen nicht, ist sein Status „N/A“. Ob ein Body fehlt oder verdeckt ist, entscheidet der Login-User, nicht das angezeigte Schema.
+- **Weitere Synonyme (A6):** `SchemaState.OtherSynonyms` hält, was `SchemaCache.Merge` weglässt. `FindSynonym`, `ObjectSearch` (Explorer, Schnellsuche, Agenten) und der Tooltip im Explorer nutzen es.
+- **Neuladen (A13–A16):** `RefreshSchemaAsync` läuft je Schema nacheinander. Wer kommt, während einer wartet, teilt ihn und bekommt dessen Warnungen nicht noch einmal. Nach einem gescheiterten Abgleich wartet „seit deinem letzten Besuch“ auf das nächste gelungene Lesen (`SchemaCache.WhenRead`).
+- **Cache-Dateien (A10, A22, A28):** Beide nennen Adresse und Login (`SchemaStateStore.SourceOf`). Eine ältere Schema-Datei ohne Angabe gilt weiter, der gesehene Stand beginnt mit Version 4 einmal neu.
+- **Rechte im Schema (A8):** Zeilen und Empfänger je Lesen und Filter einmal gerechnet, `Virtualize` zeichnet das Sichtbare.
+
+## Messungen (Oracle 23, eigener Container)
+- **Trigger:** `ALL_ERRORS` nennt Zeile 2, der Fehler steht in `ALL_SOURCE` in Zeile 6 (vier Zeilen Kopf). Mit `DISABLE` angelegt, speichert Oracle den Quelltext ohne das Wort und ohne den Umbruch dahinter; gerechnet wird deshalb am gespeicherten Text, nicht am Statement.
+- **REVOKE:** `UPDATE` mit GRANT OPTION und `UPDATE (NAME)` ohne: Nach `REVOKE UPDATE` war beides weg, auch das weitergegebene Recht des Dritten.
+- **Materialized View:** nach einem INSERT in die Basistabelle `INVALID` (`NEEDS_COMPILE`), nach dem Refresh `VALID`. Erst nach einem gescheiterten Kompilieren steht `COMPILATION_ERROR`.
+- **Datenbank-Link:** `ALL_DEPENDENCIES` hält ihn für eine Prozedur fest, für eine View gibt es keine Zeile.
+- **Nur-Lese-User:** sieht den Trigger eines fremden Schemas in `ALL_TRIGGERS`, nicht in `ALL_OBJECTS`.
+
+## Bekannte Grenzen
+- **A19:** Eine View über einen Datenbank-Link sagt weiter „keine Abhängigkeiten“, Oracle kennt sie nicht.
+- **A5:** Eine wirklich kaputte Materialized View zählt nicht als Änderung. Im Explorer steht sie weiter als ungültig, auch wenn nur ein Refresh fehlt.
+- **A9:** Ein fremdes Schema wird weiter ganz gelesen, bis zur Grenze von 60 s.
+
+## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+- **A1:** Schließen des Tabs bricht den Lauf nach dem Statement ab, wie im Designer. Alternative: zu Ende laufen lassen und nur melden.
+- **A3:** Trigger ohne sichtbaren Status stehen ohne Kennzeichen in der Liste. Alternative: „Status unbekannt“ am Eintrag.
+- **A5:** Der Status zählt bei Materialized Views nie. Alternative: nur `COMPILATION_ERROR` aus `ALL_MVIEWS`.
+- **A17:** „N Änderungen seit …“ bleibt nach dem Ansehen gedämpft stehen, bis ✕ sie ausblendet. Alternative: wie bisher verschwinden und dafür einen Eintrag in der Palette.
+- **A22:** Ein anderer Login zählt wie eine andere Datenbank. Alternative: nur die Adresse.
+- **A27:** 300 Objekte je Teil. Alternative: andere Zahl.

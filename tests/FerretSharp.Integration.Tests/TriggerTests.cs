@@ -183,12 +183,13 @@ public sealed class TriggerTests(OracleContainerFixture oracle) : IAsyncLifetime
         Assert.StartsWith($"Trigger {error.Owner}.TRG_FEHLER_BIU wurde angelegt, hat aber Kompilierfehler", error.Message, StringComparison.Ordinal);
         Assert.Equal(("DISABLED", "INVALID"), await StatusAsync(connection, "TRG_FEHLER_BIU"));
 
-        // The PL/SQL tab shows the source of the dictionary, header included: its error is in line 5 there (deep review 3.84.0 schema-objects, A2).
+        // The PL/SQL tab shows the source of the dictionary, header included (deep review 3.84.0 schema-objects, A2): line 4 there, Oracle keeps
+        // it without DISABLE and the line break behind it.
         var unit = new PlSqlObjectSummary(profile.EffectiveSchema, "TRG_FEHLER_BIU", PlSqlKind.Trigger, "INVALID");
         var source = await connection.Schema.GetSourceAsync(unit, PlSqlPart.Spec, Ct);
         var stored = TriggerDdl.SourcePositions(await connection.Schema.GetErrorsAsync(unit, Ct), source.Lines)[0];
-        Assert.Equal((5, 3), (stored.Line, stored.Column));
-        Assert.StartsWith(":new.gibt_es_nicht", source.Lines[4][2..], StringComparison.OrdinalIgnoreCase);
+        Assert.Equal((4, 3), (stored.Line, stored.Column));
+        Assert.StartsWith(":new.gibt_es_nicht", source.Lines[3][2..], StringComparison.OrdinalIgnoreCase);
 
         await connection.Editor.ExecuteAsync(new QuerySpec("INSERT INTO trg_fehler VALUES (1, 'geht')", []), Ct);
         Assert.Equal(1m, await ScalarAsync(connection, "SELECT COUNT(*) FROM trg_fehler"));
