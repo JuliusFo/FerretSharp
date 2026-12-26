@@ -410,7 +410,7 @@ public sealed class SqlViewRunTests : ComponentTest
         await OpenAsync("ALTER TABLE kunden ADD (plz VARCHAR2(10))");
         var table = App.AddPendingWork(_scope);
         var reloads = 0;
-        App.Shell.TabCommandRequested += (tab, command) => reloads += tab == table && command == TabCommand.Reload ? 1 : 0;
+        App.Shell.TabCommandRequested += (tab, command) => reloads += tab == table && command == TabCommand.ReloadAfterTyping ? 1 : 0;
         await RunAsync();
         var release = new TaskCompletionSource();
         App.HoldTables = () => release.Task;

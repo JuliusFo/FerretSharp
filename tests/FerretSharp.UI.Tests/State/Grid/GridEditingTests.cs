@@ -107,13 +107,13 @@ public sealed class GridEditingTests
         var row = Row(1, "Peter");
         _grid.Rows[0] = Row(2, "Paul");
 
-        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text", _opened));
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text", _opened, ChangeTracker.Now));
 
         Assert.NotNull(_grid.Changes!.Find(row.Key));
         Assert.Empty(_grid.Updated);
 
         _grid.Rows[1] = Row(1, "Peter"); // it stands below now
-        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text 2", _opened));
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text 2", _opened, ChangeTracker.Now));
         Assert.Equal(1, Assert.Single(Assert.Single(_grid.Updated)).RowIndex);
     }
 
@@ -126,10 +126,36 @@ public sealed class GridEditingTests
         var opened = Row(1, "Peter");
         _grid.Rows[0] = Row(1, "Petra"); // committed and read again meanwhile
 
-        Assert.Null(await Editing.SetContentAsync(opened, null, 3, "alt", "neu", _opened));
+        Assert.Null(await Editing.SetContentAsync(opened, null, 3, "alt", "neu", _opened, ChangeTracker.Now));
 
         var change = _grid.Changes!.Find(opened.Key)!;
         Assert.Equal(_grid.Rows[0].Values[2], change.ValueOf(2));
+    }
+
+    /// <summary>
+    /// R26: the pending text of a LOB is opened again, and another window writes it meanwhile. What the editor had read became "the
+    /// transaction's value": the row conflicted with itself, and the text of before, typed again, counted as no change.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_lob_written_by_another_window_while_its_editor_is_open_goes_by_that_write(bool committed)
+    {
+        var row = _grid.Rows[0] = Row(1, "Peter");
+        var changes = _grid.Changes!;
+        changes.SetContent(row, 3, "alt", "eins");
+        var readAt = ChangeTracker.Now;
+        changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey>());
+        if (committed)
+        {
+            changes.Clear();
+            _grid.Rows[0] = row with { Values = [1m, 1m, "Peter", "eins"] }; // FerretGrid.OnCommitting
+        }
+
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, "alt", "alt", _opened, readAt));
+
+        var update = Assert.Single(changes.PendingOperations());
+        Assert.Equal(("alt", "eins"), (update.Values[3], update.Expected[3]));
     }
 
     /// <summary>The key was changed and written while the LOB editor was open: the text went to a row that is gone (review R16, N4).</summary>
@@ -142,7 +168,7 @@ public sealed class GridEditingTests
         changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey> { [changes.Find(row.Key)!.Id] = new RowKey.PrimaryKey([9m]) });
         _grid.Rows[4] = Row(9, "Peter");
 
-        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text", _opened));
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, null, "Text", _opened, ChangeTracker.Now));
 
         Assert.Equal(new RowKey.PrimaryKey([9m]), Assert.Single(changes.PendingOperations()).Key);
         Assert.Equal(4, Assert.Single(Assert.Single(_grid.Updated)).RowIndex);
@@ -176,7 +202,7 @@ public sealed class GridEditingTests
         _grid.Rows[0] = row; // another row has key 1 by now, or it is the same again
         _grid.Rows[1] = Row(9, "Peter");
 
-        var refused = await Editing.SetContentAsync(row, null, 3, null, "Text", opened);
+        var refused = await Editing.SetContentAsync(row, null, 3, null, "Text", opened, ChangeTracker.Now);
 
         Assert.Equal(key is null, refused is not null);
         Assert.Equal(key is null ? [] : [new RowKey.PrimaryKey([(decimal)key])], changes.PendingOperations().Select(o => o.Key));
@@ -191,9 +217,9 @@ public sealed class GridEditingTests
         changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey> { [added.Id] = new RowKey.PrimaryKey([7m]) });
         changes.Clear(); // committed
 
-        Assert.Equal("Zeile nicht geladen", await Editing.SetContentAsync(null, added, 3, null, "Text", _opened)); // not read again yet
+        Assert.Equal("Zeile nicht geladen", await Editing.SetContentAsync(null, added, 3, null, "Text", _opened, ChangeTracker.Now)); // not read again yet
         _grid.Rows[2] = Row(7, "Neu");
-        Assert.Null(await Editing.SetContentAsync(null, added, 3, null, "Text", _opened));
+        Assert.Null(await Editing.SetContentAsync(null, added, 3, null, "Text", _opened, ChangeTracker.Now));
 
         var operation = Assert.Single(changes.PendingOperations());
         Assert.Equal((OperationKind.Update, (RowKey)new RowKey.PrimaryKey([7m]), "Text"), (operation.Kind, operation.Key, operation.Values[3]));
@@ -265,7 +291,7 @@ public sealed class GridEditingTests
     {
         _grid.Rows[0] = Row(1, "Peter");
 
-        var error = await Editing.SetContentAsync(_grid.Rows[0], null, 3, "alt", "neu", _opened);
+        var error = await Editing.SetContentAsync(_grid.Rows[0], null, 3, "alt", "neu", _opened, ChangeTracker.Now);
 
         Assert.Null(error);
         Assert.NotNull(_grid.Changes!.Find(new RowKey.PrimaryKey([1m])));

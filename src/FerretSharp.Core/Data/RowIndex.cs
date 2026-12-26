@@ -41,6 +41,9 @@ internal sealed class RowIndex
     /// <summary>A moment for <see cref="KeysSince"/>; for all tables, so that one tab's never means another's.</summary>
     public static long Now => Interlocked.Read(ref _now);
 
+    /// <summary>A new moment, after every one handed out before.</summary>
+    public static long Next() => Interlocked.Increment(ref _now);
+
     /// <summary>Every change: loaded rows by key, those kept aside, new rows not inserted yet.</summary>
     public IEnumerable<RowChange> All => _byKey.Values.Concat(_displaced).Concat(_newRows.Where(r => !r.IsInserted));
 

@@ -446,7 +446,17 @@ public sealed class TabViewReadTests : ComponentTest
     }
 
     /// <summary>KUNDEN and AUFTRAG without a foreign key; the C# model relates them, and its load ends when the source returned is done.</summary>
-    private async Task<(IRenderedComponent<TabView> View, TableTab Tab, TaskCompletionSource ModelRead)> OpenLinkWhileTheModelLoadsAsync(FilterCondition filter)
+    private Task<(IRenderedComponent<TabView> View, TableTab Tab, TaskCompletionSource ModelRead)> OpenLinkWhileTheModelLoadsAsync(FilterCondition filter) =>
+        OpenWhileTheModelLoadsAsync(
+            t =>
+            {
+                t.AppliedFilters = [filter];
+                t.SetFilterRows([filter]);
+                t.FitToStructure = true;
+            },
+            created: false);
+
+    private async Task<(IRenderedComponent<TabView> View, TableTab Tab, TaskCompletionSource ModelRead)> OpenWhileTheModelLoadsAsync(Action<TableTab>? before, bool created)
     {
         static PropertyExport Property(string name, string column) => new(name, "int", false, false, column, null, null, null, false, null);
         var model = new ModelExport(1, "8.0.0", "Shop.Data.ShopContext", "options", null,
@@ -460,14 +470,7 @@ public sealed class TabViewReadTests : ComponentTest
         var read = new TaskCompletionSource();
         App.OnColumns = () => read.Task;
         var scope = await App.OpenWithProjectAsync(model, mapped: false);
-        var (view, tab) = await OpenAsync(
-            t =>
-            {
-                t.AppliedFilters = [filter];
-                t.SetFilterRows([filter]);
-                t.FitToStructure = true;
-            },
-            created: false, scope);
+        var (view, tab) = await OpenAsync(before, created, scope);
         return (view, tab, read);
     }
 
@@ -518,6 +521,39 @@ public sealed class TabViewReadTests : ComponentTest
         Assert.False(Assert.Single(tab.AppliedFilters).Enabled);
         Assert.Contains("AUFTRAG", App.Shell.Notice?.Text, StringComparison.Ordinal);
         modelRead.TrySetResult();
+    }
+
+    /// <summary>
+    /// R26, as OL1 for links: a preset over a relationship of the C# model went off for good while the model still loaded, and the grid
+    /// showed every row. The tab stays as it is until then; rows edited meanwhile are the user's newer wish.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_preset_over_a_relationship_of_the_model_waits_for_it(bool editedMeanwhile)
+    {
+        var (view, tab, modelRead) = await OpenWhileTheModelLoadsAsync(null, created: true);
+        var preset = new FilterPreset(Guid.NewGuid(), "Mit Auftrag", "KUNDEN", [HasOrders()], []);
+
+        var applying = view.InvokeAsync(() => view.FindComponent<Bunit.TestDoubles.Stub<PresetMenu>>().Instance.Parameters.Get(m => m.OnApply).InvokeAsync(new PresetChoice(preset, Append: false)));
+        await Wait.UntilAsync(() => App.Shell.Notice?.Text.Contains("Mit Auftrag", StringComparison.Ordinal) == true, "the notice");
+        Assert.Empty(tab.FilterRows);
+        if (editedMeanwhile)
+        {
+            await view.InvokeAsync(() => tab.SetFilterRows([FilterCondition.Of("ID", FilterOperator.Gt, "1")]));
+        }
+
+        modelRead.SetResult();
+        await applying;
+
+        if (editedMeanwhile)
+        {
+            Assert.Equal("ID", Assert.Single(tab.FilterRows).Column);
+            return;
+        }
+
+        await Wait.UntilAsync(() => tab.AppliedFilters.Count == 1, "the preset applied");
+        Assert.Equal((true, true), (tab.AppliedFilters[0].Enabled, tab.AppliedFilters[0].Relation is not null));
     }
 
     /// <summary>OL1: leaving the connection while the tab waits fits nothing; the next view of the tab waits again.</summary>

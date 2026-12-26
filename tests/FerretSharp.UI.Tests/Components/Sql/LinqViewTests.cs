@@ -82,7 +82,7 @@ public sealed class LinqViewTests : ComponentTest
         await OpenAsync(null, Write("UPDATE t SET x = 1 WHERE a = 1"), Write("UPDATE t SET x = x + 1 WHERE a = 2"));
         var table = App.AddPendingWork(_scope);
         var reloads = 0;
-        App.Shell.TabCommandRequested += (tab, command) => reloads += tab == table && command == TabCommand.Reload ? 1 : 0;
+        App.Shell.TabCommandRequested += (tab, command) => reloads += tab == table && command == TabCommand.ReloadAfterTyping ? 1 : 0;
         await ChooseAsync(1);
 
         await PressWriteAsync();

@@ -702,15 +702,16 @@ public sealed partial class ShellState
     /// A time travel tab (WP-78) of <paramref name="table"/> at <paramref name="at"/>, right after the active tab: read only,
     /// with the filters and sort order it was asked with (those of the tab it came from, or of a diff's table).
     /// </summary>
+    /// <param name="fit">The filters came with a link and were not checked against the table yet (<see cref="TableTab.FitToStructure"/>).</param>
     public TableTab? OpenTimeTravel(
-        Guid workspaceId, TableSummary table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts, TimeTravelState at)
+        Guid workspaceId, TableSummary table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts, TimeTravelState at, bool fit = false)
     {
         if (FindWorkspace(workspaceId) is not { } workspace)
         {
             return null;
         }
 
-        var tab = new TableTab(workspaceId, table) { TimeTravel = at, PointChecked = true, AppliedFilters = filters, Sorts = sorts };
+        var tab = new TableTab(workspaceId, table) { TimeTravel = at, PointChecked = true, AppliedFilters = filters, Sorts = sorts, FitToStructure = fit };
         tab.SetFilterRows(filters);
         return InsertAfterActive(workspace, tab);
     }
@@ -1359,7 +1360,7 @@ public sealed partial class ShellState
     /// </summary>
     public void RequestTabCommand(WorkspaceTab tab, TabCommand command)
     {
-        if (command == TabCommand.Reload && tab is TableTab { StructureStale: true, LacksColumns: true })
+        if (command is TabCommand.Reload or TabCommand.ReloadAfterTyping && tab is TableTab { StructureStale: true, LacksColumns: true })
         {
             return;
         }
@@ -1370,14 +1371,15 @@ public sealed partial class ShellState
     /// <summary>
     /// After a write in the workspace's transaction (a statement, undo, a lost session): its table tabs fetch the loaded rows
     /// again, they may show changed ones. Whichever connection it belongs to. <paramref name="except"/>: tabs the caller
-    /// reloads itself (rollback, its tabs with edits).
+    /// reloads itself (rollback, its tabs with edits). <paramref name="afterTyping"/>: a tab with an open cell editor once that is closed –
+    /// the caller could ask nobody first.
     /// </summary>
-    public void ReloadTableTabs(Guid workspaceId, IReadOnlySet<TableTab>? except = null)
+    public void ReloadTableTabs(Guid workspaceId, IReadOnlySet<TableTab>? except = null, bool afterTyping = false)
     {
         // A time travel tab shows a fixed point: nothing written changes it, a reload is a needless round trip (review of WP-78).
         foreach (var tab in FindWorkspace(workspaceId)?.TableTabs.Where(t => t.TimeTravel is null && except?.Contains(t) != true) ?? [])
         {
-            RequestTabCommand(tab, TabCommand.Reload);
+            RequestTabCommand(tab, afterTyping ? TabCommand.ReloadAfterTyping : TabCommand.Reload);
         }
     }
 

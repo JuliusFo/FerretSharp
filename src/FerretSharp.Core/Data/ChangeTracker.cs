@@ -751,6 +751,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
 
             var change = existing ?? new RowChange(row.Key, row.Values);
             var state = existing is null ? RowState.Untouched(change) : State(existing);
+            SeeAgain([row]); // read just now, maybe outside the grid: compared with a value of before, the same one counted as no change (R26)
             var touched = false;
             foreach (var (column, value) in values)
             {
@@ -1057,6 +1058,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             }
         }
 
+        NoteLobs(operations.SelectMany(o => o.Values.Keys));
         ForgetEdits();
         RefreshAsUndone(); // a redo: the next write taken back is pending as this one left it
         return batch;
@@ -1083,6 +1085,36 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             {
                 edited.SeeAgain(row.Values);
             }
+        }
+    }
+
+    /// <summary>
+    /// Rows as the grid holds them, for changes tracked again (Ctrl+Z after F5): only edited ones show and compare with what was read since
+    /// (<see cref="RowChange.SeeAgain"/>). Written ones stay – the grid may not have read them again yet.
+    /// </summary>
+    public void SeeAgain(IEnumerable<RowData> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        foreach (var row in rows)
+        {
+            if (_rows.Find(row.Key) is { IsNew: false, HasFlushed: false, Deleted: null, Key: RowKey.PrimaryKey } edited)
+            {
+                edited.SeeAgain(row.Values);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The last moment (<see cref="Now"/>) a LOB of the tab was written, or its write taken back, committed or rolled back: a value read
+    /// before may no longer be what the transaction holds.
+    /// </summary>
+    public long LobsWrittenAt { get; private set; } = -1;
+
+    private void NoteLobs(IEnumerable<int> columns)
+    {
+        if (columns.Any(c => OracleTypeMapper.IsLob(Table.Columns[c])))
+        {
+            LobsWrittenAt = RowIndex.Next();
         }
     }
 
@@ -1123,6 +1155,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
             }
         }
 
+        NoteLobs(batch.Items.SelectMany(i => i.Values.Keys));
         ForgetEdits();
         foreach (var (change, _, _, _) in batch.Items)
         {
@@ -1189,6 +1222,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     /// <param name="rolledBack">The rows have the keys again they were loaded with (A4).</param>
     public void Clear(bool rolledBack = false)
     {
+        NoteLobs(Changes.Where(c => c.HasFlushed).SelectMany(_ => Enumerable.Range(0, Table.Columns.Count)));
         if (rolledBack)
         {
             _rows.BeginMoves();
@@ -1218,6 +1252,7 @@ public sealed partial class ChangeTracker(TableDetails table, WriteGate? gate = 
     public int ForgetFlushed()
     {
         var all = _rows.Loaded.ToList();
+        NoteLobs(all.Where(c => c.HasFlushed).SelectMany(_ => Enumerable.Range(0, Table.Columns.Count)));
         // A written change of the primary key goes as well (review WP-94, second pass B): which key the row has now is not
         // known, and its pending edits would hang on a key the reloaded row may not have.
         var kept = all.Where(c => c.HasPending && !c.IsInserted && c.Deleted != ChangeStage.Flushed && Equals(c.Key, c.LoadedKey)).ToList();

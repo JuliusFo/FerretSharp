@@ -20,3 +20,10 @@ Branch `fix/foreign-changes-overwritten`, 2026-12-26. Erster Teil des zweiten Na
 ## Tests
 - `EditingTests` (Core und Oracle), `UndoRedoTests`: Der alte Test zu zwei zurückgenommenen Schreibvorgängen hielt den Fehler fest und ist angepasst.
 - `UnlockAndLobTests`, `SubgraphCopyTests` (Oracle), `SchemaRefreshTests`, `FerretGridReadTests`.
+
+## E2E (2026-12-26)
+Testinstanz mit eigener DB und verknüpftem Beispielprojekt.
+- **↷:** `NAME` und danach `UMSATZ` einer Zeile geschrieben, beides mit ↶ zurückgenommen, `UMSATZ` von außen geändert und committet. Das erste ↷ fragt; „Überschreiben“, das zweite ↷ und Commit schreiben beide Werte.
+- **Dabei gefunden und behoben:** Der Dialog nannte die Spalte des zweiten Schreibvorgangs „unverändert“. Er zeigt jetzt dessen Wert bzw. „wird gelöscht“ (`WriteProblemDialog.YourChange`).
+- **Neubeschriften:** Eine Property im Beispielprojekt umbenannt und gebaut, während eine Zelle offen war: Der Text blieb, die Spaltenköpfe wechselten nach Esc.
+- Nicht in der App geprüft: das zurückgenommene Löschen, die Kopie mit geändertem LOB und der Tab mit gelöschter Spalte (nur Tests).

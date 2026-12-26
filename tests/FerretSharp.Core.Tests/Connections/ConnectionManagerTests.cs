@@ -197,6 +197,23 @@ public class ConnectionManagerTests
         Assert.Empty(_manager.Profiles);
     }
 
+    /// <summary>
+    /// R26: rules came later than some connections – a pattern of hidden columns with an invisible character is kept on purpose. Renaming
+    /// its group failed for every connection in it. What was not wrong before is refused all the same.
+    /// </summary>
+    [Fact]
+    public async Task A_connection_saved_before_a_rule_does_not_keep_the_others_from_being_saved()
+    {
+        var old = TestProfiles.HostPort("Old") with { AgentHiddenColumns = "KUNDE.IB\u200BAN" };
+        _store.LoadAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionsFile([old, TestProfiles.HostPort("B")]));
+        await _manager.LoadAsync(Ct);
+
+        await _manager.SaveManyAsync([.. _manager.Profiles.Select(p => p with { Group = "Shop" })], Ct);
+
+        Assert.All(_manager.Profiles, p => Assert.Equal("Shop", p.Group));
+        await Assert.ThrowsAsync<ArgumentException>(() => _manager.SaveManyAsync([_manager.Profiles[0] with { AgentHiddenColumns = "X.\u200BY" }, old with { User = "" }], Ct));
+    }
+
     [Fact]
     public async Task A_password_for_this_run_only_is_used_but_not_saved()
     {

@@ -20,7 +20,9 @@ public interface IEditableGrid
     /// </summary>
     bool WriteRunning { get; }
 
-    /// <summary>A loaded row by its grid index; null if its block is not (or no longer) loaded.</summary>
+    /// <summary>
+    /// A loaded row by its grid index; null if its block is not (or no longer) loaded, or its key was written since: it is read again then.
+    /// </summary>
     RowData? RowAt(int rowIndex);
 
     /// <summary>Grid index of a loaded row by its key; null if it is not (or no longer) loaded.</summary>
@@ -142,8 +144,9 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
     /// <param name="row">The loaded row as the editor opened it, or null for <paramref name="newRow"/>.</param>
     /// <param name="since">Since when the grid shows the row under its key (<see cref="RowBlocks.CameAt"/>): only keys written since are followed.</param>
+    /// <param name="readAt">When the editor read <paramref name="loaded"/>.</param>
     /// <returns>Why the value was not taken; null if it was.</returns>
-    public async Task<string?> SetContentAsync(RowData? row, RowChange? newRow, int column, object? loaded, object? value, long since)
+    public async Task<string?> SetContentAsync(RowData? row, RowChange? newRow, int column, object? loaded, object? value, long since, long readAt)
     {
         if (grid.Changes is not { } changes)
         {
@@ -185,6 +188,13 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
             }
 
             var target = grid.IndexOf(key) is { } at && grid.RowAt(at) is { } now ? now : row with { Key = key };
+            if (readAt < changes.LobsWrittenAt)
+            {
+                // Another window wrote a LOB while the editor was open, maybe this one: what the editor read is no longer what the
+                // transaction holds, and the row conflicted with itself (R26). The tracker knows it, else the row as loaded.
+                loaded = changes.Find(key) is { } written ? written.ExpectedOf(column) : target.Values[column];
+            }
+
             result = changes.SetContent(target, column, loaded, value);
             if (result.IsValid && grid.IndexOf(key) is { } index && grid.RowAt(index) is { } shown) // read again meanwhile: it may stand elsewhere (A3)
             {
