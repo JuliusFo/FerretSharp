@@ -15,6 +15,7 @@ public sealed class SettingsStore(string filePath)
     public const int CurrentVersion = 1;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly JsonFileWriter _writer = new(filePath);
 
     public string FilePath { get; } = filePath;
 
@@ -39,6 +40,7 @@ public sealed class SettingsStore(string filePath)
         {
             var read = await VersionedJsonFile.ReadAsync<SettingsDocument>(FilePath, CurrentVersion, JsonFiles.Options, cancellationToken,
                 complete: document => document.Settings is not null);
+            _writer.Read(read.State);
             switch (read.State)
             {
                 case JsonFileState.Missing:
@@ -79,7 +81,7 @@ public sealed class SettingsStore(string filePath)
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            await AtomicJsonFile.WriteAsync(FilePath, new SettingsDocument(CurrentVersion, settings), JsonFiles.Options, cancellationToken);
+            await _writer.WriteAsync(new SettingsDocument(CurrentVersion, settings), JsonFiles.Options, cancellationToken);
         }
         finally
         {

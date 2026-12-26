@@ -39,6 +39,7 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
     public const int VersionWithEnvironments = 2;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly JsonFileWriter _writer = new(filePath);
 
     public string FilePath { get; } = filePath;
 
@@ -53,6 +54,7 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
         try
         {
             var read = await VersionedJsonFile.ReadAsync<ConnectionsDocument>(FilePath, CurrentVersion, JsonFiles.Options, cancellationToken);
+            _writer.Read(read.State);
             // Anything but a readable file of this version refuses: the manager then never overwrites it.
             return read.State switch
             {
@@ -85,8 +87,8 @@ public sealed class ConnectionStore(string filePath) : IConnectionStore
         {
             var templates = file.Templates ?? [];
             var (version, environments) = VersionOf([.. file.Profiles, .. templates], file.Environments, templates.Count > 0);
-            await AtomicJsonFile.WriteAsync(
-                FilePath, new ConnectionsDocument(version, environments, file.Profiles, templates.Count > 0 ? templates : null), JsonFiles.Options, cancellationToken);
+            await _writer.WriteAsync(
+                new ConnectionsDocument(version, environments, file.Profiles, templates.Count > 0 ? templates : null), JsonFiles.Options, cancellationToken);
         }
         finally
         {

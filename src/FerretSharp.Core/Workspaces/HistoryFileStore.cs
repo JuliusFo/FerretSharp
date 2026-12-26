@@ -39,7 +39,7 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
             var (stored, write) = await ReadAsync(connectionId, cancellationToken);
             var canWrite = write switch
             {
-                Write.Replace => true,
+                Write.Create or Write.Replace => true,
                 Write.AfterCopy => TryKeepCopy(FileOf(connectionId)),
                 _ => false,
             };
@@ -47,7 +47,10 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
             Add(entries, entry);
             if (canWrite)
             {
-                await AtomicJsonFile.WriteAsync(FileOf(connectionId), new HistoryFile(fileVersion, entries), JsonFiles.Options, cancellationToken);
+                var (path, file) = (FileOf(connectionId), new HistoryFile(fileVersion, entries));
+                await (write == Write.Create
+                    ? AtomicJsonFile.CreateAsync(path, file, JsonFiles.Options, cancellationToken)
+                    : AtomicJsonFile.WriteAsync(path, file, JsonFiles.Options, cancellationToken));
             }
 
             return entries;
@@ -76,6 +79,8 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
     /// <summary>Whether a new history may replace the file.</summary>
     private enum Write
     {
+        /// <summary>There is none.</summary>
+        Create,
         Replace,
 
         /// <summary>A broken history is no reason to stop working: kept as a copy, then a new file.</summary>
@@ -90,7 +95,7 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
         var read = await VersionedJsonFile.ReadAsync<HistoryFile>(FileOf(connectionId), fileVersion, JsonFiles.Options, cancellationToken);
         return read.State switch
         {
-            JsonFileState.Missing => ([], Write.Replace),
+            JsonFileState.Missing => ([], Write.Create),
             JsonFileState.Ok when read.Version == fileVersion => (Normalize((read.Document!.Entries ?? []).OfType<TEntry>()), Write.Replace), // null by hand (A6)
             JsonFileState.Ok or JsonFileState.Empty or JsonFileState.Broken => ([], Write.AfterCopy), // no version or an unknown one, null, no JSON
             _ => ([], Write.No),

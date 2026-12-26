@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.IO;
 
@@ -26,4 +27,31 @@ public static class AtomicJsonFile
             await JsonSerializer.SerializeAsync(stream, value, options, ct);
             return true;
         }, cancellationToken);
+
+    /// <summary>As <see cref="WriteAsync{T}"/> for a file that was missing when read: <see cref="AtomicFile.CreateAsync{T}"/>.</summary>
+    /// <exception cref="IOException">The file exists now; it stays as it is.</exception>
+    public static Task CreateAsync<T>(string path, T value, JsonSerializerOptions options, CancellationToken cancellationToken) =>
+        CreateAsync(path, value, options, AtomicFile.CreateAsync, cancellationToken);
+
+    /// <summary>As <see cref="WriteInUserFolderAsync{T}"/> for a file that was missing when read.</summary>
+    /// <exception cref="IOException">The file exists now; it stays as it is.</exception>
+    public static Task CreateInUserFolderAsync<T>(string path, T value, JsonSerializerOptions options, CancellationToken cancellationToken) =>
+        CreateAsync(path, value, options, AtomicFile.CreateInUserFolderAsync, cancellationToken);
+
+    private static async Task CreateAsync<T>(string path, T value, JsonSerializerOptions options,
+        Func<string, Func<Stream, CancellationToken, Task<bool>>, CancellationToken, Task<bool>> create, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await create(path, async (stream, ct) =>
+            {
+                await JsonSerializer.SerializeAsync(stream, value, options, ct);
+                return true;
+            }, cancellationToken);
+        }
+        catch (IOException ex) when (File.Exists(path))
+        {
+            throw new IOException(TextFormat.Format(CoreText.FileAppearedNotOverwritten, path), ex);
+        }
+    }
 }

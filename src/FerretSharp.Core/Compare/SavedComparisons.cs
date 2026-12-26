@@ -42,6 +42,7 @@ public sealed class ComparisonStore(string filePath)
     private const int CurrentVersion = 1;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly JsonFileWriter _writer = new(filePath);
 
     public async Task<IReadOnlyList<SavedComparison>> LoadAsync(CancellationToken cancellationToken)
     {
@@ -68,7 +69,7 @@ public sealed class ComparisonStore(string filePath)
         try
         {
             var changed = change(await ReadAsync(cancellationToken, toWrite: true));
-            await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, changed), JsonFiles.Options, cancellationToken);
+            await _writer.WriteAsync(new Document(CurrentVersion, changed), JsonFiles.Options, cancellationToken);
             return changed;
         }
         finally
@@ -80,6 +81,7 @@ public sealed class ComparisonStore(string filePath)
     private async Task<IReadOnlyList<SavedComparison>> ReadAsync(CancellationToken cancellationToken, bool toWrite = false)
     {
         var read = await VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken);
+        _writer.Read(read.State);
         return read.State switch
         {
             JsonFileState.Missing or JsonFileState.Empty => [],

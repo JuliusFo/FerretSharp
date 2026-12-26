@@ -8,7 +8,7 @@ namespace FerretSharp.Core.IO;
 /// <summary>What reading one of FerretSharp's own JSON files found (<see cref="VersionedJsonFile.ReadAsync{T}"/>).</summary>
 public enum JsonFileState
 {
-    /// <summary>There is no file.</summary>
+    /// <summary>There is no file: opening it said so. One out of reach is <see cref="Unreadable"/>.</summary>
     Missing,
 
     /// <summary>Read, and in a version this FerretSharp knows.</summary>
@@ -20,7 +20,7 @@ public enum JsonFileState
     /// <summary>No JSON, or a shape that does not fit (a value of the wrong type, an address without <c>type</c>).</summary>
     Broken,
 
-    /// <summary>The file could not be read (access, locked by a virus scanner or a backup).</summary>
+    /// <summary>The file could not be read (access, locked by a virus scanner or a backup, a share that does not answer).</summary>
     Unreadable,
 
     /// <summary>Written by a newer FerretSharp (its <c>version</c> is higher): not read, since it may hold shapes this one does not know.</summary>
@@ -54,11 +54,6 @@ public static class VersionedJsonFile
         Func<T, bool>? complete = null, Func<T, T>? normalize = null)
         where T : class
     {
-        if (!File.Exists(path))
-        {
-            return new(JsonFileState.Missing, null, null);
-        }
-
         int? version = null;
         ReadOnlyMemory<byte> utf8 = default;
         try
@@ -66,7 +61,15 @@ public static class VersionedJsonFile
             // Bytes, not text: decoding to text put U+FFFD in place of bytes that are no UTF-8 (a file saved as ANSI by hand),
             // and the next save kept it – in a workspace also in pending values (second review pass of fix/robustness). Such a
             // file is broken, as before (where reading a string of it threw).
-            utf8 = await File.ReadAllBytesAsync(path, cancellationToken);
+            // Not File.Exists before: it says no to every error, also to a share that is not reachable (review 3.84.0 saved-state, GS1).
+            try
+            {
+                utf8 = await File.ReadAllBytesAsync(path, cancellationToken);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return new(JsonFileState.Missing, null, null);
+            }
             if (utf8.Span.StartsWith(Bom))
             {
                 utf8 = utf8[Bom.Length..];
@@ -100,9 +103,9 @@ public static class VersionedJsonFile
             // NotSupportedException: polymorphic JSON without "type", or with "type" not first (edited by hand).
             return new(JsonFileState.Broken, null, version, ex, utf8.IsEmpty ? null : Encoding.UTF8.GetString(utf8.Span));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return new(JsonFileState.Unreadable, null, version, ex);
+            return new(JsonFileState.Unreadable, null, version, ex); // ArgumentException: a path of the user's that is none
         }
     }
 
