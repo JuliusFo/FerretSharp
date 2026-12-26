@@ -598,15 +598,15 @@ public sealed class ServerLoadService(
                 // 3.83.0, A16); the next look tries again.
                 await FailAsync(view, ServerLoadStatus.Failed, ServerLoadText.ServerLoad_LookCancelled);
             }
-            catch (LookTimedOutException) when (reading && ++baselineTimeouts >= 2)
+            catch (LookTimedOutException ex) when (ex.Limit == BaselineTimeout && ++baselineTimeouts >= 2) // not the list read after the look
             {
                 // All cursors once more would load server and line again and again without a result (second review of WP-75).
-                await FailAsync(view, ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_BaselineTooSlow, (int)limit.TotalMinutes), stop: true, ServerLoadText.ServerLoad_StoppedRetry);
+                await FailAsync(view, ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_BaselineTooSlow, (int)ex.Limit.TotalMinutes), stop: true, ServerLoadText.ServerLoad_StoppedRetry);
                 return;
             }
-            catch (LookTimedOutException)
+            catch (LookTimedOutException ex)
             {
-                (view.Status, view.Error) = (ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_LookTimedOut, (int)limit.TotalSeconds));
+                (view.Status, view.Error) = (ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_LookTimedOut, (int)ex.Limit.TotalSeconds));
                 Changed?.Invoke();
             }
             catch (ServerLoadUnavailableException ex)
@@ -723,7 +723,7 @@ public sealed class ServerLoadService(
 
             await CloseAsync(view);
             cancellationToken.ThrowIfCancellationRequested();
-            throw new LookTimedOutException();
+            throw new LookTimedOutException(timeout);
         }
     }
 
@@ -789,5 +789,8 @@ public sealed class ServerLoadService(
     /// <summary>Opening the session was refused for another reason than the network (wrong password, locked account).</summary>
     private sealed class LoginRefusedException(DatabaseException inner) : DatabaseException(inner.Message, inner.ErrorCode, inner);
 
-    private sealed class LookTimedOutException() : Exception("The look at the server load timed out.");
+    private sealed class LookTimedOutException(TimeSpan limit) : Exception("The look at the server load timed out.")
+    {
+        public TimeSpan Limit => limit;
+    }
 }

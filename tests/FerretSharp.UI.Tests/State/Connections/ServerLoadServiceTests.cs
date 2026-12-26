@@ -364,6 +364,8 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         await Wait.UntilAsync(() => view.Status == ServerLoadStatus.Failed, "the end of the wait");
         await _connection.Received().DisposeAsync();
         Assert.Equal((false, ServerLoadText.ServerLoad_TimedOut), (view.SinceLoadLoading, view.SinceLoadError));
+        // The list's limit, not the ten minutes of the baseline read in the same round (second pass, K3).
+        Assert.Equal(FerretSharp.Core.Resources.TextFormat.Format(ServerLoadText.ServerLoad_LookTimedOut, 120), view.Error);
         await Wait.UntilAsync(() =>
         {
             _time.Advance(ServerLoadService.Interval);
