@@ -181,6 +181,11 @@ public class OracleSchemaReaderTests(OracleContainerFixture oracle) : IAsyncLife
         Assert.SkipUnless(SampleSchema.HasMaterializedView, "Test user may not create materialized views.");
         var mview = await Reader.GetDetailsAsync(new TableSummary(_owner, "MV_UMSATZ", TableKind.MaterializedView), Ct);
         Assert.Contains("SUM(UMSATZ)", mview.Definition);
+
+        // Oracle records that it depends on its container table of the same name: it does not use itself (deep review 3.84.0 schema-objects, A18).
+        var dependencies = await Reader.GetDependenciesAsync(mview.Table, Ct);
+        Assert.Contains(dependencies.Uses, d => d.Name == "KUNDEN");
+        Assert.DoesNotContain(dependencies.Uses.Concat(dependencies.UsedBy), d => d.Name == "MV_UMSATZ");
     }
 
     [Fact]

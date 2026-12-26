@@ -126,6 +126,82 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Equal(ReadAt.AddHours(-1), after.Changes.Since);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 schema-objects, A10: a file held by another program was taken for the first visit – the state of now replaced it,
+    /// and the changes collected since the last look were gone.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_was_seen_is_not_replaced_while_its_file_cannot_be_read(bool freeAgain)
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await service.CheckAsync(scope, schema, Ct);
+        _tables = ["KUNDEN", "NEU"];
+        var path = Store().SeenPath(_profile.Id);
+        var before = await File.ReadAllTextAsync(path, Ct);
+
+        var restarted = await ServiceAsync();
+        var held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var check = restarted.CheckAsync(scope, schema, Ct);
+        await Wait.UntilAsync(() =>
+        {
+            if (freeAgain)
+            {
+                held.Dispose();
+            }
+
+            _time.Advance(SinceLastVisitService.SeenRetry);
+            return check.IsCompleted;
+        }, "the check ended");
+        await check;
+        await held.DisposeAsync();
+
+        Assert.Equal(before, await File.ReadAllTextAsync(path, Ct));
+        Assert.Equal(freeAgain ? "NEU" : null, restarted.ReportOf(_profile.Id, schema)?.Changes.Objects.Single().Name);
+    }
+
+    /// <summary>A17: looked at, the report stays for the status bar until it is put away.</summary>
+    [Fact]
+    public async Task A_report_looked_at_stays_until_it_is_dismissed()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await service.CheckAsync(scope, schema, Ct);
+        _tables = ["KUNDEN", "NEU"];
+        await service.CheckAsync(scope, schema, Ct);
+
+        await service.MarkSeenAsync(_profile.Id);
+        Assert.Equal((true, false), (service.ReportOf(_profile.Id, schema)!.Seen, service.ReportOf(_profile.Id, schema)!.Dismissed));
+
+        await service.DismissAsync(_profile.Id);
+        Assert.True(service.ReportOf(_profile.Id, schema)!.Dismissed);
+    }
+
+    /// <summary>A15: the check after connecting failed; once "Reload schema" made up for it, the changes are looked for all the same.</summary>
+    [Fact]
+    public async Task After_a_failed_check_the_changes_follow_the_next_read_of_the_schema()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [], [], [], []));
+        _app.FailSchemaRead = () => new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942");
+        var work = new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)!();
+        await Wait.UntilAsync(() => _app.Shell.Notice is not null, "the check failed");
+        Assert.False(work.IsCompleted);
+        Assert.Null(service.ReportOf(_profile.Id, schema));
+
+        _app.FailSchemaRead = null;
+        await _app.Lifecycle.RefreshSchemaAsync(scope);
+        await work.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.NotNull(service.ReportOf(_profile.Id, schema));
+    }
+
     /// <summary>Not seen yet: the changes keep counting from the visit before, also across a restart.</summary>
     [Fact]
     public async Task Changes_not_looked_at_count_again_on_the_next_connect()
@@ -250,7 +326,8 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [cached], [], [], []));
         _app.FailSchemaRead = () => cancelled ? new OperationCanceledException() : new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942");
 
-        await new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)!();
+        _ = new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)!(); // goes on once the schema is read (A15)
+        await Wait.UntilAsync(() => !schema.IsChecking, "the check ended");
 
         Assert.Equal((true, false), (schema.IsFromCache, schema.IsChecking));
         Assert.Equal([cached], schema.Tables);

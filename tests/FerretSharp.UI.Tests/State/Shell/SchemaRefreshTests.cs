@@ -55,6 +55,73 @@ public sealed class SchemaRefreshTests
     }
 
     /// <summary>
+    /// Deep review 3.84.0 schema-objects, A13: "Reload schema" during the check after connecting, or two schema changes in a row, read
+    /// everything side by side. Now one after the other, and who comes while one waits shares it.
+    /// </summary>
+    [Fact]
+    public async Task Refreshes_run_one_after_the_other_and_those_waiting_share_one()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var (reads, first) = (0, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        app.HoldTables = () => Interlocked.Increment(ref reads) == 1 ? first.Task : Task.CompletedTask;
+
+        var running = app.Lifecycle.RefreshSchemaAsync(scope);
+        await Wait.UntilAsync(() => Volatile.Read(ref reads) == 1, "the first one reads");
+        app.Tables = [TestApp.Kunden, new TableSummary("APP_USER", "NEU", TableKind.Table)]; // DDL ran meanwhile: its refresh has to see it
+        var afterDdl = app.Lifecycle.RefreshSchemaAsync(scope);
+        var another = app.Lifecycle.RefreshSchemaAsync(scope);
+        Assert.Equal(1, Volatile.Read(ref reads));
+
+        first.SetResult();
+        await Task.WhenAll(running, afterDdl, another);
+
+        Assert.Equal(2, Volatile.Read(ref reads));
+        Assert.Contains(scope.Active.Schema!.Tables, t => t.Name == "NEU");
+        await app.Lifecycle.RefreshSchemaAsync(scope); // nothing left waiting: it reads again
+        Assert.Equal(3, Volatile.Read(ref reads));
+    }
+
+    /// <summary>A failed refresh fails for its caller only; the one that waited for it reads.</summary>
+    [Fact]
+    public async Task A_refresh_waiting_for_one_that_fails_reads_all_the_same()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var fails = 1;
+        app.FailSchemaRead = () => Interlocked.Decrement(ref fails) == 0 ? new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942") : null;
+
+        var results = await Task.WhenAll(app.Lifecycle.RefreshSchemaAsync(scope), app.Lifecycle.RefreshSchemaAsync(scope));
+
+        Assert.Equal(["ORA-00942", null], results.Select(r => r.Error?.ErrorCode));
+    }
+
+    /// <summary>A14: the connection went after the lists were read – each further tab waited for a session of its own.</summary>
+    [Fact]
+    public async Task A_connection_lost_while_the_tabs_are_compared_ends_the_comparison()
+    {
+        await using var app = new TestApp();
+        app.Tables = [TestApp.Kunden, new TableSummary("APP_USER", "AUFTRAG", TableKind.Table)];
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = app.WorkspaceOf(scope);
+        foreach (var table in app.Tables)
+        {
+            workspace.Add(new TableTab(workspace.WorkspaceId, table) { Details = await scope.Active.Schema!.GetDetailsAsync(table, Ct) });
+        }
+
+        var asked = 0;
+        app.FailDetails = _ =>
+        {
+            Interlocked.Increment(ref asked);
+            return new DatabaseException("ORA-03113: end-of-file on communication channel", "ORA-03113") { IsConnectionLost = true };
+        };
+
+        await app.Lifecycle.RefreshSchemaAsync(scope);
+
+        Assert.Equal(1, asked);
+    }
+
+    /// <summary>
     /// R4a: an editable tab already has a tracker, empty or not. Kept after DDL, it addressed the new grid's columns by the
     /// old positions – an edit of D after dropping B was written to C.
     /// </summary>

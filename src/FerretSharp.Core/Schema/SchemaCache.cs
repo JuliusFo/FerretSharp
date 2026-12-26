@@ -98,7 +98,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
 
     private TaskCompletionSource _checked = Done();
 
-    private readonly TaskCompletionSource _read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource _read = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
     /// Completes once the schema was read from the database, however late: after a check that failed, "Reload schema" or DDL reads it
@@ -133,6 +133,11 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         if (_checked.Task.IsCompleted)
         {
             _checked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        if (_read.Task.IsCompleted)
+        {
+            _read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
     }
 

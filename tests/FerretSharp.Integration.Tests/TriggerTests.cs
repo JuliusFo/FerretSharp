@@ -4,6 +4,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Ddl;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Schema;
 using Oracle.ManagedDataAccess.Client;
 
 namespace FerretSharp.Integration.Tests;
@@ -181,6 +182,13 @@ public sealed class TriggerTests(OracleContainerFixture oracle) : IAsyncLifetime
         Assert.Contains("5:3 ", error.Message, StringComparison.Ordinal); // the statement's own line, not Oracle's count from BEGIN
         Assert.StartsWith($"Trigger {error.Owner}.TRG_FEHLER_BIU wurde angelegt, hat aber Kompilierfehler", error.Message, StringComparison.Ordinal);
         Assert.Equal(("DISABLED", "INVALID"), await StatusAsync(connection, "TRG_FEHLER_BIU"));
+
+        // The PL/SQL tab shows the source of the dictionary, header included: its error is in line 5 there (deep review 3.84.0 schema-objects, A2).
+        var unit = new PlSqlObjectSummary(profile.EffectiveSchema, "TRG_FEHLER_BIU", PlSqlKind.Trigger, "INVALID");
+        var source = await connection.Schema.GetSourceAsync(unit, PlSqlPart.Spec, Ct);
+        var stored = TriggerDdl.SourcePositions(await connection.Schema.GetErrorsAsync(unit, Ct), source.Lines)[0];
+        Assert.Equal((5, 3), (stored.Line, stored.Column));
+        Assert.StartsWith(":new.gibt_es_nicht", source.Lines[4][2..], StringComparison.OrdinalIgnoreCase);
 
         await connection.Editor.ExecuteAsync(new QuerySpec("INSERT INTO trg_fehler VALUES (1, 'geht')", []), Ct);
         Assert.Equal(1m, await ScalarAsync(connection, "SELECT COUNT(*) FROM trg_fehler"));

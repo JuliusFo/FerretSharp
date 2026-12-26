@@ -107,6 +107,9 @@ public class ColumnQuickSearchTests
     [InlineData(".alt", "KUNDEN.ALT,X.ALT_SYN")]
     [InlineData("kunden.ort", "")]
     [InlineData("kunden", "")]
+    [InlineData("erp.t", "X.ALT_SYN")] // OWNER.NAME as the app copies it (deep review 3.84.0 schema-objects, A21)
+    [InlineData("app.", "")] // still the columns of tables with "app"
+    [InlineData("rp.t", "")]
     public void Objects_whose_name_has_the_whole_text_with_its_dot_come_along(string query, string expected)
     {
         TableSummary[] tables =

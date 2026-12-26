@@ -6,6 +6,7 @@ using FerretSharp.UI.Components.Schema;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace FerretSharp.UI.Tests.Components.Schema;
 
@@ -56,6 +57,55 @@ public sealed class ExplorerOpenTabsTests : ComponentTest
             Assert.False(shown.Find(".sidebar-head button.icon-btn").HasAttribute("disabled")); // free again, nothing else renders it
         });
         Assert.DoesNotContain("NEU", background.Markup, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 schema-objects, A7: cancelled, the search said "no source contains …" for a text never searched to the end, or
+    /// showed the hits of the search before.
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_source_search_shows_no_result_of_another_text()
+    {
+        App.Dictionary = reader => reader.SearchSourceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            if (call.ArgAt<string>(1) == "langsam")
+            {
+                await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            }
+
+            return (IReadOnlyList<SourceHit>)[new SourceHit(TestApp.Rechnung.Ref, PlSqlPart.Spec, 3, "  schnell := 1;")];
+        });
+        var explorer = Render(await App.OpenAsync(TestApp.Profile("Test")));
+        await FireAsync(explorer, ".explorer-sections .seg:nth-child(2)", e => e.ClickAsync());
+        await FireAsync(explorer, ".source-toggle", e => e.ClickAsync());
+
+        async Task SearchAsync(string text)
+        {
+            await FireAsync(explorer, ".explorer-search input", e => e.InputAsync(text));
+            _ = FireAsync(explorer, ".explorer-search", e => e.KeyDownAsync("Enter"));
+        }
+
+        await SearchAsync("schnell");
+        await explorer.WaitForElementAsync(".source-hit");
+
+        await SearchAsync("langsam");
+        await explorer.WaitForElementAsync(".source-hits .spinner");
+        await FireAsync(explorer, ".source-hits .btn.ghost", e => e.ClickAsync());
+
+        await explorer.WaitForAssertionAsync(() => Assert.Equal("Die Suche nach „langsam“ wurde abgebrochen.", explorer.Find(".source-hits .sidebar-empty").TextContent.Trim()));
+        Assert.Empty(explorer.FindAll(".source-hit"));
+    }
+
+    /// <summary>A3: in a schema that is not the login user's an empty list says that only visible objects are in it.</summary>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("ERP", true)]
+    public async Task An_empty_list_of_another_schema_says_that_rights_may_be_missing(string? schema, bool said)
+    {
+        App.Tables = [];
+        var explorer = Render(await App.OpenAsync(TestApp.Profile("Test") with { DefaultSchema = schema }));
+
+        Assert.Equal(said, explorer.Find(".sidebar-empty").TextContent.Contains("nicht dein eigenes Schema", StringComparison.Ordinal));
     }
 
     protected override async ValueTask DisposeAsyncCore()
