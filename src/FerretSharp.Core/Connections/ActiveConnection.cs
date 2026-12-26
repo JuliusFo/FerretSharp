@@ -351,17 +351,7 @@ public sealed class ActiveConnection(
             _gate.Release();
         }
 
-        try
-        {
-            await recent.MarkUsedAsync(profile.Id, CancellationToken.None);
-        }
-        catch (IOException)
-        {
-            // History is a convenience; a locked or read-only file must not affect the connection.
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
+        await recent.MarkUsedAsync(profile.Id, CancellationToken.None);
     }
 
     /// <summary>
