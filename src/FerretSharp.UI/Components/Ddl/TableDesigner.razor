@@ -1277,6 +1277,10 @@ else
                                 var at = i;
                                 <select class="field" @key="@($"{references}-{at}-{a.ReferencedColumns.ElementAtOrDefault(at)}")" value="@a.ReferencedColumns.ElementAtOrDefault(at)"
                                         @onchange="e => designer.SetReferenced(a, at, (string?)e.Value)" aria-label="@SchemaViewText.Designer_References">
+                                    @if (a.ReferencedColumns.ElementAtOrDefault(at) is null or "")
+                                    {
+                                        <option value="">–</option>
+                                    }
                                     @foreach (var target in targetColumns)
                                     {
                                         <option value="@target">@target</option>
