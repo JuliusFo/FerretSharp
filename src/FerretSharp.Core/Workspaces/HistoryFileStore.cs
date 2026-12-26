@@ -32,14 +32,15 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
         }
     }
 
+    /// <param name="each">What every entry becomes before it is written, also those already there; null: they stay.</param>
     /// <returns>The history with the new entry, stored if the file allows it.</returns>
-    public async Task<IReadOnlyList<TEntry>> AddAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<TEntry>> AddAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken, Func<TEntry, TEntry>? each = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
         await _gate.WaitAsync(cancellationToken); // here, so entries go in as they came; the rest off the caller's thread (GS4)
         try
         {
-            return await Task.Run(() => AddToFileAsync(connectionId, entry, cancellationToken), CancellationToken.None);
+            return await Task.Run(() => AddToFileAsync(connectionId, entry, each, cancellationToken), CancellationToken.None);
         }
         finally
         {
@@ -47,7 +48,7 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
         }
     }
 
-    private async Task<IReadOnlyList<TEntry>> AddToFileAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<TEntry>> AddToFileAsync(Guid connectionId, TEntry entry, Func<TEntry, TEntry>? each, CancellationToken cancellationToken)
     {
         if (Adding is { } hold)
         {
@@ -63,6 +64,11 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
         };
         var entries = stored.ToList();
         Add(entries, entry);
+        if (each is not null)
+        {
+            entries = [.. entries.Select(each)];
+        }
+
         if (canWrite)
         {
             var (path, file) = (FileOf(connectionId), new HistoryFile(fileVersion, entries));
@@ -78,14 +84,22 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
     protected abstract void Add(List<TEntry> entries, TEntry entry);
 
     /// <summary>Removes a connection's history (the connection was deleted).</summary>
-    public void Delete(Guid connectionId)
+    /// <returns>What stays: the file if it could not be removed, and the copies of broken ones, which nobody else mentions.</returns>
+    public IReadOnlyList<string> Delete(Guid connectionId)
     {
+        var path = FileOf(connectionId);
         try
         {
-            File.Delete(FileOf(connectionId));
+            File.Delete(path);
+            return System.IO.Directory.Exists(Directory) ? [.. System.IO.Directory.EnumerateFiles(Directory, Path.GetFileName(path) + ".bad-*")] : [];
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            return [path];
         }
     }
 

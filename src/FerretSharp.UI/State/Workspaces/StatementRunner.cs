@@ -473,7 +473,8 @@ public sealed class StatementRunner(
         {
             try
             {
-                return await history.AddAsync(profile.Id, profile.MasksValues ? entry.WithoutValues() : entry, CancellationToken.None);
+                // All of them: the entries from before the environment was marked as production kept their values (review 3.84.0 saved-state, GS8).
+                return await history.AddAsync(profile.Id, entry, CancellationToken.None, profile.MasksValues ? e => e.WithoutValues() : null);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

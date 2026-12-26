@@ -92,6 +92,23 @@ public sealed class SqlHistoryStoreTests : IDisposable
         Assert.Empty(await store.LoadAsync(Connection, Ct));
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS9: an entry without its statement (edited by hand) threw at the next statement, which had run by then.
+    /// </summary>
+    [Fact]
+    public async Task Entries_edited_by_hand_are_cleaned_up()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_folder.Path, Connection.ToString("D") + ".json"), """
+            { "version": 1, "entries": [ { "sql": null }, { "sql": "SELECT 1 FROM dual", "variables": null },
+              { "sql": "SELECT 2 FROM dual", "variables": [ null, { "name": null, "value": "1" }, { "name": "id", "value": null } ] } ] }
+            """, Ct);
+
+        var history = await new SqlHistoryStore(_folder.Path).AddAsync(Connection, Entry("SELECT 3 FROM dual"), Ct);
+
+        Assert.Equal(["SELECT 3 FROM dual", "SELECT 1 FROM dual", "SELECT 2 FROM dual"], history.Select(e => e.Sql));
+        Assert.Equal([new SqlVariable("id", default, "")], history[2].Variables);
+    }
+
     [Fact]
     public async Task A_broken_file_is_an_empty_history()
     {

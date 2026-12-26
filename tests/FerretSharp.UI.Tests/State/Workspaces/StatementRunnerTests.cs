@@ -91,6 +91,24 @@ public sealed class StatementRunnerTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Review 3.84.0 saved-state, GS8: marked as production later, a connection kept the values of the entries from before in its history,
+    /// and each statement wrote them again.
+    /// </summary>
+    [Fact]
+    public async Task On_prod_the_entries_from_before_lose_their_values_too()
+    {
+        var profile = TestApp.Profile("Prod", ConnectionKind.Prod);
+        await _app.History.AddAsync(profile.Id, new FerretSharp.Core.Workspaces.SqlHistoryEntry("SELECT :id FROM dual", DateTimeOffset.Now, TimeSpan.Zero, null, false, false,
+            "ORA-01722: unable to convert string value containing 'Muster' to a number", [Id]), Ct);
+        var scope = await _app.OpenAsync(profile);
+
+        await Runner.ReadAsync(scope.Workspaces.Active!.Id, new QuerySpec("SELECT 1 FROM dual", []), 500, new StatementLog("SELECT 1 FROM dual", []), Ct);
+
+        var before = (await _app.History.LoadAsync(profile.Id, Ct))[1];
+        Assert.Equal(("SELECT :id FROM dual", "ORA-01722", ""), (before.Sql, before.Error, Assert.Single(before.Variables).Value));
+    }
+
+    /// <summary>
     /// Deep review 3.83.0 SQL run, C3: each way could lose the token – "Cancel" then did nothing. Nothing stays of a cancelled statement,
     /// and the workspace is free again.
     /// </summary>

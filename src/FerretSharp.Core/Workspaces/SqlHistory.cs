@@ -8,7 +8,7 @@ namespace FerretSharp.Core.Workspaces;
 /// <param name="Changed">DML: <see cref="Rows"/> were changed.</param>
 /// <param name="Error">The error (ORA code and message) if it failed.</param>
 /// <param name="Variables">Bind variables as used; on Prod connections without values.</param>
-public sealed record SqlHistoryEntry(
+public sealed partial record SqlHistoryEntry(
     string Sql,
     DateTimeOffset ExecutedAt,
     TimeSpan Elapsed,
@@ -21,8 +21,18 @@ public sealed record SqlHistoryEntry(
     /// <summary>DDL that ran (WP-22): it changed the schema and was committed at once. Absent in older files: false.</summary>
     public bool Ddl { get; init; }
 
-    /// <summary>The entry without bind values (Prod: values are not kept, as in logs and error dialogs).</summary>
-    public SqlHistoryEntry WithoutValues() => this with { Variables = Variables.Select(v => v with { Value = "" }).ToList() };
+    /// <summary>
+    /// The entry without bind values (Prod: values are not kept, as in logs and error dialogs) – also of an error only the code:
+    /// Oracle 23 writes the row's values into its message.
+    /// </summary>
+    public SqlHistoryEntry WithoutValues() => this with
+    {
+        Variables = Variables.Select(v => v with { Value = "" }).ToList(),
+        Error = Error is { } error && Code().Match(error) is { Success: true } code ? code.Value : Error,
+    };
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Z]{3}-\d{5}")]
+    private static partial System.Text.RegularExpressions.Regex Code();
 }
 
 /// <summary>
@@ -62,6 +72,15 @@ public sealed class SqlHistoryStore(string directory) : HistoryFileStore<SqlHist
             entries.RemoveRange(tooMuch, entries.Count - tooMuch);
         }
     }
+
+    /// <summary>
+    /// A file edited by hand: an entry without its statement is left out, a missing value is empty. The next statement met the null
+    /// after it had run, and ended as an unexpected error (review 3.84.0 saved-state, GS9).
+    /// </summary>
+    protected override IReadOnlyList<SqlHistoryEntry> Normalize(IEnumerable<SqlHistoryEntry> entries) =>
+        [.. entries.Where(e => e.Sql is not null).Select(e => e.Variables?.All(v => v is { Name: not null, Value: not null }) == true
+            ? e
+            : e with { Variables = [.. (e.Variables ?? []).Where(v => v is { Name: not null }).Select(v => v with { Value = v.Value ?? "" })] })];
 
     private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.Ordinal);
 }
