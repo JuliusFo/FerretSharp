@@ -144,7 +144,7 @@ public sealed partial class AgentToolbox(
     }
 
     /// <summary>How long ways are looked for; then those found are the answer.</summary>
-    internal static readonly TimeSpan PathSearchTime = TimeSpan.FromSeconds(5);
+    internal TimeSpan PathSearchTime { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>The ways between two tables over relationships of every source, shortest first (the "Path to …" of WP-74).</summary>
     public AgentPaths PathsBetween(string? connection, string? from, string? to, int limit, CancellationToken cancellationToken)
@@ -160,11 +160,11 @@ public sealed partial class AgentToolbox(
         limit = Math.Clamp(limit, 1, MaxPaths);
         var search = new RelationPathSearch(RelationGraph.Of(schema), start, target);
         var paths = new List<RelationPath>();
-        using (var enough = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        using (var time = new CancellationTokenSource(PathSearchTime))
+        using (var enough = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, time.Token))
         {
             // One by one within a time of its own: a dense schema can go on for minutes behind the last way, and the limit of the call took
             // the ways found with it (deep review 3.84.0 relations, A13).
-            enough.CancelAfter(PathSearchTime);
             try
             {
                 while (paths.Count < limit && search.Next(1, enough.Token) is [var path])

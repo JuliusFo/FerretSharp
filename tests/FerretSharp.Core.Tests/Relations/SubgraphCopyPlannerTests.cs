@@ -613,4 +613,24 @@ public class SubgraphCopyPlannerTests
         Assert.Equal(new TableRef(Target, "KUNDE"), planner.TargetOf(new TableRef("APP", "KUNDE")));
         Assert.Equal(new TableRef("STAMM", "LAND"), planner.TargetOf(new TableRef("STAMM", "LAND")));
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 relations, A4 (code review of R30, 6): a parent over columns of different kinds is not copied along – it came
+    /// without its link –, and the preview says why.
+    /// </summary>
+    [Fact]
+    public async Task A_parent_over_columns_of_different_kinds_is_named_not_copied()
+    {
+        var beleg = _source.Add(Table("BELEG", ["ID"], Col("ID", nullable: false), Col("KUNDE_NR", "VARCHAR2")), [1m, "1"]);
+        _target.Add(In(Target, beleg));
+        SameTablesInTarget();
+        var relations = new RelationGraph([new("Beleg.Kunde", beleg.Table.Ref, ["KUNDE_NR"], _kunde.Table.Ref, ["ID"], FkSource.ClrModel)]);
+        var graph = await new RowTraversal(_source.Data, relations, _source.DetailsOf, wholeLobs: true)
+            .CollectAsync(beleg, [new RowKey.PrimaryKey([1m])], TraversalPlan.ParentsOnly, null, Ct);
+
+        var plan = await new SubgraphCopyPlanner("APP", await _target.SchemaAsync(Target), _target.Data).PlanAsync(graph, Ct);
+
+        Assert.Equal(["BELEG"], plan.Tables.Select(t => t.Table.Name));
+        Assert.Contains(plan.Issues, i => i.Message.Contains("lassen sich nicht sicher vergleichen", StringComparison.Ordinal));
+    }
 }

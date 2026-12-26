@@ -487,9 +487,11 @@ public class RecordDiagramTests
         await diagram.ExpandAsync([Node(_auftrag, 100m)], DiagramSide.Parents, null, Ct);
         Assert.Single(diagram.Problems);
         Assert.Equal(2, diagram.NotFollowed); // told from "no more rows there"
+        Assert.Equal(2, diagram.Steps.Count); // the click brought nothing: no step (code review of R30, 3)
 
         _db.Failing.Clear();
         Assert.Equal([Node(_kunde, 1m)], await diagram.ExpandAsync([Node(_auftrag, 100m)], DiagramSide.Parents, null, Ct));
+        Assert.Empty(diagram.Problems); // it could be read now
     }
 
     [Fact]
@@ -529,5 +531,29 @@ public class RecordDiagramTests
         Assert.Equal([Node(_kunde, 1m)], problem.From);
         Assert.Equal(LinkDirection.Children, problem.Direction);
         Assert.Empty(diagram.Pending(Node(_kunde, 1m), DiagramSide.Children)); // it never works: no handle
+    }
+
+    /// <summary>
+    /// Code review of R30, 1: the session is opened again while expanding ("Disconnect session" before). That it cannot be opened was taken for
+    /// a relationship that cannot be read – for each of them, up to 43 s at a time, and no error came.
+    /// </summary>
+    [Fact]
+    public async Task A_session_that_cannot_be_opened_ends_the_expansion_at_once()
+    {
+        var opened = 0;
+        var gone = false;
+        var traversal = new RowTraversal(_ =>
+        {
+            opened++;
+            return gone ? throw new DatabaseException("ORA-12541: no listener", "ORA-12541") : Task.FromResult(_db.Data);
+        }, Relations, _db.DetailsOf, wholeLobs: false);
+        var diagram = await RecordDiagram.StartAsync(traversal, Relations, _auftrag, [new RowKey.PrimaryKey([100m])], Ct);
+        (opened, gone) = (0, true);
+
+        await Assert.ThrowsAsync<DatabaseException>(() => diagram.ExpandAsync([Node(_auftrag, 100m)], DiagramSide.Parents, null, Ct));
+
+        Assert.Equal(1, opened);
+        Assert.Empty(diagram.Problems);
+        Assert.Empty(diagram.Steps);
     }
 }

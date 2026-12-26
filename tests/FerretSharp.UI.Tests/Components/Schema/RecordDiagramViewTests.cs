@@ -52,9 +52,24 @@ public sealed class RecordDiagramViewTests : ComponentTest
         Assert.Contains("1 der Zeilen", view.Find(".records-problems").TextContent, StringComparison.Ordinal);
     }
 
-    /// <summary>A7, A8: F5 read on the session the diagram began on, and in a locked workspace in the snapshot of then.</summary>
+    /// <summary>A7: after "Disconnect session" a click on "+" read on the closed one – for good.</summary>
     [Fact]
-    public async Task Loading_again_asks_the_session_of_now_for_a_new_snapshot()
+    public async Task Expanding_after_the_session_was_disconnected_reads_on_the_new_one()
+    {
+        App.ByKeys = (_, table, _) => table.Table.Name == "AUFTRAG" ? [new RowData(new RowKey.PrimaryKey([1m]), [1m, 7m])] : [new RowData(new RowKey.PrimaryKey([7m]), [7m])];
+        var (view, tab, scope) = await OpenAsync("1");
+        view.WaitForAssertion(() => Assert.Equal(2, view.FindAll(".relations-node.record").Count));
+        await view.InvokeAsync(() => App.Lifecycle.ResetSessionAsync(tab.WorkspaceId));
+
+        await FireAsync(view, ".relations-handle.right", b => b.ClickAsync());
+
+        var now = await scope.Workspaces.GetDataAsync(tab.WorkspaceId, Ct);
+        await view.WaitForAssertionAsync(() => Assert.Contains(now.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IDataAccess.ReadByKeysAsync)));
+    }
+
+    /// <summary>A8: in a locked workspace F5 read in the snapshot of then.</summary>
+    [Fact]
+    public async Task Loading_again_begins_a_new_snapshot()
     {
         var (view, tab, scope) = await OpenAsync("1");
         view.WaitForAssertion(() => Assert.Single(view.FindAll(".relations-node.record")));

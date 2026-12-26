@@ -451,9 +451,14 @@ public sealed class ClrModelMapping
             }
         }
 
-        var shared = result.CountBy(r => (r.From, r.Name)).Where(n => n.Value > 1).Select(n => n.Key).ToHashSet();
-        return shared.Count == 0 ? result
-            : [.. result.Select(r => shared.Contains((r.From, r.Name)) ? r with { Name = $"{r.Name} ({string.Join(", ", r.FromColumns)})" } : r)];
+        // By their columns, and – over the same columns to another table – by that, too.
+        return Apart(Apart(result, r => string.Join(", ", r.FromColumns)), r => r.To.Name);
+
+        static List<ForeignKeyInfo> Apart(List<ForeignKeyInfo> relations, Func<ForeignKeyInfo, string> by)
+        {
+            var shared = relations.CountBy(r => (r.From, r.Name)).Where(n => n.Value > 1).Select(n => n.Key).ToHashSet();
+            return shared.Count == 0 ? relations : [.. relations.Select(r => shared.Contains((r.From, r.Name)) ? r with { Name = $"{r.Name} ({by(r)})" } : r)];
+        }
     }
 
     /// <summary>The columns of the given properties of an entity, or null if one of them has no column.</summary>

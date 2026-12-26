@@ -261,6 +261,24 @@ public sealed class DisplayLinksTests
         Assert.Equal("ORA-01031", Assert.Single(failed).ErrorCode);
     }
 
+    /// <summary>No answer in time has no Oracle code: the next table would wait as long again (code review of R30, 1).</summary>
+    [Fact]
+    public async Task An_explorer_that_does_not_answer_is_not_asked_for_the_next_table()
+    {
+        var reader = Substitute.For<ISchemaReader>();
+        reader.GetTablesAsync(Owner, Arg.Any<CancellationToken>()).Returns([Kunde.Table, Land.Table, Auftrag.Table]);
+        reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
+        reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([AuftragKunde, Fk("FK_LAND", Auftrag, ["STAAT_ID"], Land, ["ID"])]);
+        reader.GetDetailsAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns<TableDetails>(_ => throw new Core.Connections.DatabaseException("no answer in 60 s"));
+        var schema = new SchemaCache(reader, Owner);
+        await schema.LoadAsync(Ct);
+        var failed = 0;
+
+        Assert.Empty(await DisplayLinks.PlanAsync(Auftrag, schema, Columns, Ct, _ => failed++));
+
+        Assert.Equal(1, failed);
+    }
+
     /// <summary>A disabled key has no index and may hold a value twice (A20).</summary>
     [Fact]
     public void A_key_oracle_does_not_enforce_gives_no_link()

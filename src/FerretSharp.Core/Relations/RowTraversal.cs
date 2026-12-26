@@ -172,6 +172,12 @@ public sealed class RowTraversal(
     }
 
     /// <summary>
+    /// The session to read on is there, opened if need be: its failure is none of a relationship – each of them would wait for the
+    /// connection again, up to 43 s, and all of them would "not be readable" (code review of R30, 1).
+    /// </summary>
+    public Task ConnectAsync(CancellationToken cancellationToken) => dataOf(cancellationToken);
+
+    /// <summary>
     /// Follows one relationship from <paramref name="rows"/> (rows of the graph's table on this side) and links what it finds –
     /// also rows the graph had already. A parent the graph holds by the key the relationship points to is linked without
     /// reading. Rows with a NULL in the relationship's columns reference nothing. A relationship that cannot be followed is

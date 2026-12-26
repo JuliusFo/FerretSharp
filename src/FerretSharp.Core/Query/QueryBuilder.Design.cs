@@ -76,7 +76,7 @@ public static partial class QueryBuilder
             var relation = node.Relation!;
             var (parent, child) = node.IsChosenChild ? (node.From!.Table, node.Table) : (node.Table, node.From!.Table);
             var (to, from) = (detailsOf(parent), detailsOf(child));
-            if (!node.IsChosenChild && !relation.Enforced && !IsKey(to, relation.ToColumns))
+            if (!node.IsChosenChild && PartOf(node).IsRoot && !relation.Enforced && !IsKey(to, relation.ToColumns)) // below a chosen child: only its first row counts
             {
                 warnings.Add(TextFormat.Format(QueryText.DesignRepeatsRows, QueryDesign.Label(node), string.Join(", ", relation.ToColumns)));
             }

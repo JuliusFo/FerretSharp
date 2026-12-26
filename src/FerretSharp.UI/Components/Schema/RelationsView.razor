@@ -306,6 +306,11 @@
     /// </summary>
     protected override void OnParametersSet()
     {
+        if (_loadedVersion is { } before && before != Version)
+        {
+            _reread = true; // F5: the columns from the database, not from the schema cache
+        }
+
         if (_loadedVersion != Version || !ReferenceEquals(Active.Schema?.ForeignKeys, _loadedRelations))
         {
             _loadedVersion = Version;
@@ -665,6 +670,8 @@
         return true;
     }
 
+    private bool _reread;
+
     /// <summary>The columns of the query's tables the panel and the SQL need, one table after the other.</summary>
     private async Task LoadColumnsAsync()
     {
@@ -674,13 +681,16 @@
         }
 
         _loadingColumns = true;
+        var reread = _reread;
+        _reread = false;
         _query.ColumnsFailed = false;
         try
         {
             while (_query.ToLoad is [var table, ..])
             {
                 var summary = schema.Find(table) ?? new TableSummary(table.Owner, table.Name, TableKind.Table);
-                var read = await Shell.RunDbAsync(Logger, Active, () => schema.GetDetailsAsync(summary, CancellationToken.None), CancellationToken.None);
+                var read = await Shell.RunDbAsync(Logger, Active, () =>
+                    reread && _query.DetailsOf(table) is not null ? schema.RereadDetailsAsync(summary, CancellationToken.None) : schema.GetDetailsAsync(summary, CancellationToken.None), CancellationToken.None);
                 if (read.Value is not { } details)
                 {
                     if (_query.DetailsOf(table) is not null)

@@ -66,12 +66,19 @@ public static class DisplayLinks
 
         // One level deeper per target once: several foreign keys to one table have the same display columns there.
         var deeper = new Dictionary<TableRef, IReadOnlyDictionary<int, DisplayLink>>();
-        foreach (var link in await ResolveAllAsync(table, schema, columns, only is null ? null : [.. only], failed, cancellationToken))
+        var silent = false;
+        void Failed(DatabaseException ex)
+        {
+            silent |= ex.ErrorCode is null;
+            failed?.Invoke(ex);
+        }
+
+        foreach (var link in await ResolveAllAsync(table, schema, columns, only is null ? null : [.. only], Failed, cancellationToken))
         {
             if (!deeper.TryGetValue(link.Target.Table.Ref, out var nested))
             {
                 // Only the display columns are looked at in the target: details of other tables are not loaded for nothing.
-                var found = await ResolveAllAsync(link.Target, schema, columns, [.. link.DisplayColumns], failed, cancellationToken);
+                var found = silent ? [] : await ResolveAllAsync(link.Target, schema, columns, [.. link.DisplayColumns], Failed, cancellationToken);
                 nested = found.ToDictionary(l => l.Column);
                 deeper[link.Target.Table.Ref] = nested;
             }
@@ -121,7 +128,7 @@ public static class DisplayLinks
 
     /// <summary>The links of <paramref name="table"/> without a second level; only over <paramref name="only"/> if given.</summary>
     private static async Task<IReadOnlyList<DisplayLink>> ResolveAllAsync(
-        TableDetails table, SchemaCache schema, DisplayColumns columns, HashSet<int>? only, Action<DatabaseException>? failed, CancellationToken cancellationToken)
+        TableDetails table, SchemaCache schema, DisplayColumns columns, HashSet<int>? only, Action<DatabaseException> failed, CancellationToken cancellationToken)
     {
         var links = new List<DisplayLink>();
         foreach (var (column, fk) in Candidates(table, schema.LinksOf(table.Table.Ref), columns))
@@ -138,7 +145,12 @@ public static class DisplayLinks
             }
             catch (DatabaseException ex) when (!ex.IsConnectionLost)
             {
-                failed?.Invoke(ex); // the other columns keep their names (deep review 3.84.0 relations, A11)
+                failed(ex); // the other columns keep their names (deep review 3.84.0 relations, A11)
+                if (ex.ErrorCode is null)
+                {
+                    break; // no answer in time: every further table would wait as long
+                }
+
                 continue;
             }
 

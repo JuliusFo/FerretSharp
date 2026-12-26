@@ -298,10 +298,11 @@
             return;
         }
 
+        var connection = Active;
         var table = await schema.GetDetailsAsync(FkTargets.SummaryOf(Active, State.Table), token);
         var relations = RelationGraph.Of(schema);
         await (await Workspaces.GetDataAsync(Tab.WorkspaceId, token)).RefreshSnapshotAsync(token); // locked: the rows as they are now (A8)
-        await State.LoadAsync(Traversal(schema, relations), relations, table, progress, token);
+        await State.LoadAsync(Traversal(schema, relations), relations, table, progress, token, ex => QueryErrorLog.Log(Logger, ex, connection.Profile));
         _scroll = true;
     }, anchor: null);
 
@@ -389,7 +390,10 @@
 
         Shell.MarkDirty(); // the steps are saved with the workspace
         StateHasChanged();
-        OnParametersSet(); // relationships that came while it read (the C# model right after connecting; deep review 3.84.0 relations, A12)
+        if (!result.Cancelled)
+        {
+            OnParametersSet(); // relationships that came while it read (the C# model right after connecting; deep review 3.84.0 relations, A12)
+        }
     }
 
     /// <summary>What the diagram shows, to tell whether an expansion brought anything.</summary>

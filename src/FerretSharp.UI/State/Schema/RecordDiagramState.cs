@@ -102,8 +102,10 @@ public sealed class RecordDiagramState
     /// read until then is shown – one relationship that could not be read, or a cancel, left an empty tab (deep review 3.84.0 relations, A3).
     /// </summary>
     /// <param name="table">Columns and keys of the start table as they are now.</param>
+    /// <param name="failed">Told of a relationship that could not be read, now or later, for the log.</param>
     public async Task LoadAsync(
-        RowTraversal traversal, RelationGraph relations, TableDetails table, IProgress<TraversalProgress>? progress, CancellationToken cancellationToken)
+        RowTraversal traversal, RelationGraph relations, TableDetails table, IProgress<TraversalProgress>? progress, CancellationToken cancellationToken,
+        Action<Core.Connections.DatabaseException>? failed = null)
     {
         // The steps of the diagram shown (a snapshot, taken now) or those saved; null for a new diagram. Kept if no start row
         // is found (review: the rows may be back after a rollback, and their steps with them).
@@ -112,7 +114,7 @@ public sealed class RecordDiagramState
         // shown, its placement and the marks stay until the new one is complete.
         var reopen = steps is not null && OnlyOpened(steps) && steps.Any(s => s.Depth != Depth);
         var keys = Keys.Select(k => RecordKeys.FromText(table, RowIds, k)).OfType<RowKey>().ToList();
-        var diagram = await RecordDiagram.StartAsync(traversal, relations, table, keys, cancellationToken);
+        var diagram = await RecordDiagram.StartAsync(traversal, relations, table, keys, cancellationToken, failed: failed);
         var replay = steps is not null && !reopen;
         try
         {

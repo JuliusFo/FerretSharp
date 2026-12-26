@@ -59,6 +59,11 @@ public sealed class RecordDiagram
 
     private readonly HashSet<RecordNode> _start;
 
+    /// <summary>Told of a relationship that could not be read, for the log.</summary>
+    private Action<DatabaseException>? _failed;
+
+    private int _notRead;
+
     /// <summary>The row is one of <see cref="Start"/>.</summary>
     public bool IsStart(RecordNode node) => _start.Contains(node);
 
@@ -71,10 +76,10 @@ public sealed class RecordDiagram
     /// <summary>The start rows of <paramref name="table"/>, read again (a row deleted since is left out); nothing expanded yet.</summary>
     public static async Task<RecordDiagram> StartAsync(
         RowTraversal traversal, RelationGraph relations, TableDetails table, IReadOnlyList<RowKey> keys, CancellationToken cancellationToken,
-        int groupLimit = DefaultGroupLimit)
+        int groupLimit = DefaultGroupLimit, Action<DatabaseException>? failed = null)
     {
         var graph = await traversal.StartAsync(table, keys, cancellationToken);
-        return new RecordDiagram(traversal, relations, graph, table.Table.Ref, groupLimit);
+        return new RecordDiagram(traversal, relations, graph, table.Table.Ref, groupLimit) { _failed = failed };
     }
 
     /// <summary>The table of the start rows.</summary>
@@ -181,15 +186,27 @@ public sealed class RecordDiagram
     {
         AddStep(step);
         var before = (_order.Count, _groups.Count);
+        var notRead = _notRead;
         try
         {
-            return await expand();
+            var shown = await expand();
+            if (_notRead > notRead && before == (_order.Count, _groups.Count))
+            {
+                Forget(); // nothing but errors: the handle stays, and each further click was one more step, read in vain on every load
+            }
+
+            return shown;
         }
         catch when (before == (_order.Count, _groups.Count))
         {
+            Forget();
+            throw;
+        }
+
+        void Forget()
+        {
             _steps.Remove(step);
             _stepsTaken = null;
-            throw;
         }
     }
 
@@ -362,6 +379,7 @@ public sealed class RecordDiagram
         var parents = direction == LinkDirection.Parents;
         progress?.Report(new TraversalProgress(parents ? relation.To : relation.From, _graph.RowCount, level));
         var rows = nodes.Select(RowOf).OfType<RowData>().ToList();
+        await _traversal.ConnectAsync(cancellationToken);
         try
         {
             await _traversal.FollowAsync(_graph, relation, direction, rows, cancellationToken);
@@ -371,9 +389,10 @@ public sealed class RecordDiagram
             // An invalid view, a missing right, a column dropped since: this relationship cannot be read, all others can. It ended the whole
             // diagram, for each row of the table and after each restart (deep review 3.84.0 relations, A3). The handle stays: it may work later.
             NotFollowed++;
-            var problem = new RecordProblem(relation, direction, nodes, TextFormat.Format(RelationText.RecordNotRead, relation.Name, ex.Display), InTab: false);
-            _problems.RemoveAll(p => p.Relation == relation && p.Direction == direction && p.Message == problem.Message);
-            _problems.Add(problem);
+            _notRead++;
+            _failed?.Invoke(ex);
+            _problems.RemoveAll(NotReadBefore);
+            _problems.Add(new RecordProblem(relation, direction, nodes, TextFormat.Format(RelationText.RecordNotRead, relation.Name, ex.Display), InTab: false));
             return [];
         }
         catch (TooManyRowsException ex)
@@ -392,6 +411,7 @@ public sealed class RecordDiagram
             return [];
         }
 
+        _problems.RemoveAll(NotReadBefore); // it could be read now
         if (_graph.Problems.FirstOrDefault(p => p.Relation == relation) is { } notFollowed)
         {
             NotFollowed++;
@@ -400,6 +420,8 @@ public sealed class RecordDiagram
                 _problems.Add(new RecordProblem(relation, direction, nodes, notFollowed.Message, InTab: true));
             }
         }
+
+        bool NotReadBefore(RecordProblem p) => !p.InTab && p.Relation == relation && p.Direction == direction;
 
         var shown = new List<RecordNode>();
         var side = parents ? DiagramSide.Parents : DiagramSide.Children;

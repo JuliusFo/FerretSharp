@@ -221,6 +221,16 @@ public class QueryBuilderDesignTests
         Assert.Contains("AUFTRAG → MITARBEITER: ID ist dort kein Schlüssel", Assert.Single(Warnings(model, Mitarbeiter with { PrimaryKeyEnforced = false })), StringComparison.Ordinal);
     }
 
+    /// <summary>Below a chosen child the join stands in the select that takes its first row: nothing is repeated (code review of R30, 5).</summary>
+    [Fact]
+    public void A_parent_of_a_chosen_child_without_a_key_repeats_nothing()
+    {
+        var keyless = Artikel with { PrimaryKey = [] };
+        var state = QueryDesignState.Empty.Add([], Down(PositionAuftrag)).Add([Down(PositionAuftrag)], Up(PositionArtikel));
+
+        Assert.Empty(QueryBuilder.DesignWarnings(QueryDesign.Resolve(Auftrag.Table.Ref, state, Graph), t => t == keyless.Table.Ref ? keyless : Tables[t]));
+    }
+
     /// <summary>CHAR beside VARCHAR2 is compared with the padding: the join finds nothing where the diagram shows the row (A18).</summary>
     [Fact]
     public void A_join_of_char_and_varchar2_is_warned_about()

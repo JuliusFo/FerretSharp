@@ -5,15 +5,23 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-relations.md`) in **
 - **Nicht Verfolgtes im Datensatz-Diagramm (A1, A3, A4):** `RowTraversal` lehnt Ziele ohne Zeilenschlüssel und Schlüsselspalten verschiedener Art mit einem `RelationProblem` ab. `RecordDiagram` macht aus einem Datenbankfehler ohne Verbindungsverlust ein `RecordProblem` und geht weiter. `InTab` (vorher `TooMany`) sagt, ob die Zeilen stattdessen im Tab zu zeigen sind.
 - **Schritte (A3):** Beim Öffnen stehen beide Seiten sofort als Schritte da, beim Wiederherstellen alle. Eine Erweiterung, die vor dem ersten Ergebnis endet, hinterlässt keinen.
 - **Session und Snapshot (A7, A8):** `RowTraversal` bekommt einen Lieferanten statt einer festen Session. `IDataAccess.RefreshSnapshotAsync` beginnt in einer gesperrten Session einen neuen Snapshot, sonst nichts – derselbe Schritt wie bei einer neuen Abfrage im Grid; an der Lesesperre ändert sich nichts (`ReadOnlyTests` führt die Methode auf).
-- **Beziehungsnamen (A2):** Der Zusatz mit den Spalten erscheint nur, wo der Name einer Tabelle sonst doppelt wäre. Ein gespeicherter Schritt über eine solche Beziehung (Abfrage-Entwurf, Datensatz-Diagramm) passt danach nicht mehr und wird wie jede verschwundene Beziehung genannt.
+- **Beziehungsnamen (A2):** Der Zusatz mit den Spalten erscheint nur, wo der Name einer Tabelle sonst doppelt wäre. Ein gespeicherter Schritt über eine solche Beziehung (Abfrage-Entwurf, Datensatz-Diagramm) passt danach nicht mehr und wird wie jede verschwundene Beziehung genannt; verknüpfte Tabs und Detailbereiche folgen ihr über die Spalten (`FkLink.In`).
 - **Wegsuche (A13):** `RelationPathSearch` behält vor der Suche nur die Tabellen der Komponente, in der Start und Ziel liegen, wenn man sie direkt verbände (Tarjan ohne Rekursion). Damit ändert sich keine Antwort, nur die Zeit.
 - **Abfrage-Designer (A5, A6, A10, A18):** `QueryDesignEditor.ToLoad` nennt die Spalten, die neu zu fragen sind; `Warnings` steht getrennt von `Notes`, weil dort „Aus der Abfrage nehmen“ angeboten wird.
 - **Anzeigenamen (A11, A16):** Der Plan ist ein `DisplayPlan` und sagt, ob er vollständig ist.
 
 ## Bekannte Grenzen
-- **A4:** NUMBER gegen VARCHAR2 wird nicht verfolgt, auch wenn die Werte zufällig passen. Der FK-Sprung im Zellmenü bleibt möglich.
+- **A4:** NUMBER gegen VARCHAR2 wird nicht verfolgt, auch wenn die Werte zufällig passen. Der FK-Sprung im Zellmenü bleibt möglich. Dasselbe gilt für „In andere Verbindung kopieren“, das denselben Weg geht (`RowTraversal`): Das Elternteil wird nicht mehr mitgenommen (vorher kam es ohne Kante mit), die Vorschau nennt den Grund.
 - **A9:** Eine per DDL geänderte Tabelle zeigt ein offenes Datensatz-Diagramm erst nach F5 neu.
 - **A29:** Der Namensspeicher eines Grids wächst weiter, bis neu gelesen wird.
+
+- **Startzeilen ohne genauen Schlüsseltext** (`BINARY_DOUBLE`) fallen beim Öffnen eines Datensatz-Diagramms weiter ohne Hinweis weg, solange andere einen haben.
+
+## Nachtrag: Code-Review
+Ein eigener Reviewer, Durchgang 1 am Stand `312acd1f`: 0 S, 2 M, 6 K. Alles behoben.
+- **M: Eine Session, die sich nicht öffnen ließ, galt als „Beziehung nicht lesbar“** – für jede Beziehung ein neuer Versuch, je bis zu 43 s, und kein Fehlerdialog. `RecordDiagram` holt die Session jetzt vor dem Lesen (`RowTraversal.ConnectAsync`), ihr Fehler beendet die Erweiterung. Ebenso endet das Planen der Anzeigenamen, wenn der Explorer nicht antwortet.
+- **M: F5 fragte die Spalten des Abfrage-Designers nur aus dem Schema-Cache.** Jetzt über `RereadDetailsAsync`; nach einem neuen C#-Modell genügt der Cache.
+- **K:** Die Meldung „ließ sich nicht lesen“ verschwindet, wenn es wieder geht; vergebliche Klicks sind keine Schritte; der Fehler steht im Log. Keine Warnung vor doppelten Zeilen unter einem gewählten Kind. Nach „Abbrechen“ lädt das Diagramm nicht von selbst neu, auch wenn das Modell inzwischen kam. Verknüpfungen folgen einer umbenannten Modellbeziehung.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **A1:** Zeilen einer View ohne Schlüssel erscheinen nicht im Diagramm. Alternative: die Zeilen durchnummerieren, dann gibt es sie je Lesen neu und mehrfach.

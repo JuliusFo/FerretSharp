@@ -60,7 +60,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - A record diagram showed only one row of a view without a key and hung the neighbors of all others on it. It names the relationship now and offers to show the rows in a tab.
 - An owned type used twice (delivery and billing address) crashed the record diagram, and the query designer joined over the column of the other address.
-- One relationship that could not be read, or a cancel, kept the whole record diagram from opening, also after a restart. The others are shown now, with a line about what is missing. It also says when some of the rows it started from are gone.
+- One relationship that could not be read, or a cancel, kept the whole record diagram from opening, also after a restart. The others are shown now, with a line about what is missing. It also says when some of the rows it started from are gone. Copying rows to another connection names such relationships, too, instead of copying rows over columns of different types.
 - After *Disconnect session* an open record diagram reads again; in a locked workspace F5 shows the rows as they are now; relationships of the C# model that come while it reads are no longer missing.
 - The query designer asks for the columns again on F5: a column that allows NULL since was still joined so that rows went missing. It warns if a join may repeat rows or compares CHAR with VARCHAR2, asks before a way replaces a query with columns, and keeps line breaks in values as they are.
 - *Paths* ends quickly also if there are only a few ways through a large schema, and agents get the ways found within five seconds.
