@@ -1,6 +1,8 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Scripts;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
@@ -352,6 +354,112 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
         var code = _app.Shell.OpenLinq("db.Kunden")!;
 
         Assert.Equal([first, code, statement, linq, second, linq2], _app.Shell.Tabs.ToList<WorkspaceTab>());
+    }
+
+    /// <summary>
+    /// A click whose workspace is gone (closed in another window, the connection lost) opens nothing – and nothing in another workspace.
+    /// </summary>
+    [Fact]
+    public async Task Without_its_workspace_no_way_to_open_a_tab_opens_one()
+    {
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        await _app.OpenAsync(TestApp.Profile("Dev"));
+        var gone = _app.WorkspaceOf(test).WorkspaceId;
+        var closed = AddTab(test, TestApp.Kunden);
+        var shell = _app.Shell;
+        var root = new ScriptRoot(ScriptRootKind.Personal, "scripts");
+        var script = new ScriptDocument(new ParsedScript(new ScriptHeader("Kunden", [], []), "SELECT 1 FROM dual", []), "HASH");
+        var customer = new RowData(new RowKey.PrimaryKey([1m]), [1m]);
+        var jump = FkNavigation.Incoming(_app.KundenDetails, customer,
+            new ForeignKeyInfo("FK_AUFTRAG_KUNDE", new TableRef("APP_USER", "AUFTRAG"), ["KUNDE_ID"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared));
+        var orders = new TableSummary("APP_USER", "AUFTRAG", TableKind.Table);
+        shell.ClearWorkspaces(test.Id);
+
+        // Ways that name their workspace.
+        Assert.Null(shell.OpenTable(gone, TestApp.Kunden));
+        Assert.Null(shell.OpenTableIn(gone, TestApp.Kunden));
+        Assert.Null(shell.OpenModelDrift(gone, TestApp.Kunden, []));
+        Assert.Null(shell.OpenScriptIn(gone, root, "a.sql", script));
+        Assert.Null(shell.OpenScriptRun(gone, root, "a.sql", script, [], spread: null, run: false));
+        Assert.Null(shell.OpenTimeTravel(gone, TestApp.Kunden, [], [], new TimeTravelState(4711, DateTimeOffset.UnixEpoch, "FREE")));
+        Assert.Null(shell.OpenLinked(closed, orders, jump));
+        Assert.False(shell.OpenLinkedWhereSet(closed, orders, jump));
+        Assert.Null(shell.DuplicateTab(closed));
+        Assert.Null(shell.ShowInOwnWindow(closed));
+        Assert.False(shell.RevealInExplorer(closed));
+        shell.CloseTab(closed);
+        shell.CloseTabs(closed, [closed]);
+        Assert.Empty(shell.Tabs); // Dev's workspace, shown
+
+        // Ways that open where the user is: no workspace is left at all.
+        shell.ClearWorkspaces(shell.ActiveWorkspace!.ConnectionId);
+        WorkspaceTab?[] opened =
+        [
+            shell.OpenFiltered(TestApp.Kunden, []), shell.Jump(TestApp.Kunden, []), shell.OpenLinq(), shell.OpenSql(), shell.OpenSynonymList(),
+            shell.OpenGrantList(), shell.OpenNewTable("APP_USER"), shell.OpenPlSql(TestApp.Rechnung), shell.OpenRecords(TestApp.Kunden, _app.KundenDetails, [customer]),
+            shell.ReopenClosedTab(),
+        ];
+        Assert.All(opened, Assert.Null);
+        Assert.Empty(shell.AllWorkspaces);
+    }
+
+    /// <summary>
+    /// The change overview shows a row (WP-30): its tab becomes active and is told to go to the row – and a command of the window's keys goes
+    /// to the active tab, only while the explorer shows it.
+    /// </summary>
+    [Fact]
+    public async Task Commands_reach_the_tab_they_are_for()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var pending = _app.AddPendingWork(scope);
+        var sql = _app.Shell.OpenSql()!;
+        var commands = new List<(WorkspaceTab, TabCommand)>();
+        _app.Shell.TabCommandRequested += (tab, command) => commands.Add((tab, command));
+        var row = pending.Changes!.Changes.First();
+
+        _app.Shell.ShowExplorer();
+        _app.Shell.RequestTabCommand(TabCommand.Refresh);
+        _app.Shell.ShowConnections();
+        _app.Shell.RequestTabCommand(TabCommand.Refresh); // no tab to be seen
+        _app.Shell.ShowExplorer(); // the overview stands beside the tabs
+        _app.Shell.ShowRow(pending, row);
+
+        Assert.Equal([(sql, TabCommand.Refresh), (pending, TabCommand.FocusRow)], commands);
+        Assert.Same(row, pending.FocusRequest);
+        Assert.Same(pending, _app.Shell.ActiveTab);
+    }
+
+    [Theory]
+    [InlineData("  Umsatz je Monat ", "Umsatz je Monat")]
+    [InlineData("   ", "SQL 1")]
+    [InlineData(null, "SQL 1")]
+    public async Task A_renamed_sql_tab_keeps_its_name_where_the_new_one_says_nothing(string? name, string expected)
+    {
+        await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.Shell.OpenSql()!;
+        Assert.Equal("SQL 1", tab.Title);
+        var changed = 0;
+        _app.Shell.Changed += () => changed++;
+
+        _app.Shell.RenameTab(tab, name);
+
+        Assert.Equal(expected, tab.Title);
+        Assert.Equal(expected == "SQL 1" ? 0 : 1, changed); // each change saves the workspace and draws the shell
+    }
+
+    /// <summary>"Drop synonym" in the list of a PL/SQL unit's synonyms (WP-89): the unit's tab opens on them, once, with the question.</summary>
+    [Fact]
+    public async Task Dropping_a_synonym_of_a_unit_is_asked_in_the_unit_s_tab()
+    {
+        await _app.OpenAsync(TestApp.Profile("Test"));
+        var open = _app.Shell.OpenPlSql(TestApp.Rechnung)!;
+        _app.Shell.OpenSql();
+        var synonym = new SynonymInfo("PUBLIC", "RECHNUNG");
+
+        _app.Shell.RequestSynonymDrop(TestApp.Rechnung, synonym);
+
+        Assert.Same(open, _app.Shell.ActiveTab);
+        Assert.Equal((PlSqlView.Synonyms, synonym), (open.View, open.DropRequested));
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();

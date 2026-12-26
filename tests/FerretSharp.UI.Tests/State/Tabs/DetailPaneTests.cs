@@ -353,6 +353,34 @@ public sealed class DetailPaneTests : IAsyncDisposable
         Assert.Equal(stillThere, restored[1].Link?.Confirmed == true);
     }
 
+    /// <summary>
+    /// Review WP-87 for the pane: along an inferred relationship it takes the model's over the same columns once the model relates them;
+    /// relates the model the column to another table, the pane goes with the guess.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_pane_along_an_inferred_relationship_takes_the_model_s_once_the_model_relates_the_columns(bool sameTable)
+    {
+        var inferred = AuftragKunde with { Name = "KUNDE_ID", Source = FkSource.Convention };
+        var modelFk = AuftragKunde with { Name = "Kunde", Source = FkSource.ClrModel };
+        await using var app = new TestApp { Tables = [TestApp.Kunden, AuftragTable] };
+        app.OtherDetails["AUFTRAG"] = Auftrag;
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        await TestApp.SettleModelAsync(scope); // the model's relationships are set by hand below
+        var schema = scope.Active.Schema!;
+        schema.SetForeignKeys(FkSource.Convention, [inferred]); // stands in for the inference before the model is loaded
+        var host = app.Shell.OpenTable(TestApp.Kunden)!;
+        Assert.True(app.Shell.OpenLinkedWhereSet(host, AuftragTable, FkNavigation.Incoming(app.KundenDetails, Kunde(1), inferred)));
+
+        schema.SetForeignKeys(FkSource.Convention, []);
+        schema.SetForeignKeys(FkSource.ClrModel, [sameTable ? modelFk : modelFk with { To = new TableRef("APP_USER", "KUNDE_ALT") }]);
+        app.Shell.ConfirmLinks(scope.Id, schema);
+
+        Assert.Equal(sameTable ? modelFk : null, host.Detail!.Tab?.Link?.Relation.ForeignKey);
+        Assert.Equal(sameTable, host.HasDetail);
+    }
+
     /// <summary>GS3: so does one of an audit table whose template did not answer (a share), and the shell hears when it does.</summary>
     [Fact]
     public async Task A_pane_of_an_audit_table_waits_for_the_template()
