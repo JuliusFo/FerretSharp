@@ -173,7 +173,7 @@
                     {
                         <div class="relations-node group" style="@DiagramStyle.Box(box)" @onclick:stopPropagation="_query.Active">
                             <span class="relations-name">@TextFormat.Plural(members.Count, SchemaViewText.Relations_GroupOne, SchemaViewText.Relations_GroupOther)</span>
-                            <button class="btn small" title="@TextFormat.Format(SchemaViewText.Relations_GroupTitle, string.Join(", ", members.Select(Label)))"
+                            <button class="btn small" title="@TextFormat.Format(SchemaViewText.Relations_GroupTitle, NameList.Of(members.Select(Label)))"
                                     @onclick="() => Change(() => _state.Open(g), anchor: g.Table)">@SchemaViewText.Relations_GroupShow</button>
                         </div>
                     }
@@ -499,7 +499,7 @@
     /// <summary>"Abfrage bauen" for a way: asks first if the tab has a query already.</summary>
     private Task BuildQueryAsync(RelationPath path)
     {
-        if (_query.HasSteps)
+        if (_query.HasContent)
         {
             _replace = path;
             return Task.CompletedTask;
@@ -677,12 +677,18 @@
         _query.ColumnsFailed = false;
         try
         {
-            while (_query.Missing is [var table, ..])
+            while (_query.ToLoad is [var table, ..])
             {
                 var summary = schema.Find(table) ?? new TableSummary(table.Owner, table.Name, TableKind.Table);
                 var read = await Shell.RunDbAsync(Logger, Active, () => schema.GetDetailsAsync(summary, CancellationToken.None), CancellationToken.None);
                 if (read.Value is not { } details)
                 {
+                    if (_query.DetailsOf(table) is not null)
+                    {
+                        _query.KeepColumns(table);
+                        continue;
+                    }
+
                     _query.ColumnsFailed = true;
                     StateHasChanged();
                     return;

@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Relations;
 using FerretSharp.Core.Schema;
@@ -153,7 +154,7 @@ public class RecordDiagramTests
         Assert.Empty(shown);
         Assert.Equal(1, diagram.RowCount); // nothing of the orders went in
         var problem = Assert.Single(diagram.Problems);
-        Assert.True(problem.TooMany);
+        Assert.True(problem.InTab);
         Assert.Equal(_auftragKunde, problem.Relation);
         Assert.Equal([Node(_kunde, 1m)], problem.From);
         Assert.Empty(diagram.Pending(Node(_kunde, 1m), DiagramSide.Children)); // not offered again
@@ -463,5 +464,70 @@ public class RecordDiagramTests
             && x.Nodes.SequenceEqual(y.Nodes);
 
         public int GetHashCode(RecordStep step) => HashCode.Combine(step.Kind, step.Side, step.Relation, step.Depth);
+    }
+
+    private static readonly DatabaseException Invalid = new("ORA-04063: view \"APP.V_BELEG\" has errors", "ORA-04063");
+
+    /// <summary>One relationship that cannot be read ended the whole diagram, for each row and after each restart (deep review 3.84.0 relations, A3).</summary>
+    [Fact]
+    public async Task A_relationship_that_cannot_be_read_is_named_and_the_others_are_followed()
+    {
+        _db.Failing[_kunde.Table.Ref] = Invalid;
+        var diagram = await StartAsync(_auftrag, [[100m]]);
+
+        await diagram.OpenAsync(1, null, Ct);
+
+        Assert.True(diagram.IsShown(Node(_mitarbeiter, 12m)));
+        Assert.True(diagram.IsShown(Node(_position, 100m, 1m)));
+        var problem = Assert.Single(diagram.Problems);
+        Assert.Contains("ORA-04063", problem.Message, StringComparison.Ordinal);
+        Assert.False(problem.InTab);
+        Assert.Equal([_auftragKunde], diagram.Pending(Node(_auftrag, 100m), DiagramSide.Parents)); // offered again: it may work later
+
+        await diagram.ExpandAsync([Node(_auftrag, 100m)], DiagramSide.Parents, null, Ct);
+        Assert.Single(diagram.Problems);
+        Assert.Equal(2, diagram.NotFollowed); // told from "no more rows there"
+
+        _db.Failing.Clear();
+        Assert.Equal([Node(_kunde, 1m)], await diagram.ExpandAsync([Node(_auftrag, 100m)], DiagramSide.Parents, null, Ct));
+    }
+
+    [Fact]
+    public async Task A_lost_connection_ends_the_expansion_and_the_step_that_brought_nothing_is_not_kept()
+    {
+        var diagram = await StartAsync(_auftrag, [[100m]]);
+        _db.Failing[_position.Table.Ref] = new DatabaseException("ORA-03113: end-of-file", "ORA-03113");
+
+        await Assert.ThrowsAsync<DatabaseException>(() => diagram.ExpandAsync([Node(_auftrag, 100m)], DiagramSide.Children, null, Ct));
+
+        Assert.Empty(diagram.Steps);
+    }
+
+    [Fact]
+    public async Task Opening_that_is_cancelled_keeps_both_sides_as_steps()
+    {
+        var diagram = await StartAsync(_auftrag, [[100m]]);
+        _db.Failing[_kunde.Table.Ref] = new OperationCanceledException();
+        _db.Failing[_mitarbeiter.Table.Ref] = new OperationCanceledException();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => diagram.OpenAsync(1, null, Ct));
+
+        Assert.Equal([DiagramSide.Parents, DiagramSide.Children], diagram.Steps.Select(s => s.Side));
+    }
+
+    [Fact]
+    public async Task Rows_of_a_view_without_a_key_are_offered_in_a_tab()
+    {
+        var view = _db.Add(new TableDetails(new TableSummary("APP", "V_BELEG", TableKind.View), [Col("KUNDE_ID")], [], [], false), [1m], [1m]);
+        var relation = new ForeignKeyInfo("Beleg.Kunde", view.Table.Ref, ["KUNDE_ID"], _kunde.Table.Ref, ["ID"], FkSource.ClrModel);
+        var diagram = await StartAsync(_kunde, [[1m]], relations: new([relation]));
+
+        Assert.Empty(await diagram.ExpandAsync([Node(_kunde, 1m)], DiagramSide.Children, null, Ct));
+
+        var problem = Assert.Single(diagram.Problems);
+        Assert.True(problem.InTab);
+        Assert.Equal([Node(_kunde, 1m)], problem.From);
+        Assert.Equal(LinkDirection.Children, problem.Direction);
+        Assert.Empty(diagram.Pending(Node(_kunde, 1m), DiagramSide.Children)); // it never works: no handle
     }
 }

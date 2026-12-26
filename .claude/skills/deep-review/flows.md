@@ -255,6 +255,27 @@ Entry points easily missed (review 3.84.0): a file that cannot be reached instea
 
 **Angles** (proposal, not confirmed; the first review had one reader): GF files and order (1, 2, 4, 7), GR restore and state (1, 3), GG guards (5, 6), GT tests.
 
+## relations (Beziehungen: Diagramme, Pfade, Abfrage-Designer, Anzeigenamen)
+
+**Bounds** (proposal, not confirmed): what the app makes of relationships between tables and rows. *Diagrams:* the relationship diagram of a table (expand, groups, kinds of relationship), the ways between two tables, the record diagram with its rows, steps and restored state, their layout and Mermaid text. *Query designer:* from the nodes chosen in the diagram or a way through columns, conditions, order and chosen child to the SELECT, its binds or literals, preview, SQL editor and the text of a view. *Names and jumps:* which columns name a row (file, settings, C# model), planning and looking up the names beside foreign keys in grid, form, results and menus; the jumps from a cell or rows to parents and children with their conditions and counts. Not part: where relationships come from (schema-objects, clr-model), the filter over relationships (read in review 3.84.0 unreleased; here only the shared parts), LINQ from the design (code-write), the copy of a subgraph (copy-export-restore; here only the traversal it shares), the blocks of the grid (read-path), creating the view (schema-objects).
+
+**Start at:** `RelationGraph`, `RelationDiagram`, `DiagramLayout`, `RelationPaths` (`RelationPathSearch`), `PathDiagram`, `RecordDiagram`, `RowTraversal`, `RowGraph`, `KeyGroups`, `RecordKeys`, `RelationMermaid`, `RecordMermaid`, `QueryDesign`, `QueryBuilder.Design`, `FkNavigation`, `FkLink`, all of `Core/Display`; in the UI `RelationsView`, `RelationsDiagramState`, `RelationPathsState`, `RelationPathsPanel`, `RecordDiagramView`, `RecordDiagramState`, `QueryDesignPanel`, `QueryDesignEditor`, `QueryNodeCard`, `QueryNodeEditor`, `DiagramCanvas`, `GridDisplayNames`, `PresentationService`, `FkJumpSection`, `FkJumpItem`, `FkJumpLists`, `FkCounts`.
+
+**Read first:** `docs/architecture.md` 1.2, 1.4; rules `oracle.md`, `ui.md`, `ui-state.md`, `ui-grid.md`, `user-files.md`; ADRs 0022, 0033, 0034, 0040, 0044, 0068; protocols of WP-31, WP-46, WP-60, WP-62, WP-65, WP-69, WP-74, WP-87.
+
+**Size:** about 10,000 lines in full plus named members of the shared files (2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. A diagram shows exactly the relationships and rows that are there for its options; what is hidden, cut off, unreadable or not followed is said, never shown as "none".
+2. The rows behind a jump, a node or a way are exactly the related ones: all columns of a composite key, NULL never matches, CHAR padding, types that differ on both sides, self references in the direction meant. What cannot be compared safely is refused with its reason.
+3. The designer's SELECT returns each row of the root table once, with the columns, conditions, order and child chosen; preview, SQL editor and view mean the same query, and what cannot be expressed is said and never silently left out.
+4. A name beside a value is the one of the row that value points to; "not found", "failed", "still loading" and NULL look different; names follow writes, F5 and changed display columns.
+5. Every answer belongs to its tab, connection, schema and latest question; a late, cancelled or failed read changes nothing else, and a restored diagram or design is what was saved, or says what is missing.
+6. Reading stays on the read path of the workspace's session, cancellable and bounded (rows, keys, depth, ways, nodes), and holds up neither the UI thread nor the workspace for long.
+7. Foreign text (names, values, display column files, workspace files) reaches SQL only as bind, literal or quoted name, and Mermaid, SVG and page only as text; on production no value reaches the log.
+
+**Angles** (proposal, not confirmed): BD data (1–4), BS state (4, 5, 6), BG guards and load (3, 6, 7), BT tests.
+
 ## app-statements (Statements der App und Serverlast)
 
 **Bounds** (proposal, not confirmed): *App statements:* from the list of processes through attaching, the EventPipe session and the listing of the methods to the recording, its places in the code, the look-up in the database and what agents get of it; detaching, the end of the app and of FerretSharp. *Server load:* from the page through its own session and the looks to the tiles, chart, lists, statement dialog, Excel file and the agents' `server_load` and `lock_waits`. Including the measured places in "Origin in code". Not part: the estimated candidates and the code index (clr-model), opening sessions (connection-sessions), the protocol of the agents (outside-input), SQL opened in the editor (sql-run).

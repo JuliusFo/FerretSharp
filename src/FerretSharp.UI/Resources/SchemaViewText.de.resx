@@ -1052,6 +1052,12 @@
   <data name="Records_StartGoneText" xml:space="preserve">
     <value>Keine der Zeilen von {0}, mit denen das Diagramm begann, gibt es noch – gelöscht, oder ihr Schlüssel hat sich geändert.</value>
   </data>
+  <data name="Records_StartMissingOne" xml:space="preserve">
+    <value>{0} der Zeilen, mit denen das Diagramm begann, gibt es nicht (mehr) – gelöscht, oder ihr Schlüssel hat sich geändert.</value>
+  </data>
+  <data name="Records_StartMissingOther" xml:space="preserve">
+    <value>{0} der Zeilen, mit denen das Diagramm begann, gibt es nicht (mehr) – gelöscht, oder ihre Schlüssel haben sich geändert.</value>
+  </data>
   <data name="Records_ShowParentsOne" xml:space="preserve">
     <value>Zeilen laden, auf die sie verweist (eine Beziehung)</value>
   </data>

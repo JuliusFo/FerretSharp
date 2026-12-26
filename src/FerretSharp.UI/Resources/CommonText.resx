@@ -218,6 +218,10 @@ Cancel: keep FerretSharp open</value>
     <value>… and {0} more</value>
     <comment>{0}: how many lines of open work are not listed</comment>
   </data>
+  <data name="Names_More" xml:space="preserve">
+    <value>… and {0} more</value>
+    <comment>{0}: how many names of a tooltip are not listed</comment>
+  </data>
   <data name="NativeExit_Unfinished" xml:space="preserve">
     <value>Not everything could be committed.
 

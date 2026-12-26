@@ -257,7 +257,7 @@ public static class FkTargets
     /// </summary>
     public static string ViaTitle(ActiveConnection active, TableRef via, IReadOnlyList<FkJump> jumps) =>
         TextFormat.Format(GridText.GridMenu_ReferencedViaTitle, Label(active, via),
-            string.Join(", ", jumps.Select(j => j.Inherited?.Table).OfType<TableRef>().Distinct().Select(t => Label(active, t))));
+            NameList.Of(jumps.Select(j => j.Inherited?.Table).OfType<TableRef>().Distinct().Select(t => Label(active, t))));
 
     /// <summary>The relationship as the column menu names it (<see cref="ColumnFacts.Title"/>; review 3.54.0, B5), and why a jump is not offered.</summary>
     public static string Tooltip(FkJump jump) =>

@@ -360,21 +360,26 @@
         await DisplayNamesOf.PlanAsync();
     });
 
-    /// <summary>The result columns traced back to foreign key columns whose target has display columns; none without.</summary>
-    private async Task<IReadOnlyList<DisplayLink>> PlanLinksAsync()
+    /// <summary>The result columns traced back to foreign key columns whose target has display columns; none without, null if planning failed.</summary>
+    private async Task<DisplayPlan?> PlanLinksAsync()
     {
         var (shown, sources) = (DisplayColumns.Shown, _presentation.Sources);
         if (shown.Count == 0 || sources.Sources.Count == 0 || Active.Schema is not { } schema)
         {
-            return [];
+            return DisplayPlan.None;
         }
 
-        // A level deeper that cannot be planned shows the values there: the log says why (review WP-65).
+        // A table that cannot be read costs its own column, or the names a level deeper: the log says why (review WP-65).
         var connection = Active;
+        var complete = true;
         var token = _cts.Token;
         var planned = await Shell.RunDbAsync(Logger, Active, () => DisplayLinks.PlanForResultAsync(sources, schema, shown, token,
-            ex => QueryErrorLog.Log(Logger, ex, connection.Profile)), token);
-        return planned.Value ?? [];
+            ex =>
+            {
+                complete = false;
+                QueryErrorLog.Log(Logger, ex, connection.Profile);
+            }), token);
+        return planned.Value is { } links ? new DisplayPlan(links, complete) : null;
     }
 
     bool IDisplayNamesGrid.IsAlive => !_disposed && Bridge.IsCreated;

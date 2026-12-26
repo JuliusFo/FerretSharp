@@ -1284,6 +1284,14 @@
     <value>None of the rows of {0} the diagram started from exists any more – deleted, or their key changed.</value>
     <comment>{0}: table</comment>
   </data>
+  <data name="Records_StartMissingOne" xml:space="preserve">
+    <value>{0} of the rows the diagram started from is not there (any more) – deleted, or its key changed.</value>
+    <comment>{0}: 1. Above the diagram</comment>
+  </data>
+  <data name="Records_StartMissingOther" xml:space="preserve">
+    <value>{0} of the rows the diagram started from are not there (any more) – deleted, or their key changed.</value>
+    <comment>{0}: number of rows, 2 or more. Above the diagram</comment>
+  </data>
   <data name="Records_ShowParentsOne" xml:space="preserve">
     <value>Load the rows it references (one relationship)</value>
     <comment>Tooltip of the left handle; {0}: relationships</comment>

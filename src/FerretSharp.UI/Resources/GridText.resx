@@ -1694,6 +1694,10 @@
     <value>The key of these rows has no exact text (a type like BINARY_DOUBLE) and cannot be saved with the tab.</value>
     <comment>Tooltip of the disabled entry</comment>
   </data>
+  <data name="GridMenu_RecordsTooMany" xml:space="preserve">
+    <value>A record diagram holds at most {0} rows – mark fewer.</value>
+    <comment>{0}: number. Tooltip of the disabled entry</comment>
+  </data>
   <data name="ColumnValues_CopiedDistinctOne" xml:space="preserve">
     <value>{0} value of {1} copied, each once.</value>
     <comment>Notice; {0}: 1, {1}: column name</comment>

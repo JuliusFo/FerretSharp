@@ -2631,6 +2631,7 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .records-problems {
   flex: none; display: flex; flex-direction: column; gap: 6px; margin: 0 28px 10px 0; padding: 8px 12px; list-style: none;
   border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); font-size: 12.5px;
+  max-height: 30%; overflow-y: auto; /* many relationships of one table left no room for the diagram */
 }
 .records-problems li { display: flex; align-items: center; gap: 10px; }
 .records-problems .btn { height: 24px; padding: 0 10px; font-size: 12px; }

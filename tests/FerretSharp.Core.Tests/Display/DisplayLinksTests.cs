@@ -248,4 +248,40 @@ public sealed class DisplayLinksTests
         Assert.Empty(await DisplayLinks.PlanForResultAsync(sources, schema, DisplayColumns.Empty, Ct));
         Assert.Empty(await DisplayLinks.PlanForResultAsync(SqlResultSources.None, schema, Columns, Ct));
     }
+
+    /// <summary>One table that cannot be read took the names of every column (deep review 3.84.0 relations, A11).</summary>
+    [Fact]
+    public async Task A_target_that_cannot_be_read_costs_only_its_own_column()
+    {
+        var failed = new List<Core.Connections.DatabaseException>();
+
+        var links = await DisplayLinks.PlanAsync(Auftrag, await SchemaAsync(unreadable: Land), Columns, Ct, failed.Add);
+
+        Assert.Equal(["KUNDE_ID", "KUNDE_KZ"], links.Select(l => Auftrag.Columns[l.Column].Name));
+        Assert.Equal("ORA-01031", Assert.Single(failed).ErrorCode);
+    }
+
+    /// <summary>A disabled key has no index and may hold a value twice (A20).</summary>
+    [Fact]
+    public void A_key_oracle_does_not_enforce_gives_no_link()
+    {
+        var byKey = Fk("FK_AUFTRAG_KUNDE_KZ", Auftrag, ["KUNDE_KZ"], Kunde, ["KUERZEL"]);
+
+        Assert.Null(DisplayLinks.Resolve(Auftrag, 1, AuftragKunde, Kunde with { PrimaryKeyEnforced = false }, Columns));
+        Assert.Null(DisplayLinks.Resolve(Auftrag, 3, byKey, Kunde with { EnabledUniqueKeys = [] }, Columns));
+        Assert.NotNull(DisplayLinks.Resolve(Auftrag, 3, byKey, Kunde, Columns));
+    }
+
+    /// <summary>A cell holds seven of the nine digits: the lookup said "not found" beside a row that is there (A19).</summary>
+    [Theory]
+    [InlineData("TIMESTAMP(9)", false)]
+    [InlineData("TIMESTAMP(6)", true)]
+    public void A_timestamp_key_gives_a_link_only_if_a_cell_holds_all_of_it(string type, bool link)
+    {
+        ColumnInfo Stamp(string name) => new(name, type, null, false, null, type.Contains('9', StringComparison.Ordinal) ? 9 : 6, true, false, null, 1);
+        var target = Kunde with { Columns = [Stamp("ID"), .. Kunde.Columns.Skip(1)] };
+        var source = Auftrag with { Columns = [Auftrag.Columns[0], Stamp("KUNDE_ID"), .. Auftrag.Columns.Skip(2)] };
+
+        Assert.Equal(link, DisplayLinks.Resolve(source, 1, AuftragKunde, target, Columns) is not null);
+    }
 }

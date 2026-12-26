@@ -16,6 +16,9 @@ namespace FerretSharp.UI.State;
 public sealed class QueryDesignEditor(TableTab tab)
 {
     private readonly Dictionary<TableRef, TableDetails> _details = [];
+
+    /// <summary>Tables whose columns are asked for again (F5, the schema reloaded); those known stay until the answer.</summary>
+    private readonly HashSet<TableRef> _again = [];
     private RelationGraph? _graph;
     private IReadOnlyList<QueryStep> _selected = [];
 
@@ -34,11 +37,29 @@ public sealed class QueryDesignEditor(TableTab tab)
     /// <summary>The node chosen last (in the diagram or the dock), the root if it is gone.</summary>
     public QueryNode? Selected => Design?.Find(_selected) ?? Design?.Nodes[0];
 
-    /// <summary>Resolves the tab's query against the schema's relationships (the schema reloaded, a new C# model).</summary>
+    /// <summary>
+    /// Resolves the tab's query against the schema's relationships (the schema reloaded, a new C# model). The columns are asked for again
+    /// (<see cref="ToLoad"/>): kept for good, a column that allows NULL since was still joined INNER – rows were missing –, and a dropped one
+    /// ended in ORA-00904, also after F5 (deep review 3.84.0 relations, A5).
+    /// </summary>
     public void Load(RelationGraph graph)
     {
+        var before = Written;
         _graph = graph;
+        _again.UnionWith(_details.Keys);
         Resolve();
+        CountIfOther(before);
+    }
+
+    private string? Written => Sql(DesignSqlMode.Statement)?.Sql;
+
+    /// <summary>A preview of a query that reads differently now is dropped (<see cref="Version"/>).</summary>
+    private void CountIfOther(string? before)
+    {
+        if (before is not null && before != Written)
+        {
+            Version++;
+        }
     }
 
     public void SetActive(bool active) => Set(State with { Active = active });
@@ -50,8 +71,12 @@ public sealed class QueryDesignEditor(TableTab tab)
         _selected = path.QueryPath;
     }
 
-    /// <summary>The query has more than its root: taking a way asks whether to replace it.</summary>
-    public bool HasSteps => State.Nodes.Count > 1;
+    /// <summary>
+    /// The query holds something: taking a way asks whether to replace it. Also with the root alone – its columns and conditions went
+    /// without a question (deep review 3.84.0 relations, A10).
+    /// </summary>
+    public bool HasContent => State.Nodes.Count > 1 || State.Names != QueryDesignState.Empty.Names
+        || State.Nodes.Any(n => n.Columns.Count > 0 || n.Filters.Count > 0 || n.Sorts.Count > 0);
 
     public void Select(QueryNode node) => _selected = node.Path;
 
@@ -250,14 +275,27 @@ public sealed class QueryDesignEditor(TableTab tab)
     /// <summary>The query's tables whose columns are not loaded yet.</summary>
     public IReadOnlyList<TableRef> Missing => Design is { } design ? [.. design.Nodes.Select(n => n.Table).Distinct().Where(t => !_details.ContainsKey(t))] : [];
 
+    /// <summary>The tables to read the columns of: the missing ones, then those to ask for again.</summary>
+    public IReadOnlyList<TableRef> ToLoad => Design is { } design
+        ? [.. Missing, .. design.Nodes.Select(n => n.Table).Distinct().Where(t => _details.ContainsKey(t) && _again.Contains(t))] : [];
+
+    /// <summary>What the joins may do to the result without a word (<see cref="QueryBuilder.DesignWarnings"/>); none while columns are missing.</summary>
+    public IReadOnlyList<string> Warnings => Complete ? QueryBuilder.DesignWarnings(Design!, t => _details[t]) : [];
+
     public TableDetails? DetailsOf(TableRef table) => _details.GetValueOrDefault(table);
 
     /// <summary>Columns of a table came: what the saved query names and the table does not have is left out (with a note).</summary>
     public void Loaded(TableDetails details)
     {
+        var before = Written;
+        _again.Remove(details.Table.Ref);
         _details[details.Table.Ref] = details;
         Resolve();
+        CountIfOther(before);
     }
+
+    /// <summary>The columns could not be read again: those known stay until the next F5.</summary>
+    public void KeepColumns(TableRef table) => _again.Remove(table);
 
     /// <summary>Takes what is left out (<see cref="Notes"/>) out of the tab's query.</summary>
     public void DropMissing()

@@ -58,6 +58,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- A record diagram showed only one row of a view without a key and hung the neighbors of all others on it. It names the relationship now and offers to show the rows in a tab.
+- An owned type used twice (delivery and billing address) crashed the record diagram, and the query designer joined over the column of the other address.
+- One relationship that could not be read, or a cancel, kept the whole record diagram from opening, also after a restart. The others are shown now, with a line about what is missing. It also says when some of the rows it started from are gone.
+- After *Disconnect session* an open record diagram reads again; in a locked workspace F5 shows the rows as they are now; relationships of the C# model that come while it reads are no longer missing.
+- The query designer asks for the columns again on F5: a column that allows NULL since was still joined so that rows went missing. It warns if a join may repeat rows or compares CHAR with VARCHAR2, asks before a way replaces a query with columns, and keeps line breaks in values as they are.
+- *Paths* ends quickly also if there are only a few ways through a large schema, and agents get the ways found within five seconds.
+- One table that could not be read took all names beside foreign keys until the tab was opened again. Names over disabled keys or `TIMESTAMP(9)` keys, which could be wrong, are gone.
+- A right click on thousands of marked rows, a record diagram with many rows and tooltips of tables referenced by hundreds stay quick and readable.
 - An export started in a second window that was closed, or whose connection moved, before it ended said its result or error there, where nobody saw it. It now says so in the window the connection is in.
 - Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.
 - A workspace that could not be saved (disk full, file held by a backup) lost its tabs and SQL texts when the connection was reconnected or disconnected, or FerretSharp was closed. Reconnecting keeps them now; before disconnecting or quitting you are asked, with *Try again*. The status bar shows it for connections in the background, too.

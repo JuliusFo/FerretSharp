@@ -57,15 +57,19 @@
             <button class="icon-btn ghost" title="@(CommonText.Reload + Shortcuts.Hint(ShortcutAction.Refresh))" disabled="@Running" @onclick="LoadAsync">@Icons.Refresh</button>
         </div>
 
-        @if (State.Diagram?.Problems is { Count: > 0 } problems)
+        @if ((State.Diagram?.Problems ?? []) is var problems && (problems.Count > 0 || State.StartMissing > 0))
         {
             <ul class="records-problems">
+                @if (State.StartMissing > 0)
+                {
+                    <li>@TextFormat.Plural(State.StartMissing, SchemaViewText.Records_StartMissingOne, SchemaViewText.Records_StartMissingOther)</li>
+                }
                 @foreach (var problem in problems)
                 {
                     var p = problem;
                     <li>
                         <span>@ProblemText(p)</span>
-                        @if (p.TooMany && JumpOf(p) is { IsAvailable: true } jump)
+                        @if (p.InTab && JumpOf(p) is { IsAvailable: true } jump)
                         {
                             <button class="btn small" title="@TextFormat.Format(SchemaViewText.Records_ShowInTabTitle, Label(jump.Table))"
                                     @onclick="e => Shell.Jump(FkTargets.SummaryOf(Active, jump.Table), jump.Filters, e.CtrlKey)">@SchemaViewText.Records_ShowInTab</button>
@@ -108,7 +112,7 @@
                         var parents = toParents.Count;
                         var children = toChildren.Count;
                         var open = OpenUnavailable(node);
-                        <div id="@(node == FirstStart ? FocusId : null)" class="relations-node record @(diagram.Start.Contains(node) ? "focus" : "") @(State.IsMarked(node) ? "marked" : "") @DiagramStyle.NodeState(node, _hover, lit)"
+                        <div id="@(node == FirstStart ? FocusId : null)" class="relations-node record @(diagram.IsStart(node) ? "focus" : "") @(State.IsMarked(node) ? "marked" : "") @DiagramStyle.NodeState(node, _hover, lit)"
                              style="@DiagramStyle.Box(box)"
                              @onclick="() => ToggleMark(node)"
                              @onmouseenter="() => _hover = node" @onmouseleave="() => Leave(node)" @oncontextmenu="e => _menu!.OpenAsync(e, node)" @oncontextmenu:preventDefault="true">
@@ -296,7 +300,8 @@
 
         var table = await schema.GetDetailsAsync(FkTargets.SummaryOf(Active, State.Table), token);
         var relations = RelationGraph.Of(schema);
-        await State.LoadAsync(await TraversalAsync(schema, relations, token), relations, table, progress, token);
+        await (await Workspaces.GetDataAsync(Tab.WorkspaceId, token)).RefreshSnapshotAsync(token); // locked: the rows as they are now (A8)
+        await State.LoadAsync(Traversal(schema, relations), relations, table, progress, token);
         _scroll = true;
     }, anchor: null);
 
@@ -384,11 +389,12 @@
 
         Shell.MarkDirty(); // the steps are saved with the workspace
         StateHasChanged();
+        OnParametersSet(); // relationships that came while it read (the C# model right after connecting; deep review 3.84.0 relations, A12)
     }
 
     /// <summary>What the diagram shows, to tell whether an expansion brought anything.</summary>
-    private (int Rows, int Groups, int Problems) Shape =>
-        State.Diagram is { } diagram ? (diagram.Rows.Count, diagram.Groups.Count, diagram.Problems.Count) : default;
+    private (int Rows, int Groups, int NotFollowed) Shape =>
+        State.Diagram is { } diagram ? (diagram.Rows.Count, diagram.Groups.Count, diagram.NotFollowed) : default;
 
     /// <summary>A relationship not followed, with the row (or rows) it was followed from – a diagram may hold many of a table.</summary>
     private string ProblemText(RecordProblem problem) => problem.From switch
@@ -402,8 +408,8 @@
 
     private NodeBox? AnchorBox(RecordNode? node) => node is null ? null : State.Placement?.Nodes.GetValueOrDefault(node.Id);
 
-    private async Task<RowTraversal> TraversalAsync(SchemaCache schema, RelationGraph relations, CancellationToken token) =>
-        new(await Workspaces.GetDataAsync(Tab.WorkspaceId, token), relations,
+    private RowTraversal Traversal(SchemaCache schema, RelationGraph relations) =>
+        new(token => Workspaces.GetDataAsync(Tab.WorkspaceId, token), relations,
             async (table, ct) => schema.Find(table) is { } summary ? await schema.GetDetailsAsync(summary, ct) : null,
             wholeLobs: false, RecordDiagram.DefaultMaxRows);
 
