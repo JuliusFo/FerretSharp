@@ -419,7 +419,7 @@ public sealed class ShellWindowTests : IAsyncDisposable
         var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
         var other = _app.OpenWindow();
         var reloaded = 0;
-        other.State.TabCommandRequested += (t, command) => reloaded += t == tab && command == TabCommand.Reload ? 1 : 0;
+        other.State.TabCommandRequested += (t, command) => reloaded += t == tab && command == TabCommand.ReloadAfterTyping ? 1 : 0;
         // Reading the schema is where the connection moves.
         _app.FailSchemaRead = () =>
         {

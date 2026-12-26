@@ -93,7 +93,7 @@ public sealed class DetailPane(TableTab host)
     public bool ReloadsOn(WorkspaceTab tab, TabCommand command) => Tab is { } shown && command switch
     {
         TabCommand.Refresh => ReferenceEquals(tab, Host),
-        TabCommand.Reload => shown.TimeTravel is null
+        TabCommand.Reload or TabCommand.ReloadAfterTyping => shown.TimeTravel is null
                              && (ReferenceEquals(tab, Host) || tab is TableTab { IsDetail: false } other && other.WorkspaceId == Host.WorkspaceId && other.Table.Ref == shown.Table.Ref),
         _ => false,
     };

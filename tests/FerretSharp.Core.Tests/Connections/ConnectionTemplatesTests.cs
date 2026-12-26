@@ -78,6 +78,7 @@ public sealed class ConnectionTemplatesTests : IDisposable
     [InlineData("app_a/secret", true)]
     [InlineData(" app_a@db01 ", true)]
     [InlineData("\"a/b\"", false)]
+    [InlineData("/", false)] // the login of the operating system: saved, exported, and refused by the import (R26)
     [InlineData("\"app_a\"/\"secret\"", true)]
     public void A_user_with_a_password_or_an_address_in_it_is_told_apart(string user, bool login) =>
         Assert.Equal(login, ConnectionTemplates.LooksLikeLogin(user));
