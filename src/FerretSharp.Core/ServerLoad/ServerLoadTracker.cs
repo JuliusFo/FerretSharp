@@ -57,6 +57,12 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
     private readonly HashSet<string> _askAgain = [];
     private LoadCounters? _load;
     private DateTime? _statementsAt;
+
+    /// <summary>
+    /// The clock went forward by this between two looks, the later one at <c>At</c>: what ran before has its old
+    /// <c>LAST_ACTIVE_TIME</c>, earlier by as much (second pass of the review of R27, K1).
+    /// </summary>
+    private (DateTime At, TimeSpan By)? _forward;
     private DateTime? _fullAt;
     private long _version;
     private (long Version, TimeSpan? Window, TopStatementSort Sort, StatementFilter Filter, int Count, IReadOnlyList<StatementRow> Rows)? _top;
@@ -86,7 +92,8 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
         {
             lock (_gate)
             {
-                return _statementsAt;
+                // Also at the look after it: V$SQLSTATS brings figures late (ServerLoadMonitor.StatsLag).
+                return _forward is { } forward && _statementsAt <= forward.At ? _statementsAt - forward.By : _statementsAt;
             }
         }
     }
@@ -181,6 +188,7 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             {
                 before = before with { At = before.At + shift };
                 Shift(shift);
+                _forward = shift > TimeSpan.Zero ? (load.At, shift) : null;
             }
 
             var seconds = (load.At - before.At).TotalSeconds;
@@ -285,7 +293,8 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
 
     /// <summary>
     /// Statements with figures whose text, module and schema were not asked for yet, the most expensive (CPU) first, then those
-    /// whose schema is not known, then those with old info, at most <paramref name="max"/>.
+    /// to ask for again, at most <paramref name="max"/>. A fifth is for the latter: with literal SQL the new ones alone fill every
+    /// look (second pass of the review of R27, K2).
     /// </summary>
     public IReadOnlyList<string> SqlIdsWithoutInfo(int max)
     {
@@ -299,11 +308,11 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
                 cpu[sqlId] = Math.Max(cpu.GetValueOrDefault(sqlId), activity.Figures.CpuTime);
             }
 
-            return [.. cpu.Where(s => !_info.ContainsKey(s.Key) || _askAgain.Contains(s.Key)).OrderBy(s => Rank(s.Key)).ThenByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal)
-                .Take(max).Select(s => s.Key)];
+            var wanted = cpu.OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal).Select(s => s.Key)
+                .ToLookup(id => !_info.ContainsKey(id) ? "new" : _askAgain.Contains(id) ? "again" : "");
+            var fresh = wanted["new"].Take(max - Math.Min(max / 5, wanted["again"].Count())).ToList();
+            return [.. fresh, .. wanted["again"].Take(max - fresh.Count)];
         }
-
-        int Rank(string sqlId) => !_info.TryGetValue(sqlId, out var known) ? 0 : known.Info is { Users.Count: > 0 } ? 2 : 1;
     }
 
     /// <summary>The answer to <paramref name="asked"/>: a statement missing from <paramref name="found"/> left the shared pool.</summary>

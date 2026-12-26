@@ -205,6 +205,46 @@ public sealed class ServerLoadTrackerTests
     }
 
     /// <summary>
+    /// Second pass of the review of R27, K1: the clock goes forward and a statement ran before it did, with its LAST_ACTIVE_TIME an
+    /// hour earlier than the next look reads from. It was missed, and the hourly full read counted it into "last 5 min".
+    /// </summary>
+    [Theory]
+    [InlineData(0)] // the page looked all the time
+    [InlineData(8 * 60)] // it was closed over the night
+    public void What_ran_before_the_clock_went_forward_is_read_at_the_next_look(double closedMinutes)
+    {
+        LoadCounters At(double minutes, int offset) => Counters(T0.AddMinutes(minutes).AddHours(offset)) with { Utc = T0.AddMinutes(minutes) };
+        var tracker = new ServerLoadTracker();
+        tracker.AddLoad(At(0, 1));
+        tracker.Rebase(At(0, 1), []);
+        var lastActive = T0.AddMinutes(0.4).AddHours(1); // winter time
+
+        tracker.AddLoad(At(0.5 + closedMinutes, 2));
+        Assert.True(ServerLoadMonitor.ActiveSince(tracker.StatementsSince!.Value) <= lastActive);
+        tracker.AddStatements([]);
+        tracker.AddLoad(At(1 + closedMinutes, 2));
+        Assert.True(ServerLoadMonitor.ActiveSince(tracker.StatementsSince!.Value) <= T0.AddMinutes(0.5 + closedMinutes).AddHours(1)); // figures come late
+        tracker.AddStatements([]);
+        tracker.AddLoad(At(1.5 + closedMinutes, 2));
+        Assert.Equal(T0.AddMinutes(1 + closedMinutes).AddHours(2), tracker.StatementsSince);
+    }
+
+    /// <summary>Second pass, K2: with literal SQL the new statements fill every look, and no known one was asked for again.</summary>
+    [Fact]
+    public void A_share_of_every_look_is_for_the_statements_to_ask_again()
+    {
+        var tracker = Started(Cursor("shared", 0, 0));
+        Look(tracker, 30, Cursor("shared", 1, 1));
+        tracker.AddInfo(["shared"], [new StatementInfo("shared", "SELECT 1", null, "APP")]);
+
+        Look(tracker, ServerLoadTracker.InfoAge.TotalSeconds, [Cursor("shared", 2, 2), .. Enumerable.Range(0, 20).Select(i => Cursor($"literal{i:00}", 1, 100))]);
+
+        var asked = tracker.SqlIdsWithoutInfo(10);
+        Assert.Equal((10, "shared"), (asked.Count, asked[^1]));
+        Assert.Equal(21, tracker.SqlIdsWithoutInfo(100).Count);
+    }
+
+    /// <summary>
     /// Code review of R27, 7: a figure beyond a long makes a statement unreadable, not gone. The hourly full read dropped it, and
     /// readable again it counted everything since loading.
     /// </summary>

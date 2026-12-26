@@ -93,6 +93,9 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
 
     private string System() => new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = "system" }.ConnectionString;
 
+    /// <summary>Statistics on fixed tables take SYS; the container's password is the same.</summary>
+    private string Sys() => new OracleConnectionStringBuilder(System()) { UserID = "sys", DBAPrivilege = "SYSDBA", Pooling = false }.ConnectionString;
+
     private static async Task ExecuteAsync(string connectionString, params string[] statements)
     {
         await using var connection = new OracleConnection(connectionString);
@@ -401,14 +404,41 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
 
     /// <summary>
     /// Code review of R27, 1: a look must not read the whole library cache (V$SQL without its index on SQL_ID), on production every
-    /// 30 s. The plans of both statements, for the optimizer of 19c and of 23ai.
+    /// 30 s. The plans of both statements, for the optimizer of 19c and of 23ai, without and with statistics on the fixed tables,
+    /// as a DBA gathers them (second pass, K4).
     /// </summary>
     [Theory]
-    [InlineData("19.1.0", false)]
-    [InlineData("19.1.0", true)]
-    [InlineData("23.1.0", false)]
-    [InlineData("23.1.0", true)]
-    public async Task Texts_and_users_are_read_over_the_index_of_the_library_cache(string optimizer, bool list)
+    [InlineData("19.1.0", false, false)]
+    [InlineData("19.1.0", false, true)]
+    [InlineData("19.1.0", true, false)]
+    [InlineData("19.1.0", true, true)]
+    [InlineData("23.1.0", false, false)]
+    [InlineData("23.1.0", false, true)]
+    [InlineData("23.1.0", true, false)]
+    [InlineData("23.1.0", true, true)]
+    public async Task Texts_and_users_are_read_over_the_index_of_the_library_cache(string optimizer, bool list, bool statistics)
+    {
+        // V$SQLSTATS; Oracle refuses them on the table of V$SQL.
+        const string table = "'SYS', 'X$KKSSQLSTAT'";
+        if (statistics)
+        {
+            await ExecuteAsync(Sys(), $"BEGIN DBMS_STATS.GATHER_TABLE_STATS({table}); END;");
+        }
+
+        try
+        {
+            await AssertReadOverTheIndexAsync(optimizer, list);
+        }
+        finally
+        {
+            if (statistics)
+            {
+                await ExecuteAsync(Sys(), $"BEGIN DBMS_STATS.DELETE_TABLE_STATS({table}); END;");
+            }
+        }
+    }
+
+    private async Task AssertReadOverTheIndexAsync(string optimizer, bool list)
     {
         await using var connection = await OpenAsync();
         var top = await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, StatementFilter.None, 50, Ct);
