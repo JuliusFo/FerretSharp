@@ -294,6 +294,7 @@ public sealed class ClrModelMapping
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var properties = new Dictionary<string, PropertyExport>(StringComparer.Ordinal);
+                var (inherited, inheritedPaths) = InheritedHere(entity, group.Select(g => g.Entity));
                 foreach (var property in entity.Properties)
                 {
                     if (ColumnIn(isView, property.Column, property.ViewColumn) is not { } modelColumn)
@@ -301,25 +302,37 @@ public sealed class ClrModelMapping
                         continue;
                     }
 
+                    var known = inherited.Contains(property.Name); // said for the base class, on the same table
                     var column = columns.GetValueOrDefault(modelColumn);
                     if (column is null && columnsAnyCase.TryGetValue(modelColumn, out var caseOnly))
                     {
-                        issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, property.Name, table.Ref, caseOnly.Name,
-                            TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), property.Name, modelColumn, caseOnly.Name)));
+                        if (!known)
+                        {
+                            issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, property.Name, table.Ref, caseOnly.Name,
+                                TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), property.Name, modelColumn, caseOnly.Name)));
+                        }
+
                         column = caseOnly;
                     }
 
                     if (column is null)
                     {
-                        issues.Add(new MappingIssue(MappingIssueKind.PropertyWithoutColumn, entity.Name, property.Name, table.Ref, modelColumn,
-                            TextFormat.Format(ClrModelText.PropertyWithoutColumn, ShortName(entity.ClrType), property.Name, table.DisplayName, modelColumn)));
+                        if (!known)
+                        {
+                            issues.Add(new MappingIssue(MappingIssueKind.PropertyWithoutColumn, entity.Name, property.Name, table.Ref, modelColumn,
+                                TextFormat.Format(ClrModelText.PropertyWithoutColumn, ShortName(entity.ClrType), property.Name, table.DisplayName, modelColumn)));
+                        }
+
                         continue;
                     }
 
                     properties.TryAdd(column.Name, property);
                     mapped.Add(column.Name);
-                    // Views and materialized views are only read; SaveChanges writes to the entity's table.
-                    mismatches.AddRange(ColumnTypeCheck.Check(entity, property, table, column, readOnly: table.Kind != TableKind.Table));
+                    if (!known)
+                    {
+                        // Views and materialized views are only read; SaveChanges writes to the entity's table.
+                        mismatches.AddRange(ColumnTypeCheck.Check(entity, property, table, column, readOnly: table.Kind != TableKind.Table));
+                    }
                 }
 
                 foreach (var other in entity.OtherColumns ?? [])
@@ -336,7 +349,7 @@ public sealed class ClrModelMapping
                         mapped.Add(column.Name);
                     }
 
-                    if (!columns.ContainsKey(name))
+                    if (!columns.ContainsKey(name) && !inheritedPaths.Contains(other.Path))
                     {
                         issues.Add(column is null
                             ? new MappingIssue(MappingIssueKind.PropertyWithoutColumn, entity.Name, other.Path, table.Ref, name,
@@ -379,6 +392,26 @@ public sealed class ClrModelMapping
         : entity.PrimaryKey.Count == 0 ? 2
         : entity.ForeignKeys.Any(f => f.PrincipalEntity != entity.Name && sharing.Contains(f.PrincipalEntity) && f.Properties.SequenceEqual(entity.PrimaryKey, StringComparer.Ordinal)) ? 1
         : 0;
+
+    /// <summary>
+    /// The properties and paths (<see cref="EntityExport.OtherColumns"/>) an entity has from a base class on the same table: the export
+    /// lists them with every derived type, and the report named and counted each difference once per type.
+    /// </summary>
+    /// <param name="sharing">The entities of the table.</param>
+    private static (HashSet<string> Properties, HashSet<string> Paths) InheritedHere(EntityExport entity, IEnumerable<EntityExport> sharing)
+    {
+        var (properties, paths) = (new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
+        var seen = new HashSet<string>(StringComparer.Ordinal) { entity.Name }; // a model file may hold a circle
+        for (var name = entity.BaseType; name is not null && seen.Add(name);)
+        {
+            var above = sharing.FirstOrDefault(e => e.Name == name);
+            properties.UnionWith(above?.Properties.Select(p => p.Name) ?? []);
+            paths.UnionWith(above?.OtherColumns?.Select(o => o.Path) ?? []);
+            name = above?.BaseType;
+        }
+
+        return (properties, paths);
+    }
 
     /// <summary>
     /// Every model foreign key whose properties all map to columns, from each table or view of the dependent entity to
