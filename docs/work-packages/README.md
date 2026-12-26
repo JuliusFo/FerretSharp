@@ -12,7 +12,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
 | **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-123 |
-| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R25 beides in einem Release) | R1 … R25 |
+| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R27 beides in einem Release) | R1 … R27 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
 
@@ -271,6 +271,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fix](fix-lob-conflict-without-key.md) | Geänderte LOBs in Tabellen ohne Primärschlüssel werden auf Konflikt geprüft | Core `ChangeTracker.UpdateOf` | – | (0007, 0008) |
 | [R25](r25-review-ui.md) | Oberfläche an der laufenden App geprüft: Tastatur, Kontrast, schmale Fenster, Texte | `keyboard.js`, `ModalFrame` (`dom.js openDialog`), Text-Tokens in `ferretsharp.css`, `TabBar`, `FkJumpLists.ColumnsOf`; `ContrastTests` | – | – |
 | [Fixes](fix-foreign-changes-overwritten.md) | Fremde Änderungen, die ↷ oder eine Kopie ohne Frage überschrieb | Core `ChangeTracker.UpdateOf`, `IWriteSession.LockAsync`, `SubgraphCopy`; UI `FerretGrid.UpdateColumnsAsync` | – | (0007, 0018, 0032) |
+| [R27](r27-review-app-statements.md) | Fehler, Tests, Doku nach dem Tiefen-Review von Statements der App und Serverlast | Core `StatementRecording`, `ServerLoadTracker`, `StatementInfo.Users`; UI `ServerLoadService`; AppTrace `EventPipeTraceSource` | – | (0023, 0045) |
 | [Fixes](fix-csharp-leftovers.md) | Reste zum C#-Modell: „Als C#“, neue FK-Spalten, `using`, Konfiguration, LINQ mit NULL | Core `CSharpRows`, `EntityCodeChanges`, `ConfigurationSites`, `LinqFilter`; `ModelReader`; UI `TableDesignerDraft` | – | (0009, 0050, 0076) |
 | [R26](r26-review-unreleased.md) | Fehler, Tests, Doku nach dem Review aller Änderungen seit 3.84.0 | Core `ChangeTracker.SeeAgain`, `SqlRedaction`; UI `FerretGrid.ReloadAfterTypingAsync`, `GridEditing`, `FilterBar` | – | – |
 

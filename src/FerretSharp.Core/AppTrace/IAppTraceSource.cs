@@ -44,7 +44,8 @@ public interface IAppTraceSource
     /// <summary>
     /// Attaches to the process and yields its events (<see cref="EfEvents"/>) until it ends or <paramref name="ct"/> is
     /// canceled – both end the sequence without an exception. Attaching fails with <see cref="Connections.RefusedException"/>
-    /// (the process is gone, has diagnostics switched off, or belongs to another user).
+    /// (the process is gone – also if another one has its id by now, told by <see cref="TraceableProcess.StartTime"/> –, has
+    /// diagnostics switched off, or belongs to another user).
     /// </summary>
-    IAsyncEnumerable<EfEvent> AttachAsync(int processId, CancellationToken ct);
+    IAsyncEnumerable<EfEvent> AttachAsync(TraceableProcess process, CancellationToken ct);
 }

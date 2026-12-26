@@ -52,3 +52,15 @@ Zu jedem Statement zeigt der Mitschnitt die Stellen im Code der App, die es gesc
 - **Lieber keine Stelle als eine falsche:** Nennt die App ihre Methoden nicht (angehalten am Breakpoint), bekommt ein Statement mit einer unbekannten Methode auf dem Stapel keine Stelle.
 - **Dateien der App** liest FerretSharp dort, wo die App läuft, auch von einer Netzwerkfreigabe: Von da hat der Nutzer sie gestartet. Pfade aus der PDB und Namen aus Metadaten führen dagegen nie auf eine Freigabe.
 - **Grenzen:** Nach einem echten `await` ist der Aufrufer der Methode nicht mehr bekannt. Nach Hot Reload oder „Bearbeiten und Fortfahren“ können Zeilen geänderter Methoden falsch sein (nicht nachgestellt). Native AOT, Single-File-Apps und Code ohne PDB liefern keine Zeilen.
+
+## Nachtrag R27 (2026-12-26): verlorene, abgebrochene und gelöschte
+
+Befunde AS1–AS3, AS9 und AS10 in `docs/reviews/review-3.84.0-app-statements.md`. Wie die Seite es zeigt, ist ein Vorschlag (nicht bestätigt).
+
+- **Feldliste:** neu `CommandCanceled` (wie `CommandError`, ohne Fehlermeldung) und `ContextDisposed` (nur ContextId). Weiter kein Connection-String, keine Parameter.
+- **`CommandCanceled` kommt statt `CommandError`,** wenn die App ein Command abbricht, nie zusätzlich. Es zählt als Lauf mit seiner Zeit.
+- **Oracles Provider hält sich nicht daran** (Oracle.EntityFrameworkCore 8, gemessen): Ein Abbruch per Token kommt als `CommandError` mit einer `TaskCanceledException`, ein abgelaufenes Zeitlimit mit ORA-01013. Neu in der Feldliste ist deshalb `Exception.HResult`, eine reine Zahl. Als Abbruch zählt 0x8013153B oder ORA-01013, nie der Text, der in der Sprache der App kommt.
+- **`ExecuteDelete` hat eine eigene `CommandSource`.** Nur `ExecuteUpdate` ist ein anderer Name für `BulkUpdate`; oben unter „Auswertung“ stand beides unter `BulkUpdate`.
+- **Grenze von EventPipe:** Die Runtime verwirft ein Ereignis über 64 KB, also ein Statement ab etwa 32.000 Zeichen, und was nicht mehr in den Puffer passt. Der Mitschnitt erkennt es daran, dass ein Command begann und nie endete, und nennt die Zahl. Kommt das Ende doch noch, nimmt er sie zurück. Die Aussage „9.000 Abfragen ohne Verlust“ oben gilt für kurze Texte.
+- **Gescheiterter Stopp:** Lebt die App und kam der Stopp nicht durch, schließt FerretSharp den Strom doch selbst. Sonst liefe die Session weiter, und kein Anhängen käme mehr durch.
+- **Prozess statt PID:** Angehängt wird nur, wenn die Startzeit zur Liste passt.

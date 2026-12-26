@@ -549,7 +549,8 @@ changes, and a new build is picked up automatically:
   see every statement it sends through EF Core, grouped by origin (LINQ, lazy loading, raw SQL, `SaveChanges` …), the
   most frequent and most expensive ones, and N+1 patterns. Each statement names the places in your code that sent it, with
   how often, file and line – measured on the call stack, a click opens the line in your editor, from the very files the
-  running app was built from. Look a statement up in V$SQL of the app's connection with its
+  running app was built from. Statements your app canceled are marked, and the page says how many are missing because
+  their text is too long to be recorded. Look a statement up in V$SQL of the app's connection with its
   plan, or open it in the SQL editor. Local apps of your own user only, EF Core 7 or later for the origin.
 - **Server load**: how busy the database server is – host CPU, active sessions against the CPUs, what the sessions
   wait for, a chart of up to the last hour – and its top statements by CPU, time, executions or reads, either for the time

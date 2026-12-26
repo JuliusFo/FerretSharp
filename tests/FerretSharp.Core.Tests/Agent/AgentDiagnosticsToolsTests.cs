@@ -179,13 +179,14 @@ public sealed class AgentDiagnosticsToolsTests
     {
         await OpenAsync();
         _load.ReadTopStatementsAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns([Row("a1", "SELECT 1 FROM dual") with { Info = new StatementInfo("a1", "SELECT 1 FROM dual", null, "OPS$JDOE") }]);
+            .Returns([Row("a1", "SELECT 1 FROM dual") with { Info = new StatementInfo("a1", "SELECT 1 FROM dual", [new("APP", @"web@host1"), new("OPS$JDOE", null)]) }]);
         _load.ReadActiveSessionsAsync(Arg.Any<CancellationToken>()).Returns([AgentSession.Of(Session(12) with { User = "OPS$JDOE" })]);
 
         var json = JsonSerializer.Serialize(await Box.ServerLoadAsync("erp", null, null, null, null, Ct));
 
         Assert.DoesNotContain("JDOE", json, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("(external user)", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("host1", json, StringComparison.Ordinal);
     }
 
     /// <summary>An idle blocker (an open transaction) is not in the list of active sessions; it is read only if anyone waits.</summary>
@@ -253,6 +254,7 @@ public sealed class AgentDiagnosticsToolsTests
         var snapshot = RecordingSnapshot.Empty with
         {
             Count = 12,
+            Lost = 3,
             Statements = [Totals("SELECT 1 FROM dual", 10, 5), Totals("SELECT * FROM kunden WHERE name = 'Müller'", 2, 90, "ORA-20001: Kunde Müller gesperrt")],
         };
         _app.Released.Returns(true);
@@ -261,7 +263,7 @@ public sealed class AgentDiagnosticsToolsTests
         var byTime = Box.AppStatements(null, null);
         var byCount = Box.AppStatements("count", 1);
 
-        Assert.Equal(connection, byTime.Connection);
+        Assert.Equal((connection, 3), (byTime.Connection, byTime.Lost));
         Assert.Equal(["SELECT * FROM kunden WHERE name = '***'", "SELECT 1 FROM dual"], byTime.Statements.Select(s => s.Sql));
         Assert.Equal(("ORA-20001", 45.0), (byTime.Statements[0].LastError, byTime.Statements[0].AverageMs));
         Assert.DoesNotContain("Müller", JsonSerializer.Serialize(byTime), StringComparison.Ordinal);

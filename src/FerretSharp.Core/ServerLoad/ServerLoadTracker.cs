@@ -20,6 +20,12 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
 {
     public const int DefaultMaxStatements = 20_000;
 
+    /// <summary>
+    /// Lines the looks of the last hour hold together, as a multiple of <c>maxStatements</c>: with literal SQL every look brings
+    /// thousands of new SQL_IDs, a million an hour (review 3.84.0 app statements, AS12). Past it the cheapest (CPU) lines go.
+    /// </summary>
+    internal const int LookFactor = 5;
+
     /// <summary>How far back the load and the windows of the top list reach.</summary>
     public static readonly TimeSpan HistoryLength = TimeSpan.FromHours(1);
 
@@ -31,9 +37,32 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
     private readonly Dictionary<string, Activity> _sinceStart = [];
     private readonly List<Look> _looks = [];
     private readonly List<LoadSample> _history = [];
-    private readonly Dictionary<string, StatementInfo?> _info = [];
+
+    /// <summary>Cursors whose figures could not be read (<see cref="StatementCounters.Figures"/>): the next readable ones may be a new start.</summary>
+    private readonly HashSet<CursorKey> _unreadable = [];
+
+    /// <summary>What is known of a statement, and the server time it was asked for; null if it was gone.</summary>
+    private readonly Dictionary<string, (StatementInfo? Info, DateTime At)> _info = [];
+
+    /// <summary>
+    /// How old the info of an active statement may get before it is read again: another schema may have begun to run it (code
+    /// review of R27, 3).
+    /// </summary>
+    internal static readonly TimeSpan InfoAge = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Statements active again since they were asked for while their cursor was gone from <c>V$SQL</c> – without schema and module
+    /// they stayed out of every filter for good (review 3.84.0 app statements, AS6) – or longer than <see cref="InfoAge"/> ago.
+    /// </summary>
+    private readonly HashSet<string> _askAgain = [];
     private LoadCounters? _load;
     private DateTime? _statementsAt;
+
+    /// <summary>
+    /// The clock went forward by this between two looks, the later one at <c>At</c>: what ran before has its old
+    /// <c>LAST_ACTIVE_TIME</c>, earlier by as much (second pass of the review of R27, K1).
+    /// </summary>
+    private (DateTime At, TimeSpan By)? _forward;
     private DateTime? _fullAt;
     private long _version;
     private (long Version, TimeSpan? Window, TopStatementSort Sort, StatementFilter Filter, int Count, IReadOnlyList<StatementRow> Rows)? _top;
@@ -63,7 +92,8 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
         {
             lock (_gate)
             {
-                return _statementsAt;
+                // Also at the look after it: V$SQLSTATS brings figures late (ServerLoadMonitor.StatsLag).
+                return _forward is { } forward && _statementsAt <= forward.At ? _statementsAt - forward.By : _statementsAt;
             }
         }
     }
@@ -113,9 +143,17 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
         lock (_gate)
         {
             _cursors.Clear();
+            _unreadable.Clear();
             foreach (var (key, statement) in Statements(all))
             {
-                _cursors[key] = statement.Figures;
+                if (statement.Figures is { } figures)
+                {
+                    _cursors[key] = figures;
+                }
+                else
+                {
+                    _unreadable.Add(key);
+                }
             }
 
             _load = load;
@@ -137,16 +175,40 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
         {
             var before = _load;
             _load = load;
-            if (before is null || Restarted(before, load))
+            if (before is null)
             {
                 NeedsBaseline = true;
                 return null;
             }
 
+            // Daylight saving time began or ended: what was seen before gets the times the clock would have shown then. By the old
+            // ones it lay in the future ("last 5 min" counted all of it; review 3.84.0 app statements, AS14), or a gap over the
+            // change was an hour too short (code review of R27, 8).
+            if (load.Utc is { } utc && before.Utc is { } utcBefore && load.At - utc - (before.At - utcBefore) is var shift && shift != TimeSpan.Zero)
+            {
+                before = before with { At = before.At + shift };
+                Shift(shift);
+                _forward = shift > TimeSpan.Zero ? (load.At, shift) : null;
+            }
+
             var seconds = (load.At - before.At).TotalSeconds;
             if (seconds <= 0)
             {
-                return null; // the server's clock went back (daylight saving time ended): no average over a negative time
+                // The clock itself was set back: nothing says by how much.
+                _looks.Clear();
+                _history.Clear();
+                _version++;
+            }
+
+            if (Restarted(before, load))
+            {
+                NeedsBaseline = true;
+                return null;
+            }
+
+            if (seconds <= 0)
+            {
+                return null; // no average over a negative time
             }
 
             var sample = Sample(before, load, seconds);
@@ -175,13 +237,24 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             }
 
             var to = _load.At;
-            var look = new Look(from, to, []);
+            var look = new Look(from < to ? from : to, to, []);
             var read = Statements(changed);
             foreach (var (key, statement) in read)
             {
-                var figures = statement.Figures;
-                var delta = _cursors.TryGetValue(key, out var held) && !figures.AnyBelow(held) ? figures - held : figures;
+                if (statement.Figures is not { } figures)
+                {
+                    _unreadable.Add(key);
+                    continue;
+                }
+
+                var known = _cursors.TryGetValue(key, out var held) && !figures.AnyBelow(held);
                 _cursors[key] = figures;
+                if (_unreadable.Remove(key) && !known)
+                {
+                    continue; // from here on: smaller than held it came back from below zero, it was not loaded again
+                }
+
+                var delta = known ? figures - held : figures;
                 if (delta.IsZero)
                 {
                     continue;
@@ -189,6 +262,10 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
 
                 Count(look.Deltas, key.SqlId, statement.Plans, delta, to);
                 Count(_sinceStart, key.SqlId, statement.Plans, delta, to);
+                if (_info.TryGetValue(key.SqlId, out var info) && (info.Info is not { Users.Count: > 0 } || (to - info.At).Duration() >= InfoAge))
+                {
+                    _askAgain.Add(key.SqlId);
+                }
             }
 
             if (complete)
@@ -199,6 +276,8 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
                     _cursors.Remove(gone);
                 }
 
+                _unreadable.IntersectWith(present);
+
                 _fullAt = to;
             }
 
@@ -206,14 +285,16 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             _looks.RemoveAll(l => l.From < to - HistoryLength);
             _statementsAt = to;
             Trim();
+            TrimLooks();
             DropUnusedInfo();
             _version++;
         }
     }
 
     /// <summary>
-    /// Statements with figures whose text, module and schema were not asked for yet, the most expensive (CPU) first, at
-    /// most <paramref name="max"/>.
+    /// Statements with figures whose text, module and schema were not asked for yet, the most expensive (CPU) first, then those
+    /// to ask for again, at most <paramref name="max"/>. A fifth is for the latter: with literal SQL the new ones alone fill every
+    /// look (second pass of the review of R27, K2).
     /// </summary>
     public IReadOnlyList<string> SqlIdsWithoutInfo(int max)
     {
@@ -227,8 +308,10 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
                 cpu[sqlId] = Math.Max(cpu.GetValueOrDefault(sqlId), activity.Figures.CpuTime);
             }
 
-            return [.. cpu.Where(s => !_info.ContainsKey(s.Key)).OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal)
-                .Take(max).Select(s => s.Key)];
+            var wanted = cpu.OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal).Select(s => s.Key)
+                .ToLookup(id => !_info.ContainsKey(id) ? "new" : _askAgain.Contains(id) ? "again" : "");
+            var fresh = wanted["new"].Take(max - Math.Min(max / 5, wanted["again"].Count())).ToList();
+            return [.. fresh, .. wanted["again"].Take(max - fresh.Count)];
         }
     }
 
@@ -239,12 +322,15 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
         {
             foreach (var sqlId in asked.Where(Known))
             {
-                _info.TryAdd(sqlId, null);
+                _info[sqlId] = (_info.GetValueOrDefault(sqlId).Info, _load?.At ?? default);
+                _askAgain.Remove(sqlId);
             }
 
             foreach (var info in found.Where(i => Known(i.SqlId)))
             {
-                _info[info.SqlId] = info;
+                // A schema or module seen before stays: its cursor may only be gone just now.
+                var (before, at) = _info.GetValueOrDefault(info.SqlId);
+                _info[info.SqlId] = (before is null ? info : info with { Users = [.. info.Users.Union(before.Users).Take(StatementInfo.MaxUsers)] }, at);
             }
 
             _version++;
@@ -284,7 +370,7 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             }
 
             IReadOnlyList<StatementRow> rows = [.. source
-                .Select(s => (s.Key, s.Value, Info: _info.GetValueOrDefault(s.Key)))
+                .Select(s => (s.Key, s.Value, Info: _info.GetValueOrDefault(s.Key).Info))
                 .Where(s => filter.Matches(s.Info))
                 .OrderByDescending(s => s.Value.Figures.ValueOf(sort))
                 .ThenBy(s => s.Key, StringComparer.Ordinal)
@@ -292,6 +378,18 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
                 .Select(s => new StatementRow(s.Key, s.Value.Plans.Count, s.Value.Figures, s.Info, s.Value.LastActive))];
             _top = (_version, window, sort, filter, count, rows);
             return rows;
+        }
+    }
+
+    /// <summary>Lines the looks hold together (for tests: they are bounded).</summary>
+    internal int LookLines
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _looks.Sum(l => l.Deltas.Count);
+            }
         }
     }
 
@@ -317,6 +415,7 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
         foreach (var sqlId in _info.Keys.Where(k => !_sinceStart.ContainsKey(k) && !inLooks.Contains(k)).ToList())
         {
             _info.Remove(sqlId);
+            _askAgain.Remove(sqlId);
         }
     }
 
@@ -341,8 +440,44 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             if (!Known(sqlId))
             {
                 _info.Remove(sqlId);
+                _askAgain.Remove(sqlId);
             }
         }
+    }
+
+    /// <summary>Past <see cref="LookFactor"/> × <c>maxStatements</c> lines the cheapest (CPU) leave the looks, down to nine tenths.</summary>
+    private void TrimLooks()
+    {
+        var limit = maxStatements * LookFactor;
+        var held = _looks.Sum(l => l.Deltas.Count);
+        if (held <= limit)
+        {
+            return;
+        }
+
+        foreach (var (deltas, sqlId, _) in _looks.SelectMany(l => l.Deltas.Select(d => (l.Deltas, d.Key, d.Value.Figures.CpuTime)))
+                     .OrderBy(d => d.CpuTime).ThenBy(d => d.Key, StringComparer.Ordinal).Take(held - limit * 9 / 10).ToList())
+        {
+            deltas.Remove(sqlId);
+        }
+    }
+
+    /// <summary>Everything held by the server's local time moves with its clock.</summary>
+    private void Shift(TimeSpan by)
+    {
+        _statementsAt += by;
+        _fullAt += by;
+        for (var i = 0; i < _looks.Count; i++)
+        {
+            _looks[i] = _looks[i] with { From = _looks[i].From + by, To = _looks[i].To + by };
+        }
+
+        for (var i = 0; i < _history.Count; i++)
+        {
+            _history[i] = _history[i] with { From = _history[i].From + by, To = _history[i].To + by };
+        }
+
+        _version++;
     }
 
     /// <summary>The instance restarted between two looks: every counter began again.</summary>
@@ -387,15 +522,15 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
     /// keep a row per plan, a look brings only the active ones and a smaller sum counts again from 0 (review of
     /// fix-server-load-plan-change: accepted, documented one row per SQL_ID).
     /// </summary>
-    private static Dictionary<CursorKey, (StatementFigures Figures, HashSet<long> Plans)> Statements(IReadOnlyList<StatementCounters> rows)
+    private static Dictionary<CursorKey, (StatementFigures? Figures, HashSet<long> Plans)> Statements(IReadOnlyList<StatementCounters> rows)
     {
-        var statements = new Dictionary<CursorKey, (StatementFigures Figures, HashSet<long> Plans)>();
+        var statements = new Dictionary<CursorKey, (StatementFigures? Figures, HashSet<long> Plans)>();
         foreach (var row in rows)
         {
             var key = new CursorKey(row.SqlId, row.ContainerId);
-            var (figures, plans) = statements.TryGetValue(key, out var known) ? known : (default, []);
+            var (figures, plans) = statements.TryGetValue(key, out var known) ? known : (default(StatementFigures), []);
             plans.Add(row.PlanHash);
-            statements[key] = (figures + row.Figures, plans);
+            statements[key] = (figures + row.Figures, plans); // null if one of its rows is
         }
 
         return statements;

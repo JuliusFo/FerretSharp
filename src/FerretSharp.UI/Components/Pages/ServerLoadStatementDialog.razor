@@ -88,7 +88,7 @@
         </FoldSection>
 
         @* WP-76: methods of the linked solution that may send it; a text cut short still names its leading tables. *@
-        <CodeOrigins Sql="@(whole ?? text)" Schema="@row?.Info?.Schema" Measured="Callers" Open="IsOpen(StatementPart.Origin)" OnToggle="() => Toggle(StatementPart.Origin)" />
+        <CodeOrigins Sql="@(whole ?? text)" Schema="@SchemaOf(row)" Measured="Callers" Open="IsOpen(StatementPart.Origin)" OnToggle="() => Toggle(StatementPart.Origin)" />
 
         <FoldSection Title="@ServerLoadText.ServerLoad_PartPlan" Open="IsOpen(StatementPart.Plan)" OnToggle="() => Toggle(StatementPart.Plan)">
             <Summary>
@@ -171,6 +171,10 @@
             await _frame.FocusIfLostAsync();
         }
     }
+
+    /// <summary>The owner of the statement's unqualified tables: of several that ran it the connection's own, else the first.</summary>
+    private string? SchemaOf(StatementRow? row) =>
+        row?.Info?.Users.Select(u => u.Schema).OfType<string>().OrderByDescending(s => s == Active.Schema?.Owner).FirstOrDefault();
 
     private bool IsOpen(StatementPart part) => Load.OpenParts.Contains(part);
 

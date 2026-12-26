@@ -231,3 +231,25 @@ Entry points easily missed (review 3.84.0): a release, a hidden column or the pr
 6. Text from outside is shown as text: no control, reversing or invisible character changes what the user thinks they confirm, and none reaches the log as something else.
 
 **Angles** (proposal, not confirmed): OA agents (1, 2, 5), OL links and pages (2, 3, 5, 6), OI import and files (4, 6), OT tests.
+
+## app-statements (Statements der App und Serverlast)
+
+**Bounds** (proposal, not confirmed): *App statements:* from the list of processes through attaching, the EventPipe session and the listing of the methods to the recording, its places in the code, the look-up in the database and what agents get of it; detaching, the end of the app and of FerretSharp. *Server load:* from the page through its own session and the looks to the tiles, chart, lists, statement dialog, Excel file and the agents' `server_load` and `lock_waits`. Including the measured places in "Origin in code". Not part: the estimated candidates and the code index (clr-model), opening sessions (connection-sessions), the protocol of the agents (outside-input), SQL opened in the editor (sql-run).
+
+**Start at:** `EventPipeTraceSource`, `MethodRundown`, `StackReader`, `AppCommands`, `ProcessCommandLine`; all of `Core/AppTrace`; `AssemblyMethods`; `AppTraceService`, `AgentAppTrace`, `CallerRows`, `AppStatementsPage`; all of `Core/ServerLoad`; `OracleServerLoadReader`, `ServerLoadService`, `LoadChart`, `ServerLoadPage`, `ServerLoadStatementDialog`, `CodeOrigins`; `AgentToolbox.Diagnostics`; the stand-in `FakeEfApp`.
+
+**Read first:** rules `app-trace.md`, `server-load.md`, `connections.md`; ADRs 0023, 0045; protocols of WP-33, WP-45, WP-75, WP-76; `docs/backlog/app-statements.md`. What a runtime or EF Core event does is looked up in their source, not remembered.
+
+Entry points easily missed (review 3.84.0): the page in a second window (`ShellWindow`); showing the page again with a mode kept in the view; "Attach again" after the app restarted; an event EF Core raises instead of the one expected (`CommandCanceled`); an exception in a look that is no `DatabaseException`.
+
+**Size:** about 5,500 lines in full (2026-12-26).
+
+**Invariants** (proposal, not confirmed):
+1. Nothing of the traced app's secrets leaves the recording: no connection string, no parameter values on production or to agents, no user names or paths beyond what is needed; hidden columns stay hidden.
+2. Attaching never harms the traced app: no freeze, no session or port left behind after detach, cancel, crash or the end of either side; a halted app never blocks the UI.
+3. Counts, times, N+1 hints and places are right, or say they are not: lost events, async statements that overlap, several contexts, restarts, cursors evicted from the cache, counters reset, several plans, schemas and modules per statement.
+4. The server load only reads, says which rights are missing, costs the server little and never runs on production without the user's action. What the page says about itself (as of, every 30 s, stopped) is true.
+5. Memory and rendering stay bounded in a recording of hours.
+6. Text from the traced app or the server is shown and exported as text only.
+
+**Angles** (proposal, not confirmed): one agent read all of it (2026-12-26). For more than one: AT recording and places (1–3, 5), AL server load (3–6), AX tests.

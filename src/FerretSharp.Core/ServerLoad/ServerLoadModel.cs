@@ -71,6 +71,7 @@ public sealed record ServerEnvironment(int ContainerId, int Instances, int Cpus)
 /// <param name="BusyTime">CPU time of all CPUs of the host in centiseconds (<c>V$OSSTAT</c>); null where the platform does not count it.</param>
 /// <param name="DbTime">Time of all sessions in calls in microseconds (<c>V$SYS_TIME_MODEL</c>).</param>
 /// <param name="WaitTime">Foreground wait time per wait class in microseconds, without Idle.</param>
+/// <param name="Utc"><paramref name="At"/> in UTC: how long a gap was when the server's clock was set back or forward in it.</param>
 public sealed record LoadCounters(
     DateTime At,
     DateTime StartedAt,
@@ -82,7 +83,8 @@ public sealed record LoadCounters(
     long Executions,
     long LogicalReads,
     long Commits,
-    IReadOnlyDictionary<string, long> WaitTime);
+    IReadOnlyDictionary<string, long> WaitTime,
+    DateTime? Utc = null);
 
 /// <summary>The load between two looks, as averages over that time.</summary>
 /// <param name="HostCpu">Share of the host's CPU time in use, 0 to 1; null without <c>BUSY_TIME</c>/<c>IDLE_TIME</c>.</param>
@@ -184,17 +186,36 @@ public enum TopStatementSort
 /// One row of <c>V$SQLSTATS</c>: a statement (in a container database per container) with its figures over all its plans;
 /// <paramref name="PlanHash"/> is the plan of the child cursor active last, not the one the figures belong to.
 /// </summary>
-public sealed record StatementCounters(string SqlId, long PlanHash, int ContainerId, StatementFigures Figures);
+/// <param name="Figures">Null while one is beyond a long: a counter below zero, which Oracle reads as about 1.8E19.</param>
+public sealed record StatementCounters(string SqlId, long PlanHash, int ContainerId, StatementFigures? Figures);
 
 /// <summary>What is known of a statement besides its figures.</summary>
 /// <param name="Text">
 /// The first <see cref="TextLength"/> characters (<c>V$SQLSTATS.SQL_TEXT</c>); the whole text comes with the details
 /// (<see cref="IServerLoadReader.ReadFullTextAsync"/>).
 /// </param>
-/// <param name="Module">From <c>V$SQL</c>: none once the cursor left the library cache.</param>
-/// <param name="Schema">The parsing schema (the user the statement ran as), from <c>V$SQL</c> like the module.</param>
-public sealed record StatementInfo(string SqlId, string? Text, string? Module, string? Schema)
+/// <param name="Users">
+/// Who ran it, at most <see cref="MaxUsers"/>: the same app in two schemas sends the same text, one SQL_ID (review 3.84.0 app
+/// statements, AS5). From <c>V$SQL</c>, so empty once the cursor left the library cache.
+/// </param>
+public sealed record StatementInfo(string SqlId, string? Text, IReadOnlyList<StatementUser> Users)
 {
+    public const int MaxUsers = 20;
+
+    public StatementInfo(string sqlId, string? text, string? module, string? schema)
+        : this(sqlId, text, module is null && schema is null ? [] : [new StatementUser(schema, module)])
+    {
+    }
+
+    /// <summary>The parsing schemas (the users the statement ran as), comma-separated; null if not known.</summary>
+    public string? Schema => Joined(Users.Select(u => u.Schema));
+
+    /// <summary>The modules, comma-separated; null if there is none.</summary>
+    public string? Module => Joined(Users.Select(u => u.Module));
+
+    internal static string? Joined(IEnumerable<string?> names) =>
+        string.Join(", ", names.Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal)) is { Length: > 0 } joined ? joined : null;
+
     /// <summary>The size of <c>SQL_TEXT</c> – in bytes of the database character set, not in characters.</summary>
     public const int TextLength = 1000;
 
@@ -210,6 +231,9 @@ public sealed record StatementInfo(string SqlId, string? Text, string? Module, s
     public static bool MayBeCutText(string? text) =>
         text is not null && (text.Length >= TextLength || Encoding.UTF8.GetByteCount(text) >= TextLength - 3);
 }
+
+/// <summary>A parsing schema a statement ran as and the module that sent it.</summary>
+public sealed record StatementUser(string? Schema, string? Module);
 
 /// <summary>The whole text of a statement, or what is left of it.</summary>
 /// <param name="MayBeCut">From <c>V$SQLSTATS</c>, which may keep only the first 1000 bytes: never take it for the whole statement.</param>
@@ -232,7 +256,7 @@ public sealed record StatementFilter(string? Schema = null, string? Module = nul
 
     /// <summary>A statement whose info is not known does not match a filter that is set.</summary>
     public bool Matches(StatementInfo? info) =>
-        IsEmpty || (info is not null && new TextSearch(Schema).Matches(info.Schema) && new TextSearch(Module).Matches(info.Module));
+        IsEmpty || (info is not null && info.Users.Any(u => new TextSearch(Schema).Matches(u.Schema) && new TextSearch(Module).Matches(u.Module)));
 }
 
 /// <summary>A line of the top list.</summary>
