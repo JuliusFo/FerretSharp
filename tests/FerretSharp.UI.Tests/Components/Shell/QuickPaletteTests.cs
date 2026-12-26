@@ -34,6 +34,7 @@ public sealed class QuickPaletteTests : ComponentTest
     private async Task<IRenderedComponent<QuickPalette>> RenderBoxAsync()
     {
         var scope = _scope = await App.OpenAsync(TestApp.Profile("Test"));
+        await TestApp.SettleModelAsync(scope); // its end drops the columns once more, and nothing renders the box here then
         App.Shell.TogglePalette(commands: false);
         return Render<QuickPalette>(p => p
             .AddCascadingValue(App.Shell)

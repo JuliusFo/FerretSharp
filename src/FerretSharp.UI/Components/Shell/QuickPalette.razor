@@ -458,11 +458,12 @@
         return groups;
     }
 
-    protected override Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         Favorites.Changed += OnListsChanged;
         Recent.Changed += OnListsChanged;
-        return Favorites.EnsureLoadedAsync();
+        // Not waited for: until it ended, the parameters were not set, and then the text typed meanwhile gave way to the initial one.
+        _ = Favorites.EnsureLoadedAsync();
     }
 
     /// <summary>Favorites read or a list read from its file: the open box shows them.</summary>
