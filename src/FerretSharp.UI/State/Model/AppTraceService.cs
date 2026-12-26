@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using FerretSharp.Core.AppTrace;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Resources;
@@ -128,6 +129,12 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
     private (RecordingSnapshot Of, IReadOnlySet<string> SqlIds, ILookup<string, StatementTotals> Statements)? _sqlIds;
 
     /// <summary>
+    /// Per text of the recording, which keeps one instance of each: the server load asks four times a second while the app is
+    /// traced, and each time every text was hashed again (review 3.84.0 app statements, AS13).
+    /// </summary>
+    private readonly ConditionalWeakTable<string, string> _sqlIdByText = [];
+
+    /// <summary>
     /// The SQL_IDs of the recorded statements if the app works on <paramref name="profileId"/>, else none: the server load
     /// (WP-75) marks them as the app's. Computed once per recording.
     /// </summary>
@@ -154,7 +161,7 @@ public sealed class AppTraceService(IAppTraceSource source, ConnectionManager co
             }
         }
 
-        var statements = snapshot.Statements.ToLookup(s => Core.Query.Plans.SqlId(s.Text), StringComparer.Ordinal);
+        var statements = snapshot.Statements.ToLookup(s => _sqlIdByText.GetValue(s.Text, Core.Query.Plans.SqlId), StringComparer.Ordinal);
         var current = (snapshot, (IReadOnlySet<string>)statements.Select(g => g.Key).ToHashSet(StringComparer.Ordinal), statements);
         lock (_lock)
         {

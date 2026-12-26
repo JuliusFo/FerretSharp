@@ -258,7 +258,7 @@
                                     {
                                         <span class="plan-badge" title="@AppStatementsText.AppStatements_CanceledTitle">@TextFormat.Format(AppStatementsText.AppStatements_CanceledBadge, s.Canceled)</span>
                                     }
-                                    @SqlScript.OneLine(s.Text)
+                                    @SqlScript.Preview(s.Text)
                                     @if (s.Callers is [var place, ..])
                                     {
                                         <div class="app-trace-place">@PlaceText(place, s.Callers.Count - 1)</div>
