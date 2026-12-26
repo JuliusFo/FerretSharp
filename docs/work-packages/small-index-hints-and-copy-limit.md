@@ -15,7 +15,7 @@ Branch `feat/index-hints-and-copy-limit`, 2026-12-26. Zwei kleine Themen aus `do
 - **Nur lesende Verbindungen und Prod:** wie bisher in der Index-Ansicht – der Entwurf lässt sich immer öffnen, das Ausführen sperrt bzw. bestätigt `DdlDraftPanel`. Ohne verknüpftes C#-Projekt erscheint nichts Neues.
 
 **Zu viele Zellen**
-- **Zwei Links statt eines Knopfs:** „Als CSV speichern …“ und „Als Excel-Datei speichern …“ unter der Meldung (`NoticeLink`, wie bei WP-104). Der Export hat keinen eigenen Dialog, in dem sich das Format wählen ließe; ein einzelner Knopf hätte es festgelegt. Sie tun dasselbe wie „Alle“ im Export des Zellmenüs, also alle gezeigten Spalten, nicht nur die markierten. Im Meldungsverlauf bleiben sie bedienbar, solange die Verbindung offen ist, in der sie entstanden; nach einem neuen Verbinden nicht mehr.
+- **Zwei Links statt eines Knopfs:** „Als CSV speichern …“ und „Als Excel-Datei speichern …“ unter der Meldung (`NoticeLink`, wie bei WP-104). Der Export hat keinen eigenen Dialog, in dem sich das Format wählen ließe; ein einzelner Knopf hätte es festgelegt. Sie tun dasselbe wie „Alle“ im Export des Zellmenüs, also alle gezeigten Spalten, nicht nur die markierten. Im Meldungsverlauf bleiben sie bedienbar, solange Verbindung und Workspace offen sind, in denen sie entstanden; nach einem neuen Verbinden nicht mehr.
 - **Die IN-Liste ist ausgenommen:** Sie nimmt jeden Wert einmal, und viele Zeilen können wenige Werte haben (150 000 Zeilen, 71 Werte). „Als Tabelle“ und „Als Markdown“ gehen denselben Weg wie Ctrl+C und lesen auch nicht mehr.
 - **Meldungen mit einem Link** stehen 12 statt 5 Sekunden, wie die mit Warnungen (`Notice.ShownFor`).
 - Der Text nennt die Tabelle oder das Ergebnis (`Marks_ColumnsTooMany`). Nach einem Lesen mit unbekannter Zeilenzahl steht der bisherige (`Marks_TooMany`), weiter ohne Links.
@@ -34,7 +34,12 @@ In der laufenden App geprüft vom Koordinator des Laufs, am Stand `458429c1` (vo
 Nicht geprüft: der Klick auf die Links, das helle Theme.
 
 ## Nachtrag: Code-Review (2026-12-26)
-Unabhängiger Reviewer über den Branch: kein S, 2× M, 5× K. Alle behoben; bis auf 7 hat jeder einen Test, der ohne den Fix scheitert. **Diese Korrekturen hat niemand unabhängig geprüft**, auch nicht in der App.
+Unabhängiger Reviewer über den Branch: kein S, 2× M, 5× K. Alle behoben; bis auf 7 hat jeder einen Test, der ohne den Fix scheitert. In der App sind die Korrekturen nicht geprüft.
+
+**Zweiter Durchgang** (derselbe Reviewer, `458429c1..5254ca2f`): 1 bis 7 sind weg, 1× M durch die Korrektur zu 2 neu, 1× K.
+- **8, M, behoben:** War nur der Workspace geschlossen, blieb der Link bedienbar und meldete nach der Dateiauswahl „abgebrochen“. Test vorhanden; diese Korrektur hat niemand unabhängig geprüft.
+- **9, K, offen:** Öffnet der Entwurf während des Neulesens und bringt das Lesen einen Index desselben Namens, bleibt der Vorschlag stehen. Das Formular sagt, dass es den Namen schon gibt.
+
 - **1, M:** Wurden die Indizes gerade neu gelesen (F5, nach `CREATE INDEX`, langsames VPN), war nach „Index anlegen“ bis zum Ende nichts zu sehen, und ein inzwischen begonnener Entwurf wurde ohne Hinweis ersetzt. Der Entwurf öffnet jetzt sofort aus den Indizes, die schon da sind, und beim Einlösen wird noch einmal geprüft, ob ein anderer offen ist.
 - **2, M:** Nach Trennen und neuem Verbinden war der Link im Meldungsverlauf wieder verfügbar (gleiche Workspace-ID), las aber über die geschlossenen Sessions und endete nach der Dateiauswahl mit „Export abgebrochen“. Er hängt jetzt an der Verbindung, in der er entstand (`ConnectionHub.OwnerOf`).
 - **3, K:** Der Toast fragte nicht, ob das Ziel eines Links noch da ist. Toast und Verlauf zeichnen Links jetzt über `NoticeLinks`.

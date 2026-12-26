@@ -265,8 +265,9 @@ public sealed class ExportActions(
     public IReadOnlyList<NoticeLink> AllRowsLinks(AllRowsExport all, TableDetails table, IReadOnlyList<int>? shown, string name, ConnectionHub hub)
     {
         // The history keeps the link longer than the connection may be open. Connected anew the workspace has the same id, but the
-        // sessions the link reads on are those of the scope that is gone (code review, 2).
-        bool IsOpen() => connection is not null && hub.OwnerOf(all.WorkspaceId)?.Active == connection;
+        // sessions the link reads on are those of the scope that is gone (code review, 2). A closed workspace has none either (8).
+        bool IsOpen() => connection is not null && hub.OwnerOf(all.WorkspaceId) is { } scope && scope.Active == connection
+            && scope.Workspaces.Find(all.WorkspaceId) is { IsOpen: true };
         return
         [
             new(GridText.GridMenu_SaveCsv, all.TitleOf(GridText.GridMenu_SaveCsvTitle), () => SaveAllCsvAsync(all, table, shown, name)) { IsAvailable = IsOpen },

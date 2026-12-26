@@ -154,6 +154,24 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.False(link.IsAvailable());
     }
 
+    /// <summary>Second pass of that review, 8: with only the workspace closed the link asked for a file and then said "cancelled".</summary>
+    [Fact]
+    public async Task The_export_of_a_notice_ends_with_its_workspace()
+    {
+        var (grid, tab, _, view) = await OpenAsync();
+        tab.Loaded.Counted(ColumnValues.MaxValues + 1);
+        await view.InvokeAsync(() => grid.OnCopyCells(new GridMarks(-1, -1, ["c0"], true), false));
+        var link = App.Shell.Notice!.Links[0];
+        var scope = App.Hub.Open.Single();
+        await scope.Workspaces.CreateAsync("Zweiter");
+        Assert.True(link.IsAvailable!());
+
+        await scope.Workspaces.CloseAsync(tab.WorkspaceId);
+
+        Assert.NotNull(scope.Workspaces.Find(tab.WorkspaceId));
+        Assert.False(link.IsAvailable());
+    }
+
     /// <summary>
     /// The versions of an audit table (review 3.83.0 schema-compare-audit, C8, A37): asked again after a commit, off for the tab once
     /// it failed – planned anew with every filter it held the session again each time –, never on a time travel.
