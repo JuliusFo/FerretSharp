@@ -25,6 +25,7 @@ public sealed record OriginTotals(StatementOrigin Origin, int Count, TimeSpan Ti
 /// The places in the app's code that sent it (WP-45), the most frequent first; runs without a known place are missing, see
 /// <see cref="UnknownCallers"/>.
 /// </param>
+/// <param name="Canceled">Runs the app cancelled before the database answered; their time counts.</param>
 public sealed record StatementTotals(
     StatementOrigin Origin,
     string Text,
@@ -39,7 +40,8 @@ public sealed record StatementTotals(
     bool Repeated,
     DateTimeOffset First,
     DateTimeOffset Last,
-    IReadOnlyList<StatementCaller> Callers)
+    IReadOnlyList<StatementCaller> Callers,
+    int Canceled = 0)
 {
     /// <summary>Runs whose place is not known: sent by a library, or code compiled before attaching that could not be read.</summary>
     public int UnknownCallers => Count - Callers.Sum(c => c.Count);
@@ -52,6 +54,7 @@ public sealed record StatementTotals(
 /// <param name="Truncated">More different statements came than a recording keeps; the others only count in <see cref="Origins"/>.</param>
 /// <param name="Version">Grows with every change; equal versions are equal snapshots.</param>
 /// <param name="CallerReading">Whether the places of the statements are complete (WP-45).</param>
+/// <param name="Lost">Commands that began but whose end never came: missing in all the figures (review 3.84.0 app statements, AS1).</param>
 public sealed record RecordingSnapshot(
     int Count,
     TimeSpan Time,
@@ -61,9 +64,10 @@ public sealed record RecordingSnapshot(
     string? DataSource,
     bool Truncated,
     long Version,
-    CallerReading CallerReading)
+    CallerReading CallerReading,
+    int Lost)
 {
-    public static readonly RecordingSnapshot Empty = new(0, TimeSpan.Zero, [], [], null, null, false, 0, CallerReading.Reading);
+    public static readonly RecordingSnapshot Empty = new(0, TimeSpan.Zero, [], [], null, null, false, 0, CallerReading.Reading, 0);
 
     /// <summary>The origin's share of the whole time, 0 … 1.</summary>
     public double Share(OriginTotals origin) => Time > TimeSpan.Zero ? origin.Time / Time : 0;
@@ -84,6 +88,9 @@ public sealed record RecordingSnapshot(
 /// <item>Caller (WP-45): the stack of <see cref="EfEvents.CommandExecuting"/>, or if that only continues earlier work the
 /// last one of the same context that did not (<see cref="CallSite"/>). <see cref="EfEvents.CommandExecuted"/> itself has no
 /// caller left when the driver really awaits.</item>
+/// <item>Lost: the runtime drops an event over 64 KB – a text from about 32,000 characters – and whatever no longer fits its
+/// buffer, without a word to the trace. <see cref="EfEvents.CommandExecuting"/> has no text and arrives; a DbContext runs one
+/// command at a time, so one still without an end when its reader closes, its context goes on or is disposed got lost.</item>
 /// </list>
 /// While <see cref="Paused"/>, new commands and lazy loads are left out; a reader of a command recorded before still adds
 /// its rows and reading time when it closes.
@@ -109,6 +116,11 @@ public sealed class StatementRecording(RepeatRule? rule = null)
     private readonly Dictionary<string, (string Navigation, DateTimeOffset At)> _lazyByContext = [];
     private readonly Dictionary<string, CallSite> _siteByContext = [];
     private readonly Dictionary<string, CallSite> _siteByCommand = [];
+
+    /// <summary>The command running per DbContext instance (a pooled one comes back with another lease).</summary>
+    private readonly Dictionary<string, (string Id, bool Paused)> _running = [];
+    private readonly Dictionary<string, string> _contextByCommand = [];
+    private int _lost;
     private CallerReading _callerReading = CallerReading.Reading;
     private int _count;
     private TimeSpan _time;
@@ -159,11 +171,13 @@ public sealed class StatementRecording(RepeatRule? rule = null)
                 EfEvents.DataReaderDisposing => ReaderClosed(e),
                 // Also while paused: a command after the pause may continue what started in it.
                 EfEvents.CommandExecuting or EfEvents.ConnectionOpening or EfEvents.SaveChangesStarting => Called(e),
+                EfEvents.ContextDisposed => GoesOn(e),
                 EfEvents.MethodsRead => CallersRead(CallerReading.Ready),
                 EfEvents.MethodsMissing => CallersRead(CallerReading.Partial),
                 _ when _paused => Skipped(e),
-                EfEvents.CommandExecuted => Executed(e, error: false),
-                EfEvents.CommandError => Executed(e, error: true),
+                EfEvents.CommandExecuted => Executed(e, Outcome.Done),
+                EfEvents.CommandError => Executed(e, Outcome.Failed),
+                EfEvents.CommandCanceled => Executed(e, Outcome.Canceled),
                 EfEvents.NavigationLazyLoading => LazyLoading(e),
                 _ => false,
             };
@@ -186,6 +200,7 @@ public sealed class StatementRecording(RepeatRule? rule = null)
             _readers.Clear();
             _readerOrder.Clear();
             _lazyByContext.Clear();
+            _lost = 0;
             _count = 0; // the callers of running work stay: its next command continues it
             _time = TimeSpan.Zero;
             _since = null;
@@ -207,15 +222,29 @@ public sealed class StatementRecording(RepeatRule? rule = null)
                 _dataSource,
                 _truncated,
                 _version,
-                _callerReading);
+                _callerReading,
+                _lost);
         }
     }
 
     private bool Called(EfEvent e)
     {
+        var lost = GoesOn(e);
+        if (e.Name == EfEvents.CommandExecuting && e.Field(EfEvents.CommandId) is { } started && InstanceOf(e) is { } instance)
+        {
+            if (_running.Count >= MaxPending)
+            {
+                _running.Clear(); // never disposed; losing them only misses a loss
+                _contextByCommand.Clear();
+            }
+
+            _running[instance] = (started, _paused);
+            _contextByCommand[started] = instance;
+        }
+
         if (e.Stack is not { } stack)
         {
-            return false;
+            return lost;
         }
 
         var context = e.Field(EfEvents.Context) ?? "";
@@ -226,8 +255,30 @@ public sealed class StatementRecording(RepeatRule? rule = null)
             Keep(_siteByCommand, id, site);
         }
 
-        return false; // nothing to show until the command comes
+        return lost; // otherwise nothing to show until the command comes
     }
+
+    /// <summary>The DbContext does something new or is disposed: a command of it still running got lost.</summary>
+    private bool GoesOn(EfEvent e) => InstanceOf(e) is { } instance && _running.TryGetValue(instance, out var command) && Lost(command.Id);
+
+    /// <summary>The command did end, but its event never came; false if it was not known to run, or in a pause.</summary>
+    private bool Lost(string id)
+    {
+        if (Ended(id) is not { Paused: false } || _paused)
+        {
+            return false;
+        }
+
+        _siteByCommand.Remove(id);
+        _lost++;
+        return true;
+    }
+
+    private (string Id, bool Paused)? Ended(string id) =>
+        _contextByCommand.Remove(id, out var instance) && _running.Remove(instance, out var command) ? command : null;
+
+    /// <summary>The DbContext without its lease: <c>8af2d955-…:0</c>.</summary>
+    private static string? InstanceOf(EfEvent e) => e.Field(EfEvents.Context)?.Split(':')[0];
 
     private static void Keep(Dictionary<string, CallSite> sites, string key, CallSite site)
     {
@@ -265,17 +316,26 @@ public sealed class StatementRecording(RepeatRule? rule = null)
         if (e.Field(EfEvents.CommandId) is { } id)
         {
             _siteByCommand.Remove(id);
+            Ended(id);
         }
 
         return false;
     }
 
-    private bool Executed(EfEvent e, bool error)
+    private enum Outcome
+    {
+        Done,
+        Failed,
+        Canceled,
+    }
+
+    private bool Executed(EfEvent e, Outcome outcome)
     {
         CallSite? site = null;
         if (e.Field(EfEvents.CommandId) is { } command)
         {
             _siteByCommand.Remove(command, out site);
+            Ended(command);
         }
 
         var text = e.Field(EfEvents.Text);
@@ -294,7 +354,7 @@ public sealed class StatementRecording(RepeatRule? rule = null)
             navigation = lazy.Navigation;
         }
 
-        var rows = !error && e.Field(EfEvents.Method) == "ExecuteNonQuery" && e.Int(EfEvents.Result) is > 0 and var affected ? affected : 0;
+        var rows = outcome == Outcome.Done && e.Field(EfEvents.Method) == "ExecuteNonQuery" && e.Int(EfEvents.Result) is > 0 and var affected ? affected : 0;
 
         _since ??= e.Time;
         _dataSource = e.Field(EfEvents.DataSource) ?? _dataSource;
@@ -315,14 +375,18 @@ public sealed class StatementRecording(RepeatRule? rule = null)
                 entry.Callers.Add(site);
             }
 
-            if (error)
+            if (outcome == Outcome.Failed)
             {
                 entry.Errors++;
                 entry.LastError = e.Field(EfEvents.Error);
             }
+            else if (outcome == Outcome.Canceled)
+            {
+                entry.Canceled++;
+            }
         }
 
-        if (!error && e.Field(EfEvents.CommandId) is { } id && e.Field(EfEvents.Method) is null or "ExecuteReader")
+        if (outcome == Outcome.Done && e.Field(EfEvents.CommandId) is { } id && e.Field(EfEvents.Method) is null or "ExecuteReader")
         {
             Remember(id, new Pending(origin, entry, duration));
         }
@@ -340,9 +404,14 @@ public sealed class StatementRecording(RepeatRule? rule = null)
 
     private bool ReaderClosed(EfEvent e)
     {
-        if (e.Field(EfEvents.CommandId) is not { } id || !_readers.Remove(id, out var pending))
+        if (e.Field(EfEvents.CommandId) is not { } id)
         {
             return false;
+        }
+
+        if (!_readers.Remove(id, out var pending))
+        {
+            return Lost(id);
         }
 
         var reading = e.Duration(EfEvents.Duration) ?? TimeSpan.Zero;
@@ -454,6 +523,7 @@ public sealed class StatementRecording(RepeatRule? rule = null)
         public long Rows;
         public int Errors;
         public string? LastError;
+        public int Canceled;
         public string? Navigation;
         public int Burst;
         public CallerCounts Callers { get; } = new();
@@ -503,6 +573,6 @@ public sealed class StatementRecording(RepeatRule? rule = null)
         }
 
         public StatementTotals ToTotals(RepeatRule rule) =>
-            new(origin, text, Count, Time, Max, Rows, Errors, LastError, Navigation, Burst, Burst >= rule.Count, First, Last, Callers.List());
+            new(origin, text, Count, Time, Max, Rows, Errors, LastError, Navigation, Burst, Burst >= rule.Count, First, Last, Callers.List(), Canceled);
     }
 }

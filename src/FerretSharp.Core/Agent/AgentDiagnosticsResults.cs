@@ -25,15 +25,17 @@ public sealed record AgentLockWaits(string Connection, IReadOnlyList<AgentSessio
 /// <param name="Navigation">For lazy loading: the navigation loaded last.</param>
 /// <param name="Repeated">True if it ran at least 10 times within 2 s in one DbContext (N+1).</param>
 /// <param name="Burst">The most runs within those 2 s in one DbContext.</param>
+/// <param name="Canceled">Runs the app cancelled; null if none.</param>
 public sealed record AgentAppStatement(
     string Origin, string Sql, int Count, double TotalMs, double AverageMs, double MaxMs, long Rows, int Errors, string? LastError, string? Navigation,
-    bool? Repeated, int Burst);
+    bool? Repeated, int Burst, int? Canceled = null);
 
 /// <param name="Connection">The app's connection, if FerretSharp found it and it is open and released for agents.</param>
 /// <param name="Since">When the recording began.</param>
 /// <param name="Commands">Commands recorded, over all statements.</param>
 /// <param name="DistinctStatements">Statements recorded; the list holds the top ones.</param>
 /// <param name="Truncated">More different statements came than a recording keeps; the others only count in <paramref name="Commands"/>.</param>
+/// <param name="Lost">Commands missing in all the figures (<see cref="AppTrace.RecordingSnapshot.Lost"/>); null if none.</param>
 public sealed record AgentAppStatements(
     string App, bool Recording, string? Connection, DateTimeOffset? Since, int Commands, double TotalMs, IReadOnlyList<AgentAppStatement> Statements,
-    int DistinctStatements, bool Truncated, string Note);
+    int DistinctStatements, bool Truncated, string Note, int? Lost = null);

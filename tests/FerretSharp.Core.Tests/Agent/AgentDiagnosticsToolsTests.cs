@@ -253,6 +253,7 @@ public sealed class AgentDiagnosticsToolsTests
         var snapshot = RecordingSnapshot.Empty with
         {
             Count = 12,
+            Lost = 3,
             Statements = [Totals("SELECT 1 FROM dual", 10, 5), Totals("SELECT * FROM kunden WHERE name = 'Müller'", 2, 90, "ORA-20001: Kunde Müller gesperrt")],
         };
         _app.Released.Returns(true);
@@ -261,7 +262,7 @@ public sealed class AgentDiagnosticsToolsTests
         var byTime = Box.AppStatements(null, null);
         var byCount = Box.AppStatements("count", 1);
 
-        Assert.Equal(connection, byTime.Connection);
+        Assert.Equal((connection, 3), (byTime.Connection, byTime.Lost));
         Assert.Equal(["SELECT * FROM kunden WHERE name = '***'", "SELECT 1 FROM dual"], byTime.Statements.Select(s => s.Sql));
         Assert.Equal(("ORA-20001", 45.0), (byTime.Statements[0].LastError, byTime.Statements[0].AverageMs));
         Assert.DoesNotContain("Müller", JsonSerializer.Serialize(byTime), StringComparison.Ordinal);

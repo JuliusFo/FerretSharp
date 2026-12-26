@@ -32,6 +32,10 @@ public static class EfEvents
 
     public const string CommandExecuted = Listener + ".Database.Command.CommandExecuted";
     public const string CommandError = Listener + ".Database.Command.CommandError";
+
+    /// <summary>Instead of <see cref="CommandError"/> when the app cancelled the command, never beside it (EF Core 7 and later).</summary>
+    public const string CommandCanceled = Listener + ".Database.Command.CommandCanceled";
+
     public const string DataReaderDisposing = Listener + ".Database.Command.DataReaderDisposing";
     public const string NavigationLazyLoading = Listener + ".Infrastructure.NavigationLazyLoading";
 
@@ -39,6 +43,9 @@ public static class EfEvents
     public const string CommandExecuting = Listener + ".Database.Command.CommandExecuting";
     public const string ConnectionOpening = Listener + ".Database.Connection.ConnectionOpening";
     public const string SaveChangesStarting = Listener + ".Update.SaveChangesStarting";
+
+    /// <summary>The unit of work is over: a command of it still without an end got lost (<see cref="StatementRecording"/>).</summary>
+    public const string ContextDisposed = Listener + ".Infrastructure.ContextDisposed";
 
     /// <summary>
     /// Raised by the source itself, not by EF: the methods compiled before attaching are read, every <see cref="CallStack"/>
@@ -71,9 +78,11 @@ public static class EfEvents
     public static readonly string PayloadSpecs = string.Join("\n",
         $"{Listener}/{CommandExecuted}:-{Text}=Command.CommandText;{Source}=CommandSource;{Method}=ExecuteMethod;{Result}=Result;{Duration}=Duration;{Context}=Context.ContextId;{CommandId}=CommandId;{DataSource}=Command.Connection.DataSource",
         $"{Listener}/{CommandError}:-{Text}=Command.CommandText;{Source}=CommandSource;{Duration}=Duration;{Context}=Context.ContextId;{CommandId}=CommandId;{DataSource}=Command.Connection.DataSource;{Error}=Exception.Message",
+        $"{Listener}/{CommandCanceled}:-{Text}=Command.CommandText;{Source}=CommandSource;{Duration}=Duration;{Context}=Context.ContextId;{CommandId}=CommandId;{DataSource}=Command.Connection.DataSource",
         $"{Listener}/{DataReaderDisposing}:-{ReadCount}=ReadCount;{Duration}=Duration;{CommandId}=CommandId",
         $"{Listener}/{NavigationLazyLoading}:-{Navigation}=NavigationPropertyName;{Context}=Context.ContextId",
         $"{Listener}/{CommandExecuting}:-{Context}=Context.ContextId;{CommandId}=CommandId",
         $"{Listener}/{ConnectionOpening}:-{Context}=Context.ContextId",
-        $"{Listener}/{SaveChangesStarting}:-{Context}=Context.ContextId");
+        $"{Listener}/{SaveChangesStarting}:-{Context}=Context.ContextId",
+        $"{Listener}/{ContextDisposed}:-{Context}=Context.ContextId");
 }

@@ -69,6 +69,22 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
     }
 
     /// <summary>
+    /// Review 3.84.0 app statements, AS1 and AS2: the runtime drops the event of a statement beyond 64 KB; the recording says how
+    /// many are missing. A cancelled one is there.
+    /// </summary>
+    [Fact]
+    public async Task Statements_too_long_for_an_event_count_as_lost_and_a_cancelled_one_is_there()
+    {
+        await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null, "--scenario", "missing");
+
+        var snapshot = await RecordAsync(app);
+
+        Assert.Equal(2, snapshot.Lost);
+        Assert.DoesNotContain(snapshot.Statements, s => s.Text.Contains("xxx", StringComparison.Ordinal));
+        Assert.Equal([0, 1], snapshot.Statements.Select(s => s.Canceled).Order()); // Count(), then the cancelled query
+    }
+
+    /// <summary>
     /// WP-45: the place in the app's code each statement was sent from, by the lines marked in Callers.cs. Most of the methods
     /// ran before the trace attached (their code comes from the rundown), "late" only after it. Oracle awaits for real:
     /// there CommandExecuted has no caller on its stack (SQLite hides that, spike).
@@ -85,6 +101,7 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
         var snapshot = await RecordAsync(app, source: new EventPipeTraceSource(NullLogger<EventPipeTraceSource>.Instance) { MaxStacks = 3 });
 
         Assert.Equal(CallerReading.Ready, snapshot.CallerReading);
+        Assert.Equal(0, snapshot.Lost);
         var lines = File.ReadAllLines(Path.Combine(ModelHostTests.RepositoryRoot, "tests", "FerretSharp.FakeEfApp", "Callers.cs"));
         string At(string mark) => $"Callers.cs:{Array.FindIndex(lines, l => l.EndsWith("// @" + mark, StringComparison.Ordinal)) + 1}";
         string[] Places(IEnumerable<StatementTotals> statements) => [.. statements.SelectMany(s => s.Callers)
@@ -426,6 +443,10 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
                     done ??= app.GoAndExitWhenDoneAsync(ready.Task);
                 }
 
+                // Left out as in a pause: dropped here, it would count as lost (its beginning is recorded).
+                recording.Paused = true;
+                recording.Apply(e);
+                recording.Paused = false;
                 continue;
             }
 

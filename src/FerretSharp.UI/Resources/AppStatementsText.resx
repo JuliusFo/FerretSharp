@@ -328,4 +328,19 @@
   <data name="AppStatements_CallersEstimated" xml:space="preserve">
     <value>Estimated from the statement’s text</value>
   </data>
+  <data name="AppStatements_LostOne" xml:space="preserve">
+    <value>{0} statement is missing in all figures here: its text is too long for the recording (from about 32,000 characters), or the app sent more than could be read.</value>
+    <comment>{0}: number of statements, 1</comment>
+  </data>
+  <data name="AppStatements_LostOther" xml:space="preserve">
+    <value>{0} statements are missing in all figures here: their text is too long for the recording (from about 32,000 characters), or the app sent more than could be read.</value>
+    <comment>{0}: number of statements</comment>
+  </data>
+  <data name="AppStatements_CanceledBadge" xml:space="preserve">
+    <value>{0}× canceled</value>
+    <comment>{0}: how often the app canceled the statement</comment>
+  </data>
+  <data name="AppStatements_CanceledTitle" xml:space="preserve">
+    <value>The app canceled it before the database answered; the time until then counts.</value>
+  </data>
 </root>

@@ -168,6 +168,10 @@
                     <span class="count">@TextFormat.Plural(snapshot.Count, AppStatementsText.AppStatements_SummaryOne, AppStatementsText.AppStatements_SummaryOther, PlanTable.Time(snapshot.Time), TimeText.TimeOfDay(since))</span>
                 }
             </h2>
+            @if (snapshot.Lost > 0)
+            {
+                <div class="settings-note warn">@TextFormat.Plural(snapshot.Lost, AppStatementsText.AppStatements_LostOne, AppStatementsText.AppStatements_LostOther)</div>
+            }
             @if (snapshot.Count == 0)
             {
                 <p class="hint">@AppStatementsText.AppStatements_Waiting</p>
@@ -249,6 +253,10 @@
                                     @if (s.Errors > 0)
                                     {
                                         <span class="plan-badge" title="@s.LastError">@TextFormat.Format(AppStatementsText.AppStatements_ErrorsBadge, s.Errors)</span>
+                                    }
+                                    @if (s.Canceled > 0)
+                                    {
+                                        <span class="plan-badge" title="@AppStatementsText.AppStatements_CanceledTitle">@TextFormat.Format(AppStatementsText.AppStatements_CanceledBadge, s.Canceled)</span>
                                     }
                                     @SqlScript.OneLine(s.Text)
                                     @if (s.Callers is [var place, ..])

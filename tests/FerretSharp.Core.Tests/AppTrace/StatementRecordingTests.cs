@@ -24,6 +24,9 @@ public sealed class StatementRecordingTests
             (EfEvents.Text, text), (EfEvents.Source, source), (EfEvents.Method, method), (EfEvents.Result, result ?? "Oracle.ManagedDataAccess.Client.OracleDataReader"),
             (EfEvents.Duration, Ms(ms)), (EfEvents.Context, context), (EfEvents.CommandId, id ?? $"cmd-{++_ids}"), (EfEvents.DataSource, "localhost:1531/FREEPDB1"));
 
+    private static EfEvent Executing(string id, double at = 0, string context = Ctx) =>
+        Event(EfEvents.CommandExecuting, at, (EfEvents.Context, context), (EfEvents.CommandId, id));
+
     private static EfEvent ReaderClosed(string id, int readCount, double ms, double at = 0) =>
         Event(EfEvents.DataReaderDisposing, at, (EfEvents.ReadCount, readCount.ToString(System.Globalization.CultureInfo.InvariantCulture)), (EfEvents.Duration, Ms(ms)), (EfEvents.CommandId, id));
 
@@ -151,6 +154,69 @@ public sealed class StatementRecordingTests
 
         var statement = Assert.Single(recording.Snapshot().Statements);
         Assert.Equal((1, 1, "ORA-00001: unique constraint violated"), (statement.Count, statement.Errors, statement.LastError));
+    }
+
+    /// <summary>Review 3.84.0 app statements, AS2: EF raises this instead of CommandError; the slow statement somebody gave up on was missing.</summary>
+    [Fact]
+    public void A_cancelled_command_counts_as_a_run_with_its_time_and_is_no_error()
+    {
+        var recording = new StatementRecording();
+
+        Assert.True(recording.Apply(Event(EfEvents.CommandCanceled, 0,
+            (EfEvents.Text, Orders), (EfEvents.Source, "LinqQuery"), (EfEvents.Duration, Ms(30_000)), (EfEvents.Context, Ctx), (EfEvents.CommandId, "c"))));
+
+        var statement = Assert.Single(recording.Snapshot().Statements);
+        Assert.Equal((1, 1, 0, TimeSpan.FromSeconds(30)), (statement.Count, statement.Canceled, statement.Errors, statement.Time));
+    }
+
+    /// <summary>
+    /// Review 3.84.0 app statements, AS1: the runtime drops an event with a long text. Its command shows by what comes after it:
+    /// its reader closes, its context sends something else, comes back from the pool or is disposed.
+    /// </summary>
+    [Theory]
+    [InlineData("reader")]
+    [InlineData("next command")]
+    [InlineData("next lease")]
+    [InlineData("disposed")]
+    public void A_command_whose_end_never_came_counts_as_lost(string after)
+    {
+        var recording = new StatementRecording();
+        recording.Apply(Executing("long"));
+
+        Assert.True(recording.Apply(after switch
+        {
+            "reader" => ReaderClosed("long", 3, 1),
+            "next command" => Executing("next"),
+            "next lease" => Event(EfEvents.ConnectionOpening, 1, (EfEvents.Context, Ctx.Replace(":0", ":1", StringComparison.Ordinal))),
+            _ => Event(EfEvents.ContextDisposed, 1, (EfEvents.Context, Ctx)),
+        }));
+        recording.Apply(Event(EfEvents.ContextDisposed, 2, (EfEvents.Context, Ctx)));
+
+        // "next" is still running when its context is disposed: lost too
+        Assert.Equal((after == "next command" ? 2 : 1, 0), (recording.Snapshot().Lost, recording.Snapshot().Count));
+        recording.Reset();
+        Assert.Equal(0, recording.Snapshot().Lost);
+    }
+
+    [Theory]
+    [InlineData(EfEvents.CommandExecuted)]
+    [InlineData(EfEvents.CommandError)]
+    [InlineData(EfEvents.CommandCanceled)]
+    public void A_command_that_ended_one_of_another_context_and_one_in_a_pause_are_not_lost(string end)
+    {
+        var recording = new StatementRecording();
+        recording.Apply(Executing("a"));
+        recording.Apply(Executing("other", context: "11111111-ed6d-44f6-9c19-50210305a742:0")); // runs on: not known to be lost
+        recording.Apply(Event(end, 1, (EfEvents.Text, Orders), (EfEvents.Context, Ctx), (EfEvents.CommandId, "a")));
+        recording.Apply(ReaderClosed("a", 3, 1));
+        recording.Apply(ReaderClosed("before attaching", 3, 1));
+
+        recording.Paused = true;
+        recording.Apply(Executing("paused"));
+        recording.Paused = false;
+        recording.Apply(Event(EfEvents.ContextDisposed, 2, (EfEvents.Context, Ctx)));
+
+        Assert.Equal((1, 0), (recording.Snapshot().Count, recording.Snapshot().Lost));
     }
 
     [Fact]

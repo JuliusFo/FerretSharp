@@ -282,4 +282,16 @@
   <data name="AppStatements_CallersEstimated" xml:space="preserve">
     <value>Aus dem Text des Statements geschätzt</value>
   </data>
+  <data name="AppStatements_LostOne" xml:space="preserve">
+    <value>{0} Statement fehlt hier in allen Zahlen: Sein Text ist zu lang für den Mitschnitt (ab etwa 32.000 Zeichen), oder die App hat mehr geschickt, als sich lesen ließ.</value>
+  </data>
+  <data name="AppStatements_LostOther" xml:space="preserve">
+    <value>{0} Statements fehlen hier in allen Zahlen: Ihr Text ist zu lang für den Mitschnitt (ab etwa 32.000 Zeichen), oder die App hat mehr geschickt, als sich lesen ließ.</value>
+  </data>
+  <data name="AppStatements_CanceledBadge" xml:space="preserve">
+    <value>{0}× abgebrochen</value>
+  </data>
+  <data name="AppStatements_CanceledTitle" xml:space="preserve">
+    <value>Die App hat es abgebrochen, bevor die Datenbank geantwortet hat; die Zeit bis dahin zählt.</value>
+  </data>
 </root>

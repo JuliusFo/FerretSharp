@@ -6,6 +6,7 @@
 //   --rounds <n>               rounds of the workload (default 3)
 //   --loop <ms>                no protocol: a round every <ms> until the process is ended (for trying the page by hand)
 //   --scenario shapes          instead of the rounds: one query of each shape, and a lazy load that runs no query
+//   --scenario missing         instead of the rounds: statements too long for an event of EventPipe, and one cancelled
 //   --scenario callers         instead of the rounds: statements from known lines (Callers.cs), run once before "ready" too, so
 //                              most of their methods are compiled before a trace attaches
 //   anything else              ignored (e.g. -environment=…, which the trace reads)
@@ -145,6 +146,44 @@ if (Option("--scenario") == "shapes")
 
     Console.WriteLine("done");
     while (Console.ReadLine() is { } shapesLine && shapesLine != "exit")
+    {
+    }
+
+    return;
+}
+
+if (Option("--scenario") == "missing")
+{
+    // The runtime drops an event beyond 64 KB, that is a text from about 32,000 characters: a query with another statement
+    // after it, then a raw statement as the last one of its context.
+    var padding = "/* " + new string('x', 40_000) + " */";
+    using (var db = new ShopContext(configure))
+    {
+        _ = db.Auftraege.FromSqlRaw("SELECT * FROM \"TR_AUFTRAG\" " + padding).ToList();
+        _ = db.Auftraege.Count();
+    }
+
+    using (var db = new ShopContext(configure))
+    {
+        db.Database.ExecuteSqlRaw("UPDATE \"TR_POSITION\" SET \"MENGE\" = \"MENGE\" " + padding);
+    }
+
+    using (var db = new ShopContext(configure))
+    using (var cancelled = new CancellationTokenSource())
+    {
+        await db.Database.OpenConnectionAsync(); // else opening it ends before the command begins
+        cancelled.Cancel();
+        try
+        {
+            _ = await db.Positionen.OrderBy(p => p.Menge).ToListAsync(cancelled.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    Console.WriteLine("done");
+    while (Console.ReadLine() is { } missingLine && missingLine != "exit")
     {
     }
 
