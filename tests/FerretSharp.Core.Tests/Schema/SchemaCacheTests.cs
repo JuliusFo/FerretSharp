@@ -106,6 +106,7 @@ public class SchemaCacheTests
         Assert.Same(produkt, cache.Find(new TableRef("ERP", "PRODUKT")));
         Assert.Equal([produktKategorie], cache.IncomingOf(kategorie.Ref));
         await _reader.Received(1).GetForeignKeysAsync(Arg.Is<IReadOnlyList<string>>(o => o.Contains("ERP")), Arg.Any<CancellationToken>());
+        await _reader.Received().GetPrimaryKeysAsync(Arg.Is<IReadOnlyList<string>>(o => o.Contains("ERP")), Arg.Any<CancellationToken>());
     }
 
     [Fact]

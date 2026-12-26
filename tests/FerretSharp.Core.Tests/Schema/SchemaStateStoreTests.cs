@@ -158,17 +158,23 @@ public sealed class SchemaStateStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData("""{"Version":4,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":null,"PlSqlObjects":[],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":4,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":null,"Constraints":[],"Indexes":[]}]},"PlSqlObjects":[],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":4,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":[],"Constraints":[],"Indexes":[{"Owner":"APP","Name":"I","IndexType":"NORMAL","Unique":false,"Status":"VALID","Columns":[null]}]}]},"PlSqlObjects":[],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":4,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[null],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":4,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[],"ModelIssues":[null]}}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":null,"PlSqlObjects":[],"ModelIssues":null}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":null,"Constraints":[],"Indexes":[]}]},"PlSqlObjects":[],"ModelIssues":null}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":[],"Constraints":[],"Indexes":[{"Owner":"APP","Name":"I","IndexType":"NORMAL","Unique":false,"Status":"VALID","Columns":[null]}]}]},"PlSqlObjects":[],"ModelIssues":null}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[null],"ModelIssues":null}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[],"ModelIssues":[null]}""")]
     public async Task An_unusable_seen_file_reads_as_none(string content)
     {
         var store = Store();
         Directory.CreateDirectory(store.Directory);
-        await File.WriteAllTextAsync(store.SeenPath(Connection), content, Ct);
+        Task WriteAsync(string seen) => File.WriteAllTextAsync(store.SeenPath(Connection),
+            $$"""{"Version":{{SchemaStateStore.CurrentSeenVersion}},"Seen":{{seen}},"Source":{{System.Text.Json.JsonSerializer.Serialize(Source)}}}""", Ct);
 
+        // The frame is right (a new version left all cases at their version, and none looked at its content any more; R29, OT6).
+        await WriteAsync("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[],"ModelIssues":null}""");
+        Assert.NotNull(await store.ReadSeenAsync(Connection, Owner, Source, Ct));
+
+        await WriteAsync(content);
         Assert.Null(await store.ReadSeenAsync(Connection, Owner, Source, Ct));
     }
 

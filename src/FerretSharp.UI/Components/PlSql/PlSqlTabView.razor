@@ -61,7 +61,7 @@
                             <PlSqlParametersView Unit="Tab.Unit" Version="_version" />
                             break;
                         case PlSqlView.Errors:
-                            <PlSqlErrorsView Unit="Tab.Unit" Invalid="Invalid" Errors="_errors" OnShow="ShowError" />
+                            <PlSqlErrorsView Unit="@(Active.Schema?.FindPlSql(Tab.Unit.Ref) ?? Tab.Unit)" Invalid="Invalid" Errors="_errors" OnShow="ShowError" />
                             <DetailStatus Loading="_errors is null && _errorsError is null" Text="@SchemaViewText.PlSql_LoadingErrors" />
                             break;
                         case PlSqlView.Dependencies:

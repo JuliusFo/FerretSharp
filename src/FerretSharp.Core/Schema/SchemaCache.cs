@@ -255,6 +255,10 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// </summary>
     public TableSummary? FindSynonym(string name) => _bySynonym.GetValueOrDefault(name);
 
+    /// <summary>Names a new table or view here cannot have: tables, views, PL/SQL units and every synonym in the lists.</summary>
+    public IEnumerable<string> NamesInUse => Tables.Select(t => t.Synonym?.Name ?? t.Name).Concat(PlSqlObjects.Select(u => u.Name))
+        .Concat(_otherOfTable.SelectMany(s => s).Concat(_otherOfUnit.SelectMany(s => s)).Where(s => !s.IsPublic).Select(s => s.Name));
+
     private static Dictionary<string, TableSummary> SynonymsOf(IReadOnlyList<TableSummary> tables, ILookup<TableRef, SynonymInfo> others)
     {
         var synonyms = new Dictionary<string, TableSummary>(StringComparer.Ordinal);

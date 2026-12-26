@@ -58,7 +58,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
-- While a grant, revoke, dropped synonym or new view was still running, opening the next row took the running one's error with it, and its end closed the row just opened. The other rows wait now, and an error after the tab was closed is said.
+- While a grant, revoke, dropped synonym or new view was still running, opening the next row took the running one's error with it, and its end closed the row just opened. The other rows wait now. Closing the tab cancels what still runs, as in the table designer, and says how it ended.
 - The *Errors* view, the jump to the source and the marker of a trigger pointed to a line in its header.
 - In a schema that is not your own the explorer lists its triggers, a hidden package body no longer reads "has no body", and an empty list says that you may lack the rights.
 - Before a revoke you are told that others lose the privilege, too, also if the grant option is on another row it takes along.
@@ -70,7 +70,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Reloading the schema twice in a row no longer reads everything side by side, and stops comparing open tabs once the connection is lost.
 - *Privileges in the schema* stays quick with many thousands of grants.
 - Quick open finds `OWNER.NAME`. *Dependencies* of PL/SQL name what is behind a database link, and a materialized view no longer uses itself.
-- An export started in a second window that was closed, or whose connection moved, before it ended said its result or error there, where nobody saw it. It now says so in the window the connen.
+- An export started in a second window that was closed, or whose connection moved, before it ended said its result or error there, where nobody saw it. It now says so in the window the connection is in.
 - Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.
 - A workspace that could not be saved (disk full, file held by a backup) lost its tabs and SQL texts when the connection was reconnected or disconnected, or FerretSharp was closed. Reconnecting keeps them now; before disconnecting or quitting you are asked, with *Try again*. The status bar shows it for connections in the background, too.
 - A detail pane with its filters, or a linked tab, along an inferred relationship or from an audit table was gone after a restart when the relationship could not be worked out at that moment.

@@ -18,7 +18,7 @@ Vier Agenten nach Blickwinkel, nur lesend, am Stand `45144b15` (3.84.0 plus Unre
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
-**Ergebnis:** kein S, 9× M, 20× K. Alle M behoben, von den K bleiben A26 und ein Teil von A23 (Backlog). Umgesetzt als R29 (Branch `wp/r29-review-schema-objects`, Protokoll `docs/work-packages/r29-review-schema-objects.md`).
+**Ergebnis:** kein S, 9× M, 20× K. Alle M behoben, von den K bleiben A26 und ein Teil von A23 (Backlog). Der Test-Agent fand 29 unbemerkte Brüche (Teil C). Umgesetzt als R29 (Branch `wp/r29-review-schema-objects`, Protokoll `docs/work-packages/r29-review-schema-objects.md`).
 
 Kein Weg an den Sperren, der Prod-Maskierung oder dem Quoten vorbei: Der Sicherheitsdurchgang fand nur A28.
 
@@ -77,6 +77,22 @@ Orte ab `src/`: `Core` = `FerretSharp.Core`, `UI` = `FerretSharp.UI`.
 | A27 | OG7 | Der Dialog dazu war ohne Grenze. → 300 je Teil, dann „… und N weitere“. | am Code | behoben |
 | A28 | OG8 | Zwei Lücken in der Prüfung der Cache-Dateien (Name mit Anführungszeichen, `null` in Index-Spalten). → Beides geprüft. | am Code | behoben |
 | A29 | OG9 | Mit `PUBLIC` als Schema fehlte der Hinweis „gilt für alle Benutzer“. → Hinweis am Synonym statt am Schalter. | am Code | behoben |
+
+## Teil C – Tests (OT)
+
+56 Brüche in eigenen Kopien, davon 3 Kontrollen; beide Unit-Test-Projekte liefen je Bruch ganz. **27 gefangen, 29 nicht** (2 davon ohne Folge). Dicht sind der Core und die Entwurfsklassen, offen war die Verdrahtung in den Razor-Dateien: 18 von 18 Brüchen blieben dort unbemerkt.
+
+| # | Lücke | Stand |
+|---|---|---|
+| OT1 | Eine späte Antwort durfte die neuere überschreiben (`LoadingViewBase`, alle Detailansichten) | Test |
+| OT2 | Die Sperre gegen das Entziehen des falschen Rechts war nur als Funktion geprüft, nicht im Panel | Test |
+| OT3 | `SynonymsView` ohne Test: Schema des privaten Synonyms, einmalige Nachfrage aus dem Objektmenü | Test |
+| OT4 | „Seit deinem letzten Besuch“: Einträge des Modellberichts, Ansehen im Dialog | Test |
+| OT5 | Explorer: neues Objekt ohne Tabwechsel, „Im Explorer zeigen“, Treffer im Body, Fehler der Quelltextsuche | Test |
+| OT6 | Vier Testfälle zur Cache-Datei scheiterten schon an der Versionsnummer und prüften nichts | behoben: Version aus dem Code, dazu eine gültige Datei |
+| OT7 | Schnellsuche: gleiche Suche nach „Schema neu laden“ | Test |
+| OT10 | Primärschlüssel fremder Schemas | Assert ergänzt |
+| OT8, OT9, OT11–OT13 | Kleinere Verdrahtung (Rechte-Ansichten, PL/SQL-Tab, Dateien einer gelöschten Verbindung), Fälle der Integrationstests | Backlog |
 
 ## Ohne Befund geprüft (Auszug)
 - **Dictionary:** Nested, Secondary, IOT-Overflow, Papierkorb, MView-Container; Trigger und Tabelle gleichen Namens; zusammengesetzte FKs über mehrere Owner; Überladungen und parameterlose Unterprogramme; View-Text über 4.000 Byte.

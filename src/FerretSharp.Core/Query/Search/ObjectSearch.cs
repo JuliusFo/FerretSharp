@@ -51,8 +51,8 @@ public static class ObjectSearch
         NameRank.Terms(query) is var terms && (terms.Length == 0 || RankOf(unit, terms, synonyms) is not null);
 
     /// <summary>How well a table matches <paramref name="query"/>, by the rule of <see cref="FindTables(IEnumerable{TableSummary}, string?, Func{TableRef, string?}?, Func{TableRef, IEnumerable{SynonymInfo}}?)"/>; null if it does not.</summary>
-    public static NameMatch? Rank(TableSummary table, string? query, string? entityName) =>
-        RankOf(table, NameRank.Terms(query), entityName);
+    public static NameMatch? Rank(TableSummary table, string? query, string? entityName, IEnumerable<SynonymInfo>? synonyms = null) =>
+        RankOf(table, NameRank.Terms(query), entityName, synonyms);
 
     private static NameMatch? RankOf(TableSummary table, IReadOnlyList<string> terms, string? entityName, IEnumerable<SynonymInfo>? synonyms = null) => NameRank.Best(
         NameRank.Best(NameRank.Best(NameRank.Of(table.DisplayName, terms), NameRank.Of(table.Name, terms)), RankOf(synonyms, terms)),

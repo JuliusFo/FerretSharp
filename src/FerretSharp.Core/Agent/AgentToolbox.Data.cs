@@ -305,7 +305,7 @@ public sealed partial class AgentToolbox
 
         var full = await schema.GetDetailsAsync(summary, cancellationToken);
         var hiddenColumns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
-        var hidden = full.Columns.Where(col => hiddenColumns.Hides(summary, col.Name)).Select(col => col.Name).ToHashSet(StringComparer.Ordinal);
+        var hidden = full.Columns.Where(col => hiddenColumns.Hides(summary, schema.OtherSynonymsOf(summary.Ref), col.Name)).Select(col => col.Name).ToHashSet(StringComparer.Ordinal);
         var visible = full.Columns.Where(col => !hidden.Contains(col.Name)).ToList();
         if (visible.Count == 0)
         {

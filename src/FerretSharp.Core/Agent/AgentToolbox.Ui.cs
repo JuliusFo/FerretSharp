@@ -119,7 +119,7 @@ public sealed partial class AgentToolbox
         }
 
         var hiddenColumns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
-        var visible = full.Columns.Where(col => !hiddenColumns.Hides(summary, col.Name)).ToList();
+        var visible = full.Columns.Where(col => !hiddenColumns.Hides(summary, schema.OtherSynonymsOf(summary.Ref), col.Name)).ToList();
         if (full.PrimaryKey.Any(k => visible.All(v => v.Name != k)))
         {
             throw new AgentException($"{Name(summary.Ref)} takes no proposed changes on this connection: its key is hidden from agents.");

@@ -392,8 +392,7 @@ else
     public NewTableTab? NewTab { get; set; }
 
     /// <summary>Names a new table cannot have: the schema's tables, views, synonyms and PL/SQL units.</summary>
-    private IEnumerable<string> TakenNames =>
-        (Active.Schema?.Tables.Select(t => t.Synonym?.Name ?? t.Name) ?? []).Concat(Active.Schema?.PlSqlObjects.Select(u => u.Name) ?? []);
+    private IEnumerable<string> TakenNames => Active.Schema?.NamesInUse ?? [];
 
     /// <summary>The template file, on a share, answered after the designer was drawn.</summary>
     private void OnTemplateAnswered() => _ = InvokeAsync(StateHasChanged);

@@ -22,6 +22,15 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-schema-objects.md`) 
 - **A5:** Eine wirklich kaputte Materialized View zählt nicht als Änderung. Im Explorer steht sie weiter als ungültig, auch wenn nur ein Refresh fehlt.
 - **A9:** Ein fremdes Schema wird weiter ganz gelesen, bis zur Grenze von 60 s.
 
+## Nachtrag: Code-Review
+Ein eigener Reviewer, Durchgang 1 am Stand `b17a67e7`: 0 S, 2 M, 9 K, dazu eine ältere Lücke. Alles behoben.
+- **M: Umschalten der Ausgabe brach ein laufendes CREATE VIEW ab,** mit der falschen Meldung „Der Tab wurde geschlossen“. Der View-Teil steht jetzt außerhalb der Ausgaben und wird nur versteckt; es ist ein Panel bis „Schließen“, der Name ist während des Laufs gesperrt, der Fehler bleibt stehen.
+- **M: Der gesehene Hinweis sah aus wie der neue** – die Klasse `muted` hatte dort keine Regel.
+- **K: Weitere Synonyme** galten nicht in der Spaltensuche (`alias.spalte`), bei `PUBLIC.NAME`, für Skriptziele, Links, Agenten und beim Prüfen „Name vergeben“ (`SchemaCache.NamesInUse`).
+- **K: Status „N/A“** heißt jetzt „dein User darf es nicht sehen“ statt „Keine Kompilierfehler“; für Agenten ist `invalid` dann leer.
+- **K:** Neuladen des Schemas nacheinander auch über Fenster hinweg; ✕ gilt genau dem gezeigten Bericht, auch wenn das Speichern dauert; CHANGELOG, `architecture.md`, ADR 0059.
+- **Schon vorher da (Sicherheit):** Ein Muster für verborgene Spalten auf einem zweiten Synonym (`KUNDEN_ALLE.IBAN`) verbarg nichts mehr, sobald die Tabelle unter einem anderen Synonym gelistet war. `AgentHiddenColumns.Hides` fragt jetzt alle.
+
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **A1:** Schließen des Tabs bricht den Lauf nach dem Statement ab, wie im Designer. Alternative: zu Ende laufen lassen und nur melden.
 - **A3:** Trigger ohne sichtbaren Status stehen ohne Kennzeichen in der Liste. Alternative: „Status unbekannt“ am Eintrag.

@@ -509,7 +509,7 @@ public sealed class FerretGridReadTests : ComponentTest
         tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId));
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var form = Form(grid, tab);
-        await NameField(form).InputAsync("getippt");
+        await form.InvokeAsync(() => NameField(form).InputAsync("getippt"));
 
         await view.InvokeAsync(grid.ReloadAsync);
         await view.InvokeAsync(() => grid.GetRows(0, 500, [])); // 1 is gone
@@ -532,7 +532,7 @@ public sealed class FerretGridReadTests : ComponentTest
         var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var form = Form(grid, tab);
-        await NameField(form).InputAsync(text);
+        await form.InvokeAsync(() => NameField(form).InputAsync(text));
 
         var refused = await form.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId));
 
@@ -583,7 +583,7 @@ public sealed class FerretGridReadTests : ComponentTest
 
         for (var i = 0; i < 2; i++)
         {
-            await NameField(form).BlurAsync(new());
+            await form.InvokeAsync(() => NameField(form).BlurAsync(new()));
             Assert.Contains(GridText.Form_ChangedMeanwhile, await form.InvokeAsync(() => App.Shell.PrepareWrite(App.Shell.ActiveWorkspace!.WorkspaceId)));
         }
 
@@ -623,7 +623,7 @@ public sealed class FerretGridReadTests : ComponentTest
         var panel = Form(grid, tab);
         if (form)
         {
-            await NameField(panel).InputAsync("getippt");
+            await panel.InvokeAsync(() => NameField(panel).InputAsync("getippt"));
         }
 
         await view.InvokeAsync(grid.ReloadAsync);
@@ -645,11 +645,11 @@ public sealed class FerretGridReadTests : ComponentTest
         var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var form = Form(grid, tab);
-        await NameField(form).InputAsync(number ? "1,50" : "Lang");
+        await form.InvokeAsync(() => NameField(form).InputAsync(number ? "1,50" : "Lang"));
         var workspace = App.Shell.FindWorkspace(tab.WorkspaceId)!;
         Assert.True(await form.InvokeAsync(() => number ? App.Editing.FlushAsync(workspace) : App.Editing.CommitAsync(workspace)));
 
-        await NameField(form).InputAsync(number ? "2" : "Langer");
+        await form.InvokeAsync(() => NameField(form).InputAsync(number ? "2" : "Langer"));
         await view.InvokeAsync(grid.ReloadAsync);
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
 

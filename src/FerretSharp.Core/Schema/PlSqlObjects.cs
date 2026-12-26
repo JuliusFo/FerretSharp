@@ -43,6 +43,12 @@ public sealed record PlSqlObjectSummary(string Owner, string Name, PlSqlKind Kin
     /// <summary>Invalid specification or body: recompiled on the next call, which fails if the code has errors.</summary>
     public bool IsInvalid => Status == "INVALID" || BodyStatus == "INVALID";
 
+    /// <summary>The user may see the object, but not whether it is valid: a trigger of another schema, known from <c>ALL_TRIGGERS</c> only.</summary>
+    public bool StatusHidden => Status == HiddenStatus;
+
+    /// <summary>What the list holds as the status then.</summary>
+    public const string HiddenStatus = "N/A";
+
     /// <summary>A trigger switched off (<c>ALL_TRIGGERS.STATUS = 'DISABLED'</c>); false for everything else.</summary>
     public bool IsDisabled { get; init; }
 

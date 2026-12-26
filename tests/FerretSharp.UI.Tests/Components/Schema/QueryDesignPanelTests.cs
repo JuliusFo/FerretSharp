@@ -7,6 +7,8 @@ using FerretSharp.UI.Components.Schema;
 using FerretSharp.Testing;
 using FerretSharp.UI.State;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace FerretSharp.UI.Tests.Components.Schema;
 
@@ -95,4 +97,51 @@ public sealed class QueryDesignPanelTests : ComponentTest
     }
 
     private static ColumnInfo Column(string name) => new(name, "NUMBER", null, false, 10, 0, true, false, null, 0);
+
+    /// <summary>
+    /// Code review of R29, 1 and 2: a look at "LINQ" took the panel of a running CREATE VIEW away and cancelled it with "the tab was closed",
+    /// and the error of a failed one went with the next render.
+    /// </summary>
+    [Fact]
+    public async Task A_view_being_created_goes_on_behind_the_other_outputs_and_its_error_stays()
+    {
+        Services.AddSingleton(Substitute.For<IFileSaveService>());
+        App.Dictionary = reader => reader.GetNameTakenAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        var scope = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Dev));
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+        var editor = new QueryDesignEditor(tab);
+        editor.Load(new RelationGraph([]));
+        editor.Loaded(App.KundenDetails);
+        editor.ToggleColumn(editor.Design!.Nodes[0], "ID");
+        var panel = Render<QueryDesignPanel>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .AddCascadingValue(scope.Models).AddCascadingValue(scope.Presentations)
+            .Add(c => c.Editor, editor).Add(c => c.Tab, tab));
+        Task ShowAsync(string output) => panel.InvokeAsync(() => panel.FindAll("[role=tab]").Single(b => b.TextContent == output).ClickAsync(new MouseEventArgs()));
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var atDatabase = false;
+        App.OnDdl = () =>
+        {
+            Volatile.Write(ref atDatabase, true);
+            return held.Task;
+        };
+        App.FailDdl = _ => new DatabaseException("ORA-01031: insufficient privileges", "ORA-01031");
+
+        await ShowAsync("SQL");
+        await panel.InvokeAsync(() => panel.FindAll(".query-actions .btn").Single(b => b.TextContent == Resources.SchemaViewText.Query_CreateView).ClickAsync(new MouseEventArgs()));
+        await panel.WaitForAssertionAsync(() => Assert.False(panel.Find(".query-view .ddl-buttons .btn.primary").HasAttribute("disabled")));
+        await FireAsync(panel, ".query-view .ddl-buttons .btn.primary", b => b.ClickAsync(new MouseEventArgs()));
+        var run = FireAsync(panel, ".modal .btn.primary, .modal .danger-solid, .modal .btn.danger", b => b.ClickAsync(new MouseEventArgs()));
+        await Wait.UntilAsync(() => Volatile.Read(ref atDatabase), "the statement is at the database");
+
+        await ShowAsync("LINQ");
+        Assert.True(panel.Find(".query-view input").HasAttribute("disabled")); // still there, hidden, its name locked
+        Assert.Empty(App.Shell.Work.Notices.Entries);
+        held.SetResult();
+        await run;
+        await ShowAsync("SQL");
+        panel.Render();
+
+        Assert.Contains("insufficient privileges", panel.Find(".query-view").TextContent, StringComparison.Ordinal);
+    }
 }

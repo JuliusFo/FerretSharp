@@ -136,7 +136,7 @@ public sealed partial class ShellState
     public static TableSummary? LinkedTable(SchemaCache schema, TableRef table) =>
         schema.Find(table)
         ?? schema.Tables.FirstOrDefault(t => t.Owner == schema.Owner && t.Name == table.Name && t.Synonym is null)
-        ?? schema.Tables.FirstOrDefault(t => t.Synonym?.Name == table.Name); // not any other schema's table of that name
+        ?? schema.FindSynonym(table.Name); // not any other schema's table of that name
 
     /// <summary>
     /// Opens a SQL tab with <paramref name="text"/> in the active workspace of the connection (WP-22: the DDL proposal of

@@ -190,44 +190,41 @@ public sealed class SinceLastVisitService(
     /// The user looked at the changes (opened the dialog) or dismissed them: what was read on this connect becomes what was
     /// seen. The report stays for the dialog, marked as seen.
     /// </summary>
-    public async Task MarkSeenAsync(Guid connectionId)
+    public Task MarkSeenAsync(Guid connectionId) => MarkAsync(connectionId, dismissed: false);
+
+    private async Task MarkAsync(Guid connectionId, bool dismissed)
     {
         Entry? entry;
+        bool unseen;
         lock (_lock)
         {
-            if (!_entries.TryGetValue(connectionId, out entry) || entry.Report.Seen)
+            if (!_entries.TryGetValue(connectionId, out entry) || entry.Report.Seen && (!dismissed || entry.Report.Dismissed))
             {
                 return;
             }
 
-            entry.Report = entry.Report with { Seen = true };
-            entry.Baseline = new SeenState(entry.Schema.Owner, entry.Now.ReadAt, entry.Now, entry.Units,
-                entry.ModelNow?.Select(i => i.Key).ToList() ?? entry.Baseline.ModelIssues);
+            // Both at once: after the file was written, the connection may have a new report, and that one was put away unseen (code review of R29, 8).
+            unseen = !entry.Report.Seen;
+            entry.Report = entry.Report with { Seen = true, Dismissed = entry.Report.Dismissed || dismissed };
+            if (unseen)
+            {
+                entry.Baseline = new SeenState(entry.Schema.Owner, entry.Now.ReadAt, entry.Now, entry.Units,
+                    entry.ModelNow?.Select(i => i.Key).ToList() ?? entry.Baseline.ModelIssues);
+            }
         }
 
         Changed?.Invoke();
-        await SaveSeenAsync(entry);
+        if (unseen)
+        {
+            await SaveSeenAsync(entry);
+        }
     }
 
     /// <summary>
     /// The user puts the report away: it counts as seen and the status bar no longer shows it. Only looking at it keeps it there – with
     /// the first click on an object in the dialog all the others were out of reach (deep review 3.84.0 schema-objects, A17).
     /// </summary>
-    public async Task DismissAsync(Guid connectionId)
-    {
-        await MarkSeenAsync(connectionId);
-        lock (_lock)
-        {
-            if (!_entries.TryGetValue(connectionId, out var entry))
-            {
-                return;
-            }
-
-            entry.Report = entry.Report with { Dismissed = true };
-        }
-
-        Changed?.Invoke();
-    }
+    public Task DismissAsync(Guid connectionId) => MarkAsync(connectionId, dismissed: true);
 
     /// <summary>
     /// The connect of <paramref name="entry"/> ended (disconnected, connected again): its report and its watches go – the

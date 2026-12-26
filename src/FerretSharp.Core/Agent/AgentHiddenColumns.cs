@@ -53,10 +53,14 @@ public sealed class AgentHiddenColumns
     public static bool Adds(string? text, string? before) =>
         Lines(text ?? "").Except(Lines(before ?? ""), StringComparer.OrdinalIgnoreCase).Any();
 
-    /// <summary>Whether a pattern hides <paramref name="column"/> of <paramref name="table"/> (also reached by a synonym).</summary>
-    public bool Hides(TableSummary table, string column) =>
+    /// <summary>Whether a pattern hides <paramref name="column"/> of <paramref name="table"/>, by its own name or any synonym.</summary>
+    /// <param name="others">
+    /// The further synonyms (<see cref="SchemaCache.OtherSynonymsOf(TableRef)"/>): a pattern on one of them stopped hiding, without a word,
+    /// once somebody created another synonym the table is shown by (code review of R29).
+    /// </param>
+    public bool Hides(TableSummary table, IEnumerable<SynonymInfo> others, string column) =>
         _patterns.Any(p => p.Matches(table.Owner, table.Name, column)
-                           || table.Synonym is { } synonym && p.Matches(synonym.Owner, synonym.Name, column));
+                           || (table.Synonym is { } shown ? others.Prepend(shown) : others).Any(s => p.Matches(s.Owner, s.Name, column)));
 
     private static IEnumerable<string> Lines(string text) =>
         text.Split(['\r', '\n', ';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

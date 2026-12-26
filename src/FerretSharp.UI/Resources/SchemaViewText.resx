@@ -784,6 +784,10 @@
   <data name="PlSql_NoCompileErrors" xml:space="preserve">
     <value>No compile errors.</value>
   </data>
+  <data name="PlSql_ErrorsHidden" xml:space="preserve">
+    <value>Your user may not see whether this object is valid, nor its errors.</value>
+    <comment>Instead of an empty list, for a trigger of another schema</comment>
+  </data>
   <data name="PlSql_ShowInSource" xml:space="preserve">
     <value>Show in source</value>
   </data>

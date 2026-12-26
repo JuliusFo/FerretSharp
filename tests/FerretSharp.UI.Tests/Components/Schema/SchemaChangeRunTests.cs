@@ -84,7 +84,7 @@ public sealed class SchemaChangeRunTests : ComponentTest
     }
 
     [Fact]
-    public async Task An_error_after_the_tab_was_closed_is_said()
+    public async Task A_run_cancelled_by_closing_the_tab_is_said()
     {
         App.FailDdl = _ => Refused;
         var view = await SynonymsAsync();
@@ -94,7 +94,9 @@ public sealed class SchemaChangeRunTests : ComponentTest
         _held.SetResult();
         await run;
 
-        await Wait.UntilAsync(() => App.Shell.Work.Notices.Entries.Any(n => n.Text.StartsWith("APP_USER.A: Der Tab wurde geschlossen", StringComparison.Ordinal)), "the notice");
+        // The fake ends with the token: "cancelled"; the text of an Oracle error goes the same way (DdlDraftPanel.Failure).
+        await Wait.UntilAsync(() => App.Shell.Work.Notices.Entries.Any(n => n.Text.StartsWith("APP_USER.A: Der Tab wurde geschlossen", StringComparison.Ordinal)
+            && n.Text.Contains("bgebrochen", StringComparison.Ordinal)), "the notice");
     }
 
     [Fact]
@@ -112,6 +114,63 @@ public sealed class SchemaChangeRunTests : ComponentTest
         _held.SetResult();
         await run;
         await view.WaitForAssertionAsync(() => Assert.All(view.FindComponents<GrantRow>(), r => Assert.False(r.Instance.Locked)));
+    }
+
+    /// <summary>
+    /// OT2: Oracle revokes only the login user's own grant – the REVOKE for a row somebody else gave would take that one. The panel has to
+    /// know it, not only <c>GrantDraft.RevokeProblems</c>.
+    /// </summary>
+    [Fact]
+    public async Task A_revoke_that_would_hit_the_own_grant_cannot_run()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var others = new ObjectGrant("U1", "SELECT", [], "SOMEONE", false, false);
+        var own = others with { Grantor = FerretSharp.Core.Oracle.OracleIdentifier.Normalize(scope.Active.Profile!.User) };
+        IRenderedComponent<GrantRevokeSection> Section(params ObjectGrant[] all) => Render<GrantRevokeSection>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(c => c.Target, TestApp.Kunden.Ref).Add(c => c.Grant, others).Add(c => c.Grants, all).Add(c => c.Run, new DdlRunState())
+            .Add(c => c.WorkspaceId, App.Shell.ActiveWorkspace!.WorkspaceId));
+
+        Assert.True(Section(others, own).Find(".ddl-buttons .btn.primary").HasAttribute("disabled"));
+        Assert.False(Section(others).Find(".ddl-buttons .btn.primary").HasAttribute("disabled"));
+    }
+
+    private async Task<(IRenderedComponent<SynonymsView> View, TableTab Tab)> SynonymsOfAsync(ConnectionProfile profile)
+    {
+        var scope = await App.OpenAsync(profile);
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+        return (Render<SynonymsView>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(c => c.Target, TestApp.Kunden.Ref).Add(c => c.WorkspaceId, tab.WorkspaceId).Add(c => c.Tab, tab)), tab);
+    }
+
+    /// <summary>OT3: the form names the schema shown, and the statement creates the synonym there – not in the login user's.</summary>
+    [Fact]
+    public async Task A_private_synonym_is_created_in_the_schema_shown()
+    {
+        var (view, _) = await SynonymsOfAsync(TestApp.Profile("Test") with { DefaultSchema = "ERP" });
+
+        await view.WaitForElementAsync("button.btn");
+        await FireAsync(view, "button.btn", b => b.ClickAsync());
+
+        await view.WaitForAssertionAsync(() => Assert.Contains("\"ERP\".\"KUNDEN\"", view.Find("pre.ddl-script").TextContent, StringComparison.Ordinal));
+        Assert.Contains("ERP", view.Find(".synonym-kind").TextContent, StringComparison.Ordinal);
+    }
+
+    /// <summary>OT3: "Drop synonym" from the object menu asks once; taken from the tab, the next render does not ask again.</summary>
+    [Fact]
+    public async Task A_drop_asked_for_from_the_menu_is_confirmed_once()
+    {
+        var (view, tab) = await SynonymsOfAsync(TestApp.Profile("Test"));
+        tab.DropRequested = new SynonymInfo("APP_USER", "KD");
+        view.Render();
+        await view.WaitForElementAsync(".modal");
+        Assert.Null(tab.DropRequested);
+
+        await FireAsync(view, ".modal .btn:not(.danger):not(.danger-solid)", b => b.ClickAsync());
+        view.Render();
+
+        Assert.Empty(view.FindAll(".modal"));
     }
 
     /// <summary>The list is worked out once per read and filter (A8); it still follows both.</summary>

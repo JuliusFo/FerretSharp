@@ -338,8 +338,8 @@
         {
             // With a dot the columns; besides them only objects whose quoted name has the whole text, dot included (review WP-88).
             _hits = columnQuery
-                ? (ColumnQuickSearch.ObjectsNamed(schema.Tables, t => t.DisplayName, t => t.Ref.ToString(), query),
-                    ColumnQuickSearch.ObjectsNamed(schema.PlSqlObjects, u => u.DisplayName, u => u.Ref.ToString(), query))
+                ? (ColumnQuickSearch.ObjectsNamed(schema.Tables, t => t.DisplayName, t => Qualified(t.Ref.ToString(), t.Synonym, schema.OtherSynonymsOf(t.Ref)), query),
+                    ColumnQuickSearch.ObjectsNamed(schema.PlSqlObjects, u => u.DisplayName, u => Qualified($"{u.Owner}.{u.Name}", u.Synonym, schema.OtherSynonymsOf(u.Ref)), query))
                 : (ObjectSearch.FindTables(schema.Tables, query, Presentation.ShownEntityNameOf, schema.OtherSynonymsOf), ObjectSearch.FindPlSql(schema.PlSqlObjects, query, schema.OtherSynonymsOf));
             _hitsFor = key;
         }
@@ -413,7 +413,7 @@
         var key = (query, (object)columns, Presentation.Version, Presentation.Names);
         if (_columnHitsFor != key)
         {
-            _columnHits = ColumnQuickSearch.Find(columns, query, Presentation.ShownEntityNameOf, Presentation.ShownPropertyNameOf);
+            _columnHits = ColumnQuickSearch.Find(columns, query, Presentation.ShownEntityNameOf, Presentation.ShownPropertyNameOf, schema.OtherSynonymsOf);
             _columnHitsFor = key;
         }
 
@@ -422,6 +422,10 @@
             Note: _columnsNotRead.Count > 0 ? TextFormat.Format(ShellText.Palette_ColumnsNotRead, string.Join(", ", _columnsNotRead))
                 : _columnHits.Count == 0 ? NothingFound(query) : null);
     }
+
+    /// <summary>The names of an object with their owner: its own, and those of every synonym.</summary>
+    private static IEnumerable<string> Qualified(string name, SynonymInfo? shown, IEnumerable<SynonymInfo> others) =>
+        others.Concat(shown is null ? [] : [shown]).Select(s => $"{s.Owner}.{s.Name}").Prepend(name);
 
     /// <summary>
     /// The empty box (WP-91): the favorites the schema has, the open tables and PL/SQL units of the active workspace, then

@@ -572,6 +572,7 @@ span.env-swatch { cursor: default; }
 /* Changes since the last visit (WP-47): chip in the status bar, dialog with the changes. */
 .visit-status { display: inline-flex; align-items: center; gap: 2px; }
 .visit-status .icon-btn { width: 20px; height: 20px; }
+.visit-status.muted { color: var(--faint); }
 .dialog.visit-dialog { width: min(760px, 92vw); }
 .visit-dialog .dialog-body { max-height: 70vh; }
 .visit-dialog h4 { margin: 14px 0 6px; font-size: 13px; }

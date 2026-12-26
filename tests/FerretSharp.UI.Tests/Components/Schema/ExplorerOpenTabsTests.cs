@@ -96,6 +96,60 @@ public sealed class ExplorerOpenTabsTests : ComponentTest
         Assert.Empty(explorer.FindAll(".source-hit"));
     }
 
+    /// <summary>OT5 (E2E of WP-68): DDL that opens or closes no tab left the list as it was.</summary>
+    [Fact]
+    public async Task A_schema_read_again_shows_its_new_objects_without_a_change_of_tabs()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var explorer = Render(scope);
+        App.Tables = [TestApp.Kunden, new TableSummary("APP_USER", "NEU", TableKind.Table)];
+
+        await scope.Active.Schema!.RefreshAsync(Ct);
+        await explorer.InvokeAsync(App.Shell.NotifyChanged);
+
+        await explorer.WaitForAssertionAsync(() => Assert.Contains("NEU", explorer.Markup, StringComparison.Ordinal));
+    }
+
+    /// <summary>OT5: "Show in explorer" clears the filter that would hide the entry – in the explorer of its own connection only.</summary>
+    [Fact]
+    public async Task Show_in_explorer_clears_the_search_of_its_own_connection_only()
+    {
+        var background = Render(await App.OpenAsync(TestApp.Profile("Test")));
+        var shown = Render(await App.OpenAsync(TestApp.Profile("Dev")));
+        await FireAsync(background, ".explorer-search input", e => e.InputAsync("xyz"));
+        await FireAsync(shown, ".explorer-search input", e => e.InputAsync("xyz"));
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+
+        await shown.InvokeAsync(() => Assert.True(App.Shell.RevealInExplorer(tab)));
+
+        await shown.WaitForAssertionAsync(() => Assert.Single(shown.FindAll(".table-item")));
+        Assert.Empty(background.FindAll(".table-item"));
+    }
+
+    /// <summary>OT5: a hit in the body opens the body; a failed search says why.</summary>
+    [Fact]
+    public async Task A_hit_opens_the_part_it_is_in_and_a_failed_search_says_so()
+    {
+        App.Dictionary = reader => reader.SearchSourceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
+            call.ArgAt<string>(1) == "kaputt"
+                ? throw new FerretSharp.Core.Connections.DatabaseException("ORA-00942: table or view does not exist", "ORA-00942")
+                : (IReadOnlyList<SourceHit>)[new SourceHit(TestApp.Rechnung.Ref, PlSqlPart.Body, 7, "  summe := 1;")]);
+        var explorer = Render(await App.OpenAsync(TestApp.Profile("Test")));
+        await FireAsync(explorer, ".explorer-sections .seg:nth-child(2)", e => e.ClickAsync());
+        await FireAsync(explorer, ".source-toggle", e => e.ClickAsync());
+
+        await FireAsync(explorer, ".explorer-search input", e => e.InputAsync("kaputt"));
+        await FireAsync(explorer, ".explorer-search", e => e.KeyDownAsync("Enter"));
+        await explorer.WaitForAssertionAsync(() => Assert.Contains("ORA-00942", explorer.Markup, StringComparison.Ordinal));
+
+        await FireAsync(explorer, ".explorer-search input", e => e.InputAsync("summe"));
+        await FireAsync(explorer, ".explorer-search", e => e.KeyDownAsync("Enter"));
+        await explorer.WaitForElementAsync(".source-hit");
+        await FireAsync(explorer, ".source-hit", e => e.ClickAsync());
+
+        Assert.Equal(FerretSharp.Core.Workspaces.PlSqlView.Body, Assert.IsType<PlSqlTab>(App.Shell.ActiveTab).View);
+    }
+
     /// <summary>A3: in a schema that is not the login user's an empty list says that only visible objects are in it.</summary>
     [Theory]
     [InlineData(null, false)]

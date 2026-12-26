@@ -110,6 +110,7 @@ public class ColumnQuickSearchTests
     [InlineData("erp.t", "X.ALT_SYN")] // OWNER.NAME as the app copies it (deep review 3.84.0 schema-objects, A21)
     [InlineData("app.", "")] // still the columns of tables with "app"
     [InlineData("rp.t", "")]
+    [InlineData("public.weiteres", "X.ALT_SYN")] // by a further synonym of it (code review of R29, 5)
     public void Objects_whose_name_has_the_whole_text_with_its_dot_come_along(string query, string expected)
     {
         TableSummary[] tables =
@@ -120,8 +121,17 @@ public class ColumnQuickSearchTests
             new("ERP", "T", TableKind.Table, new SynonymInfo("APP", "X.ALT_SYN")),
         ];
 
-        var found = ColumnQuickSearch.ObjectsNamed(tables, t => t.DisplayName, t => t.Ref.ToString(), query);
+        var found = ColumnQuickSearch.ObjectsNamed(tables, t => t.DisplayName, t => t.Owner == "ERP" ? [t.Ref.ToString(), "PUBLIC.WEITERES"] : [t.Ref.ToString()], query);
 
         Assert.Equal(expected, string.Join(",", found.Select(t => t.DisplayName)));
+    }
+
+    [Fact]
+    public void A_table_is_found_by_its_further_synonyms_too()
+    {
+        var hits = ColumnQuickSearch.Find(Tables, "alle_leute.", synonyms: t => t == Kunden.Ref ? [new SynonymInfo("APP", "ALLE_LEUTE")] : []);
+
+        Assert.NotEmpty(hits);
+        Assert.All(hits, h => Assert.Same(Kunden, h.Table));
     }
 }

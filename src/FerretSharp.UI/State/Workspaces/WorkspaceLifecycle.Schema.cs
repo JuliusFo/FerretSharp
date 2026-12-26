@@ -122,7 +122,8 @@ public sealed partial class WorkspaceLifecycle
         public Task<SchemaRefreshResult>? Waiting { get; set; }
     }
 
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SchemaCache, Refreshes> _refreshes = [];
+    /// <summary>For all windows: each has a lifecycle of its own, and a connection can move to another one while its schema is read (code review of R29, 7).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SchemaCache, Refreshes> _refreshes = [];
 
     private async Task<SchemaRefreshResult> RefreshOnceAsync(ConnectionScope scope, SchemaCache schema, Guid? workspaceId, DbSteps? steps)
     {

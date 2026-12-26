@@ -114,7 +114,7 @@ public sealed partial class AgentToolbox(
         var units = ObjectSearch.FindPlSql(schema.PlSqlObjects, query, schema.OtherSynonymsOf);
         var found = tables.Count + units.Count;
         var objects = tables.Select(t => new AgentObject(Name(t.Ref), KindOf(t.Kind), SynonymOf(t.Synonym), EntityName(c.Mapping, t.Ref), t.IsInvalid))
-            .Concat(units.Select(u => new AgentObject(Name(u.Owner, u.Name), KindOf(u.Kind), SynonymOf(u.Synonym), null, u.IsInvalid)))
+            .Concat(units.Select(u => new AgentObject(Name(u.Owner, u.Name), KindOf(u.Kind), SynonymOf(u.Synonym), null, u.StatusHidden ? null : u.IsInvalid)))
             .Take(limit)
             .ToList();
         return new AgentObjects(objects, found);
@@ -132,7 +132,7 @@ public sealed partial class AgentToolbox(
             (await schema.GetDetailsAsync(summary, ct), await schema.GetObjectInfoAsync(summary, ct), await schema.GetIndexesAsync(summary.Ref, ct)), cancellationToken);
         var entity = c.Mapping?.EntityOf(summary.Ref);
         var hidden = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
-        var columns = details.Columns.Select(column => Column(c.Mapping, summary.Ref, column) with { HiddenFromAgents = hidden.Hides(summary, column.Name) ? true : null }).ToList();
+        var columns = details.Columns.Select(column => Column(c.Mapping, summary.Ref, column) with { HiddenFromAgents = hidden.Hides(summary, schema.OtherSynonymsOf(summary.Ref), column.Name) ? true : null }).ToList();
         return new AgentTable(
             Name(summary.Ref), KindOf(summary.Kind), SynonymOf(summary.Synonym), info.Comment,
             entity is null ? null : ClrModelMapping.ShortName(entity.Entity.ClrType), entity?.Entity.DbSet,
@@ -381,6 +381,10 @@ public sealed partial class AgentToolbox(
     private static TableSummary FindTable(AgentConnection c, SchemaCache schema, string? text) =>
         TryFindTable(c, schema, text) ?? throw NotFound(text);
 
+    /// <summary>Every synonym of a table: the one it is shown by, then the others.</summary>
+    private static IEnumerable<SynonymInfo> SynonymsOf(SchemaCache schema, TableSummary table) =>
+        table.Synonym is { } shown ? schema.OtherSynonymsOf(table.Ref).Prepend(shown) : schema.OtherSynonymsOf(table.Ref);
+
     private static TableSummary? TryFindTable(AgentConnection c, SchemaCache schema, string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -392,11 +396,16 @@ public sealed partial class AgentToolbox(
         var dot = name.IndexOf('.', StringComparison.Ordinal);
         List<TableSummary> matches = dot > 0
             ? [.. schema.Tables.Where(t => Same(t.Owner, name[..dot]) && Same(t.Name, name[(dot + 1)..])
-                                         || t.Synonym is { } s && Same(s.Owner, name[..dot]) && Same(s.Name, name[(dot + 1)..]))]
+                                         || SynonymsOf(schema, t).Any(s => Same(s.Owner, name[..dot]) && Same(s.Name, name[(dot + 1)..])))]
             : [.. schema.Tables.Where(t => Same(t.DisplayName, name))];
         if (matches.Count == 0 && dot < 0)
         {
             matches = [.. schema.Tables.Where(t => Same(t.Name, name))];
+        }
+
+        if (matches.Count == 0 && dot < 0)
+        {
+            matches = [.. schema.Tables.Where(t => schema.OtherSynonymsOf(t.Ref).Any(s => Same(s.Name, name)))];
         }
 
         if (matches.Count == 0 && dot < 0 && c.Mapping is { } mapping)

@@ -23,7 +23,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     private readonly TestFolder _folder = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(1)));
     private readonly IDatabaseConnector _connector = Substitute.For<IDatabaseConnector>();
-    private readonly ConnectionProfile _profile = TestApp.Profile("ERP Test");
+    private ConnectionProfile _profile = TestApp.Profile("ERP Test");
     private ConnectionManager _connections = null!;
 
     /// <summary>The tables the comparison session reads, by name.</summary>
@@ -164,6 +164,47 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     }
 
     /// <summary>A17: looked at, the report stays for the status bar until it is put away.</summary>
+    /// <summary>
+    /// OT4: entries of the model report seen before do not count again, new ones do – also when the changes were put away while the model was
+    /// not there yet (that must not forget the entries seen before).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task New_entries_of_the_model_report_count_once(bool seenWithoutModelBetween)
+    {
+        var file = _folder.Combine("shop.ferretmodel.json");
+        async Task VisitAsync(string[] missingTables, Func<SinceLastVisitService, SchemaCache, Task> look)
+        {
+            var model = new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null, [.. missingTables.Select(t => new EntityExport("Shop." + t, "Shop." + t, false, null, t, null, null, null,
+                [new PropertyExport("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], null))]);
+            await ModelFile.WriteAsync(file, model, new ModelFileOrigin("Shop.Data", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
+            await using var app = new TestApp();
+            var scope = await app.OpenAsync(_profile with { ClrModelFile = missingTables.Length == 0 ? null : file });
+            await TestApp.SettleModelAsync(scope);
+            var service = await ServiceAsync();
+            var schema = scope.Active.Schema!;
+            await service.CheckAsync(scope, schema, Ct);
+            await look(service, schema);
+        }
+
+        // The model's entries come on a pool thread after the check: they are there once the file holds them.
+        async Task SavedAsync() => await Wait.UntilAsync(async () =>
+            (await Store().ReadSeenAsync(_profile.Id, "APP_USER", SchemaStateStore.SourceOf(_profile), Ct))?.ModelIssues is not null, "the entries seen are saved");
+        await VisitAsync(["WEG"], (_, _) => SavedAsync());
+        if (seenWithoutModelBetween)
+        {
+            _tables = ["KUNDEN", "NEU"];
+            await VisitAsync([], async (service, _) => await service.MarkSeenAsync(_profile.Id));
+        }
+
+        await VisitAsync(["WEG", "AUCH_WEG"], async (service, schema) =>
+        {
+            await Wait.UntilAsync(() => service.ReportOf(_profile.Id, schema)!.Changes.ModelIssues.Count > 0, "the new entry is reported");
+            Assert.Contains("AUCH_WEG", Assert.Single(service.ReportOf(_profile.Id, schema)!.Changes.ModelIssues).Key, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
     [Fact]
     public async Task A_report_looked_at_stays_until_it_is_dismissed()
     {

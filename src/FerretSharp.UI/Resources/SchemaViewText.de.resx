@@ -647,6 +647,9 @@
   <data name="PlSql_NoCompileErrors" xml:space="preserve">
     <value>Keine Kompilierfehler.</value>
   </data>
+  <data name="PlSql_ErrorsHidden" xml:space="preserve">
+    <value>Dein User darf nicht sehen, ob dieses Objekt gültig ist, und auch seine Fehler nicht.</value>
+  </data>
   <data name="PlSql_ShowInSource" xml:space="preserve">
     <value>Im Quelltext zeigen</value>
   </data>
