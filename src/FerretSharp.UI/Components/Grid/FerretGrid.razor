@@ -555,6 +555,11 @@
     /// <summary>Fetches the loaded rows again where they are (after writing, commit, rollback) and redraws the new rows.</summary>
     public async Task ReloadAsync()
     {
+        if (Tab.KeepsItsRows)
+        {
+            return; // also after waiting for a cell: a column may have been dropped meanwhile
+        }
+
         // Names may read differently after writing, commit or rollback – also when the first block is no longer held and
         // GetRows never starts at row 0.
         DisplayNamesOf.Clear();
@@ -627,6 +632,9 @@
     bool IEditableGrid.WriteRunning => WriteRunning;
 
     RowData? IEditableGrid.RowAt(int rowIndex) => Blocks.At(rowIndex) is { } row && row.Key.Equals(KeyNowOf(rowIndex, row)) ? row : null;
+
+    bool IEditableGrid.IsCurrent(int rowIndex, RowData row) =>
+        !ReferenceEquals(Blocks.At(rowIndex), row) || Tab.Changes is not { } changes || Blocks.CameAt(rowIndex) >= changes.WrittenAt;
 
     private (ChangeTracker Changes, long Came, long Asked, Func<RowKey, RowKey?> Now)? _keysSince;
 
@@ -1007,7 +1015,10 @@
         }
 
         // Tracked again after a time without: F5 did not reach them meanwhile (R26).
-        changes.SeeAgain(touched.Select(c => Blocks.IndexOf(c.Key) is { } index ? Blocks.At(index) : null).OfType<RowData>());
+        var places = Blocks.Places();
+        changes.SeeAgain(touched
+            .Where(c => places.TryGetValue(c.Key, out var index) && Blocks.CameAt(index) >= changes.WrittenAt)
+            .Select(c => Blocks.At(places[c.Key])!));
         await RedrawAsync(touched);
         ChangesMade();
     });

@@ -1360,7 +1360,7 @@ public sealed partial class ShellState
     /// </summary>
     public void RequestTabCommand(WorkspaceTab tab, TabCommand command)
     {
-        if (command is TabCommand.Reload or TabCommand.ReloadAfterTyping && tab is TableTab { StructureStale: true, LacksColumns: true })
+        if (command is TabCommand.Reload or TabCommand.ReloadAfterTyping && tab is TableTab { KeepsItsRows: true })
         {
             return;
         }

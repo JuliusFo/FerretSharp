@@ -717,18 +717,28 @@ public sealed class FerretGridReadTests : ComponentTest
     /// R26: a long statement ends while a cell of the workspace is edited – reading the rows again ended the editor without a word. They are
     /// read once it is closed, once however many statements ended.
     /// </summary>
-    [Fact]
-    public async Task The_rows_are_read_again_after_a_statement_once_no_cell_is_edited()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a column was dropped while it waited: reading the old ones only failed (code review R26, 3)
+    public async Task The_rows_are_read_again_after_a_statement_once_no_cell_is_edited(bool columnDropped)
     {
         var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
         js.Mode = JSRuntimeMode.Loose;
         var editing = js.Setup<bool>("isEditing", _ => true);
         editing.SetResult(true);
-        var (grid, _, _, view) = await OpenAsync();
+        var (grid, tab, _, view) = await OpenAsync();
 
         await view.InvokeAsync(grid.ReloadAfterTypingAsync);
         await view.InvokeAsync(grid.ReloadAfterTypingAsync);
         Assert.Empty(js.Invocations["reload"]);
+
+        if (columnDropped)
+        {
+            (tab.StructureStale, tab.LacksColumns) = (true, true);
+            await view.InvokeAsync(grid.ReloadAsync);
+            Assert.Empty(js.Invocations["reload"]);
+            return;
+        }
 
         editing.SetResult(false);
         await Wait.UntilAsync(

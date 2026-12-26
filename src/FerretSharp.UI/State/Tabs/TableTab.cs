@@ -893,6 +893,9 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     /// </summary>
     public bool LacksColumns { get; set; }
 
+    /// <summary>Held to columns its table no longer has: its rows are not read again, that only failed.</summary>
+    public bool KeepsItsRows => StructureStale && LacksColumns;
+
     /// <summary>
     /// A value is being typed in the tab: a stale one waits with the new structure until it is finished
     /// (<see cref="WorkspaceLifecycle.TypingRecheck"/>). Not saved.

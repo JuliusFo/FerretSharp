@@ -981,6 +981,39 @@ public class EditingTests
     }
 
     /// <summary>
+    /// Code review R26: what an open LOB editor compares with follows only a write of its very cell, and only to a whole value. The first
+    /// version took the grid's preview after any write of the tab: a change behind it, or somebody else's text, went unnoticed.
+    /// </summary>
+    [Fact]
+    public void An_open_lob_editor_follows_only_writes_of_its_own_cell()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var (one, two) = (new RowKey.PrimaryKey([1m]), new RowKey.PrimaryKey([2m]));
+        var opened = ChangeTracker.Now;
+        tracker.SetContent(Row(1, "Anna"), I("NOTIZ"), loaded: "alt", value: "neu");
+        tracker.SetValue(Row(2, "Bert"), I("NAME"), "Berta");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+
+        Assert.Equal((true, "gelesen"), Follow(two)); // its LOB was not written
+        Assert.Equal((true, "neu"), Follow(one));
+        tracker.UndoFlush(batch);
+        Assert.Equal((true, "alt"), Follow(one));
+
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.Clear(); // committed: nobody knows the whole value any more
+        Assert.Equal((false, "gelesen"), Follow(one));
+        Assert.Equal((true, "gelesen"), Follow(two));
+        opened = ChangeTracker.Now; // opened after it all
+        Assert.Equal((true, "gelesen"), Follow(one));
+
+        (bool, object?) Follow(RowKey key)
+        {
+            object? reference = "gelesen";
+            return (tracker.TryFollowLob(key, I("NOTIZ"), opened, ref reference), reference);
+        }
+    }
+
+    /// <summary>
     /// R26: "Set value" reads rows of the range that are not loaded. One edited before F5 brought somebody else's value was compared with
     /// the value of before: the same one again counted as no change, and the other's stayed in the database.
     /// </summary>
@@ -990,6 +1023,7 @@ public class EditingTests
         var tracker = new ChangeTracker(Kunden);
         tracker.SetValue(Row(1, "Meier", 10m), I("NAME"), "Müller");
 
+        tracker.SeeAgain([Row(1, "Meier", 20m)]);
         tracker.SetCells([Row(1, "Meier", 20m)], [I("BETRAG")], CellFill.Value("10"));
 
         var update = Assert.Single(tracker.PendingOperations());

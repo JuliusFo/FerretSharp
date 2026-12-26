@@ -211,7 +211,8 @@ public class ConnectionManagerTests
         await _manager.SaveManyAsync([.. _manager.Profiles.Select(p => p with { Group = "Shop" })], Ct);
 
         Assert.All(_manager.Profiles, p => Assert.Equal("Shop", p.Group));
-        await Assert.ThrowsAsync<ArgumentException>(() => _manager.SaveManyAsync([_manager.Profiles[0] with { AgentHiddenColumns = "X.\u200BY" }, old with { User = "" }], Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => _manager.SaveManyAsync([_manager.Profiles[0] with { AgentHiddenColumns = "X.\u200BY" }], Ct)); // the same message, another value
+        await Assert.ThrowsAsync<ArgumentException>(() => _manager.SaveManyAsync([_manager.Profiles[0] with { User = "" }], Ct));
     }
 
     [Fact]
