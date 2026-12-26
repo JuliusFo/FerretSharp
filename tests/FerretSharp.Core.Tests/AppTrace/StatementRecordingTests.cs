@@ -170,6 +170,54 @@ public sealed class StatementRecordingTests
     }
 
     /// <summary>
+    /// Oracle's provider reports a cancelled command as an error: the exception's HResult says so, or ORA-01013 – never the text,
+    /// which comes in the app's language.
+    /// </summary>
+    [Theory]
+    [InlineData("Eine Aufgabe wurde abgebrochen.", "-2146233029", true)]
+    [InlineData("ORA-01013: Benutzer forderte Abbruch der aktuellen Operation an", "-2147467259", true)]
+    [InlineData("ORA-00604: Fehler\nORA-01013: Abbruch", "-2147467259", true)]
+    [InlineData("ORA-00942: Tabelle oder View nicht vorhanden", "-2147467259", false)]
+    [InlineData("A task was canceled.", null, false)]
+    public void An_error_that_is_a_cancel_counts_as_one(string message, string? hresult, bool canceled)
+    {
+        var recording = new StatementRecording();
+
+        recording.Apply(Event(EfEvents.CommandError, 0,
+            (EfEvents.Text, Orders), (EfEvents.Duration, Ms(5)), (EfEvents.Error, message), (EfEvents.HResult, hresult ?? "")));
+
+        var statement = Assert.Single(recording.Snapshot().Statements);
+        Assert.Equal(canceled ? (1, 0, null) : (0, 1, message), (statement.Canceled, statement.Errors, statement.LastError));
+    }
+
+    /// <summary>
+    /// Code review of R27, 4: a Blazor page is left while its query runs – the context is disposed before the command ends, and an
+    /// interceptor's command runs inside another. Both ends come after all: no loss.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_command_that_ends_after_all_is_not_lost(bool nested, bool paused)
+    {
+        var recording = new StatementRecording();
+        recording.Apply(Executing("outer"));
+        recording.Apply(nested ? Executing("inner") : Event(EfEvents.ContextDisposed, 1, (EfEvents.Context, Ctx)));
+        Assert.Equal(1, recording.Snapshot().Lost);
+
+        recording.Paused = paused;
+        if (nested)
+        {
+            recording.Apply(Executed(Lines, "LinqQuery", 1, id: "inner"));
+        }
+
+        Assert.True(recording.Apply(Executed(Orders, "LinqQuery", 5, id: "outer")));
+        recording.Apply(ReaderClosed("outer", 2, 1));
+
+        Assert.Equal((0, paused ? 0 : nested ? 2 : 1), (recording.Snapshot().Lost, recording.Snapshot().Count));
+    }
+
+    /// <summary>
     /// Review 3.84.0 app statements, AS1: the runtime drops an event with a long text. Its command shows by what comes after it:
     /// its reader closes, its context sends something else, comes back from the pool or is disposed.
     /// </summary>

@@ -88,9 +88,13 @@ public sealed record RecordingSnapshot(
 /// <item>Caller (WP-45): the stack of <see cref="EfEvents.CommandExecuting"/>, or if that only continues earlier work the
 /// last one of the same context that did not (<see cref="CallSite"/>). <see cref="EfEvents.CommandExecuted"/> itself has no
 /// caller left when the driver really awaits.</item>
+/// <item>Cancelled: <see cref="EfEvents.CommandCanceled"/>, or an error that is a cancel. Oracle's provider reports one by its
+/// token as an error with a <see cref="TaskCanceledException"/>, one by the command timeout with ORA-01013 (seen with
+/// Oracle.EntityFrameworkCore 8).</item>
 /// <item>Lost: the runtime drops an event over 64 KB – a text from about 32,000 characters – and whatever no longer fits its
 /// buffer, without a word to the trace. <see cref="EfEvents.CommandExecuting"/> has no text and arrives; a DbContext runs one
-/// command at a time, so one still without an end when its reader closes, its context goes on or is disposed got lost.</item>
+/// command at a time, so one still without an end when its reader closes, its context goes on or is disposed got lost – until its end does come: a Blazor
+/// page is left while its query runs, an interceptor sends a command inside another.</item>
 /// </list>
 /// While <see cref="Paused"/>, new commands and lazy loads are left out; a reader of a command recorded before still adds
 /// its rows and reading time when it closes.
@@ -121,6 +125,12 @@ public sealed class StatementRecording(RepeatRule? rule = null)
     private readonly Dictionary<string, (string Id, bool Paused)> _running = [];
     private readonly Dictionary<string, string> _contextByCommand = [];
     private int _lost;
+
+    /// <summary>Counted as lost: taken back should their end come after all.</summary>
+    private readonly HashSet<string> _lostIds = [];
+
+    /// <summary>COR_E_OPERATIONCANCELED: <see cref="OperationCanceledException"/> and <see cref="TaskCanceledException"/>.</summary>
+    private const int OperationCanceled = unchecked((int)0x8013153B);
     private CallerReading _callerReading = CallerReading.Reading;
     private int _count;
     private TimeSpan _time;
@@ -176,7 +186,7 @@ public sealed class StatementRecording(RepeatRule? rule = null)
                 EfEvents.MethodsMissing => CallersRead(CallerReading.Partial),
                 _ when _paused => Skipped(e),
                 EfEvents.CommandExecuted => Executed(e, Outcome.Done),
-                EfEvents.CommandError => Executed(e, Outcome.Failed),
+                EfEvents.CommandError => Executed(e, IsCancel(e) ? Outcome.Canceled : Outcome.Failed),
                 EfEvents.CommandCanceled => Executed(e, Outcome.Canceled),
                 EfEvents.NavigationLazyLoading => LazyLoading(e),
                 _ => false,
@@ -201,6 +211,7 @@ public sealed class StatementRecording(RepeatRule? rule = null)
             _readerOrder.Clear();
             _lazyByContext.Clear();
             _lost = 0;
+            _lostIds.Clear();
             _count = 0; // the callers of running work stay: its next command continues it
             _time = TimeSpan.Zero;
             _since = null;
@@ -269,10 +280,31 @@ public sealed class StatementRecording(RepeatRule? rule = null)
             return false;
         }
 
-        _siteByCommand.Remove(id);
+        if (_lostIds.Count >= MaxPending)
+        {
+            _lostIds.Clear(); // a very late end then counts beside its loss
+        }
+
+        _lostIds.Add(id);
         _lost++;
         return true;
     }
+
+    /// <summary>The end of a command came: it is not lost, also if it counted as such; true if that changed the count.</summary>
+    private bool Arrived(string id)
+    {
+        Ended(id);
+        if (!_lostIds.Remove(id))
+        {
+            return false;
+        }
+
+        _lost--;
+        return true;
+    }
+
+    private static bool IsCancel(EfEvent e) =>
+        e.Int(EfEvents.HResult) == OperationCanceled || e.Field(EfEvents.Error)?.Contains("ORA-01013", StringComparison.Ordinal) == true;
 
     private (string Id, bool Paused)? Ended(string id) =>
         _contextByCommand.Remove(id, out var instance) && _running.Remove(instance, out var command) ? command : null;
@@ -316,7 +348,7 @@ public sealed class StatementRecording(RepeatRule? rule = null)
         if (e.Field(EfEvents.CommandId) is { } id)
         {
             _siteByCommand.Remove(id);
-            Ended(id);
+            return Arrived(id);
         }
 
         return false;
@@ -335,7 +367,7 @@ public sealed class StatementRecording(RepeatRule? rule = null)
         if (e.Field(EfEvents.CommandId) is { } command)
         {
             _siteByCommand.Remove(command, out site);
-            Ended(command);
+            Arrived(command);
         }
 
         var text = e.Field(EfEvents.Text);

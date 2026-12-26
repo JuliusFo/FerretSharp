@@ -7,6 +7,7 @@
 //   --loop <ms>                no protocol: a round every <ms> until the process is ended (for trying the page by hand)
 //   --scenario shapes          instead of the rounds: one query of each shape, and a lazy load that runs no query
 //   --scenario missing         instead of the rounds: statements too long for an event of EventPipe, and one cancelled
+//                              (with Oracle: while it runs, once by its token and once by the command timeout)
 //   --scenario callers         instead of the rounds: statements from known lines (Callers.cs), run once before "ready" too, so
 //                              most of their methods are compiled before a trace attaches
 //   anything else              ignored (e.g. -environment=…, which the trace reads)
@@ -168,9 +169,38 @@ if (Option("--scenario") == "missing")
         db.Database.ExecuteSqlRaw("UPDATE \"TR_POSITION\" SET \"MENGE\" = \"MENGE\" " + padding);
     }
 
-    using (var db = new ShopContext(configure))
-    using (var cancelled = new CancellationTokenSource())
+    if (provider == "oracle")
     {
+        // 36 rows to the sixth: runs until it is cancelled.
+        var endless = Endless();
+        using var db = new ShopContext(configure);
+        using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        try
+        {
+            _ = await db.Auftraege.FromSqlRaw(endless).ToListAsync(cancelled.Token);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"by its token: {ex.GetType().Name} {ex.Message.ReplaceLineEndings(" ")}");
+        }
+
+        db.Database.SetCommandTimeout(1);
+        try
+        {
+            _ = db.Auftraege.FromSqlRaw(endless).ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"by its timeout: {ex.GetType().Name} {ex.Message.ReplaceLineEndings(" ")}");
+        }
+
+        static string Endless() => "SELECT * FROM \"TR_AUFTRAG\" WHERE (SELECT SUM(MOD(p1.\"ID\" * p2.\"ID\" + p3.\"ID\" * p4.\"ID\", 7) * p5.\"ID\" * p6.\"ID\") FROM "
+            + string.Join(", ", Enumerable.Range(1, 6).Select(i => $"\"TR_POSITION\" p{i}")) + ") = -1";
+    }
+    else
+    {
+        using var db = new ShopContext(configure);
+        using var cancelled = new CancellationTokenSource();
         await db.Database.OpenConnectionAsync(); // else opening it ends before the command begins
         cancelled.Cancel();
         try

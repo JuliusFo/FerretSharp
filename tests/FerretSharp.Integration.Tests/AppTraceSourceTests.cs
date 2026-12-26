@@ -71,18 +71,23 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
 
     /// <summary>
     /// Review 3.84.0 app statements, AS1 and AS2: the runtime drops the event of a statement beyond 64 KB; the recording says how
-    /// many are missing. A cancelled one is there.
+    /// many are missing. A cancelled one is there – with Oracle's provider, too, which reports it as an error of the command (seen in
+    /// the app): by its token as TaskCanceledException, by the command timeout as ORA-01013.
     /// </summary>
-    [Fact]
-    public async Task Statements_too_long_for_an_event_count_as_lost_and_a_cancelled_one_is_there()
+    [Theory]
+    [InlineData("sqlite", 1)]
+    [InlineData("oracle", 2)]
+    public async Task Statements_too_long_for_an_event_count_as_lost_and_a_cancelled_one_is_there(string provider, int cancelled)
     {
-        await using var app = await FakeApp.StartAsync(FakeAppPath, "sqlite", null, "--scenario", "missing");
+        var connectionString = provider == "oracle" ? oracle.RequireConnectionString() : null;
+        await using var app = await FakeApp.StartAsync(FakeAppPath, provider, connectionString, "--scenario", "missing");
 
         var snapshot = await RecordAsync(app);
 
         Assert.Equal(2, snapshot.Lost);
         Assert.DoesNotContain(snapshot.Statements, s => s.Text.Contains("xxx", StringComparison.Ordinal));
-        Assert.Equal([0, 1], snapshot.Statements.Select(s => s.Canceled).Order()); // Count(), then the cancelled query
+        Assert.Equal([0, cancelled], snapshot.Statements.Select(s => s.Canceled).Order()); // Count(), then the cancelled query
+        Assert.All(snapshot.Statements, s => Assert.Equal((0, null), (s.Errors, s.LastError)));
     }
 
     /// <summary>

@@ -341,6 +341,6 @@
     <comment>{0}: how often the app canceled the statement</comment>
   </data>
   <data name="AppStatements_CanceledTitle" xml:space="preserve">
-    <value>The app canceled it before the database answered; the time until then counts.</value>
+    <value>The app canceled it, or its command timeout ran out; the time until then counts.</value>
   </data>
 </root>

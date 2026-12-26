@@ -33,7 +33,10 @@ public static class EfEvents
     public const string CommandExecuted = Listener + ".Database.Command.CommandExecuted";
     public const string CommandError = Listener + ".Database.Command.CommandError";
 
-    /// <summary>Instead of <see cref="CommandError"/> when the app cancelled the command, never beside it (EF Core 7 and later).</summary>
+    /// <summary>
+    /// Instead of <see cref="CommandError"/> when the app cancelled the command, never beside it (EF Core 7 and later). Oracle's
+    /// provider raises the error all the same (<see cref="StatementRecording"/>).
+    /// </summary>
     public const string CommandCanceled = Listener + ".Database.Command.CommandCanceled";
 
     public const string DataReaderDisposing = Listener + ".Database.Command.DataReaderDisposing";
@@ -66,6 +69,7 @@ public static class EfEvents
     public const string CommandId = "CommandId";
     public const string DataSource = "DataSource";
     public const string Error = "Error";
+    public const string HResult = "HResult";
     public const string ReadCount = "ReadCount";
     public const string Navigation = "Navigation";
 
@@ -73,11 +77,12 @@ public static class EfEvents
     /// The <c>FilterAndPayloadSpecs</c> argument of the <c>Microsoft-Diagnostics-DiagnosticSource</c> provider: one line
     /// per event, <c>Listener/Event:-Name=Property.Path;…</c>; the leading <c>-</c> switches off the implicit fields.
     /// <c>Result</c> is the number of affected rows for <c>ExecuteNonQuery</c> (for a reader its type name, for a scalar its
-    /// value – only read for non-queries, see <see cref="StatementRecording"/>).
+    /// value – only read for non-queries, see <see cref="StatementRecording"/>). <c>HResult</c> tells a cancel from an error in any
+    /// language.
     /// </summary>
     public static readonly string PayloadSpecs = string.Join("\n",
         $"{Listener}/{CommandExecuted}:-{Text}=Command.CommandText;{Source}=CommandSource;{Method}=ExecuteMethod;{Result}=Result;{Duration}=Duration;{Context}=Context.ContextId;{CommandId}=CommandId;{DataSource}=Command.Connection.DataSource",
-        $"{Listener}/{CommandError}:-{Text}=Command.CommandText;{Source}=CommandSource;{Duration}=Duration;{Context}=Context.ContextId;{CommandId}=CommandId;{DataSource}=Command.Connection.DataSource;{Error}=Exception.Message",
+        $"{Listener}/{CommandError}:-{Text}=Command.CommandText;{Source}=CommandSource;{Duration}=Duration;{Context}=Context.ContextId;{CommandId}=CommandId;{DataSource}=Command.Connection.DataSource;{Error}=Exception.Message;{HResult}=Exception.HResult",
         $"{Listener}/{CommandCanceled}:-{Text}=Command.CommandText;{Source}=CommandSource;{Duration}=Duration;{Context}=Context.ContextId;{CommandId}=CommandId;{DataSource}=Command.Connection.DataSource",
         $"{Listener}/{DataReaderDisposing}:-{ReadCount}=ReadCount;{Duration}=Duration;{CommandId}=CommandId",
         $"{Listener}/{NavigationLazyLoading}:-{Navigation}=NavigationPropertyName;{Context}=Context.ContextId",

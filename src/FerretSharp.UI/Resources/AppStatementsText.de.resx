@@ -292,6 +292,6 @@
     <value>{0}× abgebrochen</value>
   </data>
   <data name="AppStatements_CanceledTitle" xml:space="preserve">
-    <value>Die App hat es abgebrochen, bevor die Datenbank geantwortet hat; die Zeit bis dahin zählt.</value>
+    <value>Die App hat es abgebrochen, oder ihr Zeitlimit für Commands ist abgelaufen; die Zeit bis dahin zählt.</value>
   </data>
 </root>
