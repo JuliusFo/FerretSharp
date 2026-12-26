@@ -9,7 +9,7 @@ Integrationstests: `tests-integration.md`; State-Klassen der UI: `tests-ui.md`; 
 
 - **xUnit v3** auf der **Microsoft Testing Platform** + NSubstitute. Kein VSTest: `Microsoft.NET.Test.Sdk` und `xunit.runner.visualstudio` nicht verwenden.
 - Unit-Tests laufen ohne DB (Mocks/Fakes). Was eine echte DB oder die .NET-8-Runtime braucht, gehört in `FerretSharp.Integration.Tests`.
-- Reine JavaScript-Module (ohne DOM) testet `tests/js/*.test.mjs` mit `node:test` (ADR 0031): keine npm-Pakete, `dotnet test` startet sie (`JsTests`), ohne Node übersprungen, in der CI ein Fehler.
+- Reine JavaScript-Module (ohne DOM) testet `tests/js/*.test.mjs` mit `node:test` (ADR 0031): keine npm-Pakete, `dotnet test` startet sie (`JsTests`), ohne Node übersprungen, in der CI ein Fehler. Ausnahme sind die Zelleditoren: `cellEditors.test.mjs` lässt das echte `grid.js` auf `fakePage.mjs` laufen; ein neuer Editor oder Werttyp bekommt dort und in `TableGridStateTests.A_cell_left_as_it_was_loaded_stays_as_it_is` einen Fall (Vorschlag, nicht bestätigt).
 - Ordner nur über `TestFolder` (`tests/Shared`) anlegen und löschen, nie selbst rekursiv löschen (`SafeDeleteTests` durchsucht auch die Tests).
 - Eine Liste von Meldungen nicht mit `Assert.Empty` prüfen (xUnit kürzt jede auf 50 Zeichen und zeigt fünf), sondern mit `Findings.AssertNone` (`tests/Shared`).
 - Ein Test liegt im Ordner des Bereichs, den er prüft. Gemeinsame Fakes liegen in `tests/Shared` (Namespace `FerretSharp.Testing`, je Testprojekt verlinkt), z. B. `InMemorySecretStore`, `InMemoryWorkspaceStore`; braucht ein Test nur die Datenbankseite: `FakeDatabase`.

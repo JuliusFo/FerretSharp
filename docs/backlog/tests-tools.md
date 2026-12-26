@@ -2,14 +2,12 @@
 
 ## Testlücken und wacklige Tests
 
-- Testlücken nach der Coverage-Reparatur (2026-10-14, `docs/work-packages/small-coverage.md`): `ShellState` (rund 130 ungetestete Zeilen), `PresentationService`, `TableTab`, der Konsolen-Teil von `ClrActivityLog`.
+- Testlücken nach der Coverage-Reparatur (2026-10-14, `docs/work-packages/small-coverage.md`): `PresentationService`, `TableTab`, der Konsolen-Teil von `ClrActivityLog`.
 - Aus R8 (Review 3.54.0) offen: Tests für `StoppedByForm`, das Abschalten des automatischen Neuverbindens während des Wartens, das Beenden in `ConnectionHub.StopIdleLinqHostsAsync` (die Auswahl `LinqIdle` ist getestet), die Fehlerzweige von `ConnectionGroups.RenameAsync`, die Sonderfälle des `SubgraphCopyPlanner` (Zeilenzyklus, keine Tabelle, nicht kopierbare Spalte, NULL im Unique-Key) und den Zielwechsel von `SubgraphCopyDraft` (C5); ein Import-Zip, dessen Header die Größe falsch angibt (C2).
 - Testlücken und langsame Tests (R9, C6-Rest, C12, C13): `ExplainActualAsync` mit `AS OF` (Fix #7 von WP-78) und der Abbruch des Zurücksetzens ohne Test; langsame Tests (OOB-Test mit `LEVEL <= 100`, `LinqFilterGroupTests` mit ModelHost je Fall, `ServerLoadTests` per `command.Cancel()`, volles Excel-Blatt); ungetroffene Zweige in `DataDiffTab`, Persistenz des Diff-Tabs, `ProjectCodeChange.ForNewEntity`, `ReadSessionData`.
-- Testlücke (R10, C2-Rest): Beim Annehmen eines Agenten-Vorschlags ist der Zweig „Tab weg nach dem Lesen“ (endet still) ohne Test.
 - Testlücken (R23): Kein Test prüft, dass `GridContextMenu` die Zahl der nicht mehr geladenen Zeilen an „Link auf diese Zeilen“ übergibt (OL6), und keiner den Registry-Zugriff von `ProtocolRegistration` (OL10; bräuchte ein Testprojekt für `FerretSharp.App`).
 - Testlücken (R10, C6-Rest): Razor-Anbindungen ohne Komponententest laut Protokollen – R9 A1c/A7, WP-89, WP-90, WP-92, WP-94, WP-97, WP-105, WP-39. Nur dort einen bUnit-Test, wo die Komponente selbst entscheidet (`ui-component-tests.md`).
-- Testlücken (Review 3.83.0, C4): R12 A6 (Workspace beginnt zwischen Prüfung und Übernahme zu schreiben, gescheitertes Lesen: `WorkspaceLifecycle.PendingImport`), R11 A13 (Session während des Schreibens aufgegeben), `QueryNodeEditor` mit einer Bedingung in einer Gruppe.
-- Testlücken Schreibweg (R24): ein Rundlauf-Test für alle Zelleditoren von `grid.js` (öffnen, nichts ändern, schließen: keine Änderung) – heute nur von Hand im Browser geprüft.
+- Testlücken (Review 3.83.0, C4): R12 A6 (Workspace beginnt zwischen Prüfung und Übernahme zu schreiben: `WorkspaceLifecycle.PendingImport`), R11 A13 (Session während des Schreibens aufgegeben), `QueryNodeEditor` mit einer Bedingung in einer Gruppe.
 - Flackernder Test (R10, C1): Das Flackern von `AppTraceSourceTests` (Cursor verdrängt) ließ sich einzeln nicht nachstellen; der Test liest den Cursor jetzt, solange die App ihre Session hält – im vollen Lauf beobachten.
 - Unter Last wacklig (Tiefen-Review 3.83.0 Schema-Vergleich, C12, letzter Rest): `SessionLifetimeTests.A_cancelled_read_that_only_waited…`. In 40 Läufen unter Last nicht nachgestellt (`fix-flaky-tests.md`).
 
