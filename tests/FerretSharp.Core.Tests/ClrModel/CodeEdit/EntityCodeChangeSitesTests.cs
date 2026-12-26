@@ -266,11 +266,12 @@ public sealed class EntityCodeChangeSitesTests
         var table = new TableDetails(new TableSummary(Owner, "AUFTRAG", TableKind.Table),
             [
                 new("AUFTRAG_ID", "NUMBER", null, false, 9, 0, false, false, null, 1), new("STATUS", "VARCHAR2", 20, true, null, null, false, false, null, 2),
-                new("NOTIZ", "CLOB", null, false, null, null, true, false, null, 3),
+                new("NOTIZ", "CLOB", null, false, null, null, true, false, null, 3), new("BEARBEITER_ID", "NUMBER", null, false, 9, 0, true, false, null, 4),
             ], ["AUFTRAG_ID"], [], false);
-        PropertyExport Property(string name, string type, string column) => new(name, type, name == "Notiz", false, column, null, null, null, false, null);
+        PropertyExport Property(string name, string type, string column) => new(name, type, name is "Notiz" or "BearbeiterId", false, column, null, null, null, false, null);
         var entity = new EntityExport($"{sample}.Entities.Auftrag", $"{sample}.Entities.Auftrag", false, null, "AUFTRAG", null, null, null,
-            [Property("AuftragId", "int", "AUFTRAG_ID"), Property("Status", "AuftragStatus", "STATUS") with { Converter = "UpperCaseEnumConverter<AuftragStatus>", ProviderClrType = "string", MaxLength = 20 }, Property("Notiz", "string", "NOTIZ")],
+            [Property("AuftragId", "int", "AUFTRAG_ID"), Property("Status", "AuftragStatus", "STATUS") with { Converter = "UpperCaseEnumConverter<AuftragStatus>", ProviderClrType = "string", MaxLength = 20 }, Property("Notiz", "string", "NOTIZ"),
+             Property("BearbeiterId", "int", "BEARBEITER_ID")],
             ["AuftragId"], [], "Auftraege");
         var reader = NSubstitute.Substitute.For<ISchemaReader>();
         reader.GetTablesAsync(Owner, TestContext.Current.CancellationToken).ReturnsForAnyArgs([table.Table]);
