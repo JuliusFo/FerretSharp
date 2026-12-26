@@ -169,10 +169,11 @@ for (var round = 1; round <= rounds || loop is not null; round++)
     _ = db.Positionen.FromSqlRaw("SELECT * FROM \"TR_POSITION\" WHERE \"MENGE\" >= {0}", 2).Count();
     db.Database.ExecuteSqlRaw("UPDATE \"TR_POSITION\" SET \"MENGE\" = \"MENGE\" WHERE \"ID\" = {0}", 1);
 
-    // SaveChanges and ExecuteUpdate
+    // SaveChanges, ExecuteUpdate and ExecuteDelete
     orders[0].Positionen.Add(new Position { Artikel = $"Nachtrag {round}", Menge = 1 });
     db.SaveChanges();
     db.Positionen.Where(p => p.Artikel.StartsWith("Nachtrag")).ExecuteUpdate(s => s.SetProperty(p => p.Menge, p => p.Menge + 1));
+    db.Positionen.Where(p => p.Menge < 0).ExecuteDelete();
 }
 
 Console.WriteLine("done");

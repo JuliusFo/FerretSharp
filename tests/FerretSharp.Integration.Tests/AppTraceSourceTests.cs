@@ -35,13 +35,13 @@ public sealed partial class AppTraceSourceTests(OracleContainerFixture oracle)
 
         var snapshot = await RecordAsync(app);
         int Count(StatementOrigin origin) => snapshot.Origins.SingleOrDefault(o => o.Origin == origin)?.Count ?? 0;
-        // 3 rounds: 2 LINQ (orders, FromSql with Count on top), 12 lazy loads, 1 FromSql, 1 raw UPDATE, 1 SaveChanges, 1 ExecuteUpdate
+        // 3 rounds: 2 LINQ (orders, FromSql with Count on top), 12 lazy loads, 1 FromSql, 1 raw UPDATE, 1 SaveChanges, 1 ExecuteUpdate and 1 ExecuteDelete
         Assert.Equal(6, Count(StatementOrigin.Linq));
         Assert.Equal(36, Count(StatementOrigin.LazyLoading));
         Assert.Equal(3, Count(StatementOrigin.FromSql));
         Assert.Equal(3, Count(StatementOrigin.ExecuteSql));
         Assert.Equal(3, Count(StatementOrigin.SaveChanges));
-        Assert.Equal(3, Count(StatementOrigin.ExecuteUpdate));
+        Assert.Equal(6, Count(StatementOrigin.ExecuteUpdate));
         var lazy = Assert.Single(snapshot.Statements, s => s.Origin == StatementOrigin.LazyLoading);
         Assert.Equal(("Positionen", 111L), (lazy.Navigation, lazy.Rows)); // 36 + 37 + 38 lines
         Assert.True(lazy.Repeated); // 12 runs in one context within a moment

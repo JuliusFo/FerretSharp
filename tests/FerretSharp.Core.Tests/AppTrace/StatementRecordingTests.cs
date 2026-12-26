@@ -309,6 +309,8 @@ public sealed class StatementRecordingTests
     [InlineData("ExecuteSqlRaw", StatementOrigin.ExecuteSql)]
     [InlineData("SaveChanges", StatementOrigin.SaveChanges)]
     [InlineData("BulkUpdate", StatementOrigin.ExecuteUpdate)]
+    [InlineData("ExecuteUpdate", StatementOrigin.ExecuteUpdate)]
+    [InlineData("ExecuteDelete", StatementOrigin.ExecuteUpdate)]
     [InlineData("Migrations", StatementOrigin.Other)]
     [InlineData("ValueGenerator", StatementOrigin.Other)]
     [InlineData("Unknown", StatementOrigin.Unknown)]
