@@ -569,7 +569,8 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// </summary>
     public event Action<DatabaseException>? KeyNamedColumnsFailed;
 
-    private async Task<IReadOnlyList<KeyNamedColumn>> KeyNamedColumnsAsync(CancellationToken cancellationToken)
+    /// <returns>After a failure the columns known before, null for none: an empty list went into the cache as if there were none.</returns>
+    private async Task<IReadOnlyList<KeyNamedColumn>?> KeyNamedColumnsAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -578,9 +579,27 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         catch (DatabaseException ex) when (!ex.IsConnectionLost)
         {
             KeyNamedColumnsFailed?.Invoke(ex);
-            return [];
+            return State?.KeyNamedColumns;
         }
     }
+
+    /// <summary>
+    /// Whether a relationship like <paramref name="foreignKey"/> that is not there is really gone. False while what it is worked out
+    /// from could not be read: the columns named like a key for an inferred one, the audit template for an audit table's (review 3.84.0
+    /// saved-state, GS3). The C# model's are the caller's to know.
+    /// </summary>
+    public bool KnowsRelationsLike(ForeignKeyInfo foreignKey)
+    {
+        ArgumentNullException.ThrowIfNull(foreignKey);
+        return (foreignKey.Audit is null || _auditTemplate is null || _template is not null)
+            && (!foreignKey.IsInferred || State is not { KeyNamedColumns: null });
+    }
+
+    /// <summary>
+    /// An audit template could be used where there was none before: links that waited for it follow now (on the thread of
+    /// <see cref="RefreshAuditTemplate"/>).
+    /// </summary>
+    public event Action? AuditTemplateFound;
 
     /// <summary>
     /// Asks for the audit template again (a table tab loads: an edited template counts from then on, as in the audit line).
@@ -590,6 +609,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     {
         var asked = Interlocked.Increment(ref _templateAsked);
         var asNow = _auditTemplate?.Invoke(); // outside the lock: the file may sit on a share over the VPN
+        bool found;
         lock (_foreignKeyLock)
         {
             if (asked < _templateTaken)
@@ -597,6 +617,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
                 return; // a later question was answered first (A54)
             }
 
+            found = _template is null && asNow is not null;
             (_templateTaken, _template) = (asked, asNow);
 
             // From the tables under the lock: a load applying newer tables meanwhile is not undone with the old ones (review WP-87).
@@ -608,6 +629,11 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
                 _auditSources = audit;
                 CombineForeignKeys();
             }
+        }
+
+        if (found)
+        {
+            AuditTemplateFound?.Invoke();
         }
     }
 

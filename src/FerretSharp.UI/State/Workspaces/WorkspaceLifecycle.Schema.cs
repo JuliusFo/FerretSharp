@@ -106,6 +106,7 @@ public sealed partial class WorkspaceLifecycle
         steps?.Start("Matching the C# model again");
         var remapped = await shell.RunDbAsync(logger, scope.Active, () => scope.Models.RemapAsync(CancellationToken.None));
         var drifted = remapped.Value is { } mapping ? NewModelDrift(scope, mapping, driftBefore) : [];
+        ShellOf(scope).ConfirmLinks(scope.Id, schema, scope.Models.State.Phase == ClrModelPhase.Loaded); // inferred ones could not be read before
         ShellOf(scope).NotifyChanged();
         return new SchemaRefreshResult(null, drifted, stale, remapped.Error)
         {

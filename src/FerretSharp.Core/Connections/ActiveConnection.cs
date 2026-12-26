@@ -265,6 +265,13 @@ public sealed class ActiveConnection(
             await workspaces.OpenAheadAsync(profile, cts.Token);
             var schema = new SchemaCache(_explorer.Schema, profile.EffectiveSchema);
             schema.KeyNamedColumnsFailed += ex => KeyNamedColumnsFailed?.Invoke(ex);
+            schema.AuditTemplateFound += () =>
+            {
+                if (IsConnected && ReferenceEquals(Schema, schema))
+                {
+                    Changed?.Invoke(); // links of audit tables restored without it (review 3.84.0 saved-state, GS3)
+                }
+            };
             var template = Task.CompletedTask;
             if (auditTemplates is not null)
             {

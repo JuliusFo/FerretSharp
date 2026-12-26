@@ -311,6 +311,78 @@ public sealed class DetailPaneTests : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS3: along an inferred relationship the pane was dropped on restoring – and saved so at once, its own
+    /// filters with it – when the columns named like a key could not be read. It waits until they were.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_pane_along_an_inferred_relationship_waits_until_what_it_is_inferred_from_was_read(bool stillThere)
+    {
+        var inferred = AuftragKunde with { Name = "KUNDE_ID", Source = FkSource.Convention };
+        await using var app = new TestApp { Tables = [TestApp.Kunden, AuftragTable] };
+        app.OtherDetails["AUFTRAG"] = Auftrag;
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        await TestApp.SettleModelAsync(scope);
+        var schema = scope.Active.Schema!;
+        schema.SetForeignKeys(FkSource.Convention, [inferred]); // stands in for the inference
+        var host = app.Shell.OpenTable(TestApp.Kunden)!;
+        app.Shell.OpenLinkedWhereSet(host, AuftragTable, FkNavigation.Incoming(app.KundenDetails, Kunde(1), inferred));
+        var own = FilterCondition.Of("ID", FilterOperator.Gt, "10");
+        host.Detail!.Tab!.AppliedFilters = [own];
+        host.Detail.Tab.SetFilterRows([own]);
+        app.Shell.OpenLinked(host, AuftragTable, FkNavigation.Incoming(app.KundenDetails, Kunde(1), inferred));
+        var tabs = app.Shell.Tabs;
+        var saved = new Workspace(Guid.NewGuid(), scope.Id, "Gespeichert") { Tabs = [.. tabs.Select(t => t.ToState(tabs))], ActiveTabIndex = 0 };
+
+        schema.SetForeignKeys(FkSource.Convention, []);
+        schema.Fill(schema.State! with { KeyNamedColumns = null }); // the read failed at the last connect
+        app.Shell.SyncWorkspaces(scope.Id, [saved], saved.Id, schema);
+        app.Shell.ConfirmLinks(scope.Id, schema); // the model has loaded: it does not know either
+        var restored = app.Shell.AllWorkspaces.Single(w => w.WorkspaceId == saved.Id).TableTabs.ToList();
+        Assert.Equal([own], restored[0].Detail!.Tab?.AppliedFilters);
+        Assert.False(restored[1].Link!.Confirmed);
+        Assert.NotNull(restored[0].ToState(restored).Detail);
+
+        schema.Fill(schema.State! with { KeyNamedColumns = [] });
+        schema.SetForeignKeys(FkSource.Convention, stillThere ? [inferred] : []);
+        app.Shell.ConfirmLinks(scope.Id, schema, modelLoaded: false);
+
+        Assert.Equal(stillThere, restored[0].Detail!.Tab?.Link?.Confirmed == true);
+        Assert.Equal(stillThere, restored[1].Link?.Confirmed == true);
+    }
+
+    /// <summary>GS3: so does one of an audit table whose template did not answer (a share), and the shell hears when it does.</summary>
+    [Fact]
+    public async Task A_pane_of_an_audit_table_waits_for_the_template()
+    {
+        var audit = new TableSummary("APP_USER", "AUDIT_AUFTRAG", TableKind.Table);
+        var auditDetails = Auftrag with { Table = audit };
+        await using var app = new TestApp { ForeignKeys = [AuftragKunde], Tables = [TestApp.Kunden, AuftragTable, audit] };
+        app.OtherDetails["AUDIT_AUFTRAG"] = auditDetails;
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var schema = scope.Active.Schema!;
+        var copied = Assert.Single(schema.LinksOf(audit.Ref), f => f.Audit == AuditRelation.Copied);
+        var host = app.Shell.OpenTable(audit)!;
+        app.Shell.OpenLinkedWhereSet(host, TestApp.Kunden, FkNavigation.Outgoing(auditDetails, new RowData(new RowKey.PrimaryKey([7m]), [7m, 1m]), copied));
+        app.Lifecycle.SaveTabs();
+        app.Shell.ClearWorkspaces(scope.Id); // the connection is opened anew below
+
+        FerretSharp.Core.Audit.AuditTemplate? template = null;
+        schema.UseAuditTemplate(() => template);
+        schema.RefreshAuditTemplate();
+        app.Shell.SyncWorkspaces(scope.Id, scope.Workspaces.Open, scope.Workspaces.Active!.Id, schema);
+        var restored = Assert.IsType<TableTab>(Assert.Single(app.WorkspaceOf(scope).Tabs));
+        Assert.False(restored.Detail!.Tab!.Link!.Confirmed);
+
+        template = FerretSharp.Core.Audit.AuditTemplates.Default;
+        schema.RefreshAuditTemplate();
+        app.Pump();
+
+        Assert.True(restored.Detail!.Tab!.Link!.Confirmed);
+    }
+
     [Fact]
     public async Task The_delay_reads_once_the_focus_rests()
     {

@@ -1491,10 +1491,11 @@ public sealed partial class ShellState
         {
             tab.LinkTo(new TabLink(source!, relation, saved.ResultSource, saved.Filters));
         }
-        else if (saved.Link.ForeignKey.Source == FkSource.ClrModel)
+        else if (MayComeYet(saved.Link, schema, modelLoaded: false))
         {
             // The C# model's relationships come after connecting, in the background (review WP-113): the link waits for them
-            // (ConfirmLinks) instead of ending – the next save would lose it for good.
+            // (ConfirmLinks) instead of ending – the next save would lose it for good. So for one worked out from what could not
+            // be read just now (review 3.84.0 saved-state, GS3).
             tab.LinkTo(new TabLink(source!, saved.Link, saved.ResultSource, saved.Filters, confirmed: false));
         }
         else
@@ -1508,33 +1509,32 @@ public sealed partial class ShellState
     /// along the relationship as the schema has it now, or – the relationship is gone from the model – keep their conditions
     /// as filter rows. One restored along an inferred relationship takes the model's for the same columns, if it has one now.
     /// </summary>
-    public void ConfirmLinks(Guid connectionId, SchemaCache schema)
+    /// <param name="modelLoaded">
+    /// False: something else came, the schema read again or the audit template (GS3); what waits for the model waits on.
+    /// </param>
+    public void ConfirmLinks(Guid connectionId, SchemaCache schema, bool modelLoaded = true)
     {
         ArgumentNullException.ThrowIfNull(schema);
         var tabs = _workspaces.Where(w => w.ConnectionId == connectionId).SelectMany(w => w.TableTabs).ToList();
         var waiting = tabs.Where(t => t.Link is { Confirmed: false }).ToList();
         var panes = tabs.Select(t => t.Detail).OfType<DetailPane>().Where(d => d.Tab?.Link is { Confirmed: false }).ToList();
-        var replaced = ReplaceGuesses(tabs, schema);
-        if (waiting.Count == 0 && panes.Count == 0)
-        {
-            if (replaced)
-            {
-                NotifyChanged();
-            }
-
-            return;
-        }
-
+        var changed = modelLoaded && ReplaceGuesses(tabs, schema);
         foreach (var pane in panes) // WP-114: a detail pane along a relationship of the C# model waits the same way
         {
             if (pane.Relation!.In(schema.LinksOf, schema.IncomingOf) is { } relation)
             {
                 pane.Confirm(relation);
             }
+            else if (MayComeYet(pane.Relation, schema, modelLoaded))
+            {
+                continue;
+            }
             else
             {
                 pane.Drop();
             }
+
+            changed = true;
         }
 
         foreach (var tab in waiting)
@@ -1545,14 +1545,27 @@ public sealed partial class ShellState
                 link.Confirm(relation);
                 tab.FollowLink();
             }
+            else if (MayComeYet(link.Relation, schema, modelLoaded))
+            {
+                continue;
+            }
             else
             {
                 tab.Unlink();
             }
+
+            changed = true;
         }
 
-        NotifyChanged();
+        if (changed)
+        {
+            NotifyChanged();
+        }
     }
+
+    /// <summary>A relationship the schema does not have now, but may once its source was read: it is not gone.</summary>
+    private static bool MayComeYet(FkLink relation, SchemaCache schema, bool modelLoaded) =>
+        (relation.ForeignKey.Source == FkSource.ClrModel && !modelLoaded) || !schema.KnowsRelationsLike(relation.ForeignKey);
 
     /// <summary>
     /// Review WP-87: a link restored before the C# model loaded follows an inferred relationship the model may relate since –
@@ -1599,7 +1612,7 @@ public sealed partial class ShellState
             switch (link.Relation.In(schema.LinksOf, schema.IncomingOf))
             {
                 case null:
-                    return false;
+                    return schema.KnowsRelationsLike(link.Relation.ForeignKey) ? false : null;
                 case { ForeignKey.IsInferred: false } now:
                     link.Confirm(now);
                     return true;
@@ -1667,8 +1680,8 @@ public sealed partial class ShellState
     }
 
     /// <summary>
-    /// A saved detail pane (WP-114) again, along the relationship as the schema has it now. One of the C# model waits for the
-    /// model like a link (<see cref="ConfirmLinks"/>); a relationship that is gone leaves the tab without a pane.
+    /// A saved detail pane (WP-114) again, along the relationship as the schema has it now. One whose source is not read yet waits
+    /// for it like a link (<see cref="ConfirmLinks"/>); a relationship that is gone leaves the tab without a pane.
     /// </summary>
     private static void RestoreDetail(TableTab tab, DetailPaneState saved, SchemaCache schema)
     {
@@ -1683,7 +1696,7 @@ public sealed partial class ShellState
         {
             tab.Detail!.Show(target, relation, saved.Filters, saved.Sorts, open: saved.Open);
         }
-        else if (link.ForeignKey.Source == FkSource.ClrModel)
+        else if (MayComeYet(link, schema, modelLoaded: false))
         {
             tab.Detail!.Show(target, link, saved.Filters, saved.Sorts, confirmed: false, open: saved.Open);
         }
