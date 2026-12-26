@@ -13,6 +13,30 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
 {
     private readonly TestApp _app = new();
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS11: one tab without its table (a file edited by hand) took every workspace of the connection with it.
+    /// </summary>
+    [Fact]
+    public async Task A_tab_set_to_nothing_by_hand_leaves_the_others()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        TabState[] tabs =
+        [
+            new(null!, TabMode.Data, [], [], []),
+            TabState.OfPlSql(new PlSqlTabState(null!, null!, PlSqlKind.Package, PlSqlView.Source)),
+            TabState.OfLinq(new LinqTabState(null!, null!, null!)),
+            TabState.OfSql(new SqlTabState(null!, "SELECT 1 FROM dual", [])),
+        ];
+        var workspace = new Workspace(Guid.NewGuid(), scope.Id, "Hand") { Tabs = tabs, ActiveTabIndex = 3 }.Normalized();
+
+        _app.Shell.SyncWorkspaces(scope.Id, [workspace], workspace.Id, scope.Active.Schema!);
+
+        var restored = Assert.Single(_app.Shell.AllWorkspaces);
+        Assert.Equal("", Assert.IsType<LinqTab>(restored.Tabs[0]).Code);
+        Assert.Equal("SELECT 1 FROM dual", Assert.IsType<SqlTab>(restored.ActiveTab).Text);
+        Assert.Equal(2, restored.Tabs.Count);
+    }
+
     [Fact]
     public async Task Schema_refresh_of_one_connection_leaves_the_tabs_of_another_alone()
     {

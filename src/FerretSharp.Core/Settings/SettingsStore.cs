@@ -104,6 +104,7 @@ public sealed class SettingsStore(string filePath)
             AuditTemplateGroups = settings.AuditTemplateGroups ?? SettingsMap.Empty,
             ReportExceptionsGroups = settings.ReportExceptionsGroups ?? SettingsMap.Empty,
             SqlScriptsGroups = settings.SqlScriptsGroups ?? SettingsMap.Empty,
+            QueryCodeStyles = settings.QueryCodeStyles ?? SettingsMap.Empty,
         };
         foreach (var property in EnumSettings)
         {
@@ -122,8 +123,25 @@ public sealed class SettingsStore(string filePath)
             skipped.Add(JsonNamingPolicy.CamelCase.ConvertName(nameof(AppSettings.SqlFormatIndent)));
         }
 
+        // Out of range these threw where they were used: at each write that locks a row, and in the timer of the update check, which
+        // ended the app (review 3.84.0 saved-state, GS10).
+        if (normalized.LockWaitSeconds is < 0 or > Query.DmlBuilder.MaxLockWaitSeconds)
+        {
+            normalized = normalized with { LockWaitSeconds = AppSettings.Default.LockWaitSeconds };
+            skipped.Add(JsonNamingPolicy.CamelCase.ConvertName(nameof(AppSettings.LockWaitSeconds)));
+        }
+
+        if (normalized.UpdateCheckHours > MaxUpdateCheckHours)
+        {
+            normalized = normalized with { UpdateCheckHours = AppSettings.Default.UpdateCheckHours };
+            skipped.Add(JsonNamingPolicy.CamelCase.ConvertName(nameof(AppSettings.UpdateCheckHours)));
+        }
+
         return normalized;
     }
+
+    /// <summary>A year; the settings page offers a day at most.</summary>
+    private const int MaxUpdateCheckHours = 24 * 365;
 
     private static readonly System.Reflection.PropertyInfo[] EnumSettings =
         typeof(AppSettings).GetProperties().Where(p => EnumOf(p.PropertyType).IsEnum && p.CanWrite).ToArray();

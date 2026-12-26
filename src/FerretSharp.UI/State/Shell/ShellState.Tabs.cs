@@ -1333,6 +1333,15 @@ public sealed partial class ShellState
             ? null
             : new TableSummary(table.Owner, table.Name, TableKind.Table);
 
+    /// <summary>
+    /// The same for a PL/SQL unit: its tab stays open in the session (<see cref="PlSqlTab.IsVanished"/>) and was gone after a restart, also
+    /// after the connection's schema was changed (review 3.84.0 saved-state, GS12). The views read its status themselves.
+    /// </summary>
+    internal static PlSqlObjectSummary? OpenedByName(PlSqlRef unit, SchemaCache schema) =>
+        string.IsNullOrEmpty(unit.Owner) || string.IsNullOrEmpty(unit.Name) || !Enum.IsDefined(unit.Kind) || string.Equals(unit.Owner, schema.Owner, StringComparison.Ordinal)
+            ? null
+            : new PlSqlObjectSummary(unit.Owner, unit.Name, unit.Kind, "VALID");
+
     private void RemoveWhere(Guid connectionId, Predicate<WorkspaceTab> predicate) => Set(() =>
     {
         foreach (var workspace in _workspaces.Where(w => w.ConnectionId == connectionId))
@@ -1662,7 +1671,7 @@ public sealed partial class ShellState
 
         if (state.PlSql is { } plSql)
         {
-            return schema.FindPlSql(plSql.Ref) is { } unit ? PlSqlTab.Restore(workspaceId, unit, plSql) : null;
+            return (schema.FindPlSql(plSql.Ref) ?? OpenedByName(plSql.Ref, schema)) is { } unit ? PlSqlTab.Restore(workspaceId, unit, plSql) : null;
         }
 
         if ((schema.Find(state.Table) ?? OpenedByName(state.Table, schema)) is not { } table)
