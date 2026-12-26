@@ -40,6 +40,7 @@ public static partial class PropertyCode
         string name;
         string type;
         string? converter;
+        var needsInstance = false;
         string? storedAs = null;
         IReadOnlyList<ValueMapping>? values;
         // The same column elsewhere counts only if its property can read this column: AKTIV as NUMBER(1) → bool says
@@ -55,6 +56,7 @@ public static partial class PropertyCode
         {
             (name, type, converter, storedAs) = elsewhere.Key;
             values = elsewhere.First().Values;
+            needsInstance = elsewhere.Any(p => p.ConverterNeedsInstance);
             notes.Add(TextFormat.Plural(elsewhere.Count(), ClrModelText.PropertyLikeElsewhereOne, ClrModelText.PropertyLikeElsewhereOther, column.Name));
         }
         else
@@ -63,7 +65,8 @@ public static partial class PropertyCode
             if (IsOneCharacterText(column) && YesNoConverter(properties) is { } yesNo)
             {
                 (type, converter) = ("bool", yesNo.Converter);
-                values = properties.First(p => p.Converter == yesNo.Converter && p.ClrType == "bool").Values;
+                var like = properties.First(p => p.Converter == yesNo.Converter && p.ClrType == "bool");
+                (values, needsInstance) = (like.Values, like.ConverterNeedsInstance);
                 notes.Add(TextFormat.Plural(yesNo.Count, ClrModelText.PropertyYesNoOne, ClrModelText.PropertyYesNoOther, yesNo.Converter));
             }
             else
@@ -76,11 +79,12 @@ public static partial class PropertyCode
             && !ColumnTypeCheck.Check(principal, references, anyTable, column, readOnly: false).Any(m => m.Kind == ColumnMismatchKind.Type))
         {
             (type, converter, values, storedAs) = (references.ClrType, references.Converter, references.Values, StoredAs(references, column));
+            needsInstance = references.ConverterNeedsInstance;
             notes.Clear();
             notes.Add(TextFormat.Format(ClrModelText.PropertyLikeKey, $"{ClrModelMapping.ShortName(principal.ClrType)}.{references.Name}"));
         }
 
-        if (converter is not null && !IsTypeName(converter))
+        if (converter is not null && (needsInstance || !IsTypeName(converter)))
         {
             notes.Add(TextFormat.Format(ClrModelText.PropertyConverterByHand, converter));
             converter = null;
@@ -300,8 +304,13 @@ public static partial class PropertyCode
             .Select(g => (g.Key, g.Count()))
             .FirstOrDefault() is { Key: not null } found ? found : null;
 
-    /// <summary>A converter usable as <c>HasConversion&lt;T&gt;()</c>: a plain type name, not one built inline (<c>ValueConverter&lt;bool, string&gt;</c>).</summary>
-    private static bool IsTypeName(string converter) => !converter.Contains('<', StringComparison.Ordinal) && !converter.StartsWith("ValueConverter", StringComparison.Ordinal);
+    /// <summary>
+    /// A converter usable as <c>HasConversion&lt;T&gt;()</c>: a plain type name, not one built inline (<c>ValueConverter&lt;bool, string&gt;</c>).
+    /// An older export does not say which need arguments (<see cref="PropertyExport.ConverterNeedsInstance"/>); of EF Core's own these two do.
+    /// </summary>
+    private static bool IsTypeName(string converter) =>
+        !converter.Contains('<', StringComparison.Ordinal) && !converter.StartsWith("ValueConverter", StringComparison.Ordinal)
+        && converter is not ("BoolToStringConverter" or "StringToBytesConverter");
 
     /// <summary>What EF Core with the Oracle provider reads from the column (.claude/rules/oracle.md, Typen).</summary>
     internal static string DefaultType(ColumnInfo column) => column.DataType switch

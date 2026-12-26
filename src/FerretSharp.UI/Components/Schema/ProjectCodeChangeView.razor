@@ -3,6 +3,7 @@
    is read and the change planned off the render thread; a new request (another draft, another entity name) plans again
    after a short pause. For the model brought in line with a table (WP-104) the differences come first, each with a
    checkbox, a property without column with the column it may have been renamed to. *@
+@using FerretSharp.Core.Schema
 @using FerretSharp.Core.ClrModel
 @using FerretSharp.Core.Connections
 @inherits FerretComponent
@@ -297,12 +298,23 @@
         }
     }
 
-    /// <summary>What decides the plan: the column changes, or table, foreign keys and name of a new entity.</summary>
-    private static object KeyOf(CodeChangeRequest request) => request switch
+    /// <summary>The foreign keys the schema has for the table of a change (a new entity brings its own).</summary>
+    private IReadOnlyList<ForeignKeyInfo> Outgoing(CodeChangeRequest request) => request switch
     {
-        CodeChangeRequest.ForTable table => (table.Before.Table.Ref, string.Join("|", table.Changes.Select(c => $"{c.Kind}:{c.Column}:{c.After}"))),
+        CodeChangeRequest.ForTable table => [.. Active.Schema?.OutgoingOf(table.Before.Table.Ref) ?? []],
+        CodeChangeRequest.ForDrift drifted => [.. Active.Schema?.OutgoingOf(drifted.Table) ?? []],
+        _ => [],
+    };
+
+    private static string TextOf(IEnumerable<ForeignKeyInfo> keys) =>
+        string.Join("|", keys.Where(f => f.Source == FkSource.Declared).Select(f => $"{string.Join(",", f.FromColumns)}>{f.To}({string.Join(",", f.ToColumns)})"));
+
+    /// <summary>What decides the plan: the column changes and foreign keys, or table, foreign keys and name of a new entity.</summary>
+    private object KeyOf(CodeChangeRequest request) => request switch
+    {
+        CodeChangeRequest.ForTable table => (table.Before.Table.Ref, string.Join("|", table.Changes.Select(c => $"{c.Kind}:{c.Column}:{c.After}")), TextOf(table.DraftedKeys.Concat(Outgoing(table)))),
         CodeChangeRequest.ForNewEntity created => (created.Table.Table.Ref, created.Name.Trim(), string.Join("|", created.Outgoing.Select(f => f.Name)), created.EntityFolder, created.ConfigurationFolder),
-        CodeChangeRequest.ForDrift drifted => (drifted.Table, drifted.Choice.Key),
+        CodeChangeRequest.ForDrift drifted => (drifted.Table, drifted.Choice.Key, TextOf(Outgoing(drifted))),
         _ => request,
     };
 
@@ -350,7 +362,7 @@
         var work = _work = new CancellationTokenSource();
         var token = work.Token;
         var group = Active.Profile?.Group;
-        var change = new ProjectCodeChange(mapping, Models.State.Link, Clones.ActiveFor(group), LinkedProjects(), Effective) { Reading = Reading };
+        var change = new ProjectCodeChange(mapping, Models.State.Link, Clones.ActiveFor(group), LinkedProjects(), Effective) { Reading = Reading, Outgoing = Outgoing(Effective) };
         change.Changed += () => InvokeAsync(StateHasChanged);
         Fire(async () =>
         {

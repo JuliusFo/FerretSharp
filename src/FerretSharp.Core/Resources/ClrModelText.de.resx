@@ -60,6 +60,9 @@
   <data name="ValueNotMember" xml:space="preserve">
     <value>{0} ist kein Wert von {1}</value>
   </data>
+  <data name="EntityAbstract" xml:space="preserve">
+    <value>{0} ist abstrakt – die Zeilen sind Objekte einer abgeleiteten Klasse.</value>
+  </data>
   <data name="HasDataNoKey" xml:space="preserve">
     <value>HasData braucht einen Schlüssel – die Entity ist keyless.</value>
   </data>
@@ -438,6 +441,9 @@
   <data name="RelationNotTranslated" xml:space="preserve">
     <value>die Struktur oder das C#-Modell seiner Tabellen ist nicht geladen</value>
   </data>
+  <data name="RelationOfDerivedType" xml:space="preserve">
+    <value>die Navigation {0} hat im C#-Modell nur der abgeleitete Typ {1}, nicht {2}</value>
+  </data>
   <data name="RelationDerivedEntity" xml:space="preserve">
     <value>{0} ist im C#-Modell ein abgeleiteter Typ: EF läse nur dessen Zeilen von {1}, das Grid liest alle</value>
   </data>
@@ -464,6 +470,9 @@
   </data>
   <data name="FilterNullRowsMissing" xml:space="preserve">
     <value>{0}: {1} ist im C#-Modell nicht nullbar – die Zeilen mit NULL, die das Grid zeigt, fehlen.</value>
+  </data>
+  <data name="FilterNullRowsTooMany" xml:space="preserve">
+    <value>{0}: {1} ist im C#-Modell nicht nullbar – eine verknüpfte Zeile mit NULL zählt nicht, deshalb erscheinen Zeilen, die das Grid nicht zeigt.</value>
   </data>
   <data name="NullNotNullable" xml:space="preserve">
     <value>NULL, die Property ist aber nicht nullbar</value>

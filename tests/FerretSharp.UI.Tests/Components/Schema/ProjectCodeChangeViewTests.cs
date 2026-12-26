@@ -236,6 +236,17 @@ public sealed class ProjectCodeChangeViewTests : ComponentTest
         await view.WaitForAssertionAsync(() => Assert.Contains(Path.Combine("Views", "Lager.cs"), view.Markup, StringComparison.Ordinal));
     }
 
+    /// <summary>Deep review 3.84.0 code-write, GD9: the plan was made without the schema's foreign keys, so a new key column became a <c>long</c>.</summary>
+    [Fact]
+    public async Task A_new_foreign_key_column_gets_the_type_of_the_key_in_the_schema()
+    {
+        using var clone = new TestFolder();
+        App.KundenDetails = App.KundenDetails with { Columns = [.. App.KundenDetails.Columns, new("WERBER_ID", "NUMBER", null, false, 10, 0, true, false, null, 2)] };
+        App.ForeignKeys = [new ForeignKeyInfo("FK_WERBER", TestApp.Kunden.Ref, ["WERBER_ID"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared)];
+
+        await RenderWithCloneAsync(clone, planned: "public int? WerberId { get; set; }");
+    }
+
     private async Task AddColumnAsync(ConnectionScope scope, string name)
     {
         App.KundenDetails = App.KundenDetails with { Columns = [.. App.KundenDetails.Columns, Clob(name, App.KundenDetails.Columns.Count + 1)] };

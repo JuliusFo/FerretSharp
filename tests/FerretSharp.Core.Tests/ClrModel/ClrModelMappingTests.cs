@@ -347,7 +347,7 @@ public sealed class ClrModelMappingTests
         _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns([new(new("STAMM", "ARTIKEL_PREIS"), null)]);
         var artikel = Entity("Shop.Artikel", "ARTIKEL", Prop("Id", "ID")) with
         {
-            SplitTables = [new("ARTIKEL_TEXT", null), new("ARTIKEL_PREIS", "STAMM"), new("ARTIKEL_BILD", null)],
+            SplitTables = [new("ARTIKEL_TEXT", null), new("ARTIKEL_PREIS", "STAMM"), new("ARTIKEL_BILD", null), new("V_ARTIKEL", null, IsView: true)],
         };
 
         var mapping = await ClrModelMapping.BuildAsync(Model(artikel), schema, Ct);
@@ -355,9 +355,10 @@ public sealed class ClrModelMappingTests
         Assert.Equal(
             [
                 (MappingIssueKind.EntityWithoutTable, "Shop.Artikel", "ARTIKEL_TEXT"), (MappingIssueKind.EntityNotListed, "Shop.Artikel", "ARTIKEL_PREIS"),
-                (MappingIssueKind.CaseMismatch, "Shop.Artikel", "Artikel_Bild"),
+                (MappingIssueKind.CaseMismatch, "Shop.Artikel", "Artikel_Bild"), (MappingIssueKind.EntityWithoutTable, "Shop.Artikel", "V_ARTIKEL"),
             ],
             mapping.Issues.Select(i => (i.Kind, i.Entity, i.Table?.Name)));
+        Assert.Equal("Artikel: View V_ARTIKEL gibt es nicht.", mapping.Issues[^1].Message);
         Assert.True(mapping.IsSplitTable(new TableRef(Owner, "Artikel_Bild")));
     }
 
@@ -480,6 +481,31 @@ public sealed class ClrModelMappingTests
         Assert.Equal(2, mapping.MismatchesOf(new TableRef(Owner, "KUNDEN"), "NAME").Count());
         Assert.Empty(mapping.MismatchesOf(new TableRef(Owner, "KUNDEN"), "KUNDE_ID"));
         Assert.Empty(mapping.Issues);
+    }
+
+    /// <summary>
+    /// The export lists an inherited property with every derived type: each difference was in the report and its counts once per type.
+    /// On a table of its own (one table per type) the derived type's column is another one.
+    /// </summary>
+    [Fact]
+    public async Task A_difference_of_an_inherited_property_is_listed_once_per_table()
+    {
+        _typedColumns["FAHRZEUG"] = [Column("ID", "NUMBER", precision: 10, scale: 0), Column("NAME", "DATE", position: 2), Column("Farbe", "NUMBER", precision: 10, scale: 0, position: 3), Column("LADUNG", "DATE", position: 4)];
+        _typedColumns["BOOT"] = [Column("NAME", "DATE")];
+        var schema = await SchemaAsync(new TableSummary(Owner, "FAHRZEUG", TableKind.Table), new TableSummary(Owner, "BOOT", TableKind.Table));
+        EntityExport Of(string name, string? baseType, params PropertyExport[] own) =>
+            Entity(name, name == "Shop.Boot" ? "BOOT" : "FAHRZEUG", [Prop("Name", "NAME"), .. name == "Shop.Boot" ? Array.Empty<PropertyExport>() : [Prop("Farbe", "FARBE"), Prop("Baujahr", "BAUJAHR")], .. own])
+                with { BaseType = baseType, PrimaryKey = ["Name"], OtherColumns = name == "Shop.Boot" ? null : [new("Masse.Breite", "BREITE")] };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(
+            Of("Shop.Auto", "Shop.Fahrzeug"), Of("Shop.Boot", "Shop.Fahrzeug"), Of("Shop.Fahrzeug", null), Of("Shop.Lkw", "Shop.Fahrzeug", Prop("Ladung", "LADUNG")),
+            Of("Shop.Tankwagen", "Shop.Lkw", Prop("Ladung", "LADUNG"))), schema, Ct);
+
+        Assert.Equal([("Shop.Boot", "Name"), ("Shop.Fahrzeug", "Name"), ("Shop.Lkw", "Ladung")], mapping.ColumnMismatches.Select(m => (m.Entity.Name, m.Property.Name)));
+        Assert.Equal([("Shop.Fahrzeug", "Farbe"), ("Shop.Fahrzeug", "Baujahr"), ("Shop.Fahrzeug", "Masse.Breite")],
+            mapping.Issues.Where(i => i.Kind != MappingIssueKind.ColumnWithoutProperty).Select(i => (i.Entity, i.Property)));
+        Assert.Equal(["Shop.Fahrzeug", "Shop.Auto", "Shop.Lkw", "Shop.Tankwagen"],
+            mapping.EntitiesOf(new TableRef(Owner, "FAHRZEUG")).Where(e => e.Properties.ContainsKey("NAME")).Select(e => e.Entity.Name)); // still mapped there
     }
 
     [Fact]
