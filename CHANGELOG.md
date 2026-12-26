@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Reload schema* in the command palette, as the ↻ at the top of the explorer does; give it a key under *Settings › Shortcuts*.
 
 ### Changed
+- The SQL history keeps at most 5 million characters beside its 500 statements; the oldest go first.
 - Hints, table heads, column types and `NULL` are easier to read: text now has a contrast of at least 4.5:1 on the backgrounds of the app, in the light and the dark theme. The accent of the light theme is a little darker.
 - Tabs, the connections on the start page and the rows of *Usage*, *App statements* and *Server load* can be used with the keyboard: Tab goes to them, the arrow keys move between tabs and connections, Enter opens.
 - The cell menu names the column where two foreign keys lead to the same table.
@@ -26,6 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An agent's message may have at most 8 MB, at most 16 of its calls wait at once, and it gets at most 1,000 characters of a script's description.
 
 ### Security
+- The SQL history of a connection whose environment was marked as production later loses the bind values of its older entries, too, with the next statement.
+- Deleting a connection names files of it that stay in the data folder, such as copies of a broken history; they hold SQL and values.
 - Reading the C# model no longer sends anything to your project's own database through EF Core. Code in the constructor of the DbContext, in its design-time factory or in `OnModelCreating` that opened a connection or ran a command through EF Core did so for real, at each connect and after each build. It is stopped now; a project that cannot build its model without a database says so instead of loading, one that catches the error (a `DbException`) loads.
 - The connection dialog no longer undoes what another window changed while it was open: a connection made read-only or taken back from agents in the meantime stays so. If both changed address, user, environment, protection or agents, nothing is saved and the dialog shows the current state; the production flag of its environment counts as well. Managing environments, renaming a group and moving a connection no longer write over another window's changes either.
 - The connection dialog refuses a user that also holds a password (`app/secret`); it ended up in the connections file.
@@ -50,6 +53,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.
+- A workspace that could not be saved (disk full, file held by a backup) lost its tabs and SQL texts when the connection was reconnected or disconnected, or FerretSharp was closed. Reconnecting keeps them now; before disconnecting or quitting you are asked, with *Try again*. The status bar shows it for connections in the background, too.
+- A detail pane with its filters, or a linked tab, along an inferred relationship or from an audit table was gone after a restart when the relationship could not be worked out at that moment.
+- The window no longer stops for a moment with each statement, setting and tab while files are written; a long script with a full SQL history made it sluggish.
+- A value typed in a tab's own window while a question about disconnecting, deleting or closing was open was lost with the answer.
+- A workspace file held for a moment while connecting no longer leaves you with an empty *Workspace 1*; a deleted workspace no longer comes back; deleting a connection no longer stops at the first file in use.
+- The order of connection groups, work clones and window places survive a start at which their file was in use.
+- PL/SQL tabs of another schema come back after a restart.
+- Quick open no longer drops the first letters typed right after the start.
+- Single values edited by hand in settings, workspaces or the SQL history cost only themselves.
 - Two writes of the same row taken back with ↶ and repeated with ↷: a value a colleague had changed in between was overwritten, or their row deleted, by the second ↷ without asking. The first one now asks.
 - *Copy with related rows* in the mode *Update* replaced a CLOB or BLOB somebody had changed in the target since the preview without a word. The copy stops now and says so.
 - Writing a CLOB or BLOB that somebody else had replaced by a very large one read all of it before asking.

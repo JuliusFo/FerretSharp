@@ -1,0 +1,90 @@
+# R28 Fehler, Tests und Doku nach dem Tiefen-Review des gespeicherten Stands
+
+Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-saved-state.md`) in **einem** Paket, dazu ein Befund aus R26. Branch `wp/r28-review-saved-state`, von einem Agenten gebaut, ohne Rückfragen an den Nutzer.
+
+## Was gebaut wurde
+
+**Datenordner nicht erreichbar (GS1)**
+- `VersionedJsonFile` nennt eine Datei nur „fehlt“, wenn das Öffnen selbst „nicht gefunden“ sagt. Alles andere ist „nicht lesbar“. Ebenso `DisplayColumnSource` und `ReportExceptionSource`.
+- `JsonFileWriter`: Wer „fehlt“ geladen hat, legt die Datei nur an (`AtomicFile.CreateAsync`). Ist sie inzwischen da, bleibt sie, und die Meldung sagt: FerretSharp neu starten. Gilt für Verbindungen, Einstellungen, Favoriten, Filter-Vorlagen, Vergleiche, Verläufe und die Zustandsdateien.
+- `DataFolderStart`: Ohne Datenordner startet die App nicht mehr ohne Sperre, sondern fragt „Erneut versuchen?“; „Nein“ beendet. Einmal wird vorher still wiederholt, weil die Sperrdatei einer gerade endenden Instanz kurz ablehnt.
+
+**Nicht gespeicherte Workspaces (GS2)**
+- `WorkspaceManager.Unsaved`: Workspaces, deren letztes Speichern scheiterte oder nach 3 s nicht antwortete (`SaveWithinAsync`).
+- Trennen, Neuverbinden nach einer Änderung der Verbindung und Beenden speichern zuerst. Was nicht geht, nennt die Frage „Änderungen verwerfen?“ mit „Erneut versuchen“. Die Antwort gilt für den gezeigten Stand; geändert wird neu gefragt.
+- `DetachAsync` hält den Stand, `AttachAsync` derselben Verbindung nimmt ihn vor der Datei. Der Versuch alle 30 s läuft dazwischen weiter.
+- `AutoReconnect` wartet und versucht alle 2 s zu speichern; Banner und Statusleiste sagen es.
+- Die Statusleiste zeigt den Fehler für jede Verbindung des Fensters.
+- „Neu verbinden“ im Banner fragt nicht: Es verliert nichts, der Stand bleibt im Speicher.
+
+**Getippter Wert während einer Frage (aus R26, 5)**
+- Trennen, Löschen, Neuverbinden nach einer Änderung, Schließen eines Workspaces und die Frage zu einem angehefteten fragen nach der Antwort die Seiten noch einmal (`Leaving.RefusedByTyping`), wie Beenden es schon tat.
+
+**Beziehungen, die gerade fehlen (GS3)**
+- Scheitert das Lesen der Spalten mit Schlüsselnamen, bleiben die bekannten; ohne bekannte steht im Schema-Cache „nicht gelesen“ (null) statt „keine“. Dieses null kennt der Cache seit WP-87.
+- `SchemaCache.KnowsRelationsLike` sagt, ob eine fehlende Beziehung wirklich weg ist. Verknüpfungen und Detailbereiche über vermutete Beziehungen und Audit-Tabellen warten sonst wie die des C#-Modells. `ConfirmLinks` läuft auch nach dem Neulesen des Schemas und sobald die Audit-Vorlage da ist (`AuditTemplateFound`).
+
+**UI-Thread (GS4)**
+- `AtomicJsonFile` und `VersionedJsonFile` arbeiten im Pool, der Verlauf ganz (`HistoryFileStore`). Die Reihenfolge hält die Sperre des jeweiligen Speichers. `App.OnExit` wartet bis 2 s auf laufende Schreibvorgänge.
+- Ein Ergebnis wartet höchstens 1 s auf seinen Eintrag im Verlauf, bei einer hängenden Freigabe nur einmal je Skript.
+- Der SQL-Verlauf hält höchstens 5 Millionen Zeichen, das neueste Statement immer.
+- Dabei gefunden: Die Schnellsuche setzte ihre Parameter erst nach dem Lesen der Favoriten; bis dahin Getipptes ging verloren.
+
+**Workspace-Dateien (GS5–GS7, GS11, GS12)**
+- Eine gesperrte Datei wird beim Verbinden bis zu viermal im Abstand von 250 ms neu gelesen, zusammen für alle Dateien. Der Ersatz-Workspace wird erst bei Benutzung gespeichert.
+- Löschen läuft zwischen zwei Speicherläufen und nimmt den Workspace erst danach aus der Liste.
+- Löschen einer Verbindung geht über gesperrte Dateien hinweg und nennt, was liegen bleibt, auch Kopien `.bad-…` und Workspaces einer neueren Version. Gelöscht werden die nicht.
+- Ein Tab ohne Tabelle fällt für sich weg, ein PL/SQL-Tab eines fremden Schemas kommt wieder.
+
+**Verlauf und Einstellungen (GS8–GS10)**
+- Auf Prod verlieren beim nächsten Schreiben alle Einträge ihre Bind-Werte, ältere Fehlertexte alles außer dem Code.
+- Von Hand geänderte Einträge ohne Statement fallen weg.
+- `queryCodeStyles: null`, `lockWaitSeconds` außerhalb 0–60 und `updateCheckHours` über einem Jahr bekommen den Standard. Letzteres war beim Umsetzen gefunden: Der Überlauf im Timer hätte die App beendet (am Code, nicht nachgestellt).
+
+**Zustandsdateien (GS13)**
+- `StateFile`: Eine beim Start gesperrte Datei wird vor der nächsten Änderung neu gelesen, bis dahin nichts geschrieben. `architecture.md` 1.7 beschrieb das alte Verhalten, nannte es aber nirgends eine Entscheidung des Nutzers.
+
+## Messungen
+
+Eigenes Messprogramm mit einem Ersatz für den UI-Thread, lokale SSD, Rechner nicht frei von anderer Last. Verlauf mit 500 Einträgen, dann 300 Statements:
+
+| Länge je Eintrag | Datei | UI-Thread belegt vorher | nachher | Dauer gesamt vorher | nachher |
+|---|---|---|---|---|---|
+| 200 Zeichen | 0,2 MB | 1.845 ms (6,1 ms je Statement) | 8 ms | 2,6 s | 3,6 s |
+| 2.000 Zeichen | 1,1 MB | 2.211 ms (7,4 ms) | 7 ms | 3,3 s | 2,6 s |
+| 20.000 Zeichen | 9,9 MB, nachher 4,9 MB | 5.311 ms (17,7 ms), längster Halt 159 ms | 10 ms | 7,7 s | 3,9 s |
+
+100 Einstellungen: 202 ms → 4 ms; 100 Tab-Wechsel (zuletzt geöffnet): 169 ms → 1 ms. Die Gesamtdauer schwankt mit der Platte; ein Skript wartet weiter auf jeden Eintrag, nur steht das Fenster nicht mehr.
+
+## Tests
+
+Zu jedem Befund scheitert mindestens ein Test, sobald der Fix zurückgenommen ist (einzeln geprüft), außer den unten genannten Teilen.
+
+## Nicht nachgestellt
+
+- **Echte Freigabe über ein stilles VPN:** nirgends. „Nicht erreichbar“ spielt in den Tests ein Ordner anstelle der Datei, „antwortet nicht“ ein angehaltener Fake.
+- **Dialog beim Start** (`Program`): nur die Regel `DataFolderStart` ist getestet, der Dialog selbst nicht angesehen.
+- **An der laufenden App** ist nichts geprüft: Frage mit „Erneut versuchen“, Statusleiste, Banner, Warten beim Beenden (`App.FinishWrites`).
+- **Schnellsuche:** kein eigener Test; ohne den Fix scheiterten vorhandene Tests ab und zu.
+- **Wie oft die 60-s-Grenze** beim Lesen der Spalten mit Schlüsselnamen greift.
+
+## Bekannte Grenzen
+
+- **GS1:** Verschwindet die Freigabe nach dem Start und ist beim Laden einer später gelesenen Datei weg, sagt Windows für ein fehlendes Netzlaufwerk (`X:`) „nicht gefunden“. Die Liste ist dann leer, überschrieben wird aber nichts.
+- **GS2:** Was beim Trennen erst nach der Frage scheitert, geht weiter verloren; dazwischen liegen Millisekunden. Ein Absturz verliert, was nur im Speicher steht.
+- **GS2:** Mit ungespeicherten Workspaces hält FerretSharp auch das Ende der Windows-Sitzung auf, wie bei anderer offener Arbeit.
+- **GS5:** Bleibt die Datei länger gesperrt, fehlt der Workspace bis zum nächsten Verbinden; einen Knopf „Erneut lesen“ gibt es nicht (Backlog).
+- **GS8:** Geändert wird die Datei erst mit dem nächsten Statement auf der Verbindung.
+- **GS13:** Was geändert wurde, solange eine Datei mit Gruppen, Klonen oder Fenstern nicht lesbar war, weicht beim Neulesen ihrem Inhalt.
+
+## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+
+- **GS1:** Ohne beschreibbaren Datenordner startet die App nicht, auch nicht nur lesend. Alternative: starten und nichts speichern.
+- **GS2:** „Neu verbinden“ im Banner fragt nicht, weil nichts verloren geht; das automatische Neuverbinden wartet trotzdem. Alternative: auch von selbst verbinden, der Stand bliebe ebenso erhalten.
+- **GS2:** 3 s Warten auf das Speichern beim Verlassen.
+- **GS4:** höchstens 5 Millionen Zeichen im SQL-Verlauf; ein größerer verliert beim nächsten Statement seine ältesten Einträge. 1 s Warten auf den Verlauf. Alternative: andere Werte.
+- **GS5:** viermal 250 ms.
+- **GS7:** Kopien `.bad-…` und unlesbare Dateien einer gelöschten Verbindung werden genannt, nicht gelöscht. Alternative: mitlöschen, dann ist der Verlauf auf Prod wirklich weg.
+- **GS8:** auch die Fehlertexte älterer Einträge auf den Code gekürzt.
+
+Reste stehen im Backlog („R28“).

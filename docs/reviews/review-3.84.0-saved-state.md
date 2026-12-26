@@ -7,11 +7,11 @@ Der Ablauf wurde noch nie vollständig gelesen: alles, was die App in ihrem Date
 Gelesen hat ein Agent, nur lesend, ohne Tests auszuführen (Stand `1caeafba`, 3.84.0 plus Unreleased). Die beiden schweren Befunde sind danach ein zweites Mal am Code geprüft.
 
 **Belege:**
-- **Nachgestellt** = ein Test zeigt das falsche Verhalten am alten Code.
+- **Nachgestellt** = der Test des Fixes scheitert, sobald er zurückgenommen ist.
 - **Gemessen** = Zahl im Protokoll von R28.
 - **Am Code** = im Code verfolgt, nicht ausgeführt.
 
-**Ergebnis:** 2× S, 3× M, 8× K. Umgesetzt als R28 (Branch `wp/r28-review-saved-state`).
+**Ergebnis:** 2× S, 3× M, 8× K. alle behoben, GS7 zum Teil: Kopien und unlesbare Dateien werden genannt, nicht gelöscht. Umgesetzt als R28 (Branch `wp/r28-review-saved-state`, Protokoll `docs/work-packages/r28-review-saved-state.md`).
 
 Schwere: **S** Datenverlust, Leck oder die App startet nicht mehr · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
@@ -38,31 +38,35 @@ Orte ab `src/`: `Core` = `FerretSharp.Core`, `UI` = `FerretSharp.UI`, `App` = `F
 
 ### Schwer
 
-| # | Ort | Befund → Vorschlag | Beleg | Stand |
+| # | Ort | Befund → Lösung | Beleg | Stand |
 |---|---|---|---|---|
-| GS1 | `Core/IO/VersionedJsonFile`, `App/Program`, `ConnectionStore`, `SettingsStore`, `UserListFile` | **War der Datenordner beim Start nicht erreichbar, startete die App leer, und das nächste Speichern ersetzte alles.** `%APPDATA%` auf einer umgeleiteten Freigabe, VPN noch nicht verbunden: `InstanceLock` wirft, `Main` startet ohne Sperre weiter. `File.Exists` sagt bei jedem Fehler „nein“, also Standardwerte und keine Verbindungen, ohne Meldung. Kommt die Freigabe zurück, ersetzt die erste neue Verbindung `connections.json`, der erste Schalter `settings.json`, das Beenden `windows.json`, ohne Kopie.<br>→ „Fehlt“ nur, wenn das Öffnen selbst „nicht gefunden“ sagt; ohne Datenordner nicht starten; wer „fehlt“ geladen hat, ersetzt keine Datei, die jetzt da ist. | am Code | offen |
-| GS2 | `Core/Workspaces/WorkspaceManager`, `WorkspaceSaver`, `UI/State/Workspaces/WorkspaceLifecycle.Connections`, `LostWork`, `AutoReconnect` | **Was sich nicht speichern ließ, ging beim Neuverbinden, Trennen und Beenden still verloren.** Platte voll oder Datei gehalten: Der Stand liegt nur im Speicher. `DetachCoreAsync` flusht vergeblich und verwirft ihn, `AttachAsync` lädt die alte Datei und löscht auch den Hinweis. `AutoReconnect` tut das ohne Zutun des Nutzers. Bei einer Verbindung im Hintergrund war der Fehler nirgends zu sehen.<br>→ Ungespeichertes ist Arbeit, die verloren ginge: fragen; beim Neuverbinden gilt der Stand im Speicher vor der Datei. | am Code | offen |
+| GS1 | `Core/IO/VersionedJsonFile`, `App/Program`, `ConnectionStore`, `SettingsStore`, `UserListFile` | **War der Datenordner beim Start nicht erreichbar, startete die App leer, und das nächste Speichern ersetzte alles.** `%APPDATA%` auf einer umgeleiteten Freigabe, VPN noch nicht verbunden: `InstanceLock` wirft, `Main` startet ohne Sperre weiter. `File.Exists` sagt bei jedem Fehler „nein“, also Standardwerte und keine Verbindungen, ohne Meldung. Kommt die Freigabe zurück, ersetzt die erste neue Verbindung `connections.json`, der erste Schalter `settings.json`, das Beenden `windows.json`, ohne Kopie.<br>→ „Fehlt“ nur, wenn das Öffnen selbst „nicht gefunden“ sagt; ohne Datenordner nicht starten; wer „fehlt“ geladen hat, ersetzt keine Datei, die jetzt da ist. | nachgestellt, ohne echte Freigabe | behoben |
+| GS2 | `Core/Workspaces/WorkspaceManager`, `WorkspaceSaver`, `UI/State/Workspaces/WorkspaceLifecycle.Connections`, `LostWork`, `AutoReconnect` | **Was sich nicht speichern ließ, ging beim Neuverbinden, Trennen und Beenden still verloren.** Platte voll oder Datei gehalten: Der Stand liegt nur im Speicher. `DetachCoreAsync` flusht vergeblich und verwirft ihn, `AttachAsync` lädt die alte Datei und löscht auch den Hinweis. `AutoReconnect` tut das ohne Zutun des Nutzers. Bei einer Verbindung im Hintergrund war der Fehler nirgends zu sehen.<br>→ Ungespeichertes ist Arbeit, die verloren ginge: fragen; beim Neuverbinden gilt der Stand im Speicher vor der Datei. | nachgestellt | behoben |
 
 ### Mittel
 
-| # | Ort | Befund → Vorschlag | Beleg | Stand |
+| # | Ort | Befund → Lösung | Beleg | Stand |
 |---|---|---|---|---|
-| GS3 | `UI/State/Shell/ShellState.Tabs`, `Core/Schema/SchemaCache` | **Detailbereich und Verknüpfung gingen verloren, wenn ihre Beziehung beim Wiederherstellen gerade fehlte.** Das trifft vermutete Beziehungen, wenn das Lesen der Spalten mit Schlüsselnamen an der 60-s-Grenze scheitert (das leere Ergebnis kam auch in den Schema-Cache), und die einer Audit-Tabelle, wenn die Vorlage auf der Freigabe nicht antwortet. Mit dem Bereich gingen die eigenen Filterzeilen; das nächste Speichern schrieb es fest.<br>→ Nach einem Fehler die bekannten Spalten behalten; solche Beziehungen warten wie die des C#-Modells. | am Code; wie oft die Grenze greift: Verdacht | offen |
-| GS4 | `Core/IO/AtomicFile`, `HistoryFileStore`, `StatementRunner`, `RecentObjects`, `SettingsSaving` | **Alle Dateien außer Workspaces und Fensterlayout wurden im UI-Thread geschrieben**, samt Erzwingen auf die Platte. Je Statement wird der ganze SQL-Verlauf gelesen, geparst und neu geschrieben, bevor das Ergebnis erscheint; er ist nur nach Anzahl begrenzt, nicht nach Größe.<br>→ Abseits des UI-Threads, in Reihenfolge; Grenze nach Größe. | am Code; wie spürbar: zu messen | offen |
-| GS5 | `Core/Workspaces/WorkspaceStore`, `WorkspaceManager` | **War eine Workspace-Datei beim Verbinden kurz gesperrt, kam ein leerer „Workspace 1“ statt der eigenen Tabs** und wurde sofort gespeichert; kein zweiter Versuch. Verloren ging nichts.<br>→ Kurz wiederholen, den Ersatz erst bei Benutzung speichern. | am Code | offen |
+| GS3 | `UI/State/Shell/ShellState.Tabs`, `Core/Schema/SchemaCache` | **Detailbereich und Verknüpfung gingen verloren, wenn ihre Beziehung beim Wiederherstellen gerade fehlte.** Das trifft vermutete Beziehungen, wenn das Lesen der Spalten mit Schlüsselnamen an der 60-s-Grenze scheitert (das leere Ergebnis kam auch in den Schema-Cache), und die einer Audit-Tabelle, wenn die Vorlage auf der Freigabe nicht antwortet. Mit dem Bereich gingen die eigenen Filterzeilen; das nächste Speichern schrieb es fest.<br>→ Nach einem Fehler die bekannten Spalten behalten; solche Beziehungen warten wie die des C#-Modells. | nachgestellt; wie oft die Grenze greift: Verdacht | behoben |
+| GS4 | `Core/IO/AtomicFile`, `HistoryFileStore`, `StatementRunner`, `RecentObjects`, `SettingsSaving` | **Alle Dateien außer Workspaces und Fensterlayout wurden im UI-Thread geschrieben**, samt Erzwingen auf die Platte. Je Statement wird der ganze SQL-Verlauf gelesen, geparst und neu geschrieben, bevor das Ergebnis erscheint; er ist nur nach Anzahl begrenzt, nicht nach Größe.<br>→ Abseits des UI-Threads, in Reihenfolge; Grenze nach Größe. | nachgestellt, gemessen: 300 Statements belegten den UI-Thread 2,2 s | behoben |
+| GS5 | `Core/Workspaces/WorkspaceStore`, `WorkspaceManager` | **War eine Workspace-Datei beim Verbinden kurz gesperrt, kam ein leerer „Workspace 1“ statt der eigenen Tabs** und wurde sofort gespeichert; kein zweiter Versuch. Verloren ging nichts.<br>→ Kurz wiederholen, den Ersatz erst bei Benutzung speichern. | nachgestellt | behoben |
 
 ### Klein
 
-| # | Befund → Vorschlag | Beleg | Stand |
+| # | Befund → Lösung | Beleg | Stand |
 |---|---|---|---|
-| GS6 | Ein gelöschter Workspace kam zurück, wenn der Speicherlauf ihn schon als Momentaufnahme hielt; scheiterte das Löschen, war er trotzdem aus der Liste. → Stand erst unmittelbar vor dem Schreiben holen, aus der Liste erst nach dem Löschen. | am Code, enges Fenster | offen |
-| GS7 | Löschen einer Verbindung hörte bei der ersten gesperrten Datei auf: Workspaces, Verlauf und Bedingungen blieben liegen; Kopien `.bad-…` immer. → Jeder Schritt für sich, Reste melden, Kopien mitlöschen. | am Code | offen |
-| GS8 | Bekam eine Umgebung den Haken „Produktion“ später, behielt der SQL-Verlauf die Bind-Werte von vorher. → Beim Schreiben auf Prod alle Einträge ohne Werte. | am Code | offen |
-| GS9 | Ein Eintrag mit `"sql": null` im Verlauf warf nach einem schon ausgeführten Statement. → Beim Lesen bereinigen. | am Code | offen |
-| GS10 | `"queryCodeStyles": null` und eine Wartezeit außerhalb 0–60 in `settings.json` wirkten als Ausnahme beim Rendern bzw. bei jedem Schreiben. → Standard, genannt. | am Code | offen |
-| GS11 | Ein Tab mit `"table": null` nahm der Verbindung alle Workspaces. → Den Tab verwerfen. | am Code | offen |
-| GS12 | PL/SQL-Tabs eines anderen Schemas verschwanden beim Neustart, in der Session blieben sie. → Wie Tabellen über den Namen öffnen. | am Code | offen |
-| GS13 | Eine beim Start kurz gesperrte Zustandsdatei (`connection-groups`, `recent`, `work-clones`, `script-usage`, `windows`) wurde mit leerem Stand überschrieben; so beschrieben in `architecture.md` 1.7, aber nicht als Entscheidung des Nutzers. → Wie eine neuere Datei behalten. | am Code | offen |
+| GS6 | Ein gelöschter Workspace kam zurück, wenn der Speicherlauf ihn schon als Momentaufnahme hielt; scheiterte das Löschen, war er trotzdem aus der Liste. → Stand erst unmittelbar vor dem Schreiben holen, aus der Liste erst nach dem Löschen. | nachgestellt, enges Fenster | behoben |
+| GS7 | Löschen einer Verbindung hörte bei der ersten gesperrten Datei auf: Workspaces, Verlauf und Bedingungen blieben liegen; Kopien `.bad-…` immer. → Jeder Schritt für sich, Reste melden, Kopien mitlöschen. | nachgestellt | behoben |
+| GS8 | Bekam eine Umgebung den Haken „Produktion“ später, behielt der SQL-Verlauf die Bind-Werte von vorher. → Beim Schreiben auf Prod alle Einträge ohne Werte. | nachgestellt | behoben |
+| GS9 | Ein Eintrag mit `"sql": null` im Verlauf warf nach einem schon ausgeführten Statement. → Beim Lesen bereinigen. | nachgestellt | behoben |
+| GS10 | `"queryCodeStyles": null` und eine Wartezeit außerhalb 0–60 in `settings.json` wirkten als Ausnahme beim Rendern bzw. bei jedem Schreiben. → Standard, genannt. | nachgestellt | behoben |
+| GS11 | Ein Tab mit `"table": null` nahm der Verbindung alle Workspaces. → Den Tab verwerfen. | nachgestellt | behoben |
+| GS12 | PL/SQL-Tabs eines anderen Schemas verschwanden beim Neustart, in der Session blieben sie. → Wie Tabellen über den Namen öffnen. | nachgestellt | behoben |
+| GS13 | Eine beim Start kurz gesperrte Zustandsdatei (`connection-groups`, `recent`, `work-clones`, `script-usage`, `windows`) wurde mit leerem Stand überschrieben; so beschrieben in `architecture.md` 1.7, aber nicht als Entscheidung des Nutzers. → Wie eine neuere Datei behalten. | nachgestellt | behoben |
+
+**Beim Umsetzen gefunden, behoben:**
+- `updateCheckHours` mit einem riesigen Wert lief im Timer der Update-Prüfung über und hätte die App beendet (am Code).
+- Die Schnellsuche verwarf, was getippt wurde, bis die Favoriten gelesen waren.
 
 ## Kein Befund
 

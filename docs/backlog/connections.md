@@ -38,6 +38,11 @@ Vom Nutzer zurückgestellt oder nur sinnvoll, wenn im Alltag etwas stört. Zuord
 
 Fortsetzungen gebauter Pakete, am ehesten nebenbei.
 
+- Gespeicherter Stand (R28, Reste):
+  - Knopf „Erneut lesen“ für Workspace-Dateien, die beim Verbinden nicht lesbar waren; heute erst mit dem nächsten Verbinden (GS5).
+  - Kopien `.bad-…` und unlesbare Dateien einer gelöschten Verbindung mitlöschen, falls der Nutzer es will; heute nennt sie eine Meldung (GS7).
+  - Den Bind-Werten im Verlauf schon beim Setzen des Hakens „Produktion“ nachgehen, nicht erst mit dem nächsten Statement (GS8).
+  - Eine Größengrenze für die übrigen eigenen JSON-Dateien; heute liest FerretSharp auch eine riesige ganz.
 - Import von Verbindungen (zusammengelegt am 2026-12-25):
   - JDBC-URLs mit Connect-Descriptor (`jdbc:oracle:thin:@(DESCRIPTION=…)`) und TNS-Alias lesen – `OracleAddress.Parse` kann beides, `JdbcUrl` nimmt bisher nur `host:port/service` und `host:port:SID` (in R5b bewusst nicht, wäre eine neue Fähigkeit).
   - TNS-Verbindungen aus DBeaver und SQL Developer importieren (WP-35 zeigt sie als „nicht unterstützt“): FerretSharp kennt TNS-Aliase (`TnsAliasAddress`), es fehlten nur Beispieldateien, um die Felder (Alias, `TNS_ADMIN`-Pfad) sicher zu lesen.
