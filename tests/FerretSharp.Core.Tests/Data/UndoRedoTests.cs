@@ -361,7 +361,7 @@ public class UndoRedoTests
         Assert.True(tracker.IsPendingAsUndone(first));
         var redoFirst = Assert.Single(tracker.PendingOperations(first));
         Assert.Equal(new Dictionary<int, object?> { [1] = "Müller" }, redoFirst.Values);
-        Assert.Equal(new Dictionary<int, object?> { [1] = "Meier" }, redoFirst.Expected);
+        Assert.Equal(new Dictionary<int, object?> { [1] = "Meier", [2] = "Bonn" }, redoFirst.Expected); // also what the second one will change: only now can somebody else have
         tracker.MarkFlushed([redoFirst], new Dictionary<Guid, RowKey>());
 
         var change = tracker.Find(row.Key)!;
