@@ -266,6 +266,7 @@ public sealed partial class WorkspaceLifecycle
             if (typing || tab.Changes is { HasChanges: true })
             {
                 tab.StructureStale = true;
+                tab.LacksColumns = tab.Details!.Columns.Any(c => !details.Columns.Any(d => d.Name == c.Name));
                 stale.Add(tab.Table.DisplayName);
                 if (typing && !tab.StructureHeld) // also with changes: discarding them would build the tab anew under the value
                 {
@@ -290,6 +291,16 @@ public sealed partial class WorkspaceLifecycle
     /// <summary>How often a tab that waits for a value being typed asks its page again.</summary>
     internal static readonly TimeSpan TypingRecheck = TimeSpan.FromSeconds(1);
 
+    /// <summary>Returns once <paramref name="typing"/> says no: what would end a value being typed waits for it.</summary>
+    public async Task WhenNotTypingAsync(Func<Task<bool>> typing)
+    {
+        do
+        {
+            await Task.Delay(TypingRecheck, _time);
+        }
+        while (await typing());
+    }
+
     /// <summary>
     /// The tab takes the new structure once no value is being typed in it: Esc reports nothing, so its page is asked. A value that became
     /// a pending change holds the old structure on, as any other does. Never throws: nobody waits for it.
@@ -298,11 +309,8 @@ public sealed partial class WorkspaceLifecycle
     {
         try
         {
-            do
-            {
-                await Task.Delay(TypingRecheck, _time);
-            }
-            while (tab.StructureStale && ShellOf(scope).FindWorkspace(tab.WorkspaceId)?.TableTabs.Contains(tab) == true && await IsTypedInAsync(scope, tab));
+            await WhenNotTypingAsync(async () =>
+                tab.StructureStale && ShellOf(scope).FindWorkspace(tab.WorkspaceId)?.TableTabs.Contains(tab) == true && await IsTypedInAsync(scope, tab));
 
             tab.StructureHeld = false;
             ShellOf(scope).NotifyChanged(); // the tab drops its old structure with it
