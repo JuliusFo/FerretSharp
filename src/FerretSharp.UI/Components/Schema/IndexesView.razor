@@ -223,6 +223,17 @@ else
         }
     }
 
+    /// <summary>"Create index" of the "Usage" view (<see cref="TableTab.IndexWanted"/>): its draft, once the indexes are there.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        await base.OnParametersSetAsync();
+        if (!Loading && Data is { } indexes && Tab?.IndexWanted is { } column)
+        {
+            Tab.IndexWanted = null;
+            await StartDraftAsync(IndexDesign.ForColumn(Table.Ref, column, indexes));
+        }
+    }
+
     /// <summary>The view is gone. Not the token of its load: a reload (F5) keeps the draft and what is read for it.</summary>
     private readonly CancellationTokenSource _closed = new();
 

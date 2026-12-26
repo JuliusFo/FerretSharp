@@ -659,6 +659,9 @@
   <data name="Indexes_CreateForFkTitle" xml:space="preserve">
     <value>Einen Index auf den Spalten von {0} anlegen</value>
   </data>
+  <data name="Indexes_DraftOpen" xml:space="preserve">
+    <value>Hier ist noch ein anderer Index-Entwurf offen. Erst ausführen oder schließen, dann den Index auf {0} anlegen.</value>
+  </data>
   <data name="Indexes_NewHeading" xml:space="preserve">
     <value>Neuer Index</value>
   </data>

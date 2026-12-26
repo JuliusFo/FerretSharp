@@ -76,6 +76,16 @@ public class IndexDesignTests
         Assert.False(draft.Unique);
     }
 
+    [Fact]
+    public void Column_draft_is_a_plain_index_on_it_whose_name_is_free()
+    {
+        var draft = IndexDesign.ForColumn(Auftrag, "STATUS", [Index("IX_AUFTRAG_STATUS")]);
+
+        Assert.Equal(["STATUS"], draft.Columns);
+        Assert.Equal("IX_AUFTRAG_STATUS_2", draft.Name);
+        Assert.False(draft.Unique);
+    }
+
     // ---- DDL ----
 
     [Fact]

@@ -322,6 +322,16 @@ else
             ? CodeUsageRows.DropNotes(mapping, usage.Index, Details.Table.Ref, designer.RenamedOrDropped())
             : [];
 
+    /// <summary>
+    /// Columns the code filters by without an index, of the indexes read for the plan; not those the draft drops. A state of
+    /// the table, no warning on the draft: it neither counts in the head nor asks in the confirmation.
+    /// </summary>
+    private IReadOnlyList<ColumnUsageRow> FilteredWithoutIndex(TableDesignerDraft designer) =>
+        Models.Mapping is { } mapping && Usage.State.Result is { } usage && NewTab is null
+            ? CodeUsageRows.FilteredWithoutIndex(CodeUsageRows.Columns(mapping, usage.Index, designer.Table), _indexes)
+                .Where(r => !designer.Columns.Any(c => c.Dropped && c.Before?.Name == r.Column)).ToList()
+            : [];
+
     [Parameter, EditorRequired]
     public TableDetails Details { get; set; } = null!;
 
@@ -1113,6 +1123,7 @@ else
         string.Join("\n", [SchemaViewText.Designer_SummaryTitle, .. problems, .. warnings]);
 
     private RenderFragment ColumnsTab(TableDesignerDraft designer) => @<text>
+        <UnindexedColumnsNote Rows="FilteredWithoutIndex(designer)" Details="designer.Table" />
         <table class="columns designer-columns">
             <thead>
                 <tr>

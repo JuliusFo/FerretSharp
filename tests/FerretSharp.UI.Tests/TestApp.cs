@@ -47,6 +47,7 @@ internal sealed class TestApp : IAsyncDisposable
         services.AddSingleton<TimeProvider>(Time); // the limits on opening, the explorer's calls and the read session run on the test's clock (R13 B4)
         services.AddSingleton<IWorkspaceStore>(WorkspaceStore);
         services.AddSingleton(Substitute.For<IModelHostRunner>());
+        services.AddSingleton(Substitute.For<IFileSaveService>());
         services.AddSingleton(new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), new AppSettings()));
         services.AddSingleton<FerretSharp.Core.Audit.AuditTemplateSource>(); // as the app: the schema pairs audit tables (WP-63)
         services.AddScoped<WorkspaceManager>();
@@ -54,7 +55,7 @@ internal sealed class TestApp : IAsyncDisposable
         services.AddScoped<ClrModelManager>();
         services.AddScoped<PresentationService>();
         services.AddScoped<LinqConsoleService>();
-        services.AddSingleton(new CodeUsageBuilder(_folder.Combine("code-usage")));
+        services.AddSingleton<CodeUsageBuilder>(new UsesBuilder(_folder.Combine("code-usage"), () => CodeUses));
         services.AddSingleton(new WorkClones(_folder.Combine("work-clones.json")));
         services.AddSingleton(new ConnectionGroupState(_folder.Combine("connection-groups.json")));
         services.AddSingleton<ShortcutService>();
@@ -298,6 +299,26 @@ internal sealed class TestApp : IAsyncDisposable
 
     public IReadOnlyList<IndexInfo> Indexes { get; set; } = [];
 
+    /// <summary>How often the indexes of a table were read.</summary>
+    public int IndexReads => _indexReads;
+
+    private int _indexReads;
+
+    /// <summary>Reading the indexes fails with this; null reads them.</summary>
+    public Exception? FailIndexRead { get; set; }
+
+    /// <summary>What the linked project's application code uses, for the code usage index; empty reads its (empty) assembly.</summary>
+    public IReadOnlyList<CodeUse> CodeUses { get; set; } = [];
+
+    private sealed class UsesBuilder(string cache, Func<IReadOnlyList<CodeUse>> uses) : CodeUsageBuilder(cache)
+    {
+        public override Task<CodeUsageResult> BuildAsync(ClrProjectLink link, string? solution, ModelExport model, CancellationToken cancellationToken) =>
+            uses() is { Count: > 0 } given
+                ? Task.FromResult(new CodeUsageResult(null, [], CodeUsageIndex.Build(model,
+                    [new AssemblyUses(AssemblyUses.CurrentFormatVersion, Guid.NewGuid(), "Shop", ["Shop"], false, true, [], given)])))
+                : base.BuildAsync(link, solution, model, cancellationToken);
+    }
+
     /// <summary>Names of the schema's other constraints and indexes.</summary>
     public SchemaNames NamesElsewhere { get; set; } = SchemaNames.None;
 
@@ -472,7 +493,11 @@ internal sealed class TestApp : IAsyncDisposable
             FailDdlRead is { } ddlFailure ? Task.FromException<string>(ddlFailure) : Task.FromResult(Ddl));
         // What the designer's plan reads besides the columns (WP-105 plans in the background): none, as for a plain table.
         reader.GetConstraintsAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => Constraints);
-        reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ => Indexes);
+        reader.GetIndexesAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Interlocked.Increment(ref _indexReads);
+            return FailIndexRead is { } failure ? Task.FromException<IReadOnlyList<IndexInfo>>(failure) : Task.FromResult(Indexes);
+        });
         reader.GetNamesElsewhereAsync(Arg.Any<TableRef>(), Arg.Any<CancellationToken>()).Returns(async call =>
         {
             await (OnNamesElsewhere?.Invoke(call.Arg<CancellationToken>()) ?? Task.CompletedTask);
