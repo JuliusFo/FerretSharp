@@ -10,16 +10,27 @@ namespace FerretSharp.Core.ClrModel;
 /// values are left out (with a comment where the property is not nullable), navigations are never set (their FK properties are). Columns without a property and values
 /// without a C# form become comments, and the warnings name them. Object initializers leave out what the database fills
 /// itself and refuses a value for – identity GENERATED ALWAYS (ORA-32795), virtual columns –, as "Copy as INSERT" does;
-/// a seed keeps them (<c>HasData</c> needs the key).
+/// a seed keeps them (<c>HasData</c> needs the key). A row of a join entity without a class is a
+/// <c>Dictionary&lt;string, object&gt;</c>, as <c>db.Set&lt;…&gt;("ArtikelTag").Add(…)</c> takes it.
 /// </summary>
 public static class CSharpRows
 {
     private const string Indent = "    ";
 
+    private const string PropertyBag = "Dictionary<string, object>";
+
+    /// <summary>Why the rows of a table cannot be written as objects; null if they can.</summary>
+    public static string? InitializersUnavailable(TablePresentation presentation) => presentation.Entity switch
+    {
+        null => LinqFilter.Unavailable(presentation),
+        { Entity.IsAbstract: true } => TextFormat.Format(ClrModelText.EntityAbstract, presentation.EntityName), // CS0144
+        _ => null,
+    };
+
     /// <summary>Why the rows of a table cannot be seeded; null if they can.</summary>
     public static string? HasDataUnavailable(TablePresentation presentation) => presentation.Entity switch
     {
-        null => LinqFilter.Unavailable(presentation),
+        null or { Entity.IsAbstract: true } => InitializersUnavailable(presentation),
         { Entity.PrimaryKey.Count: 0 } => ClrModelText.HasDataNoKey,
         { Entity.Table: null } => ClrModelText.HasDataNoTable,
         { Entity.IsOwned: true } => ClrModelText.HasDataOwned,
@@ -29,21 +40,27 @@ public static class CSharpRows
     /// <summary>One row: <c>var kunde = new Kunde { … };</c>; several: <c>List&lt;Kunde&gt; kunden = [ new() { … }, … ];</c>.</summary>
     public static ExportText Initializers(TablePresentation presentation, IReadOnlyList<RowData> rows)
     {
-        var (entity, notes) = Prepare(presentation);
+        if (InitializersUnavailable(presentation) is { } reason)
+        {
+            throw new InvalidOperationException(reason);
+        }
+
+        var (entity, type, notes) = Prepare(presentation);
+        var form = type == PropertyBag ? RowForm.Dictionary : RowForm.Entity;
         var text = new StringBuilder();
         if (rows.Count == 1)
         {
-            text.Append("var ").Append(CSharpCode.LocalName(entity)).Append(" = new ").Append(entity).Append("\r\n");
-            AppendBody(text, presentation, rows[0], "", seed: false, notes, withGenerated: false);
+            text.Append("var ").Append(CSharpCode.LocalName(entity)).Append(" = new ").Append(type).Append("\r\n");
+            AppendBody(text, presentation, rows[0], "", form, notes, withGenerated: false);
             text.Append(";");
         }
         else
         {
-            text.Append("List<").Append(entity).Append("> ").Append(ListName(presentation, entity)).Append(" =\r\n[\r\n");
+            text.Append("List<").Append(type).Append("> ").Append(ListName(presentation, entity)).Append(" =\r\n[\r\n");
             foreach (var row in rows)
             {
                 text.Append(Indent).Append("new()\r\n");
-                AppendBody(text, presentation, row, Indent, seed: false, notes, withGenerated: false);
+                AppendBody(text, presentation, row, Indent, form, notes, withGenerated: false);
                 text.Append(",\r\n");
             }
 
@@ -64,13 +81,13 @@ public static class CSharpRows
             throw new InvalidOperationException(reason);
         }
 
-        var (entity, notes) = Prepare(presentation);
+        var (_, type, notes) = Prepare(presentation);
         var text = new StringBuilder("builder.HasData(");
         for (var i = 0; i < rows.Count; i++)
         {
             var anonymous = HasShadowValues(presentation, rows[i]);
-            text.Append(i == 0 ? "\r\n" : ",\r\n").Append(Indent).Append(anonymous ? "new" : "new " + entity).Append("\r\n");
-            AppendBody(text, presentation, rows[i], Indent, seed: anonymous, notes, withGenerated: true);
+            text.Append(i == 0 ? "\r\n" : ",\r\n").Append(Indent).Append(anonymous ? "new" : "new " + type).Append("\r\n");
+            AppendBody(text, presentation, rows[i], Indent, anonymous ? RowForm.Anonymous : RowForm.Entity, notes, withGenerated: true);
         }
 
         text.Append(");");
@@ -83,14 +100,20 @@ public static class CSharpRows
             ? CSharpCode.Value(property, presentation.ValuesOf(column), presentation.Details.Columns[column], raw)
             : CSharpValue.Fails(TextFormat.Format(ClrModelText.CellNoProperty, presentation.Details.Columns[column].Name));
 
-    private static (string Entity, Notes Notes) Prepare(TablePresentation presentation)
-    {
-        if (LinqFilter.Unavailable(presentation) is { } reason)
-        {
-            throw new InvalidOperationException(reason);
-        }
+    /// <summary>The entity's name, for variables, and its type as C# writes it (<c>Entry&lt;int&gt;</c>).</summary>
+    private static (string Entity, string Type, Notes Notes) Prepare(TablePresentation presentation) =>
+        (presentation.EntityName!, presentation.Entity!.Entity.SetType ?? presentation.EntityName!, new Notes());
 
-        return (presentation.EntityName!, new Notes());
+    private enum RowForm
+    {
+        /// <summary>An object of the entity's class.</summary>
+        Entity,
+
+        /// <summary>An anonymous object of a seed: shadow properties can be set, nothing is required.</summary>
+        Anonymous,
+
+        /// <summary>A join entity without a class: its properties are entries (<c>["ArtikelId"] = 1</c>).</summary>
+        Dictionary,
     }
 
     /// <summary><c>kunden</c> from the DbSet, else <c>kundeList</c>.</summary>
@@ -110,14 +133,14 @@ public static class CSharpRows
         return false;
     }
 
-    /// <param name="seed">An anonymous object of a seed: shadow properties can be set.</param>
     /// <param name="withGenerated">Also columns the database fills itself (identity GENERATED ALWAYS, virtual): a seed's key.</param>
     private static void AppendBody(
-        StringBuilder text, TablePresentation presentation, RowData row, string indent, bool seed, Notes notes, bool withGenerated)
+        StringBuilder text, TablePresentation presentation, RowData row, string indent, RowForm form, Notes notes, bool withGenerated)
     {
+        var loose = form != RowForm.Entity; // no property of a class behind a member
         var inner = indent + Indent;
         // An anonymous object has nothing to require (CS9035 otherwise; deep review 3.84.0 code-write, GD19).
-        var required = new List<string>(seed ? [] : presentation.Entity!.Entity.RequiredMembers ?? []);
+        var required = new List<string>(loose ? [] : presentation.Entity!.Entity.RequiredMembers ?? []);
         text.Append(indent).Append("{\r\n");
         for (var i = 0; i < presentation.Details.Columns.Count; i++)
         {
@@ -169,7 +192,7 @@ public static class CSharpRows
                 continue;
             }
 
-            if (property.IsShadow && !seed)
+            if (property.IsShadow && !loose)
             {
                 text.Append(inner).Append(CSharpCode.Comment(TextFormat.Format(ClrModelText.CommentShadowProperty, property.Name, value.Code)))
                     .Append("\r\n");
@@ -177,10 +200,10 @@ public static class CSharpRows
                 continue;
             }
 
-            // An anonymous object keeps the literal's own type, and EF takes no int for a long (deep review 3.84.0 code-write, GD7; measured).
-            var cast = seed && property.ClrType is "long" or "short" or "byte" or "sbyte" or "ushort" or "uint" or "ulong" or "double" ? $"({property.ClrType})" : "";
+            // An anonymous object and an entry keep the literal's own type, and EF takes no int for a long (deep review 3.84.0 code-write, GD7; measured).
+            var cast = loose && property.ClrType is "long" or "short" or "byte" or "sbyte" or "ushort" or "uint" or "ulong" or "double" ? $"({property.ClrType})" : "";
             required.Remove(property.Name);
-            text.Append(inner).Append(CSharpCode.Identifier(property.Name)).Append(" = ").Append(cast).Append(value.Code).Append(",\r\n");
+            text.Append(inner).Append(form == RowForm.Dictionary ? $"[{CSharpCode.String(property.Name)}]" : CSharpCode.Identifier(property.Name)).Append(" = ").Append(cast).Append(value.Code).Append(",\r\n");
         }
 
         foreach (var name in required)

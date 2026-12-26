@@ -38,6 +38,16 @@ public static partial class LinqFilter
 
             if (NavigationOf(entity, details, step, target, relations, root.Details.Table.Ref) is not { } navigation)
             {
+                // The query starts at the class that stands for the table: what only a derived one has is out of its reach.
+                foreach (var type in relations.Mapping.EntitiesOf(details.Table.Ref).Where(e => e.Entity is { IsOwned: false, BaseType: not null }))
+                {
+                    if (NavigationOf(type, details, step, target, relations, root.Details.Table.Ref) is { } theirs)
+                    {
+                        return CSharpValue.Fails(TextFormat.Format(ClrModelText.RelationOfDerivedType,
+                            theirs.Name, ClrModelMapping.ShortName(type.Entity.ClrType), ClrModelMapping.ShortName(entity.Entity.ClrType)));
+                    }
+                }
+
                 // EF reads only the rows of a derived type (its discriminator), the grid every row of the table (code review WP-80, 8).
                 return CSharpValue.Fails(relations.Mapping.EntitiesOf(table).FirstOrDefault(e => !e.Entity.IsOwned) is { Entity.BaseType: not null } derived
                     ? TextFormat.Format(ClrModelText.RelationDerivedEntity, ClrModelMapping.ShortName(derived.Entity.ClrType), table.Name)
@@ -129,7 +139,8 @@ public static partial class LinqFilter
 
             var end = steps[^1];
             var presentation = TablePresentation.Of(end.Details, mapping, end.To, Settings.ClrNameDisplay.Front);
-            var terms = Terms(presentation, relation.Conditions, property => Member(asked, property), optionalGuard: null, parameters: null, negated: negated, joinedLeft: optional);
+            var terms = Terms(presentation, relation.Conditions, property => Member(asked, property), optionalGuard: null, parameters: null, negated: negated, joinedLeft: optional,
+                noneOf: relation.Match == RelationMatch.HasNone && steps.Any(s => s.Collection));
             Notes = terms.Notes;
             if (terms.Skipped.Count > 0)
             {

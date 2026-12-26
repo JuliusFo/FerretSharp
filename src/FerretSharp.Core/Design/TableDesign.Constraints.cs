@@ -535,6 +535,12 @@ public static partial class TableDesign
                 return;
             }
 
+            if (added.Columns.Zip(referencedColumns).FirstOrDefault(p => p.Second.Length == 0) is { First: { } open })
+            {
+                Problems.Add(TextFormat.Format(DesignText.ForeignKeyColumnOpen, label, open));
+                return;
+            }
+
             if (context.Tablespaces.TemporaryTable)
             {
                 Problems.Add(TextFormat.Format(DesignText.ForeignKeyTemporary, label)); // ORA-14455

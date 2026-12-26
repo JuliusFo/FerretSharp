@@ -21,16 +21,28 @@ public static partial class EntityCodeChanges
 {
     /// <summary>
     /// The identifiers a scan must find files by: the entity's name, the names its configuration uses, and the contexts – they
-    /// tell which configuration is the linked one's own (<see cref="ConfigurationSites"/>), also if they name no entity.
+    /// tell which configuration is the linked one's own (<see cref="ConfigurationSites"/>), also if they name no entity, and so do
+    /// the methods that only take a <c>ModelBuilder</c> on (code review, 1). For new
+    /// columns also the types of the project a property of them may get, from a column of that name or the key they reference: their
+    /// namespace may need a <c>using</c>.
     /// </summary>
-    public static IReadOnlyList<string> Words(ModelExport model, EntityExport entity)
+    public static IReadOnlyList<string> Words(ModelExport model, EntityExport entity, IReadOnlyList<ColumnChange>? changes = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(entity);
-        return [ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", ConfigurationSites.OnModelCreating, ClrModelMapping.ShortName(model.ContextType)];
+        var added = (changes ?? []).Where(c => c.Kind == ColumnChangeKind.Added).Select(c => c.Column).ToHashSet(StringComparer.Ordinal);
+        var types = added.Count == 0 ? [] : model.Entities.SelectMany(e => e.Properties.Where(p => p.Column is { } column && added.Contains(column) || e.PrimaryKey.Contains(p.Name, StringComparer.Ordinal)))
+            .Select(p => p.ClrType).Where(NewEntityCode.IsProjectType).Select(NewEntityCode.OutermostType).Distinct(StringComparer.Ordinal);
+        return
+        [
+            ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", "ModelBuilder", ConfigurationSites.OnModelCreating, ClrModelMapping.ShortName(model.ContextType),
+            .. types,
+        ];
     }
 
-    public static CodeChangePlan Plan(ClrModelMapping mapping, TableRef table, IReadOnlyList<ColumnChange> changes, CodeScan scan)
+    /// <param name="outgoing">The table's foreign keys, also those a draft adds: a new column of one gets the type of the key it references.</param>
+    public static CodeChangePlan Plan(
+        ClrModelMapping mapping, TableRef table, IReadOnlyList<ColumnChange> changes, CodeScan scan, IReadOnlyList<ForeignKeyInfo>? outgoing = null)
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(changes);
@@ -81,6 +93,7 @@ public static partial class EntityCodeChanges
             Leaving = changes.Where(c => c.Kind is ColumnChangeKind.Dropped or ColumnChangeKind.Renamed)
                 .Select(c => PropertyOf(mapping, entity, table, c.Column)?.Name).OfType<string>().ToHashSet(StringComparer.Ordinal),
         };
+        var keys = ColumnChanges.ByOldNames(table, outgoing ?? [], changes.Where(c => c.Kind == ColumnChangeKind.Renamed).ToDictionary(c => c.Column, c => c.After!.Name, StringComparer.Ordinal));
         var added = new List<string>();
         foreach (var change in changes)
         {
@@ -90,7 +103,7 @@ public static partial class EntityCodeChanges
                     notes.Add(TextFormat.Format(ClrModelText.EntityInvisibleLeftOut, change.Column));
                     break;
                 case ColumnChangeKind.Added:
-                    Add(context, mapping, change.After!, added);
+                    Add(context, mapping, change.After!, added, keys);
                     break;
                 case ColumnChangeKind.Facets or ColumnChangeKind.TypeChanged:
                     Follow(context, PropertyOf(mapping, entity, table, change.Column), change.Before!, change.After!, change.Kind == ColumnChangeKind.TypeChanged);
@@ -179,7 +192,7 @@ public static partial class EntityCodeChanges
     /// <summary>A name as the model has it: <c>@event</c> is <c>event</c> there (deep review 3.84.0 code-write, GG1).</summary>
     private static string Plain(string property) => property.TrimStart('@');
 
-    private static void Add(Context context, ClrModelMapping mapping, ColumnInfo column, List<string> added)
+    private static void Add(Context context, ClrModelMapping mapping, ColumnInfo column, List<string> added, IReadOnlyList<ForeignKeyInfo> outgoing)
     {
         if (mapping.PropertyOf(context.Entity.Table.Ref, column.Name) is { } property && !context.Leaving.Contains(property.Name))
         {
@@ -193,7 +206,7 @@ public static partial class EntityCodeChanges
             return;
         }
 
-        var suggestion = EntityCode.PropertyFor(mapping, context.Entity, column, added);
+        var suggestion = EntityCode.PropertyFor(mapping, context.Entity, column, added, outgoing);
         if (context.Declarations(suggestion.Name).ToList() is [var (_, existing), ..])
         {
             // In the class, not yet in the model: written before the build (a second "Write" must not add it again). The
@@ -226,20 +239,29 @@ public static partial class EntityCodeChanges
             context.Notes.Add($"{suggestion.Name}: {note}");
         }
 
-        // The class may lack the using of an enum it did not have yet (deep review 3.84.0 code-write, GD13): the scan does not read it.
-        if (NewEntityCode.EnumsOf(mapping.Model).Contains(suggestion.Type) && context.Entity.Entity.Properties.All(p => p.ClrType != suggestion.Type))
+        // The file may lack the using of an enum or another type it did not have yet (deep review 3.84.0 code-write, GD13) – also if a
+        // base class or another part of the class has it (code review, 7).
+        var file = target.File;
+        if (NewEntityCode.IsProjectType(suggestion.Type) && !target.Declaration.Members.OfType<PropertyDeclarationSyntax>().Any(p => p.Type.ToString().TrimEnd('?') == suggestion.Type))
         {
-            context.Notes.Add(TextFormat.Format(CodeEditText.Note_ConverterNamespace, suggestion.Type));
+            if (NewEntityCode.NamespacesOf(context.Scan, suggestion.Type) is [var ns]
+                && (context.Scan.Sees(file, target.Declaration, ns) || TakesUsing(file.Root)))
+            {
+                NewEntityCode.AddUsing(context.Scan, context.Edits, file, target.Declaration, ns);
+            }
+            else
+            {
+                context.Notes.Add(TextFormat.Format(CodeEditText.Note_ConverterNamespace, suggestion.Type));
+            }
         }
 
-        var file = target.File;
         var scalar = context.Entity.Entity.Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var properties = target.Declaration.Members.OfType<PropertyDeclarationSyntax>().ToList();
         var after = properties.LastOrDefault(p => scalar.Contains(p.Identifier.ValueText)) ?? properties.LastOrDefault();
         var declaration = context.Style.References(suggestion.Declaration);
         if (after is not null)
         {
-            context.Edits.InsertAfter(file, after, declaration);
+            context.Edits.InsertProperty(file, after, properties, declaration);
         }
         else
         {
@@ -248,6 +270,15 @@ public static partial class EntityCodeChanges
 
         Configure(context, suggestion);
     }
+
+    /// <summary>
+    /// A <c>using</c> behind the last one, or at the start without any, holds for the whole file: not inside an <c>#if</c>, not before
+    /// a <c>#define</c> or <c>extern alias</c>.
+    /// </summary>
+    private static bool TakesUsing(CompilationUnitSyntax root) =>
+        root.Usings.Count > 0
+            ? !root.Usings.Any(u => u.GetLeadingTrivia().Any(t => t.IsKind(SyntaxKind.IfDirectiveTrivia)))
+            : root.Externs.Count == 0 && !root.GetLeadingTrivia().Any(t => t.IsKind(SyntaxKind.DefineDirectiveTrivia));
 
     /// <summary>The property stands there as this plan would write it, nothing added by the user: a plain one of the same type.</summary>
     private static bool IsAsWritten(Context context, PropertyDeclarationSyntax existing, PropertySuggestion suggestion) =>
@@ -375,7 +406,7 @@ public static partial class EntityCodeChanges
                     yield return new(FacetKind.Required, file, attribute, null, Requires: true, Declaration: declaration);
                     break;
                 case "Column":
-                    if (args is [{ NameEquals: null, NameColon: null } name, ..])
+                    if (args.FirstOrDefault(a => a is { NameEquals: null, NameColon: null or { Name.Identifier.ValueText: "name" } }) is { } name)
                     {
                         yield return new(FacetKind.ColumnName, file, attribute, name.Expression, Declaration: declaration);
                     }
@@ -646,6 +677,21 @@ public static partial class EntityCodeChanges
         if (declarations.Count > 0 && context.Style.ColumnAttributes)
         {
             var (type, declaration) = declarations[0];
+            if (declaration.AttributeLists.SelectMany(l => l.Attributes).FirstOrDefault(a => AttributeName(a) == "Column") is { } attribute)
+            {
+                // [Column(TypeName = "…")] names no column yet; a second [Column] would not compile (CS0579; review since 3.84.0, F).
+                if (attribute.ArgumentList is { } arguments)
+                {
+                    context.Edits.Insert(type.File, arguments.OpenParenToken.Span.End, arguments.Arguments.Count > 0 ? name + ", " : name);
+                }
+                else
+                {
+                    context.Edits.Insert(type.File, attribute.Name.Span.End, $"({name})");
+                }
+
+                return;
+            }
+
             var text = type.File.File.Text;
             var lineStart = FileEdits.LineStart(text, declaration.SpanStart);
             if (text[lineStart..declaration.SpanStart].Trim().Length == 0)
@@ -721,6 +767,19 @@ public static partial class EntityCodeChanges
             StillNamed(file, CallsAfter(call).LastOrDefault() ?? call);
         }
 
+        var navigations = context.Entity.Entity.ForeignKeys.Where(k => k.Properties.Contains(property.Name, StringComparer.Ordinal)).Select(k => k.Navigation).OfType<string>().ToList();
+        foreach (var (file, attribute, navigation) in ForeignMentions(context, property.Name, navigations))
+        {
+            if (navigation is null)
+            {
+                StillNamed(file, attribute);
+            }
+            else
+            {
+                context.Notes.Add(TextFormat.Format(CodeEditText.Note_InverseNamed, navigation, file.Relative, file.LineOf(attribute.SpanStart), OneLine(attribute)));
+            }
+        }
+
         NameSwitchedOff(context, property.Name);
 
         if (context.Entity.Entity.PrimaryKey.Contains(property.Name, StringComparer.Ordinal))
@@ -728,9 +787,47 @@ public static partial class EntityCodeChanges
             context.Notes.Add(TextFormat.Format(CodeEditText.Note_KeyDropped, property.Name, column));
         }
 
-        foreach (var key in context.Entity.Entity.ForeignKeys.Where(k => k.Properties.Contains(property.Name, StringComparer.Ordinal) && k.Navigation is not null))
+        foreach (var navigation in navigations)
         {
-            context.Notes.Add(TextFormat.Format(CodeEditText.Note_NavigationLeft, key.Navigation!, property.Name));
+            context.Notes.Add(TextFormat.Format(CodeEditText.Note_NavigationLeft, navigation, property.Name));
+        }
+    }
+
+    /// <summary>
+    /// Attributes on navigations that lead to the entity from another class (or this one) and name something of it (GW-14): the
+    /// property as the foreign key (<c>[ForeignKey("KundeId")] List&lt;Auftrag&gt; Auftraege</c>), or one of the
+    /// <paramref name="navigations"/> over it (<c>[InverseProperty("Kunde")]</c>), returned with its name.
+    /// </summary>
+    private static IEnumerable<(ScannedFile File, AttributeSyntax Attribute, string? Navigation)> ForeignMentions(Context context, string property, IReadOnlyCollection<string> navigations)
+    {
+        var own = context.Types.Select(t => t.Declaration).ToHashSet();
+        foreach (var type in context.Scan.Types)
+        {
+            foreach (var member in type.Declaration.Members.OfType<PropertyDeclarationSyntax>().Where(m => m.AttributeLists.Count > 0))
+            {
+                var element = member.Type is NullableTypeSyntax nullable ? nullable.ElementType : member.Type;
+                var many = element is ArrayTypeSyntax array ? array.ElementType : element.DescendantNodesAndSelf().OfType<GenericNameSyntax>().FirstOrDefault()?.TypeArgumentList.Arguments.LastOrDefault();
+                if (!context.Scan.Names(many ?? element, context.Entity.Entity.ClrType, type.File))
+                {
+                    continue;
+                }
+
+                // A single one names the foreign key of its own class, if that has a property of the name.
+                var theirs = !own.Contains(type.Declaration)
+                             && (many is not null || !context.Scan.TypesNamed(type.FullName).Any(t => t.Declaration.Members.OfType<PropertyDeclarationSyntax>().Any(p => p.Identifier.ValueText == property)));
+                foreach (var attribute in member.AttributeLists.SelectMany(l => l.Attributes))
+                {
+                    switch (AttributeName(attribute))
+                    {
+                        case "ForeignKey" when theirs && NamesIn(attribute, [property]) is not null:
+                            yield return (type.File, attribute, null);
+                            break;
+                        case "InverseProperty" when NamesIn(attribute, navigations) is { } navigation:
+                            yield return (type.File, attribute, navigation);
+                            break;
+                    }
+                }
+            }
         }
     }
 
@@ -782,12 +879,7 @@ public static partial class EntityCodeChanges
     {
         foreach (var attribute in type.AttributeLists.Concat(type.Members.Where(m => !Declares(m)).SelectMany(m => m.AttributeLists)).SelectMany(l => l.Attributes))
         {
-            if (attribute.DescendantNodes().Any(n => n switch
-                {
-                    LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal => literal.Token.ValueText.Split(',').Any(p => p.Trim() == property),
-                    IdentifierNameSyntax name => name.Identifier.ValueText == property && name.Parent is ArgumentSyntax or MemberAccessExpressionSyntax, // nameof
-                    _ => false,
-                }))
+            if (NamesIn(attribute, [property]) is not null)
             {
                 yield return attribute;
             }
@@ -807,6 +899,15 @@ public static partial class EntityCodeChanges
         // Name or this.Name, not other.Name
         static bool IsOwnMember(IdentifierNameSyntax name) => name.Parent is not MemberAccessExpressionSyntax access || access.Name != name || access.Expression is ThisExpressionSyntax;
     }
+
+    /// <summary>The first of the <paramref name="members"/> an attribute names, as text (<c>"A, B"</c>) or in <c>nameof</c>.</summary>
+    private static string? NamesIn(AttributeSyntax attribute, IReadOnlyCollection<string> members) =>
+        members.FirstOrDefault(member => attribute.DescendantNodes().Any(n => n switch
+        {
+            LiteralExpressionSyntax { RawKind: (int)SyntaxKind.StringLiteralExpression } literal => literal.Token.ValueText.Split(',').Any(p => p.Trim() == member),
+            IdentifierNameSyntax name when name.Identifier.ValueText == member => name.Parent is ArgumentSyntax || name.Parent is MemberAccessExpressionSyntax access && access.Name == name, // nameof
+            _ => false,
+        }));
 
     /// <summary>Adds or removes the <c>?</c> of the property's type; a reference type only where the project annotates them.</summary>
     private static void Nullability(Context context, ScannedFile file, TypeSite type, PropertyDeclarationSyntax declaration, bool nullable, bool reference)

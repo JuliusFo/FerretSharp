@@ -239,4 +239,28 @@ public sealed class ProjectCodeChangeTests : IDisposable
         Assert.Contains("Email", File.ReadAllText(Path.Combine(linked, "src", "Shop.Data", "Kunde.cs")), StringComparison.Ordinal);
         Assert.False(change.CanWrite);
     }
+
+    /// <summary>
+    /// GD9: before the run the foreign key of a new column is the draft's, after it the schema's – either gives the property the type
+    /// of the key.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_foreign_key_of_a_new_column_reaches_the_plan_before_and_after_the_run(bool drafted)
+    {
+        var column = new ColumnInfo("WERBER_ID", "NUMBER", null, false, 10, 0, true, false, null, 3);
+        var key = new ConstraintDraft("FK_WERBER", ConstraintType.ForeignKey, ["WERBER_ID"], References: Kunden.Table.Ref, ReferencedColumns: ["KUNDE_ID"]);
+        var draft = TableDraft.Of(Kunden) with { Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, column)], AddedConstraints = [key] };
+        var request = drafted ? CodeChangeRequest.ForTable.OfDraft(Kunden, draft) : CodeChangeRequest.ForTable.AfterRun(null, Kunden, draft) with { After = [.. Kunden.Columns, column] };
+        var link = new ClrProjectLink(Path.Combine(Clone("linked"), "src", "Shop.Data", "Shop.Data.csproj"));
+        var change = new ProjectCodeChange(await MappingAsync(), link, Clone("work"), [link.ProjectFile], request)
+        {
+            Outgoing = drafted ? [] : [new ForeignKeyInfo("FK_WERBER", Kunden.Table.Ref, ["WERBER_ID"], Kunden.Table.Ref, ["KUNDE_ID"], FkSource.Declared)],
+        };
+
+        await change.PlanAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains("public int? WerberId { get; set; }", Assert.Single(change.Plan!.Files).NewText, StringComparison.Ordinal);
+    }
 }

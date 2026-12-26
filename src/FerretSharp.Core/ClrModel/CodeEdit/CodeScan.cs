@@ -66,7 +66,8 @@ public sealed class CodeScan
     private const string ConfigurationInterface = "IEntityTypeConfiguration";
 
     private readonly Lazy<IReadOnlyList<TypeSite>> _types;
-    private readonly Lazy<IReadOnlyList<UsingDirectiveSyntax>> _globalUsings;
+    private readonly Lazy<ILookup<string, string>> _globalUsings; // project (empty if not known) → namespaces
+    private readonly Dictionary<string, string?> _projects = new(StringComparer.Ordinal); // folder → its project
 
     private CodeScan(string root, IReadOnlyList<ScannedFile> files, IReadOnlyList<string> unreadable, IReadOnlyList<string> otherClones)
     {
@@ -75,7 +76,9 @@ public sealed class CodeScan
         Unreadable = unreadable;
         OtherClones = otherClones;
         _types = new Lazy<IReadOnlyList<TypeSite>>(() => [.. Files.SelectMany(f => f.Root.DescendantNodes().OfType<TypeDeclarationSyntax>().Select(t => new TypeSite(f, t, FullName(t))))]);
-        _globalUsings = new Lazy<IReadOnlyList<UsingDirectiveSyntax>>(() => [.. Files.SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)))]);
+        _globalUsings = new Lazy<ILookup<string, string>>(() => Files
+            .SelectMany(f => f.Root.Usings.Where(u => u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && IsOfNamespace(u)), (f, u) => (Project: ProjectOf(f.Path) ?? "", Namespace: Name(u)))
+            .ToLookup(u => u.Project, u => u.Namespace, StringComparer.OrdinalIgnoreCase));
     }
 
     public string Root { get; }
@@ -94,8 +97,28 @@ public sealed class CodeScan
     /// <summary>Every type declared in the scanned files.</summary>
     public IReadOnlyList<TypeSite> Types => _types.Value;
 
-    /// <summary>The <c>global using</c> directives of the scanned files.</summary>
-    public IReadOnlyList<UsingDirectiveSyntax> GlobalUsings => _globalUsings.Value;
+    /// <summary>
+    /// The namespaces a file at <paramref name="path"/> (also a new one) sees by a <c>global using</c>: those of its own project only –
+    /// another one's took the <c>using</c> from a file that needs it (code review, 3). None if its project is not known.
+    /// </summary>
+    internal IReadOnlySet<string> GlobalUsings(string path) =>
+        ProjectOf(path) is { } project ? _globalUsings.Value[project].ToHashSet(StringComparer.Ordinal) : new HashSet<string>();
+
+    /// <summary>The project file that compiles a file at <paramref name="path"/>; null if there is none or it is not known which.</summary>
+    internal string? ProjectOf(string path)
+    {
+        var folder = System.IO.Path.GetDirectoryName(path)!;
+        if (!_projects.TryGetValue(folder, out var project))
+        {
+            _projects[folder] = project = CodeProject.Of(Root, folder) is [var only] ? only : null;
+        }
+
+        return project;
+    }
+
+    private static bool IsOfNamespace(UsingDirectiveSyntax directive) => directive.Alias is null && directive.StaticKeyword.IsKind(SyntaxKind.None);
+
+    private static string Name(UsingDirectiveSyntax directive) => directive.NamespaceOrType.ToString().Replace(" ", "", StringComparison.Ordinal);
 
     /// <summary>
     /// The <c>.cs</c> files below <paramref name="root"/> that hold one of <paramref name="words"/> as an identifier, and
@@ -440,7 +463,10 @@ public sealed class CodeScan
             return nearest == ns;
         }
 
-        return Sees(file, type, ns) || Types.Count(t => ClrModelMapping.ShortName(t.FullName) == simple) <= 1;
+        // Which project a file is in may not be known: a global using may count for it then.
+        return Sees(file, type, ns)
+               || (ProjectOf(file.Path) is null ? _globalUsings.Value.Any(p => p.Contains(ns)) : _globalUsings.Value[""].Contains(ns))
+               || Types.Count(t => ClrModelMapping.ShortName(t.FullName) == simple) <= 1;
     }
 
     /// <summary>The namespace a node stands in and all its parents, down to the global one (<c>""</c>).</summary>
@@ -470,9 +496,8 @@ public sealed class CodeScan
             return true;
         }
 
-        var usings = node.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => n.Usings).Concat(file.Root.Usings)
-            .Concat(GlobalUsings);
-        return usings.Any(u => u.Alias is null && u.StaticKeyword.IsKind(SyntaxKind.None) && u.NamespaceOrType.ToString().Replace(" ", "", StringComparison.Ordinal) == ns);
+        return node.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().SelectMany(n => n.Usings).Concat(file.Root.Usings).Any(u => IsOfNamespace(u) && Name(u) == ns)
+               || GlobalUsings(file.Path).Contains(ns);
     }
 
     /// <summary>The last identifier of a written type: <c>Kunde</c> of <c>Shop.Kunde</c>, <c>Basis</c> of <c>Basis&lt;T&gt;</c>.</summary>

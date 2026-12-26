@@ -135,6 +135,9 @@ public static partial class QueryCodeBuilder
 
         private readonly string _root;
         private readonly string _rootParameter;
+
+        /// <summary>The range of the query that reads each child once: <c>x</c>, unless the root has that name (<c>x.x.Nr</c>).</summary>
+        private readonly string _range;
         private bool _filtered;
         private bool _predicateNeedsContext;
 
@@ -152,6 +155,7 @@ public static partial class QueryCodeBuilder
             };
             _root = EntityName(design.Nodes[0]);
             _rootParameter = CSharpCode.LambdaName(_root, []);
+            _range = _rootParameter == "x" ? "row" : "x";
 
             // A member named as its class does not compile (CS0542), a parameter named as the lambda's neither (CS0136); the
             // usage and the console always have the context as db, a member taking it a second parameter so (CS0100).
@@ -388,7 +392,7 @@ public static partial class QueryCodeBuilder
             }
 
             var source = LinqFilter.Source(entity.Entity, Context);
-            var lambda = CSharpCode.LambdaName(CSharpCode.LastWord(EntityName(node)), [_rootParameter, "x", .. _lambdas]); // "x": the range of the query that reads each child once
+            var lambda = CSharpCode.LambdaName(CSharpCode.LastWord(EntityName(node)), [_rootParameter, _range, .. _lambdas]);
             if (!node.IsChosenChild)
             {
                 _lambdas.Add(lambda);
@@ -811,25 +815,25 @@ public static partial class QueryCodeBuilder
             var children = _design.Nodes.Where(n => n.IsChosenChild && _nodes[n].Available && UsedByValues(n, values)).ToList();
             var ranges = new List<(QueryNode Node, string Name)> { (_design.Nodes[0], _rootParameter) };
             var text = new StringBuilder(Source()).Append(Where(parameters));
-            List<string> taken = [_rootParameter, "x", .. _lambdas];
+            List<string> taken = [_rootParameter, _range, .. _lambdas];
             foreach (var child in children)
             {
                 var name = CSharpCode.LambdaName(_nodes[child].Navigation ?? CSharpCode.LastWord(EntityName(child)), taken);
                 var current = ranges.ToList();
-                string Range(string n) => current.Count == 1 ? n : $"x.{n}";
+                string Range(string n) => current.Count == 1 ? n : $"{_range}.{n}";
                 var path = ChildPath(child, n => current.FirstOrDefault(r => ReferenceEquals(r.Node, n)) is { Name: { } r } ? (Range(r), !ReferenceEquals(n, _design.Nodes[0])) : null, taken);
                 path = path[..^".FirstOrDefault()".Length] + ".Take(1).DefaultIfEmpty()";
                 taken.Add(name);
-                var outer = current.Count == 1 ? current[0].Name : "x";
-                var carried = current.Count == 1 ? current[0].Name : string.Join(", ", current.Select(r => $"x.{r.Name}"));
+                var outer = current.Count == 1 ? current[0].Name : _range;
+                var carried = current.Count == 1 ? current[0].Name : string.Join(", ", current.Select(r => $"{_range}.{r.Name}"));
                 text.Append($"\r\n{Indent}.SelectMany({outer} => {path}, ({outer}, {name}) => new {{ {carried}, {name} }})");
                 ranges.Add((child, name));
             }
 
             (string Text, bool Nullable)? Anchor(QueryNode node) =>
-                ranges.FirstOrDefault(r => ReferenceEquals(r.Node, node)) is { Name: { } r } ? ($"x.{r}", !node.IsRoot) : null;
+                ranges.FirstOrDefault(r => ReferenceEquals(r.Node, node)) is { Name: { } r } ? ($"{_range}.{r}", !node.IsRoot) : null;
             var init = string.Join("\r\n", values.Select(v => $"{Indent}{v.Name} = {ValueBody(v, Anchor)},"));
-            return text.Append($"\r\n{Indent}.Select(x => new {_options.DtoName}\r\n{Indent}{{\r\n{Indented(init, 1)}\r\n{Indent}}})").ToString();
+            return text.Append($"\r\n{Indent}.Select({_range} => new {_options.DtoName}\r\n{Indent}{{\r\n{Indented(init, 1)}\r\n{Indent}}})").ToString();
         }
 
         // --- Names --------------------------------------------------------------------------------------------------------

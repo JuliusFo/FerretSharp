@@ -192,6 +192,10 @@
     <value>{0}: {1} columns reference {2} columns – the numbers must match.</value>
     <comment>{0}: constraint; {1}: number of own columns; {2}: number of referenced columns</comment>
   </data>
+  <data name="ForeignKeyColumnOpen" xml:space="preserve">
+    <value>{0}: choose the column that {1} references.</value>
+    <comment>{0}: constraint; {1}: own column of the foreign key</comment>
+  </data>
   <data name="ForeignKeyNeedsKey" xml:space="preserve">
     <value>{0}: {2} is no primary or unique key of {1} (ORA-02270).</value>
     <comment>{0}: constraint; {1}: referenced table; {2}: referenced columns</comment>

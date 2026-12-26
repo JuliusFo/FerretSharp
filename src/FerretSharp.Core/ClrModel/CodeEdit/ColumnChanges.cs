@@ -52,6 +52,30 @@ public static class ColumnChanges
             .ToDictionary(c => c.Original!, c => c.Column.Name, StringComparer.Ordinal);
 
     /// <summary>
+    /// The foreign keys a draft adds, as far as they are complete: a new column of one gets the type of the key it references (deep
+    /// review 3.84.0 code-write, GD9).
+    /// </summary>
+    public static IReadOnlyList<ForeignKeyInfo> ForeignKeysOf(TableRef table, TableDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        return [.. draft.AddedConstraints
+            .Where(c => c is { Type: ConstraintType.ForeignKey, References: not null, ReferencedColumns: not null } && c.ReferencedColumns.Count == c.Columns.Count)
+            .Select(c => new ForeignKeyInfo(c.Name, table, c.Columns, c.References!, c.ReferencedColumns!, FkSource.Declared))];
+    }
+
+    /// <summary>
+    /// The foreign keys with the columns they reference in <paramref name="table"/> itself by the names of before the renames, as the
+    /// model has them: a key renamed in the same draft was not found (code review, 9). A new column under an old name is no key.
+    /// </summary>
+    public static IReadOnlyList<ForeignKeyInfo> ByOldNames(TableRef table, IReadOnlyList<ForeignKeyInfo> keys, IReadOnlyDictionary<string, string> renames)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(renames);
+        string Old(string column) => renames.FirstOrDefault(r => r.Value == column).Key ?? (renames.ContainsKey(column) ? "" : column);
+        return renames.Count == 0 ? keys : [.. keys.Select(k => k.To == table ? k with { ToColumns = [.. k.ToColumns.Select(Old)] } : k)];
+    }
+
+    /// <summary>
     /// The changes between the table as it was and its columns now – after a run that may have stopped halfway, or several
     /// runs (review WP-41): a rename counts if the new name is there, else the column is looked for under its old name.
     /// Columns before in their order, then the new ones in theirs.

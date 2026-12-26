@@ -13,8 +13,7 @@ namespace FerretSharp.Core.ClrModel;
 /// scanned files. Without, a <c>?</c> on a reference type would be a warning (CS8632).
 /// </param>
 /// <param name="ColumnsByConvention">Most properties of the model have the column <see cref="PropertyCode.UpperSnake"/> makes of their name.</param>
-/// <param name="GlobalUsings">The namespaces of the project's <c>global using</c> directives: a new file needs no using of them.</param>
-internal sealed partial record ProjectStyle(bool NullableReferences, bool ColumnsByConvention, IReadOnlySet<string> GlobalUsings)
+internal sealed partial record ProjectStyle(bool NullableReferences, bool ColumnsByConvention)
 {
     /// <summary>
     /// The entity names its columns with <c>[Column("…")]</c> on more properties than its configuration has
@@ -26,8 +25,7 @@ internal sealed partial record ProjectStyle(bool NullableReferences, bool Column
     /// <summary>The style for code in <paramref name="folder"/> (its project decides <see cref="NullableReferences"/>).</summary>
     public static ProjectStyle Of(CodeScan scan, ModelExport model, string folder) => new(
         CodeProject.Nullable(scan.Root, folder) ?? AnnotatesReferences(scan),
-        PropertyCode.UsesConvention(model),
-        scan.GlobalUsings.Select(u => u.NamespaceOrType.ToString()).ToHashSet(StringComparer.Ordinal));
+        PropertyCode.UsesConvention(model));
 
     /// <summary>The convention maps <paramref name="property"/> to <paramref name="column"/>: no column name needs writing.</summary>
     public bool NamesItself(string property, string column) => ColumnsByConvention && PropertyCode.UpperSnake(property) == column;

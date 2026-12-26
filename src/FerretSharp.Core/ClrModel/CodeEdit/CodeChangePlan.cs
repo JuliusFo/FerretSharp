@@ -77,15 +77,27 @@ internal sealed class FileEdits(string root)
         InsertLine(file, node.Span.End, IndentAt(text, node.SpanStart), line);
     }
 
+    /// <summary>
+    /// A property below <paramref name="after"/>, with a blank line between if most <paramref name="siblings"/> have one (seen in the app:
+    /// it stuck to the one above in a file with blank lines throughout).
+    /// </summary>
+    public void InsertProperty(ScannedFile file, SyntaxNode after, IReadOnlyList<SyntaxNode> siblings, string line)
+    {
+        var text = file.File.Text;
+        var gaps = siblings.Zip(siblings.Skip(1), (a, b) => text[a.Span.End..b.SpanStart].Split('\n')).ToList();
+        var blank = gaps.Count(g => g.Length > 2 && g[1..^1].Any(string.IsNullOrWhiteSpace)) * 2 > gaps.Count && NextLine(text, after.Span.End) is not null;
+        InsertLine(file, after.Span.End, IndentAt(text, after.SpanStart), line, blank);
+    }
+
     /// <summary><paramref name="line"/> as the first one behind an opening brace, one level deeper than <paramref name="owner"/>.</summary>
     public void InsertInto(ScannedFile file, SyntaxToken openBrace, SyntaxNode owner, string line) =>
         InsertLine(file, openBrace.Span.End, IndentAt(file.File.Text, owner.SpanStart) + file.File.Format.Indent, line);
 
-    private void InsertLine(ScannedFile file, int behind, string indent, string line)
+    private void InsertLine(ScannedFile file, int behind, string indent, string line, bool blankAbove = false)
     {
         if (NextLine(file.File.Text, behind) is { } next)
         {
-            Insert(file, next, indent + line + file.File.Format.NewLine);
+            Insert(file, next, (blankAbove ? file.File.Format.NewLine : "") + indent + line + file.File.Format.NewLine);
         }
         else
         {
@@ -284,6 +296,17 @@ internal sealed class FileEdits(string root)
     }
 
     /// <summary>
+    /// The changes where a new property that brings a blank line (<see cref="InsertProperty"/>) takes the place of a removed one: it keeps
+    /// the lines around that one and needs none of its own – the next at the same place does.
+    /// </summary>
+    private static List<TextChange> InPlaceOf(List<TextSpan> removed, List<TextChange> made)
+    {
+        var taken = new HashSet<int>();
+        return [.. made.Select(c => c.Span.Length == 0 && c.NewText is ['\n' or '\r', ..] && removed.Any(r => r.End == c.Span.Start) && taken.Add(c.Span.Start)
+            ? new TextChange(c.Span, c.NewText![(c.NewText!.IndexOf('\n', StringComparison.Ordinal) + 1)..]) : c)];
+    }
+
+    /// <summary>
     /// A removed member that shares its line takes the spaces behind it with it – not where a new one goes right there: the
     /// insertion would lie inside the removal (GW-1).
     /// </summary>
@@ -341,6 +364,7 @@ internal sealed class FileEdits(string root)
         {
             var made = _changes.GetValueOrDefault(file) ?? [];
             var (lines, parts) = SharedRemovals(file.File.Text, _shared.GetValueOrDefault(file) ?? [], made);
+            made = InPlaceOf([.. _lines.GetValueOrDefault(file) ?? [], .. lines], made);
             var changes = made.Concat(parts).Select(c => Shortened(file.File.Text, c, made))
                 .Concat(LineRemovals(file.File.Text, [.. _lines.GetValueOrDefault(file) ?? [], .. lines], made));
 

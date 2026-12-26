@@ -397,7 +397,7 @@
         _cell = _presentation.Entity is null ? null : CSharpRows.Cell(_presentation, Request.Column, Request.Row.Values[Request.Column]);
         _csharp = _presentation.Entity is null ? [] :
         [
-            new(GridText.Matrix_CSharpObjects, new(GridText.GridMenu_CopyObjects, $"{_presentation.EntityName}: {GridText.GridMenu_CopyObjectsTitle}", CopyObjectsAsync)),
+            new(GridText.Matrix_CSharpObjects, new(GridText.GridMenu_CopyObjects, $"{_presentation.EntityName}: {GridText.GridMenu_CopyObjectsTitle}", CopyObjectsAsync, CSharpRows.InitializersUnavailable(_presentation))),
             new("HasData", new(GridText.GridMenu_CopySeed, GridText.GridMenu_CopySeedTitle, CopySeedAsync, CSharpRows.HasDataUnavailable(_presentation))),
         ];
         if (Active.Schema is not { } schema)

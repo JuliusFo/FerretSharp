@@ -153,6 +153,9 @@
   <data name="ForeignKeyColumnCount" xml:space="preserve">
     <value>{0}: {1} Spalten verweisen auf {2} Spalten – die Anzahl muss gleich sein.</value>
   </data>
+  <data name="ForeignKeyColumnOpen" xml:space="preserve">
+    <value>{0}: Wähle die Spalte, auf die {1} verweist.</value>
+  </data>
   <data name="ForeignKeyNeedsKey" xml:space="preserve">
     <value>{0}: {2} ist kein Primär- oder Unique-Schlüssel von {1} (ORA-02270).</value>
   </data>

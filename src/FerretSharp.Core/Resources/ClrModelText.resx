@@ -76,6 +76,10 @@
     <value>{0} is not a value of {1}</value>
     <comment>Comment in generated code. {0} = value as Oracle literal, {1} = enum type</comment>
   </data>
+  <data name="EntityAbstract" xml:space="preserve">
+    <value>{0} is abstract – its rows are objects of a derived class.</value>
+    <comment>Why rows cannot be copied as C# objects. {0} = entity name</comment>
+  </data>
   <data name="HasDataNoKey" xml:space="preserve">
     <value>HasData needs a key – the entity is keyless.</value>
   </data>
@@ -561,6 +565,10 @@
     <value>the structure or the C# model of its tables is not loaded</value>
     <comment>Why a relationship filter stays out of the LINQ</comment>
   </data>
+  <data name="RelationOfDerivedType" xml:space="preserve">
+    <value>only the derived type {1} has the navigation {0} in the C# model, not {2}</value>
+    <comment>Why a relationship filter stays out of the LINQ; {0} = navigation, {1} = derived entity, {2} = the table's entity</comment>
+  </data>
   <data name="RelationDerivedEntity" xml:space="preserve">
     <value>{0} is a derived type in the C# model: EF would read only its rows of {1}, the grid reads all</value>
     <comment>Why a relationship filter stays out of the LINQ; {0} = entity, {1} = table</comment>
@@ -595,6 +603,10 @@
   <data name="FilterNullRowsMissing" xml:space="preserve">
     <value>{0}: {1} is not nullable in the C# model – the rows with NULL, which the grid shows, are missing.</value>
     <comment>Comment in generated LINQ code and warning. {0}: the filter, e.g. UMSATZ ≠ 5; {1}: property</comment>
+  </data>
+  <data name="FilterNullRowsTooMany" xml:space="preserve">
+    <value>{0}: {1} is not nullable in the C# model – a related row with NULL does not count, so rows appear that the grid does not show.</value>
+    <comment>As FilterNullRowsMissing, for "has none". {0}: the filter, e.g. MENGE ≠ 5; {1}: property</comment>
   </data>
   <data name="NullNotNullable" xml:space="preserve">
     <value>NULL, but the property is not nullable</value>

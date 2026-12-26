@@ -65,6 +65,22 @@ public sealed class EntityCodeChangeAttributeTests
         Assert.Equal(Entity("    [Column(\"FIRMA\")]\n    public string? Name { get; set; } = \"\";", "    [Column(\"UMSATZ\")]\n" + Umsatz), text);
     }
 
+    /// <summary>Review since 3.84.0, F: a [Column] that gives only the type got a second [Column] beside it (CS0579).</summary>
+    [Theory]
+    [InlineData("[Column(TypeName = \"VARCHAR2(100)\")]", "[Column(\"FIRMA\", TypeName = \"VARCHAR2(100)\")]")]
+    [InlineData("[Required, Column]", "[Required, Column(\"FIRMA\")]")]
+    [InlineData("[Column()]", "[Column(\"FIRMA\")]")]
+    [InlineData("[Column(name: \"NAME\")]", "[Column(name: \"FIRMA\")]")] // got the name a second time (code review, 8)
+    public async Task The_new_name_goes_into_the_column_attribute_there_is(string before, string after)
+    {
+        const string property = "\n    public string Name { get; set; } = \"\";";
+        const string umsatz = "    [Column(\"UMSATZ\")]\n" + Umsatz;
+
+        var text = await ChangedAsync("    " + before + property, umsatz, c => c.Original == "NAME" ? c with { Column = c.Column with { Name = "FIRMA" } } : c);
+
+        Assert.Equal(Entity("    " + after + property, umsatz), text);
+    }
+
     [Fact]
     public async Task A_nullable_column_that_becomes_not_null_loses_the_question_mark()
     {

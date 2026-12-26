@@ -14,13 +14,13 @@ public class LinqRelationFilterTests
 
     private static async Task<(string Text, IReadOnlyList<string> Warnings)> BuildAsync(
         TableDetails table, RelationMatch match, (ForeignKeyInfo Relation, bool ToChild)[] path, FilterCondition[] conditions, IEnumerable<ForeignKeyInfo>? known = null,
-        Func<EntityExport, EntityExport>? change = null)
+        Func<EntityExport, EntityExport>? change = null, Func<EntityExport[], EntityExport[]>? changeAll = null, Func<TableRef, TableDetails?>? tables = null)
     {
-        var mapping = await Model.MappingAsync(change is null ? null : entities => [.. entities.Select(change)]);
+        var mapping = await Model.MappingAsync(change is null ? changeAll : entities => [.. entities.Select(change)]);
         var graph = new RelationGraph(known ?? Known);
         var filter = FilterCondition.Over(new(match, [.. path.Select(p => RelationFilterStep.Of(p.Relation, p.ToChild, table.Table.Ref))], conditions));
         var linq = LinqFilter.Build(TablePresentation.Create(table, mapping, ClrNameDisplay.Beside), [filter], null,
-            new LinqRelations(mapping, new(Model.Tables.GetValueOrDefault), new(graph.ParentsOf, graph.ChildrenOf)));
+            new LinqRelations(mapping, new(t => tables?.Invoke(t) ?? Model.Tables.GetValueOrDefault(t)), new(graph.ParentsOf, graph.ChildrenOf)));
         return (linq.Text, linq.Warnings);
     }
 
@@ -84,6 +84,61 @@ public class LinqRelationFilterTests
 
         Assert.StartsWith("// ", text, StringComparison.Ordinal);
         Assert.Contains("AuftragPosition ist im C#-Modell ein abgeleiteter Typ", Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Review since 3.84.0, B: a clerk with NULL in a column whose property is not nullable. "Has none" has only the
+    /// member itself to ask, the relation filter has no guard for them.
+    /// </summary>
+    [Theory]
+    [InlineData(RelationMatch.HasNone, "!(x.Bearbeiter != null && (object)x.Bearbeiter.Nr != null && x.Bearbeiter.Nr < 7)")]
+    [InlineData(RelationMatch.Has, "x.Bearbeiter != null && x.Bearbeiter.Nr < 7")]
+    public async Task Null_in_a_property_that_is_not_nullable_is_minded_behind_an_optional_parent(RelationMatch match, string expected)
+    {
+        var (text, warnings) = await BuildAsync(Model.Auftrag, match, [(Model.AuftragBearbeiter, false)], [Of("NR", FilterOperator.Lt, "7")],
+            tables: t => t == Model.Mitarbeiter.Table.Ref ? Model.Mitarbeiter with { Columns = [.. Model.Mitarbeiter.Columns.Select(c => c with { Nullable = true })] } : null);
+
+        Assert.Equal($".Where(x => {expected})", text);
+        Assert.Empty(warnings);
+    }
+
+    /// <summary>
+    /// Review since 3.84.0, C: a position with NULL is missing from the inner <c>Any</c> – for "has" the order is missing then, for
+    /// "has none" it is one too many; the note said "missing" for both.
+    /// </summary>
+    [Theory]
+    [InlineData(RelationMatch.Has, "die das Grid zeigt, fehlen")]
+    [InlineData(RelationMatch.HasNone, "deshalb erscheinen Zeilen, die das Grid nicht zeigt")]
+    public async Task The_note_on_null_says_which_way_the_rows_differ(RelationMatch match, string expected)
+    {
+        var (_, warnings) = await BuildAsync(Model.Auftrag, match, [(Model.PositionAuftrag, true)], [Of("MENGE", FilterOperator.NotEquals, "5")],
+            change: e => e with { Properties = [.. e.Properties.Select(p => p with { Nullable = false })] });
+
+        Assert.Contains(expected, Assert.Single(warnings), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A navigation only a derived type of the table has, up or down: the reason said the model has none. The query starts at the class
+    /// that stands for the table.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_navigation_of_a_derived_type_is_named_as_one(bool toChild)
+    {
+        var (text, warnings) = await BuildAsync(Model.Auftrag, RelationMatch.Has, [toChild ? (Model.PositionAuftrag, true) : (Model.AuftragBearbeiter, false)], [], changeAll: entities =>
+        [
+            .. entities.Select(e => e.Name switch
+            {
+                "Shop.Auftrag" => e with { ForeignKeys = [] },
+                "Shop.AuftragPosition" => e with { ForeignKeys = [e.ForeignKeys[0] with { PrincipalEntity = "Shop.Eilauftrag" }] },
+                _ => e,
+            }),
+            entities[0] with { Name = "Shop.Eilauftrag", ClrType = "Shop.Eilauftrag", BaseType = "Shop.Auftrag", DbSet = null },
+        ]);
+
+        Assert.StartsWith("// ", text, StringComparison.Ordinal);
+        Assert.Contains($"die Navigation {(toChild ? "Positionen" : "Bearbeiter")} hat im C#-Modell nur der abgeleitete Typ Eilauftrag, nicht Auftrag", Assert.Single(warnings), StringComparison.Ordinal);
     }
 
     /// <summary>EF joins a required parent INNER: "has no customer" would lose the orphan rows the grid shows, unless a constraint rules them out.</summary>

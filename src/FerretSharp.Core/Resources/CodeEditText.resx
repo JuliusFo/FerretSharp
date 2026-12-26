@@ -98,6 +98,10 @@
     <value>The navigation {0} uses {1} as foreign key – adjust it by hand.</value>
     <comment>{0}: navigation name; {1}: property</comment>
   </data>
+  <data name="Note_InverseNamed" xml:space="preserve">
+    <value>{1}, line {2} names the navigation {0}: {3} – if the navigation goes, that has to change too.</value>
+    <comment>{0}: navigation over a property that is removed; {1}: file; {2}: line; {3}: the attribute</comment>
+  </data>
   <data name="Note_NotALiteral" xml:space="preserve">
     <value>{0} in {1}, line {2} is no number in the code – set it to {3} by hand.</value>
     <comment>{0}: the expression as written; {1}: file; {2}: line; {3}: the new value</comment>

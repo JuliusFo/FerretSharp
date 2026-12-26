@@ -333,8 +333,8 @@ public sealed class TableDesignerDraftTests
         Assert.Equal(["CODE", "ISO", "NAME"], designer.ColumnsOf(Land.Table.Ref));
 
         designer.AddColumn(fk, "NAME"); // the key's second column
-        designer.AddColumn(fk, "BETRAG"); // beyond the key: its first column
-        Assert.Equal(["CODE", "ISO", "CODE"], fk.ReferencedColumns);
+        designer.AddColumn(fk, "BETRAG"); // beyond the key: none
+        Assert.Equal(["CODE", "ISO", ""], fk.ReferencedColumns);
 
         designer.SetReferenced(fk, 2, "NAME");
         designer.RemoveColumn(fk, 0);
@@ -481,6 +481,34 @@ public sealed class TableDesignerDraftTests
 
         Assert.Equal(["ID"], fk.ReferencedColumns);
         Assert.Empty(designer.UnknownReferences());
+    }
+
+    /// <summary>
+    /// A second column of a foreign key on a table with a key of one column got that key's column again. It gets the column of its own
+    /// name if the table has one, else none: the plan asks for it. On the table itself its own name would be the column itself.
+    /// </summary>
+    [Fact]
+    public void A_column_beyond_the_referenced_key_gets_the_one_of_its_name_or_none()
+    {
+        var land = Land with { PrimaryKey = ["CODE"] };
+        var designer = new TableDesignerDraft(Kunde, []);
+        designer.Learn(land);
+        var fk = designer.AddConstraint(ConstraintType.ForeignKey);
+        designer.Reference(fk, land.Table.Ref);
+        designer.AddColumn(fk, "KUERZEL");
+        designer.AddColumn(fk, "NAME");
+        Assert.Equal(["CODE", "NAME"], fk.ReferencedColumns);
+
+        designer.AddColumn(fk, "BETRAG");
+        Assert.Equal(["CODE", "NAME", ""], fk.ReferencedColumns);
+        var plan = TableDesign.Plan(new DesignContext(Kunde, [], [], []) { Referenced = designer.Referenced }, designer.ToDraft().Draft, DataFacts.None);
+        Assert.Contains(plan.Problems, p => p.EndsWith("Wähle die Spalte, auf die BETRAG verweist.", StringComparison.Ordinal));
+
+        var self = designer.AddConstraint(ConstraintType.ForeignKey);
+        designer.Reference(self, Kunde.Table.Ref);
+        designer.AddColumn(self, "KUERZEL");
+        designer.AddColumn(self, "NAME");
+        Assert.Equal(["ID", ""], self.ReferencedColumns);
     }
 
     /// <summary>

@@ -1,6 +1,8 @@
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
+using FerretSharp.Testing;
+using NSubstitute;
 using static FerretSharp.Core.Tests.ClrModel.CodeGenerationModel;
 
 namespace FerretSharp.Core.Tests.ClrModel;
@@ -184,6 +186,10 @@ public sealed class EntityCodeChangeSitesTests
     [InlineData(null, "extension", true)]
     [InlineData("typeof(Ctx).Assembly", "their extension", false)] // only the other context calls it
     [InlineData("typeof(Ctx).Assembly", "their new", false)]
+    [InlineData("typeof(Ctx).Assembly", "their chain", false)] // through a second method of the helper, called without a dot
+    [InlineData("typeof(Ctx).Assembly", "chain", true)] // the linked context calls the first one, too
+    [InlineData("typeof(Ctx).Assembly", "circle", false)]
+    [InlineData(null, "their chain", false)] // takes none, and only the other one's helper has the class
     public async Task Configurations_from_an_assembly_are_those_of_its_project(string? assembly, string theirs, bool changed)
     {
         using var clone = new FerretSharp.Testing.TestFolder();
@@ -200,15 +206,19 @@ public sealed class EntityCodeChangeSitesTests
         var scan = CodeScan.Of(clone.Path,
         [
             (Path.Combine("Shop", "Kunde.cs"), Kunde), (file, Configuration(Length, "Shop.Archiv")),
-            (Path.Combine("Shop", "Ctx.cs"), "using Shop.Archiv;\n" + Context(assembly is null ? "" : $"modelBuilder.ApplyConfigurationsFromAssembly({assembly});")),
+            (Path.Combine("Shop", "Ctx.cs"), "using Shop.Archiv;\n" + Context((assembly is null ? "" : $"modelBuilder.ApplyConfigurationsFromAssembly({assembly});") + (theirs == "chain" ? " modelBuilder.AddStammdaten();" : ""))),
             (Path.Combine("Archiv", "ArchivCtx.cs"), Context(theirs switch
             {
                 "new" => "modelBuilder.ApplyConfiguration(new KundeConfiguration());",
                 "assembly" or "extension" => "modelBuilder.ApplyConfigurationsFromAssembly(typeof(ArchivCtx).Assembly);",
-                "their extension" or "their new" => "modelBuilder.AddStammdaten();",
+                "their extension" or "their new" or "their chain" or "chain" or "circle" => "modelBuilder.AddStammdaten();",
                 _ => "",
             }, "Shop.Archiv", "ArchivCtx")),
-            (Path.Combine("Archiv", "ModelBuilderExtensions.cs"), theirs == "their new"
+            (Path.Combine("Archiv", "ModelBuilderExtensions.cs"), theirs is "their chain" or "chain" or "circle"
+                ? "namespace Shop.Archiv;\npublic static class ModelBuilderExtensions\n{\n    public static void AddStammdaten(this ModelBuilder modelBuilder) => Kunden(modelBuilder);\n\n"
+                  + "    private static void Kunden(ModelBuilder modelBuilder)\n    {\n        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n"
+                  + (theirs == "circle" ? "        if (Again) { AddStammdaten(modelBuilder); }\n" : "") + "    }\n}\n"
+                : theirs == "their new"
                 ? "namespace Shop.Archiv;\npublic static class ModelBuilderExtensions\n{\n    public static void AddStammdaten(this ModelBuilder modelBuilder) =>\n        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n}\n"
                 : theirs.EndsWith("extension", StringComparison.Ordinal)
                 ? "namespace Shop.Archiv;\npublic static class ModelBuilderExtensions\n{\n    public static void AddStammdaten(this ModelBuilder modelBuilder) =>\n        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ModelBuilderExtensions).Assembly);\n}\n"
@@ -219,6 +229,83 @@ public sealed class EntityCodeChangeSitesTests
 
         Assert.Equal(changed, TextOf(plan, file)?.Contains("b.Property(k => k.Rabatt)", StringComparison.Ordinal) == true);
         Assert.Equal(!changed, plan.Notes.Any(n => n.StartsWith($"Kunde wird auch in {file}, Zeile 7 konfiguriert", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Review since 3.84.0, A: a naming convention in OnModelCreating makes KUNDEN of <c>ToTable("Kunden")</c>. Compared word for word the
+    /// only configuration counted as another context's. A name of any other form does not count either where only the linked context
+    /// takes the class from its assembly; where another one may have it, it still does.
+    /// </summary>
+    [Theory]
+    [InlineData("Kunden", true, true)]
+    [InlineData("tblKunde", false, true)]
+    [InlineData("tblKunde", true, false)]
+    public async Task A_table_named_before_a_naming_convention_does_not_rule_a_configuration_out(string table, bool otherTakesIt, bool changed)
+    {
+        const string registration = "modelBuilder.ApplyConfigurationsFromAssembly(typeof(Ctx).Assembly);";
+        using var clone = new FerretSharp.Testing.TestFolder();
+        File.WriteAllText(clone.Combine("Shop.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        var mapping = await MappingAsync();
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(LongerName)] };
+        var configuration = Configuration($"b.ToTable(\"{table}\");\n        " + Length);
+        var scan = CodeScan.Of(clone.Path, [("Kunde.cs", Kunde), ("C.cs", configuration), ("Ctx.cs", Context(registration + "\n        OracleNames.Apply(modelBuilder);")),
+            ("TestCtx.cs", Context(otherTakesIt ? registration : "", name: "TestCtx"))]);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), scan);
+
+        Assert.Equal(changed ? configuration.Replace("100", "150", StringComparison.Ordinal) : null, TextOf(plan, "C.cs"));
+        Assert.Equal(!changed, plan.Notes.Any(n => n.StartsWith("Kunde wird auch in C.cs", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Review since 3.84.0, A: the sample project, which names its tables by a convention – every kind of change reaches its configuration.</summary>
+    [Fact]
+    public async Task Changes_of_the_sample_project_reach_its_configuration()
+    {
+        const string sample = "FerretSharp.SampleModel";
+        var table = new TableDetails(new TableSummary(Owner, "AUFTRAG", TableKind.Table),
+            [
+                new("AUFTRAG_ID", "NUMBER", null, false, 9, 0, false, false, null, 1), new("STATUS", "VARCHAR2", 20, true, null, null, false, false, null, 2),
+                new("NOTIZ", "CLOB", null, false, null, null, true, false, null, 3), new("BEARBEITER_ID", "NUMBER", null, false, 9, 0, true, false, null, 4),
+            ], ["AUFTRAG_ID"], [], false);
+        PropertyExport Property(string name, string type, string column) => new(name, type, name is "Notiz" or "BearbeiterId", false, column, null, null, null, false, null);
+        var entity = new EntityExport($"{sample}.Entities.Auftrag", $"{sample}.Entities.Auftrag", false, null, "AUFTRAG", null, null, null,
+            [Property("AuftragId", "int", "AUFTRAG_ID"), Property("Status", "AuftragStatus", "STATUS") with { Converter = "UpperCaseEnumConverter<AuftragStatus>", ProviderClrType = "string", MaxLength = 20 }, Property("Notiz", "string", "NOTIZ"),
+             Property("BearbeiterId", "int", "BEARBEITER_ID")],
+            ["AuftragId"], [], "Auftraege");
+        var reader = NSubstitute.Substitute.For<ISchemaReader>();
+        reader.GetTablesAsync(Owner, TestContext.Current.CancellationToken).ReturnsForAnyArgs([table.Table]);
+        reader.GetSynonymTargetsAsync(Owner, TestContext.Current.CancellationToken).ReturnsForAnyArgs(SynonymTargets.None);
+        reader.GetForeignKeysAsync([], TestContext.Current.CancellationToken).ReturnsForAnyArgs([]);
+        reader.GetColumnsAsync(Owner, TestContext.Current.CancellationToken).ReturnsForAnyArgs(new Dictionary<string, IReadOnlyList<ColumnInfo>> { ["AUFTRAG"] = table.Columns });
+        var schema = new SchemaCache(reader, Owner);
+        await schema.LoadAsync(TestContext.Current.CancellationToken);
+        var mapping = await ClrModelMapping.BuildAsync(new ModelExport(1, "8.0.0", $"{sample}.Data.AppDbContext", "options", null, [entity]), schema, TestContext.Current.CancellationToken);
+        var draft = TableDraft.Of(table);
+        draft = draft with
+        {
+            Columns = [.. draft.Columns.Select(c => c.Original switch
+                {
+                    "STATUS" => c with { Column = c.Column with { Length = 30 } },
+                    "NOTIZ" => c with { Dropped = true },
+                    _ => c,
+                }), new ColumnDraft(null, Rabatt)],
+        };
+        var changes = ColumnChanges.Of(table, draft);
+
+        var plan = EntityCodeChanges.Plan(mapping, table.Table.Ref, changes,
+            CodeScan.Read(Path.Combine(Repository.Root, "samples"), EntityCodeChanges.Words(mapping.Model, entity, changes), TestContext.Current.CancellationToken));
+
+        Assert.True(plan.CanWrite, string.Join("\n", plan.Problems));
+        var configuration = TextOf(plan, Path.Combine($"{sample}.Data", "Configurations", "AuftragConfiguration.cs"));
+        Assert.NotNull(configuration);
+        Assert.Contains(".HasMaxLength(30);", configuration, StringComparison.Ordinal);
+        Assert.Contains("builder.Property(a => a.Rabatt).HasPrecision(5, 2);", configuration, StringComparison.Ordinal);
+        Assert.DoesNotContain("Notiz", configuration, StringComparison.Ordinal);
+        // Its properties have a blank line between them (code review of the leftovers, 11).
+        Assert.Contains("BearbeiterId { get; set; }\n\n    public decimal? Rabatt { get; set; }\n\n    public Kunde Kunde",
+            TextOf(plan, Path.Combine($"{sample}.Entities", "Auftrag.cs"))!.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("Auftrag wird auch in", StringComparison.Ordinal));
     }
 
     /// <summary>GW-6: the linked context is found for that also where it names no entity itself; another one that only registers a configuration, too (finding 2).</summary>
@@ -379,6 +466,31 @@ public sealed class EntityCodeChangeSitesTests
             "Name steht noch in Kunde.cs, Zeile 3: Index(\"Name\")",
             "Name steht noch in Kunde.cs, Zeile 8: ForeignKey(\"KundeId, Name\")",
             "Name steht noch in Kunde.cs, Zeile 10: => KundeId + Name",
+        ], plan.Notes);
+    }
+
+    /// <summary>
+    /// GW-14: a navigation of another class that leads to the entity names its foreign key as text, or the navigation over it. A single
+    /// navigation with a property of that name in its own class names that one; so does a navigation to another entity.
+    /// </summary>
+    [Fact]
+    public async Task Attributes_of_other_entities_that_name_a_dropped_foreign_key_are_named()
+    {
+        const string entity = "namespace Shop;\n\npublic class Kunde\n{\n    public int KundeId { get; set; }\n    public string Name { get; set; } = \"\";\n    public Firma? Firma { get; set; }\n}\n";
+        const string others = "namespace Shop;\n\npublic class Firma\n{\n    [ForeignKey(\"Name\"), InverseProperty(nameof(Kunde.Firma))]\n    public ICollection<Kunde> Kunden { get; set; } = [];\n"
+                              + "    [ForeignKey(\"Name\")]\n    public List<Auftrag> Auftraege { get; set; } = [];\n}\n\n"
+                              + "public class Akte\n{\n    [ForeignKey(\"Name\")]\n    public Kunde? Kunde { get; set; }\n}\n\n"
+                              + "public class Auftrag\n{\n    public string Name { get; set; } = \"\";\n    [ForeignKey(\"Name\")]\n    public Kunde? Kunde { get; set; }\n}\n";
+
+        var plan = await PlanAsync([("Kunde.cs", entity), ("Firma.cs", others)], WithoutName,
+            kunde: e => e with { ForeignKeys = [new ForeignKeyExport(["Name"], "Shop.Firma", ["Name"], "Firma", "Kunden", false)] });
+
+        Assert.Equal(
+        [
+            "Name steht noch in Firma.cs, Zeile 5: ForeignKey(\"Name\")",
+            "Firma.cs, Zeile 5 nennt die Navigation Firma: InverseProperty(nameof(Kunde.Firma)) – fällt die Navigation weg, muss auch das geändert werden.",
+            "Name steht noch in Firma.cs, Zeile 13: ForeignKey(\"Name\")",
+            "Die Navigation Firma nutzt Name als Fremdschlüssel – bitte von Hand anpassen.",
         ], plan.Notes);
     }
 

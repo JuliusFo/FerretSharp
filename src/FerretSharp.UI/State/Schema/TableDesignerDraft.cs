@@ -420,9 +420,16 @@ public sealed class TableDesignerDraft
     {
         if (TargetOf(constraint) is { } target)
         {
-            while (constraint.ReferencedColumns.Count < constraint.Columns.Count)
+            while (constraint.ReferencedColumns.Count is var at && at < constraint.Columns.Count)
             {
-                AddReferenced(constraint, [NextKeyColumn(target, constraint.ReferencedColumns)]);
+                if (NextKeyColumn(target, constraint.ReferencedColumns, constraint.Columns[at]) is { } next)
+                {
+                    AddReferenced(constraint, [next]);
+                }
+                else
+                {
+                    constraint.ReferencedColumns.Add(""); // by no row: a new column without a name has that one
+                }
             }
         }
     }
@@ -438,11 +445,12 @@ public sealed class TableDesignerDraft
 
     /// <summary>
     /// The primary key's first column not referenced yet, in key order (code review: by position, a key column given
-    /// out of order came twice); then the first column; empty for a table without columns – one dropped since the schema
-    /// was read, which the plan then reports (code review: it crashed the tab).
+    /// out of order came twice). Beyond the key the column of another table with the name of the foreign key's own; null for
+    /// none, which the user chooses and the plan asks for – the table's first column was the key's again.
     /// </summary>
-    private static string NextKeyColumn(TableDetails table, IReadOnlyCollection<string> used) =>
-        table.PrimaryKey.FirstOrDefault(k => !used.Contains(k)) ?? table.Columns.FirstOrDefault()?.Name ?? "";
+    private string? NextKeyColumn(TableDetails table, IReadOnlyCollection<string> used, string column) =>
+        table.PrimaryKey.FirstOrDefault(k => !used.Contains(k))
+        ?? (table.Table.Ref == Table.Table.Ref ? null : table.Columns.FirstOrDefault(c => c.Name == column && !used.Contains(c.Name))?.Name);
 
     /// <summary>
     /// The same draft laid over the table as it is now – after DDL that stopped halfway (WP-23), or for a view built again:

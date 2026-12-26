@@ -292,7 +292,9 @@ public static class EntityCode
         foreach (var fk in outgoing.Where(f => f.Source == FkSource.Declared))
         {
             var at = fk.FromColumns.TakeWhile(c => c != column).Count();
-            if (at < fk.FromColumns.Count && mapping.EntityOf(fk.To) is { } principal && principal.Properties.GetValueOrDefault(fk.ToColumns[at]) is { } key)
+            if (at < fk.FromColumns.Count && mapping.EntityOf(fk.To) is { } principal
+                // By the model's name where the column was renamed since: the mapping lacks it then.
+                && (principal.Properties.GetValueOrDefault(fk.ToColumns[at]) ?? principal.Entity.Properties.FirstOrDefault(p => p.Column == fk.ToColumns[at])) is { } key)
             {
                 return (principal.Entity, key);
             }

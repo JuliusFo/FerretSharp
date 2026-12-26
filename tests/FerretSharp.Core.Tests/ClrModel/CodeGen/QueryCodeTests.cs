@@ -403,6 +403,17 @@ public class QueryCodeTests
         }
     }
 
+    /// <summary>An entity that begins with X: the query that reads each child once wrote <c>x.x.Nr</c>.</summary>
+    [Fact]
+    public async Task The_range_of_the_query_that_reads_a_child_once_is_not_named_like_the_root()
+    {
+        var code = await BuildAsync(Sample(), change: entities => [.. entities.Select(e => e.Name == "Shop.Auftrag" ? e with { ClrType = "Shop.Xauftrag" } : e)]);
+
+        Assert.Contains("    .SelectMany(x => x.Positionen.Where(", code.SingleRead, StringComparison.Ordinal);
+        Assert.Contains(".DefaultIfEmpty(), (x, p) => new { x, p })\r\n    .Select(row => new AuftragRow\r\n    {\r\n        Nr = row.x.Nr,\r\n", code.SingleRead, StringComparison.Ordinal);
+        Assert.DoesNotContain("x.x.", code.SingleRead, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Without_navigations_the_query_that_reads_the_child_once_and_the_paths_without_linqkit_read_through_the_context()
     {
