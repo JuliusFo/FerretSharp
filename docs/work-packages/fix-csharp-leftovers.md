@@ -61,13 +61,20 @@ Eigener Reviewer-Agent über diesen Branch, mit Tests auf echten Dateien nachges
 - **3 (M), Rückschritt dieses Branches:** Ein `global using` eines anderen Projekts galt für jede Datei, `using` und Hinweis fehlten (CS0246). Es zählt nur im eigenen Projekt (`CodeScan.GlobalUsings(path)`), auch für neue Entities; ist das Projekt unbekannt, wird das `using` geschrieben.
 - **4 (M, vorher schon da):** `ShopModel.Configure(…)` und `ArchivModel.Configure(…)` galten als dieselbe Methode. Nennt der Aufruf einen Typ aus dem Klon, zählt er nur für diesen.
 - **5 (K):** Eine Überladung, die nur die andere aufruft, galt als „nur vom anderen Kontext“. Das gilt jetzt nur, wenn ein anderer Kontext wirklich als Aufrufer vorkommt.
-- **6 (K):** `x.Umsatz != null` auf einem nicht nullbaren Werttyp gibt CS0472, mit `TreatWarningsAsErrors` einen Fehler. Jetzt `(decimal?)x.Umsatz != null`; vom Reviewer gemessen: keine Warnung, gleiches SQL in EF Core 8, 9 und 10.
+- **6 (K):** `x.Umsatz != null` auf einem nicht nullbaren Werttyp gibt CS0472, mit `TreatWarningsAsErrors` einen Fehler. Der erste Fix (`(decimal?)x.Umsatz != null`) half nicht: Die Messung des Reviewers lief mit unterdrückten Warnungen, siehe zweiter Durchgang, 1.
 - **7 (K, vorher schon da):** Kannte nur eine Basisklasse oder eine andere Datei der Klasse das Enum, fehlte das `using`. Gefragt wird jetzt die Datei, in die die Property kommt.
 - **8 (K, vorher schon da):** `[Column(name: "NAME")]` bekam beim Umbenennen den Namen ein zweites Mal.
 - **9 (K, Verdacht, bestätigt):** Wird der eigene Schlüssel im selben Entwurf umbenannt, fand eine neue Spalte darauf dessen Typ nicht, vor und nach dem Lauf (`ColumnChanges.ByOldNames`).
 - **10 (K, vorher schon da):** Auch `protected` Converter und öffentliche in einer privaten Klasse bleiben von Hand.
 - **11 (K, in der App gesehen):** Eine neue Property bekommt eine Leerzeile, wenn die meisten Properties der Klasse eine zwischen sich haben, ebenso ein neues `DbSet`.
 
+**Zweiter Durchgang** (`07eb94d9..6b90e921`): kein neues S oder M aus den Korrekturen, der Plan ist mit 425 Entities schneller als vorher. 1× M (vorher schon da), 3× K, alle behoben. Diese letzten Korrekturen hat niemand mehr unabhängig geprüft.
+- **1 (K), Befund 6 war nicht behoben:** Auch der Cast auf `decimal?` gibt CS0472/CS8073. Jetzt `(object)x.Umsatz != null`; vom Reviewer ohne `NoWarn` gemessen: keine Warnung, `IS NULL` bleibt in EF Core 8, 9 und 10. `HasValue` taugt nicht, EF Core 9 lässt die Prüfung dann weg. Ein Test übersetzt die erzeugten Ausdrücke mit Roslyn.
+- **2 (M, vorher schon da):** Nehmen zwei Kontexte dieselbe Assembly mit Prädikat und nennt eine Klasse keine Tabelle, ging die Zeile ohne Hinweis in die Klasse des anderen. Sie wird jetzt nur genannt (`ConfigurationSites.MayBeEithers`).
+- **3 (K, vorher schon da):** `using static`, ein Alias und `global::` werden aufgelöst.
+- **4 (K), Rückschritt aus Befund 4:** Der eigene Aufruf zählt wieder, wenn die Methode in einer Basisklasse des genannten Typs steht oder eine Property oder ein Feld wie ein Typ heißt.
+
 **Vorschlag, nicht bestätigt:**
+- **Zweiter Durchgang, 2:** Auch die eigene Klasse wird nur genannt, wenn sie keine Tabelle nennt. Alternative: das Prädikat auswerten (`t.Namespace == "…"`).
 - **3:** Eine Datei ohne eindeutiges Projekt bekommt das `using`, auch wenn es global schon da ist. Beim Zuordnen von Namen zählt ein `global using` dort weiter als möglich, sonst würde ihre Konfiguration nicht mehr gefunden.
 - **11:** Es entscheidet die Mehrheit der Abstände. Alternative: der Abstand direkt darüber.
