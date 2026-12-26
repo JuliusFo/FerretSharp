@@ -187,7 +187,8 @@ internal static class ModelReader
             TryGetValue(property.GetMaxLength) ?? storeType?.Size,
             TryGetValue(property.GetPrecision) ?? storeType?.Precision,
             TryGetValue(property.GetScale) ?? storeType?.Scale,
-            store is { } nullableIn ? TryGetValue(() => (bool?)property.IsColumnNullable(nullableIn)) : null);
+            store is { } nullableIn ? TryGetValue(() => (bool?)property.IsColumnNullable(nullableIn)) : null,
+            ConverterNeedsInstance: userConverter?.GetType() is { } own && (own.IsNestedPrivate || own.GetConstructor(Type.EmptyTypes) is null));
     }
 
     private static T? TryGetValue<T>(Func<T?> read)

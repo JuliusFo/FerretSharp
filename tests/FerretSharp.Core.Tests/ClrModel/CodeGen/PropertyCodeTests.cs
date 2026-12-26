@@ -79,6 +79,29 @@ public class PropertyCodeTests
         Assert.Equal("builder.Property(x => x.Aktiv);", PropertyCode.Suggest(model, number).Configuration); // NUMBER(1): as elsewhere
     }
 
+    /// <summary>
+    /// Review since 3.84.0, E: <c>new BoolToStringConverter("N", "J")</c> was suggested as <c>HasConversion&lt;BoolToStringConverter&gt;()</c>,
+    /// which EF Core cannot create. An older export names the converter only.
+    /// </summary>
+    [Theory]
+    [InlineData("BoolToStringConverter", true, false)]
+    [InlineData("BoolToStringConverter", false, false)]
+    [InlineData("JaNeinConverter", true, false)]
+    [InlineData("JaNeinConverter", false, true)]
+    public void A_converter_that_needs_arguments_is_left_to_the_user(string converter, bool needsInstance, bool written)
+    {
+        var known = new PropertyExport("Aktiv", "bool", false, false, "AKTIV", null, converter, "string", false, [new("false", "False", "N"), new("true", "True", "J")]) { ConverterNeedsInstance = needsInstance };
+        var model = new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null, [new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, "KUNDEN", null, null, null, [known], [], [])]);
+
+        foreach (var column in new[] { "AKTIV", "GESPERRT" }) // like the same column, like the project's other yes/no columns
+        {
+            var suggestion = PropertyCode.Suggest(model, new ColumnInfo(column, "CHAR", 1, false, null, null, false, false, null, 1));
+
+            Assert.Equal(written, suggestion.Configuration.Contains($".HasConversion<{converter}>()", StringComparison.Ordinal));
+            Assert.Equal(!written, suggestion.Notes.Contains($"Das Projekt konvertiert inline ({converter}) – die Konvertierung von Hand ergänzen."));
+        }
+    }
+
     [Fact]
     public void An_inline_converter_is_left_to_the_user()
     {

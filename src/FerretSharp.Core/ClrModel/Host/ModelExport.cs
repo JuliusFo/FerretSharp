@@ -57,7 +57,7 @@ public sealed record ModelExport(
 {
     /// <summary>2: column facets of properties (3.10) – a cached model of version 1 is read again from the project.</summary>
     // 3: without ClrTypeFull (review 3.44.0, B6); 4: Culture (WP-64); 5: other columns, split tables, set type, NeededByEf, SkipNavigations, RequiredMembers, nested enums (deep review 3.84.0);
-    // 6: IsAbstract, nested converters, IsView of a split table
+    // 6: IsAbstract, nested converters, ConverterNeedsInstance, IsView of a split table
     public const int CurrentFormatVersion = 6;
 }
 
@@ -137,6 +137,10 @@ public sealed record SplitTableExport(string Table, string? Schema, bool IsView 
 /// EF Core itself reads the column whatever the code does: a concurrency token, a discriminator, or named in a query filter
 /// (<c>HasQueryFilter</c>). Null = no, or not known (a model file from before 3.85).
 /// </param>
+/// <param name="ConverterNeedsInstance">
+/// <c>HasConversion&lt;T&gt;()</c> cannot create the converter: it has no parameterless constructor (<c>new BoolToStringConverter("N", "J")</c>) or
+/// is private to its class (optional; an older export says false for one, too).
+/// </param>
 public sealed record PropertyExport(
     string Name,
     string ClrType,
@@ -153,7 +157,8 @@ public sealed record PropertyExport(
     int? Precision = null,
     int? Scale = null,
     bool? ColumnNullable = null,
-    bool? NeededByEf = null);
+    bool? NeededByEf = null,
+    bool ConverterNeedsInstance = false);
 
 /// <param name="Name">Enum member (<c>Offen</c>) or <c>true</c>/<c>false</c>.</param>
 /// <param name="ClrValue">The C# value, invariant: the enum's number, <c>True</c>/<c>False</c>.</param>

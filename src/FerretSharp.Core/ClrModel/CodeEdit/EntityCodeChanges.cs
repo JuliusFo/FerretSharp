@@ -22,19 +22,20 @@ public static partial class EntityCodeChanges
     /// <summary>
     /// The identifiers a scan must find files by: the entity's name, the names its configuration uses, and the contexts – they
     /// tell which configuration is the linked one's own (<see cref="ConfigurationSites"/>), also if they name no entity. For new
-    /// columns also the enums the model has for a column of that name: their namespace may need a <c>using</c>.
+    /// columns also the types of the project a property of them may get, from a column of that name or the key they reference: their
+    /// namespace may need a <c>using</c>.
     /// </summary>
     public static IReadOnlyList<string> Words(ModelExport model, EntityExport entity, IReadOnlyList<ColumnChange>? changes = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(entity);
         var added = (changes ?? []).Where(c => c.Kind == ColumnChangeKind.Added).Select(c => c.Column).ToHashSet(StringComparer.Ordinal);
-        var enums = model.Entities.SelectMany(e => e.Properties).Where(p => p.Values is not null && p.ClrType != "bool" && p.Column is { } column && added.Contains(column))
-            .Select(p => NewEntityCode.OutermostType(p.ClrType)).Distinct(StringComparer.Ordinal);
+        var types = added.Count == 0 ? [] : model.Entities.SelectMany(e => e.Properties.Where(p => p.Column is { } column && added.Contains(column) || e.PrimaryKey.Contains(p.Name, StringComparer.Ordinal)))
+            .Select(p => p.ClrType).Where(NewEntityCode.IsProjectType).Select(NewEntityCode.OutermostType).Distinct(StringComparer.Ordinal);
         return
         [
             ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", ConfigurationSites.OnModelCreating, ClrModelMapping.ShortName(model.ContextType),
-            .. enums,
+            .. types,
         ];
     }
 
@@ -236,9 +237,9 @@ public static partial class EntityCodeChanges
             context.Notes.Add($"{suggestion.Name}: {note}");
         }
 
-        // The class may lack the using of an enum it did not have yet (deep review 3.84.0 code-write, GD13).
+        // The class may lack the using of an enum or another type it did not have yet (deep review 3.84.0 code-write, GD13).
         var file = target.File;
-        if (NewEntityCode.EnumsOf(mapping.Model).Contains(suggestion.Type) && context.Entity.Entity.Properties.All(p => p.ClrType != suggestion.Type))
+        if (NewEntityCode.IsProjectType(suggestion.Type) && context.Entity.Entity.Properties.All(p => p.ClrType != suggestion.Type))
         {
             if (NewEntityCode.NamespacesOf(context.Scan, suggestion.Type) is [var ns]
                 && (context.Scan.Sees(file, target.Declaration, ns) || TakesUsing(file.Root)))
@@ -673,6 +674,21 @@ public static partial class EntityCodeChanges
         if (declarations.Count > 0 && context.Style.ColumnAttributes)
         {
             var (type, declaration) = declarations[0];
+            if (declaration.AttributeLists.SelectMany(l => l.Attributes).FirstOrDefault(a => AttributeName(a) == "Column") is { } attribute)
+            {
+                // [Column(TypeName = "…")] names no column yet; a second [Column] would not compile (CS0579; review since 3.84.0, F).
+                if (attribute.ArgumentList is { } arguments)
+                {
+                    context.Edits.Insert(type.File, arguments.OpenParenToken.Span.End, arguments.Arguments.Count > 0 ? name + ", " : name);
+                }
+                else
+                {
+                    context.Edits.Insert(type.File, attribute.Name.Span.End, $"({name})");
+                }
+
+                return;
+            }
+
             var text = type.File.File.Text;
             var lineStart = FileEdits.LineStart(text, declaration.SpanStart);
             if (text[lineStart..declaration.SpanStart].Trim().Length == 0)

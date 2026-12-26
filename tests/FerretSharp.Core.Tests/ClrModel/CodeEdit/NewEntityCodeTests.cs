@@ -330,6 +330,34 @@ public sealed class NewEntityCodeTests
         Assert.Equal(enumNamespace is null, plan.Notes.Contains("Der Namespace von Kundenart ist unbekannt – das using bitte von Hand ergänzen."));
     }
 
+    /// <summary>
+    /// Review since 3.84.0, D: the key a foreign key references may be a type of the project's own that is no enum – the new entity took it
+    /// over without its <c>using</c>, and nothing said so.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_entity_sees_the_type_of_the_key_it_references(bool found)
+    {
+        var mapping = await MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name == "KundeId" ? p with { ClrType = "KundenNr", Converter = "KundenNrConverter", ProviderClrType = "int" } : p)],
+        });
+        using var clone = new TestFolder();
+        Write(clone, "App/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
+        if (found)
+        {
+            Write(clone, "App/Values/KundenNr.cs", "namespace Shop.Values;\n\npublic readonly record struct KundenNr(int Wert);\n");
+        }
+
+        var plan = Plan(mapping, clone);
+
+        var entity = plan.Files.Single(f => f.Relative == Path.Combine("App", "Auftrag.cs")).NewText;
+        Assert.Contains("public KundenNr KundeId { get; set; }", entity, StringComparison.Ordinal);
+        Assert.Equal(found, entity.StartsWith("using Shop.Values;\n", StringComparison.Ordinal));
+        Assert.Equal(!found, plan.Notes.Contains("Der Namespace von KundenNr ist unbekannt – das using bitte von Hand ergänzen."));
+    }
+
     /// <summary>A <c>global using</c> of the project, in a file that names nothing else: neither a new file nor the context gets that using again.</summary>
     [Fact]
     public async Task What_the_project_uses_globally_gets_no_using()

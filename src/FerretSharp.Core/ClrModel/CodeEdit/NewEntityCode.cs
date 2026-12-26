@@ -20,12 +20,12 @@ public static class NewEntityCode
 {
     private const string ConfigurationInterface = "IEntityTypeConfiguration";
 
-    /// <summary>The identifiers a scan must find files by: every entity of the model, the context, converters, enums and the new name.</summary>
+    /// <summary>The identifiers a scan must find files by: every entity of the model, the context, converters, enums and other types of the project and the new name.</summary>
     public static IReadOnlyList<string> Words(ModelExport model, string name) =>
     [
         .. model.Entities.Select(e => ClrModelMapping.ShortName(e.ClrType)),
         .. model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>().Select(c => OutermostType(ConverterName(c))),
-        .. EnumsOf(model).Select(OutermostType),
+        .. ProjectTypesOf(model).Select(OutermostType),
         ClrModelMapping.ShortName(model.ContextType), ConfigurationInterface, name, name + "Configuration",
     ];
 
@@ -112,12 +112,12 @@ public static class NewEntityCode
         // (code review of R22, finding 7).
         var principals = suggestion.Principals;
         var entityUsings = principals.Select(p => NamespaceOf(p.ClrType)).Where(n => n.Length > 0 && n != entityPlace.Namespace);
-        var enumUsings = new List<string>();
-        foreach (var type in EnumsOf(model).Where(t => suggestion.Entity.Contains($"public {t} ", StringComparison.Ordinal) || suggestion.Entity.Contains($"public {t}? ", StringComparison.Ordinal)))
+        var typeUsings = new List<string>();
+        foreach (var type in ProjectTypesOf(model).Where(t => suggestion.Entity.Contains($"public {t} ", StringComparison.Ordinal) || suggestion.Entity.Contains($"public {t}? ", StringComparison.Ordinal)))
         {
             if (NamespacesOf(scan, type) is [var only])
             {
-                enumUsings.Add(only);
+                typeUsings.Add(only);
             }
             else
             {
@@ -126,7 +126,7 @@ public static class NewEntityCode
         }
 
         var entityText = style.NullableReferences ? suggestion.Entity : WithoutReferenceNullability(suggestion.Entity, principals);
-        edits.Create(Created(scan.Root, entityFile, entityPlace, [.. entityUsings, .. enumUsings.Where(n => n.Length > 0 && n != entityPlace.Namespace)], style.GlobalUsings, entityText));
+        edits.Create(Created(scan.Root, entityFile, entityPlace, [.. entityUsings, .. typeUsings.Where(n => n.Length > 0 && n != entityPlace.Namespace)], style.GlobalUsings, entityText));
 
         // The configuration: EF Core, the entity's namespace, the converters it names.
         var converters = model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>()
@@ -344,7 +344,7 @@ public static class NewEntityCode
         AddUsing(scan, edits, file, method, configNamespace);
     }
 
-    /// <summary>The namespaces the clone declares an enum of that name in; for a nested one (<c>Kunde.Art</c>) its class, which is where it is seen.</summary>
+    /// <summary>The namespaces the clone declares a type of that name in; for a nested one (<c>Kunde.Art</c>) its class, which is where it is seen.</summary>
     internal static List<string> NamespacesOf(CodeScan scan, string type) =>
         [.. scan.Files.SelectMany(f => f.Root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>()) // not CodeScan.Types, which are the types with members
             .Where(d => d.Identifier.ValueText == OutermostType(type) && d.Parent is not TypeDeclarationSyntax)
@@ -383,12 +383,24 @@ public static class NewEntityCode
         return text;
     }
 
-    /// <summary>The enums of the model's properties, as code writes them: <c>Kundenart</c>, <c>Kunde.Art</c>.</summary>
-    internal static IEnumerable<string> EnumsOf(ModelExport model) =>
-        model.Entities.SelectMany(e => e.Properties).Where(p => p.Values is not null && p.ClrType != "bool").Select(p => p.ClrType).Distinct(StringComparer.Ordinal);
+    /// <summary>
+    /// The types of the model's properties that may need a <c>using</c>, as code writes them: enums (<c>Kundenart</c>, <c>Kunde.Art</c>) and
+    /// types with a converter (<c>KundenNr</c>; review since 3.84.0, D).
+    /// </summary>
+    internal static IEnumerable<string> ProjectTypesOf(ModelExport model) =>
+        model.Entities.SelectMany(e => e.Properties).Select(p => p.ClrType).Distinct(StringComparer.Ordinal).Where(IsProjectType);
 
-    /// <summary><c>Kunde.Art</c> → <c>Kunde</c>.</summary>
-    internal static string OutermostType(string type) => type.Split('.')[0];
+    /// <summary>No keyword of C#, no type of <c>System</c> and no generic one, whose name says too little.</summary>
+    internal static bool IsProjectType(string type) => !type.Contains('<', StringComparison.Ordinal) && !BuiltIn.Contains(type.TrimEnd('[', ']'));
+
+    private static readonly HashSet<string> BuiltIn = new(StringComparer.Ordinal)
+    {
+        "bool", "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "float", "double", "decimal", "char", "string", "object",
+        "DateTime", "DateTimeOffset", "DateOnly", "TimeOnly", "TimeSpan", "Guid", "Uri", "Half", "Int128", "UInt128", "Version",
+    };
+
+    /// <summary><c>Kunde.Art</c> → <c>Kunde</c>, <c>Farbe[]</c> → <c>Farbe</c>.</summary>
+    internal static string OutermostType(string type) => type.TrimEnd('[', ']').Split('.')[0];
 
     private static string NamespaceOf(string clrType) =>
         clrType.LastIndexOf('.') is var dot and > 0 && !clrType[..dot].Contains('+', StringComparison.Ordinal) ? clrType[..dot] : "";
