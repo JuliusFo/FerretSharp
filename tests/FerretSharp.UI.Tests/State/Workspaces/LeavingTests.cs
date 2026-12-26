@@ -1,4 +1,7 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Resources;
+using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -519,6 +522,26 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.Equal(0, commits);
     }
 
+    /// <summary>
+    /// Code review of R28, 9: deleted here, saved again with its id from a dialog open in another window – no history until the restart.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_deleted_connection_saved_again_keeps_a_history(bool inBackground)
+    {
+        var profile = TestApp.Profile("Test");
+        _app.Secrets.SetPassword(profile.Id, "pw");
+        await _app.Connections.SaveAsync(profile, "pw", Ct);
+        await _app.Lifecycle.DeleteAsync(profile);
+        await _app.Connections.SaveAsync(profile, "pw", Ct);
+
+        await (inBackground ? _app.Lifecycle.ConnectInBackgroundAsync(profile) : _app.Lifecycle.ConnectAsync(profile));
+        await _app.History.AddAsync(profile.Id, new SqlHistoryEntry("SELECT 1 FROM dual", DateTimeOffset.Now, TimeSpan.Zero, 1, false, false, null, []), Ct);
+
+        Assert.Single(await _app.History.LoadAsync(profile.Id, Ct));
+    }
+
     /// <summary>A20: closing took seconds over a silent VPN.</summary>
     [Fact]
     public async Task Deleting_does_not_take_a_connection_opened_again_meanwhile()
@@ -561,6 +584,280 @@ public sealed class LeavingTests : IAsyncDisposable
         await leaving.WaitAsync(Wait.Limit, Ct);
 
         Assert.Null(_app.Hub.Find(scope.Id));
+    }
+
+    /// <summary>
+    /// R26, 5: a question locks only its own window. What was typed meanwhile into a cell of a tab in a window of its own went without a
+    /// word once the question was answered; quitting asked again already.
+    /// </summary>
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("delete")]
+    [InlineData("reconnect changed")]
+    [InlineData("close pinned")]
+    public async Task A_value_typed_while_the_question_was_open_keeps_the_connection(string way)
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var id = scope.Workspaces.Active!.Id;
+        var tab = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(tab)!;
+        var typing = false;
+        satellite.Typing = () => Task.FromResult(typing);
+        if (way == "close pinned")
+        {
+            await scope.Workspaces.CreateAsync();
+            _app.Pump();
+            scope.Workspaces.SetPinned(id, true);
+        }
+        else
+        {
+            _app.Shell.OpenNewTable("APP_USER")!.Designer.AddColumn().Name = "PLZ";
+        }
+
+        async Task LeaveAsync()
+        {
+            await (way switch
+            {
+                "disconnect" => _app.Lifecycle.DisconnectAsync(scope),
+                "delete" => _app.Lifecycle.DeleteAsync(profile),
+                "reconnect changed" => _app.Lifecycle.ReconnectChangedAsync(profile),
+                _ => _app.Lifecycle.RequestCloseWorkspaceAsync(id),
+            });
+        }
+
+        Task AnswerAsync() => way == "close pinned" ? _app.Lifecycle.CloseWorkspaceAsync(id) : _app.Lifecycle.DropAndContinueAsync();
+        bool Stays() => _app.Hub.Open.Contains(scope) && scope.Workspaces.Find(id) is { IsOpen: true };
+
+        await LeaveAsync();
+        typing = true;
+        await AnswerAsync();
+        Assert.True(Stays());
+        Assert.NotNull(_app.Shell.Notice);
+
+        typing = false;
+        await LeaveAsync();
+        await AnswerAsync();
+        Assert.False(Stays());
+    }
+
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS7: the copy of a broken history holds SQL like the history and stayed without a word when its
+    /// connection was deleted. It is not deleted either way – the user is told.
+    /// </summary>
+    [Fact]
+    public async Task Deleting_a_connection_names_the_files_that_stay()
+    {
+        var profile = TestApp.Profile("Test");
+        await _app.OpenAsync(profile);
+        Directory.CreateDirectory(_app.History.Directory);
+        var copy = Path.Combine(_app.History.Directory, profile.Id + ".json.bad-20261226-120000");
+        await File.WriteAllTextAsync(copy, "{ kaputt", Ct);
+        await File.WriteAllTextAsync(Path.Combine(_app.History.Directory, Guid.NewGuid() + ".json.bad-20261226-120000"), "{ kaputt", Ct);
+
+        await _app.Lifecycle.DeleteAsync(profile);
+
+        Assert.Equal([copy], _app.Shell.Notice?.Warnings);
+        Assert.True(File.Exists(copy));
+    }
+
+    /// <summary>A SQL tab whose text cannot be saved: the disk is full from now on.</summary>
+    private SqlTab UnsavedSql(ConnectionScope scope)
+    {
+        _app.WorkspaceStore.FailSaves = new IOException("Datenträger voll");
+        var tab = _app.Shell.OpenSql("SELECT 1 FROM dual")!;
+        _app.Shell.MarkDirty();
+        return tab;
+    }
+
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS2: what could not be saved went without a word when disconnecting or quitting. It is asked about;
+    /// "try again" saves it, "discard" goes on without.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task What_could_not_be_saved_is_asked_about_before_leaving(bool quit, bool tryAgain)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var id = scope.Workspaces.Active!.Id;
+        UnsavedSql(scope);
+        await _app.OpenAsync(TestApp.Profile("Dev")); // shown: the other one is in the background
+        var approved = false;
+
+        Task LeaveAsync() => quit ? _app.Lifecycle.RequestExitAsync(() => approved = true) : _app.Lifecycle.DisconnectAsync(scope);
+        await LeaveAsync();
+
+        Assert.False(_app.Lifecycle.CanExit);
+        var question = Assert.IsType<DropWorkQuestion>(_app.Lifecycle.ConfirmDrop);
+        var unsaved = question.Unsaved.Single(u => u.State.Id == id);
+        Assert.Contains("Datenträger voll", unsaved.Error);
+        Assert.Contains("Test", unsaved.Name);
+        Assert.Contains(_app.Lifecycle.DescribeOpenWork(), line => line.StartsWith(unsaved.Name, StringComparison.Ordinal));
+        Assert.NotNull(_app.Hub.Find(scope.Id));
+
+        if (tryAgain)
+        {
+            await _app.Lifecycle.RetryDropAsync(); // still full: asked again
+            Assert.NotNull(_app.Lifecycle.ConfirmDrop);
+            _app.WorkspaceStore.FailSaves = null;
+            await _app.Lifecycle.RetryDropAsync();
+        }
+        else
+        {
+            await _app.Lifecycle.DropAndContinueAsync();
+        }
+
+        Assert.Null(_app.Lifecycle.ConfirmDrop);
+        Assert.Equal(quit, approved);
+        Assert.Equal(quit, _app.Hub.Find(scope.Id) is not null);
+        Assert.Equal(tryAgain, _app.WorkspaceStore.Saved[id].Tabs.Count == 1);
+    }
+
+    /// <summary>
+    /// Code review of R28, 2: leaving waits for the files first; a value typed in a cell meanwhile was dropped without a word. In the
+    /// window of the connection, which no question locks yet.
+    /// </summary>
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("reconnect changed")]
+    [InlineData("close last workspace")]
+    public async Task A_value_typed_while_leaving_waits_for_the_files_keeps_the_connection(string way)
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var typing = false;
+        _app.Window.Typing = () => Task.FromResult(typing);
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _app.WorkspaceStore.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        _app.Shell.OpenTable(TestApp.Kunden);
+
+        var leaving = way switch
+        {
+            "disconnect" => _app.Lifecycle.DisconnectAsync(scope),
+            "reconnect changed" => _app.Lifecycle.ReconnectChangedAsync(profile),
+            _ => _app.Lifecycle.RequestCloseWorkspaceAsync(scope.Workspaces.Active!.Id, lastDisconnects: true),
+        };
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+        typing = true;
+        answer.SetResult();
+        await leaving.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Contains(scope, _app.Hub.Open);
+        Assert.NotNull(_app.Shell.Notice);
+    }
+
+    /// <summary>
+    /// Cross-check of 2026-12-26, 3: moved to another window, or its window closed, while leaving waited for the files, the question
+    /// came up in the window of before.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_connection_about_to_close_stays_in_its_window(bool askedElsewhere)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var other = _app.OpenWindow();
+        var asking = askedElsewhere ? other.Lifecycle : _app.Lifecycle;
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _app.WorkspaceStore.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        _app.Shell.OpenTable(TestApp.Kunden);
+        var leaving = asking.DisconnectAsync(scope);
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+
+        if (!askedElsewhere)
+        {
+            _app.Lifecycle.MoveToWindow(scope, other.Window);
+        }
+
+        var there = _app.Hub.WindowOf(scope);
+        var refused = await asking.CloseRefusedAsync();
+        var said = (askedElsewhere ? other.State : _app.Shell).Notice?.Text;
+        answer.SetResult(); // before the asserts: the app waits for the save when it is disposed
+        await leaving.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Same(_app.Window, there);
+        Assert.True(refused);
+        Assert.Equal(TextFormat.Format(ShellText.Window_RefusedLeaving, "Test"), said);
+        Assert.DoesNotContain(scope, _app.Hub.Open);
+    }
+
+    /// <summary>Code review of R28, 1: quitting named the workspace of the hanging save and not the one changed since.</summary>
+    [Fact]
+    public async Task Quitting_names_every_workspace_behind_a_save_that_does_not_answer()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var first = scope.Workspaces.Active!.Id;
+        await scope.Workspaces.CreateAsync("Zweiter");
+        _app.Pump();
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _app.WorkspaceStore.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        scope.Workspaces.SetNotes(first, "eins");
+        var hanging = scope.Workspaces.FlushAsync();
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+        _app.Shell.OpenSql("SELECT 1 FROM dual"); // in the second one
+        _app.Shell.MarkDirty();
+
+        var approved = false;
+        var exit = _app.Lifecycle.RequestExitAsync(() => approved = true);
+        _app.Time.Advance(WorkspaceLifecycle.SaveWait);
+        await exit.WaitAsync(Wait.Limit, Ct);
+        var named = _app.Lifecycle.ConfirmDrop?.Unsaved.Select(u => u.State.Name).ToList();
+        answer.SetResult(); // before the asserts: the app waits for the save when it is disposed
+        await hanging;
+
+        Assert.False(approved);
+        Assert.NotNull(named);
+        Assert.Contains("Zweiter", named);
+    }
+
+    /// <summary>GS2: the answer counts for the state it was asked about, not for what was written since in a tab's own window.</summary>
+    [Fact]
+    public async Task An_unsaved_workspace_changed_since_the_question_is_asked_about_again()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = UnsavedSql(scope);
+        await _app.Lifecycle.DisconnectAsync(scope);
+
+        tab.Text = "SELECT 2 FROM dual";
+        _app.Shell.MarkDirty();
+        await _app.Lifecycle.DropAndContinueAsync();
+
+        Assert.NotNull(_app.Lifecycle.ConfirmDrop);
+        Assert.NotNull(_app.Hub.Find(scope.Id));
+        await _app.Lifecycle.DropAndContinueAsync();
+        Assert.Null(_app.Hub.Find(scope.Id));
+    }
+
+    /// <summary>GS2: connecting a lost connection again keeps what could not be saved, so there is nothing to ask.</summary>
+    [Fact]
+    public async Task Reconnecting_keeps_what_could_not_be_saved()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        UnsavedSql(scope);
+        Assert.True(scope.Active.ReportLost(TestApp.LostError()));
+
+        await _app.Lifecycle.ReconnectInPlaceAsync(scope);
+        _app.Pump();
+
+        Assert.Null(_app.Lifecycle.ConfirmDrop);
+        Assert.True(scope.Active.IsConnected);
+        Assert.Equal("SELECT 1 FROM dual", Assert.IsType<SqlTab>(Assert.Single(_app.WorkspaceOf(scope).Tabs)).Text);
+        Assert.NotNull(scope.Workspaces.SaveError);
     }
 
     /// <summary>A23: the sessions close for seconds over a silent VPN.</summary>

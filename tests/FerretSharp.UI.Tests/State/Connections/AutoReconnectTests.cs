@@ -106,6 +106,57 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         Assert.Equal(attempts, _app.OpenAttempts);
     }
 
+    /// <summary>Review 3.84.0 saved-state, GS2: it waits while a workspace cannot be saved, and tries to save it each time it looks.</summary>
+    [Fact]
+    public async Task An_unsaved_workspace_is_waited_for()
+    {
+        await SwitchOnAsync();
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.WorkspaceStore.FailSaves = new IOException("Datenträger voll");
+        _app.Shell.OpenSql("SELECT 1 FROM dual");
+        _app.Shell.MarkDirty();
+        await test.Workspaces.FlushAsync();
+
+        await LoseAsync(test);
+
+        Assert.NotNull(test.Lost);
+        Assert.True(_reconnect.RunOf(test) is { Phase: ReconnectPhase.Holding, WaitsForSaving: true });
+        _app.WorkspaceStore.FailSaves = null;
+        await AdvanceAsync(AutoReconnect.HoldRecheck);
+
+        Assert.Null(test.Lost);
+        Assert.Null(_reconnect.RunOf(test));
+        Assert.Single(_app.WorkspaceStore.Saved[test.Workspaces.Active!.Id].Tabs);
+    }
+
+    /// <summary>Code review of R28, 2: a value typed while the workspace was being saved went with the tabs built anew.</summary>
+    [Fact]
+    public async Task A_value_typed_while_the_workspace_is_saved_is_waited_for()
+    {
+        await SwitchOnAsync();
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.WorkspaceStore.FailSaves = new IOException("Datenträger voll");
+        _app.Shell.OpenSql("SELECT 1 FROM dual");
+        _app.Shell.MarkDirty();
+        await test.Workspaces.FlushAsync();
+        _app.WorkspaceStore.FailSaves = null;
+        var typing = false;
+        _app.WorkspaceStore.OnSave = _ =>
+        {
+            typing = true;
+            return Task.CompletedTask;
+        };
+        using var reconnect = new AutoReconnect(_app.Shell, _app.Hub, _app.Editing, _app.Settings, _app.Lifecycle.ReconnectByItselfAsync, Post,
+            NullLogger<AutoReconnect>.Instance, _app.Time, _ => Task.FromResult(typing));
+        Assert.True(test.Active.ReportLost(TestApp.LostError()));
+
+        reconnect.Check(test);
+        await SettleAsync();
+
+        Assert.NotNull(test.Lost);
+        Assert.True(reconnect.RunOf(test) is { Phase: ReconnectPhase.Holding, WaitsForTyping: true });
+    }
+
     [Fact]
     public async Task Switched_off_nothing_happens()
     {

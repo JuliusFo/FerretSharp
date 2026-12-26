@@ -28,9 +28,9 @@ public sealed class WindowLayout(string filePath)
 {
     public const int CurrentVersion = 1;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private Document _document = new(CurrentVersion, null, []);
-    private bool _keepFile;
+    private readonly StateFile<Document> _file = new(filePath, CurrentVersion);
 
     /// <summary>Where the main window was last; null if not remembered.</summary>
     public WindowPlace? Main => _document.Main is { IsUsable: true } place ? place : null;
@@ -46,31 +46,35 @@ public sealed class WindowLayout(string filePath)
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.ReadAsync(async () =>
         {
-            var read = await VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken);
-            _keepFile = read.State == JsonFileState.Newer;
-            // Hand edits: a window without an id or connections is dropped, a connection in two windows counts in the first.
-            var seen = new HashSet<Guid>();
-            List<WindowSlot> windows =
-            [
-                .. (read.Document?.Windows ?? []).OfType<WindowSlot>()
-                    .Where(w => w.Id != Guid.Empty)
-                    .DistinctBy(w => w.Id)
-                    .Select(w => w with
-                    {
-                        Place = w.Place is { IsUsable: true } ? w.Place : null,
-                        Connections = [.. (w.Connections ?? []).Where(c => c != Guid.Empty && seen.Add(c))],
-                    })
-                    .Where(w => w.Connections.Count > 0),
-            ];
-            _document = new Document(CurrentVersion, read.Document?.Main, windows, read.Document?.Satellite);
-        }
-        finally
+            await ReadAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
+    }
+
+    private async Task ReadAsync(CancellationToken cancellationToken)
+    {
+        var document = await _file.ReadAsync(cancellationToken);
+        if (_file.IsUnread)
         {
-            _gate.Release();
+            return; // still held: what changed meanwhile stays in memory
         }
+        // Hand edits: a window without an id or connections is dropped, a connection in two windows counts in the first.
+        var seen = new HashSet<Guid>();
+        List<WindowSlot> windows =
+        [
+            .. (document?.Windows ?? []).OfType<WindowSlot>()
+                .Where(w => w.Id != Guid.Empty)
+                .DistinctBy(w => w.Id)
+                .Select(w => w with
+                {
+                    Place = w.Place is { IsUsable: true } ? w.Place : null,
+                    Connections = [.. (w.Connections ?? []).Where(c => c != Guid.Empty && seen.Add(c))],
+                })
+                .Where(w => w.Connections.Count > 0),
+        ];
+        _document = new Document(CurrentVersion, document?.Main, windows, document?.Satellite);
     }
 
     /// <summary>The other window <paramref name="connectionId"/> was in last; null if it was in the main window or none.</summary>
@@ -92,44 +96,31 @@ public sealed class WindowLayout(string filePath)
     {
         ArgumentNullException.ThrowIfNull(open);
         ArgumentNullException.ThrowIfNull(inMain);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.SaveAsync(async () =>
         {
+            await ReadIfUnreadAsync(cancellationToken);
             _document = Merged(_document, main, open, inMain, known);
-            return _keepFile || await WriteAsync(cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return await _file.WriteAsync(_document, cancellationToken);
+        }, cancellationToken);
     }
 
     /// <summary>Remembers where a tab's window of its own was when it closed (WP-115); false if the file could not be written.</summary>
     public async Task<bool> SaveSatelliteAsync(WindowPlace place, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.SaveAsync(async () =>
         {
+            await ReadIfUnreadAsync(cancellationToken);
             _document = _document with { Satellite = place };
-            return _keepFile || await WriteAsync(cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return await _file.WriteAsync(_document, cancellationToken);
+        }, cancellationToken);
     }
 
-    private async Task<bool> WriteAsync(CancellationToken cancellationToken)
+    private async Task ReadIfUnreadAsync(CancellationToken cancellationToken)
     {
-        try
+        if (_file.IsUnread)
         {
-            await AtomicJsonFile.WriteAsync(filePath, _document, JsonFiles.Options, cancellationToken);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
+            await ReadAsync(cancellationToken);
         }
     }
 

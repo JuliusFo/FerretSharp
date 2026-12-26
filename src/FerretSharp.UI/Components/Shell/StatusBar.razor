@@ -20,7 +20,7 @@
         {
             case ConnectionStatus.Connected when Active.Lost is not null:
                 @* Reconnect and details are in the banner. *@
-                <span class="item error"><span class="dot err"></span> @(Reconnect.RunOf(Scope) is { Phase: ReconnectPhase.Holding } holding ? holding.WaitsForTyping ? ShellText.Status_ReconnectHoldingTyping : ShellText.Status_ReconnectHolding : ConnectionViewText.Connection_Lost)</span>
+                <span class="item error"><span class="dot err"></span> @(Reconnect.RunOf(Scope) is { Phase: ReconnectPhase.Holding } holding ? holding.WaitsForTyping ? ShellText.Status_ReconnectHoldingTyping : holding.WaitsForSaving ? ShellText.Status_ReconnectHoldingSaving : ShellText.Status_ReconnectHolding : ConnectionViewText.Connection_Lost)</span>
                 break;
             case ConnectionStatus.Connected:
                 @* Connection, workspace and its lock are in the top bar (switcher, workspace chips, badge); the bar shows
@@ -55,9 +55,12 @@
                 break;
         }
     }
-    @if (Workspaces.SaveError is { } saveError)
+    @* Of every connection of the window: one in the background lost its state without a word (review 3.84.0 saved-state, GS2). *@
+    @if (Window.Open.Where(s => s.Workspaces.SaveError is not null).ToList() is { Count: > 0 } unsaved)
     {
-        <span class="item error" title="@saveError"><span class="dot err"></span> @ShellText.Status_WorkspaceNotSaved</span>
+        <span class="item error" title="@string.Join(Environment.NewLine, unsaved.Select(s => $"{NameOf(s.Profile)}: {s.Workspaces.SaveError}"))">
+            <span class="dot err"></span> @ShellText.Status_WorkspaceNotSaved
+        </span>
     }
     @if (Workspaces.LoadErrors.Count > 0)
     {

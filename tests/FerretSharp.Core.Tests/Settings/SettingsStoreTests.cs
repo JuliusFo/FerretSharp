@@ -267,6 +267,38 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Same(SettingsMap.Empty, (await _store.LoadAsync(Ct)).Shortcuts);
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS10: a map added later was null after such an edit and threw on each render. Every setting that is an
+    /// object by default is one after reading.
+    /// </summary>
+    [Fact]
+    public async Task No_setting_set_to_null_by_hand_is_null_unless_it_may_be()
+    {
+        var settings = typeof(AppSettings).GetProperties().Where(p => p.CanWrite && !p.PropertyType.IsValueType && p.GetValue(AppSettings.Default) is not null).ToList();
+        Assert.Contains(settings, p => p.Name == nameof(AppSettings.QueryCodeStyles));
+        var nulls = string.Join(", ", settings.Select(p => $"\"{System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name)}\": null"));
+        await File.WriteAllTextAsync(_store.FilePath, $$"""{ "version": 1, "settings": { {{nulls}} } }""", Ct);
+
+        var read = await _store.LoadAsync(Ct);
+
+        Assert.All(settings, p => Assert.NotNull(p.GetValue(read)));
+    }
+
+    /// <summary>GS10: a number out of range threw where it was used – at each write, or in a timer, which ended the app.</summary>
+    [Theory]
+    [InlineData("lockWaitSeconds", 61)]
+    [InlineData("lockWaitSeconds", -1)]
+    [InlineData("updateCheckHours", int.MaxValue)]
+    public async Task A_number_out_of_range_has_its_default_and_is_named(string setting, int value)
+    {
+        await File.WriteAllTextAsync(_store.FilePath, $$"""{ "version": 1, "settings": { "{{setting}}": {{value}}, "explorerWidth": 300 } }""", Ct);
+
+        var read = await _store.ReadAsync(Ct);
+
+        Assert.Equal([setting], read.Skipped);
+        Assert.Equal(AppSettings.Default with { ExplorerWidth = 300 }, read.Settings);
+    }
+
     /// <summary>WP-25: the changed shortcuts as a plain object with the action names as given (R6b: one map type for both).</summary>
     [Fact]
     public async Task Shortcuts_round_trip_as_a_plain_object_with_action_names_as_keys()

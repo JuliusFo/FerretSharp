@@ -54,40 +54,44 @@ internal static class Program
             }
         }
 
-        try
+        // Never without the lock: a folder that cannot be reached looks empty (review 3.84.0 saved-state, GS1).
+        var first = DataFolderStart.Acquire(
+            () => InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out running),
+            ex => MessageBox.Show(TextFormat.Format(CommonText.DataFolderUnavailable, paths.Root, ex.Message), "FerretSharp",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.Yes) == MessageBoxResult.Yes,
+            Thread.Sleep);
+        if (first is null)
         {
-            if (!InstanceLock.TryAcquire(paths, Environment.ProcessId, out instance, out running))
-            {
-                // A clicked link goes to the running instance (WP-37), which asks before opening it – in its main window, which it
-                // brings forward; without a link that is all it is asked for.
-                var link = CommandLine.LinkOf(args);
-                RunningInstance.LetComeForward(running);
-                if (LinkPipe.TrySend(paths, link ?? LinkInbox.ShowWindow))
-                {
-                    return 0;
-                }
-
-                // It takes nothing: ending (then this start goes on, with its link), or starting (then it has a window soon).
-                var outcome = SecondStart.Await(
-                    Ended, () => RunningInstance.BringForward(running), Thread.Sleep);
-                if (outcome != SecondStartOutcome.Ended)
-                {
-                    if (outcome != SecondStartOutcome.Forward)
-                    {
-                        MessageBox.Show(TextFormat.Format(CommonText.AlreadyRunning, paths.Root), "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Information);
-                    }
-                    else if (link is not null && !LinkPipe.TrySend(paths, link))
-                    {
-                        MessageBox.Show(CommonText.LinkNotHandedOver, "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Information);
-                    }
-
-                    return 0;
-                }
-            }
+            return 1;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+        if (first is false)
         {
-            // The data folder cannot be written: the start reports that itself (logs, settings), with or without the lock.
+            // A clicked link goes to the running instance (WP-37), which asks before opening it – in its main window, which it
+            // brings forward; without a link that is all it is asked for.
+            var link = CommandLine.LinkOf(args);
+            RunningInstance.LetComeForward(running);
+            if (LinkPipe.TrySend(paths, link ?? LinkInbox.ShowWindow))
+            {
+                return 0;
+            }
+
+            // It takes nothing: ending (then this start goes on, with its link), or starting (then it has a window soon).
+            var outcome = SecondStart.Await(
+                Ended, () => RunningInstance.BringForward(running), Thread.Sleep);
+            if (outcome != SecondStartOutcome.Ended)
+            {
+                if (outcome != SecondStartOutcome.Forward)
+                {
+                    MessageBox.Show(TextFormat.Format(CommonText.AlreadyRunning, paths.Root), "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else if (link is not null && !LinkPipe.TrySend(paths, link))
+                {
+                    MessageBox.Show(CommonText.LinkNotHandedOver, "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+
+                return 0;
+            }
         }
 
         using (instance)

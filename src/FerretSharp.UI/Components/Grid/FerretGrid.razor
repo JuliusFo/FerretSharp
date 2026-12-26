@@ -248,7 +248,7 @@
     /// </summary>
     private async Task UpdateColumnsAsync()
     {
-        _columnsWait = Tab.StructureHeld;
+        (_columnsWait, _structureOfWait) = (Tab.StructureHeld, Tab.StructureVersion);
         if (_columnsWait)
         {
             return;
@@ -690,6 +690,9 @@
     /// <summary>The columns are to be relabelled once the value being typed is finished (<see cref="UpdateColumnsAsync"/>).</summary>
     private bool _columnsWait;
 
+    /// <summary><see cref="TableTab.StructureVersion"/> when <see cref="_columnsWait"/> was set.</summary>
+    private int _structureOfWait;
+
     /// <summary>The columns are to be relabelled once the open cell editor is closed (<see cref="UpdateColumnsAfterEditing"/>).</summary>
     private bool _awaitsEditor;
 
@@ -720,6 +723,12 @@
                 await RelabelAsync();
                 await RedrawAllAsync();
             });
+        }
+        else if (_columnsWait && Tab is { StructureHeld: false, StructureStale: false } && Tab.StructureVersion == _structureOfWait)
+        {
+            // The structure is as before again (a dropped column came back), and this grid stays: it takes what it waited with.
+            _columnsWait = false;
+            Fire(UpdateColumnsAsync);
         }
     }
 
@@ -1174,6 +1183,9 @@
 
     /// <summary>Ends an open cell editor and takes its value (<see cref="GridBridge.FinishEditAsync"/>); false if it was refused.</summary>
     public Task<bool> FinishEditAsync() => Bridge.FinishEditAsync();
+
+    /// <summary>Whether a cell is being edited; no once the grid is gone.</summary>
+    public Task<bool> IsEditingAsync() => Bridge.IsEditingAsync();
 
     /// <summary>The new (not yet inserted) rows, pinned at the top of the grid.</summary>
     public async Task SetNewRowsAsync()

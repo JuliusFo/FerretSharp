@@ -74,4 +74,29 @@ public sealed class HostRulesTests
 
         Assert.Equal((expected, waits), (outcome, waited));
     }
+
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS1: a start that could not reach its data folder went on without the lock and showed an empty
+    /// app. It asks, tries again, and ends if the user gives up; the moment an ending instance's lock file goes is not asked about.
+    /// </summary>
+    [Theory]
+    [InlineData(0, true, true, 0)]
+    [InlineData(1, true, true, 0)]
+    [InlineData(4, true, true, 3)]
+    [InlineData(99, false, null, 1)]
+    public void A_start_without_its_data_folder_asks_and_never_goes_on_without_it(int failures, bool again, bool? expected, int asked)
+    {
+        var (tries, questions) = (0, 0);
+
+        var first = DataFolderStart.Acquire(
+            () => tries++ < failures ? throw new IOException("Der Netzwerkpfad wurde nicht gefunden.") : true,
+            _ =>
+            {
+                questions++;
+                return again;
+            },
+            _ => { });
+
+        Assert.Equal((expected, asked), (first, questions));
+    }
 }

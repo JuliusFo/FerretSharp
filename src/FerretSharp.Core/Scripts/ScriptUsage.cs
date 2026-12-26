@@ -18,31 +18,33 @@ public sealed class ScriptUsage(string filePath, TimeProvider? timeProvider = nu
     public const int MaxEntries = 200;
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private readonly Lock _valuesLock = new();
     private readonly Dictionary<string, Dictionary<string, string>> _values = new(StringComparer.Ordinal);
     private IReadOnlyList<Use> _uses = [];
-    private bool _keepFile;
+    private readonly StateFile<Document> _file = new(filePath, CurrentVersion);
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.ReadAsync(async () =>
         {
-            var read = await VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken);
-            _keepFile = read.State == JsonFileState.Newer;
-            // Entries missing, null or twice (edited by hand): what is readable counts, the latest use of a script wins.
-            _uses = (read.Document?.Uses ?? []).OfType<Use>()
-                .Where(u => !string.IsNullOrWhiteSpace(u.Path) && Enum.IsDefined(u.Root))
-                .OrderByDescending(u => u.LastUsed)
-                .DistinctBy(u => Key(u.Root, u.Group, u.Path), StringComparer.Ordinal)
-                .Take(MaxEntries)
-                .ToList();
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            _uses = [];
+            await ReadAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>What the file holds and what was used since (it could not be read before).</summary>
+    private async Task ReadAsync(CancellationToken cancellationToken)
+    {
+        var document = await _file.ReadAsync(cancellationToken);
+        // Entries missing, null or twice (edited by hand): what is readable counts, the latest use of a script wins.
+        _uses = (document?.Uses ?? []).OfType<Use>().Concat(_uses)
+            .Where(u => !string.IsNullOrWhiteSpace(u.Path) && Enum.IsDefined(u.Root))
+            .OrderByDescending(u => u.LastUsed)
+            .DistinctBy(u => Key(u.Root, u.Group, u.Path), StringComparer.Ordinal)
+            .Take(MaxEntries)
+            .ToList();
     }
 
     /// <summary>
@@ -73,34 +75,21 @@ public sealed class ScriptUsage(string filePath, TimeProvider? timeProvider = nu
     public async Task<bool> UsedAsync(ScriptEntry script, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(script);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.SaveAsync(async () =>
         {
+            if (_file.IsUnread)
+            {
+                await ReadAsync(cancellationToken);
+            }
+
             var key = Key(script);
             var uses = _uses.Where(u => Key(u.Root, u.Group, u.Path) != key)
                 .Prepend(new Use(script.Root.Kind, script.Root.Group, script.Path, _time.GetUtcNow()))
                 .Take(MaxEntries)
                 .ToList();
             _uses = uses;
-            if (_keepFile)
-            {
-                return true;
-            }
-
-            try
-            {
-                await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, uses), JsonFiles.Options, cancellationToken);
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return await _file.WriteAsync(new Document(CurrentVersion, uses), cancellationToken);
+        }, cancellationToken);
     }
 
     /// <summary>The values typed for the parameters of <paramref name="script"/> this session (by name, case ignored).</summary>

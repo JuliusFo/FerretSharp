@@ -60,7 +60,17 @@ internal sealed class UiThread : IDisposable
     {
         public BlockingCollection<(SendOrPostCallback Callback, object? State)> Queue { get; } = [];
 
-        public override void Post(SendOrPostCallback d, object? state) => Queue.Add((d, state));
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            try
+            {
+                Queue.Add((d, state));
+            }
+            catch (InvalidOperationException) when (Queue.IsAddingCompleted)
+            {
+                ThreadPool.QueueUserWorkItem(_ => d(state)); // work left over by a test that has ended: thrown here, it ended the process
+            }
+        }
 
         public override SynchronizationContext CreateCopy() => this;
     }

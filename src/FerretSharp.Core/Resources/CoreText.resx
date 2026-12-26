@@ -39,6 +39,10 @@
     <value>{0} comes from a newer version of FerretSharp (format {1}). It will not be overwritten.</value>
     <comment>{0}: file path; {1}: format version number</comment>
   </data>
+  <data name="FileAppearedNotOverwritten" xml:space="preserve">
+    <value>{0} was not found when FerretSharp read it, but it is there now. It will not be replaced; start FerretSharp again to read it.</value>
+    <comment>{0}: file path; the data folder could not be reached for a while</comment>
+  </data>
   <data name="FileTooLarge" xml:space="preserve">
     <value>larger than {0} MB</value>
     <comment>Reason after 'file … cannot be read:'; {0}: limit in MB</comment>

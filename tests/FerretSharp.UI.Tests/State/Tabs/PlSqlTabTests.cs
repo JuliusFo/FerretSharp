@@ -36,6 +36,22 @@ public sealed class PlSqlTabTests : IAsyncDisposable
         Assert.Equal(new SourcePosition(PlSqlPart.Body, 120, 7), tab.Reveal);
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS12: a unit of another schema without a synonym stayed open in the session (review WP-68) and was gone
+    /// after a restart. One of the browsed schema that is gone stays gone.
+    /// </summary>
+    [Theory]
+    [InlineData("ANDERES_SCHEMA", true)]
+    [InlineData("APP_USER", false)]
+    public async Task A_unit_of_another_schema_comes_back(string owner, bool restored)
+    {
+        var schema = (await _app.OpenAsync(TestApp.Profile("Test"))).Active.Schema!;
+
+        var tab = ShellState.RestoreTab(Guid.NewGuid(), TabState.OfPlSql(new PlSqlTabState(owner, "PKG_WEG", PlSqlKind.Package, PlSqlView.Body)), schema);
+
+        Assert.Equal(restored, tab is PlSqlTab { View: PlSqlView.Body } unit && unit.Unit.Ref == new PlSqlRef(owner, "PKG_WEG", PlSqlKind.Package));
+    }
+
     [Fact]
     public void A_view_the_kind_does_not_have_is_not_chosen()
     {

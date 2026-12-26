@@ -197,7 +197,7 @@ public sealed partial class WorkspaceLifecycle(
 
         if (last)
         {
-            await AskAndDisconnectAsync([scope], DisconnectWhat(scope));
+            await DisconnectAsync(scope); // saves, then asks the pages again
         }
         else if (scope.Workspaces.Find(workspaceId) is { IsPinned: true })
         {
@@ -289,34 +289,45 @@ public sealed partial class WorkspaceLifecycle(
     }
 
     /// <summary>Deletes the closed workspace the question was about (<see cref="RequestDeleteWorkspace"/>).</summary>
-    public Task DeleteWorkspaceAsync(Guid workspaceId)
+    public async Task DeleteWorkspaceAsync(Guid workspaceId)
     {
+        var name = WorkspaceName(workspaceId);
         ConfirmDeleteWorkspace = null;
         shell.NotifyChanged();
-        return ScopeOf(workspaceId).Workspaces.DeleteAsync(workspaceId);
+        try
+        {
+            await ScopeOf(workspaceId).Workspaces.DeleteAsync(workspaceId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            shell.Notify(TextFormat.Format(ShellText.Lifecycle_WorkspaceNotDeleted, name, ex.Message), level: NoticeLevel.Error, on: shell.SourceOf(workspaceId));
+        }
     }
 
     /// <summary>
     /// Closes a workspace – not the last open one – after asking what happens to its uncommitted changes. What the editing
     /// kept of it goes too (R4b: closing from the workspace bar left its write history behind until the connection closed).
     /// </summary>
-    public Task CloseWorkspaceAsync(Guid workspaceId)
+    public async Task CloseWorkspaceAsync(Guid workspaceId)
     {
+        var asked = ConfirmClosePinned == workspaceId;
         ConfirmClosePinned = null;
-        var workspaces = ScopeOf(workspaceId).Workspaces;
-        if (workspaces.Open.Count <= 1)
+        var scope = ScopeOf(workspaceId);
+        var workspaces = scope.Workspaces;
+        Task<bool> RefusedAsync() => RefusedByTypingAsync([scope], workspaceId);
+        if ((asked && await RefusedAsync()) || workspaces.Open.Count <= 1)
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return GuardAsync(new Leaving(TextFormat.Format(ShellText.Workspaces_CloseWhat, WorkspaceName(workspaceId)),
+        await GuardAsync(new Leaving(TextFormat.Format(ShellText.Workspaces_CloseWhat, WorkspaceName(workspaceId)),
             () => [.. shell.AllWorkspaces.Where(w => w.WorkspaceId == workspaceId)], async () =>
         {
             // Before the session closes, seconds on a silent path: opened again meanwhile, the workspace lost the history of what
             // it had written since (review 3.83.0, A15).
             editing.Forget(workspaceId);
             await workspaces.CloseAsync(workspaceId);
-        }) { EndsSessions = true });
+        }) { EndsSessions = true, RefusedByTyping = RefusedAsync });
     }
 
     /// <summary>
@@ -435,13 +446,54 @@ public sealed partial class WorkspaceLifecycle(
     /// </summary>
     public ConnectionProfile? ReconnectOffer => PendingLeave is null && ConfirmDrop is null && ConfirmStopExports is null ? shell.ReconnectOffer : null;
 
-    public Task DropAndContinueAsync()
+    public Task DropAndContinueAsync() => AnswerDrop(question => question.Continue);
+
+    /// <summary>"Try again" of the same question (<see cref="DropWorkQuestion.Retry"/>).</summary>
+    public Task RetryDropAsync() => AnswerDrop(question => question.Retry);
+
+    private Task AnswerDrop(Func<DropWorkQuestion, Func<Task>?> answer)
     {
         var question = ConfirmDrop;
         ConfirmDrop = null;
         shell.NotifyChanged();
-        return question?.Continue() ?? Task.CompletedTask;
+        return (question is null ? null : answer(question))?.Invoke() ?? Task.CompletedTask;
     }
+
+    /// <summary>How long leaving waits for the workspace files; behind a silent VPN a share answers after its timeout.</summary>
+    internal static readonly TimeSpan SaveWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Before connections close: their workspaces are saved now, so that what cannot be written is asked about while it is still
+    /// there (review 3.84.0 saved-state, GS2).
+    /// </summary>
+    private async Task SaveBeforeClosingAsync(IReadOnlyList<ConnectionScope> scopes)
+    {
+        scopes = [.. scopes]; // the open ones may change meanwhile
+        SaveTabs();
+        _leaving.AddRange(scopes);
+        try
+        {
+            await Task.WhenAll(scopes.Select(s => s.Workspaces.SaveWithinAsync(SaveWait)));
+        }
+        finally
+        {
+            foreach (var scope in scopes)
+            {
+                _leaving.Remove(scope); // one each: another way out may wait, too
+            }
+        }
+    }
+
+    /// <summary>
+    /// Connections whose files are waited for before the question about leaving: moved to another window, or this one closed, the
+    /// question came up where nobody saw it (cross-check of 2026-12-26, 3).
+    /// </summary>
+    private readonly List<ConnectionScope> _leaving = [];
+
+    /// <summary>The workspaces of the connections whose file could not be written.</summary>
+    private IEnumerable<UnsavedWorkspace> UnsavedIn(IEnumerable<ConnectionScope> scopes) =>
+        scopes.SelectMany(s => s.Workspaces.Unsaved.Select(w => new UnsavedWorkspace(
+            ConnectionLabel.WorkspaceName(s.Profile, w.Name, shell.CurrentSettings()), w, s.Workspaces.SaveError)));
 
     /// <summary>
     /// Asking before giving up the session of a workspace whose write, commit or rollback does not return (review 3.40.0,
@@ -646,6 +698,21 @@ public sealed partial class WorkspaceLifecycle(
         /// <summary>What the user agreed to drop so far; more than that is asked about again.</summary>
         public List<LostWorkItem> Agreed { get; } = [];
 
+        /// <summary>
+        /// The connections it closes for good: what of their workspaces could not be saved is only in memory and gone with them.
+        /// Connecting again in place keeps it (<see cref="WorkspaceManager.Unsaved"/>).
+        /// </summary>
+        public Func<IReadOnlyList<ConnectionScope>> Closing { get; init; } = () => [];
+
+        /// <summary>
+        /// Whether a value is being typed in what closes, saying so. Asked again after a question: it locks only its own window, and
+        /// what was typed meanwhile in a tab's own window went without a word (R26, 5). Null: the caller asks itself, or nothing closes.
+        /// </summary>
+        public Func<Task<bool>>? RefusedByTyping { get; init; }
+
+        /// <summary>The unsaved states the user agreed to drop.</summary>
+        public List<Workspace> AgreedUnsaved { get; } = [];
+
         /// <summary>Quitting, asked for in whichever window or by the app: the question must not wait behind another window (review 3.83.0 windows, A17).</summary>
         public bool ToFront { get; init; }
 
@@ -697,13 +764,23 @@ public sealed partial class WorkspaceLifecycle(
         {
             var items = LostWork.Of(shell, editing, leaving.OnlyLost ? scope.Where(w => IsLost(w.WorkspaceId)) : scope, w => IsLost(w.WorkspaceId), leaving.Closes)
                 .Where(item => !leaving.Agreed.Any(agreed => agreed.Covers(item))).ToList();
-            if (items.Count > 0)
+            var unsaved = UnsavedIn(leaving.Closing()).Where(u => !leaving.AgreedUnsaved.Exists(agreed => ReferenceEquals(agreed, u.State))).ToList();
+            if (items.Count > 0 || unsaved.Count > 0)
             {
                 ConfirmDrop = new DropWorkQuestion(leaving.What, leaving.DropLabel, items, () =>
                 {
                     leaving.Agreed.AddRange(items);
+                    leaving.AgreedUnsaved.AddRange(unsaved.Select(u => u.State));
                     return GuardAsync(leaving);
-                });
+                })
+                {
+                    Unsaved = unsaved,
+                    Retry = unsaved.Count == 0 ? null : async () =>
+                    {
+                        await SaveBeforeClosingAsync(leaving.Closing());
+                        await GuardAsync(leaving);
+                    },
+                };
                 Asked();
                 return Task.CompletedTask;
             }
@@ -713,7 +790,7 @@ public sealed partial class WorkspaceLifecycle(
             && (leaving.OnlyUncommitted ? editing.SummaryOf(w).HasWork : LostWork.IsUnfinished(editing, w))).ToList();
         if (open.Count == 0)
         {
-            return leaving.Then();
+            return leaving is { Asked: true, RefusedByTyping: { } typing } ? UnlessTypingAsync(typing) : leaving.Then();
         }
 
         PendingLeave = new LeaveRequest(leaving.What, [.. open.Select(w => w.WorkspaceId)], () => GuardAsync(leaving))
@@ -728,6 +805,15 @@ public sealed partial class WorkspaceLifecycle(
         };
         Asked();
         return Task.CompletedTask;
+
+        async Task UnlessTypingAsync(Func<Task<bool>> typing)
+        {
+            leaving.Asked = false;
+            if (!await typing())
+            {
+                await GuardAsync(leaving); // what came up while the pages were asked is asked about
+            }
+        }
     }
 
     /// <summary>
@@ -842,6 +928,7 @@ public sealed partial class WorkspaceLifecycle(
             }
         }
 
+        await SaveBeforeClosingAsync(hub.Open);
         return CanExit;
     }
 
@@ -863,6 +950,7 @@ public sealed partial class WorkspaceLifecycle(
             .. shell.AllWorkspaces.Where(w => !IsLost(w.WorkspaceId) && LostWork.IsUnfinished(editing, w))
                 .Select(w => $"{FullName(w)}: {LeaveText.Of(editing.SummaryOf(w), editing.WorksOn(w.WorkspaceId))}"),
             .. lost.Select(i => $"{FullName(i.Workspace)}: {LeaveText.Of(i)}{(i.IsLost ? $" ({ConnectionViewText.Connection_Lost})" : "")}"),
+            .. UnsavedIn(hub.Open).Select(u => $"{u.Name}: {ShellText.Status_WorkspaceNotSaved}"),
             .. shell.BackgroundReads.Running.Select(r => TextFormat.Format(ShellText.Exit_Export, r.Label)),
             .. SchemaRunRunning ? new[] { ShellText.Exit_SchemaRun } : [],
         ];

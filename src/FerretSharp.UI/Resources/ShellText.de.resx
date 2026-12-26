@@ -1725,6 +1725,21 @@
   <data name="Dialogs_DropText" xml:space="preserve">
     <value>{0}: Die Verbindung ist verloren. Diese Änderungen lassen sich nicht mehr schreiben und werden verworfen.</value>
   </data>
+  <data name="Lifecycle_DeletedFilesLeft" xml:space="preserve">
+    <value>„{0}“ ist gelöscht, aber diese Dateien davon liegen noch im Datenordner. Sie enthalten SQL und Werte; lösche sie selbst, wenn du sie nicht mehr brauchst. Eine, die gerade ein anderes Programm sperrt, kann auch zu einer anderen Verbindung gehören.</value>
+  </data>
+  <data name="Lifecycle_WorkspaceNotDeleted" xml:space="preserve">
+    <value>Workspace „{0}“ konnte nicht gelöscht werden: {1}</value>
+  </data>
+  <data name="Dialogs_DropNotSavedText" xml:space="preserve">
+    <value>{0}: Diese Workspaces ließen sich nicht speichern. Was sich an Tabs, SQL-Texten und Filtern seit dem letzten Speichern geändert hat, ginge verloren.</value>
+  </data>
+  <data name="LostBanner_AutoHoldingSaving" xml:space="preserve">
+    <value>Verbindet sich von selbst neu, sobald sich der Workspace speichern lässt. „Neu verbinden“ wartet nicht und behält deine Tabs.</value>
+  </data>
+  <data name="Status_ReconnectHoldingSaving" xml:space="preserve">
+    <value>Verbindung verloren – verbindet neu, sobald der Workspace gespeichert ist</value>
+  </data>
   <data name="Dialogs_DropDraftsOne" xml:space="preserve">
     <value>{0} Entwurf oder getippter Wert</value>
   </data>
@@ -1772,6 +1787,9 @@
   </data>
   <data name="Window_RefusedTypingIn" xml:space="preserve">
     <value>Im Fenster „{0}“ wird gerade ein Wert eingegeben: erst abschließen (Enter) oder verwerfen (Esc).</value>
+  </data>
+  <data name="Window_RefusedLeaving" xml:space="preserve">
+    <value>„{0}“ wird gerade gespeichert, um sie zu schließen: einen Moment warten.</value>
   </data>
   <data name="Window_RefusedQuestion" xml:space="preserve">
     <value>Zu „{0}“ ist noch eine Frage offen: erst beantworten.</value>

@@ -166,11 +166,11 @@ public sealed class DisplayColumnSource : IDisposable
         try
         {
             var path = PathOf(_settings.Current);
-            DisplayColumnDocument document;
+            DisplayColumnDocument? found;
             try
             {
                 // One read: the document written back is the one the change is based on.
-                document = await Task.Run(() => ReadDocument(path), cancellationToken) ?? new DisplayColumnDocument();
+                found = await Task.Run(() => ReadDocument(path), cancellationToken);
             }
             catch (JsonException ex)
             {
@@ -181,6 +181,7 @@ public sealed class DisplayColumnSource : IDisposable
                 throw new RefusedException(TextFormat.Format(DisplayText.FileUnreadable, path, ex.Message), ex);
             }
 
+            var document = found ?? new DisplayColumnDocument();
             if (NewerVersion(path, document) is { } readOnly)
             {
                 throw new RefusedException(readOnly);
@@ -190,7 +191,9 @@ public sealed class DisplayColumnSource : IDisposable
             try
             {
                 // The file may lie in the company's repository: never through a file of a fixed temporary name (review WP-77).
-                await AtomicJsonFile.WriteInUserFolderAsync(path, document, DisplayColumnDocument.Options, cancellationToken);
+                await (found is null
+                    ? AtomicJsonFile.CreateInUserFolderAsync(path, document, DisplayColumnDocument.Options, cancellationToken)
+                    : AtomicJsonFile.WriteInUserFolderAsync(path, document, DisplayColumnDocument.Options, cancellationToken));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
@@ -300,14 +303,12 @@ public sealed class DisplayColumnSource : IDisposable
     /// <summary>The file, parsed; only a successful read is reused while the file is unchanged.</summary>
     private FileRead<DisplayColumnLoad> Read(string path, FileInfo file)
     {
-        if (!file.Exists)
-        {
-            return new(new DisplayColumnLoad(DisplayColumns.Empty, path, null));
-        }
-
         try
         {
-            var document = ReadDocument(path) ?? new DisplayColumnDocument();
+            if (ReadDocument(path) is not { } document)
+            {
+                return new(new DisplayColumnLoad(DisplayColumns.Empty, path, null));
+            }
             return new(new DisplayColumnLoad(document.Columns(), path, null, NewerVersion(path, document)) { Exists = true });
         }
         catch (JsonException ex)
@@ -324,24 +325,29 @@ public sealed class DisplayColumnSource : IDisposable
             ? TextFormat.Format(DisplayText.FileNewerVersion, path, document.Version.ToString(CultureInfo.InvariantCulture))
             : null;
 
-    /// <summary>The document; null for a missing or empty file.</summary>
+    /// <summary>The document; null only if opening the file says that there is none (review 3.84.0 saved-state, GS1).</summary>
     /// <exception cref="JsonException">No valid JSON (or not the expected shape).</exception>
     /// <exception cref="IOException">Also for a file larger than <see cref="CachedFileRead{T}.MaxBytes"/>.</exception>
     private static DisplayColumnDocument? ReadDocument(string path)
     {
-        var file = new FileInfo(path);
-        if (!file.Exists)
+        string text;
+        try
+        {
+            using var stream = SharedFile.OpenRead(path);
+            if (stream.Length > CachedFileRead<DisplayColumnLoad>.MaxBytes)
+            {
+                throw CachedFileRead<DisplayColumnLoad>.TooLarge(); // also when a change reads it (review of R8)
+            }
+
+            using var reader = new StreamReader(stream);
+            text = reader.ReadToEnd();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
         }
 
-        if (file.Length > CachedFileRead<DisplayColumnLoad>.MaxBytes)
-        {
-            throw CachedFileRead<DisplayColumnLoad>.TooLarge(); // also when a change reads it (review of R8)
-        }
-
-        var text = File.ReadAllText(path);
-        return string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<DisplayColumnDocument>(text, DisplayColumnDocument.Options);
+        return (string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<DisplayColumnDocument>(text, DisplayColumnDocument.Options)) ?? new DisplayColumnDocument();
     }
 
     /// <summary>

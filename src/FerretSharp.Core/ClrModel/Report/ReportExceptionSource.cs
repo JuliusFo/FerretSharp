@@ -80,11 +80,11 @@ public sealed class ReportExceptionSource(AppSettingsService settings, string de
         try
         {
             var path = For(profile).Path;
-            ReportExceptionDocument document;
+            ReportExceptionDocument? found;
             try
             {
                 // One read: the document written back is the one the change is based on.
-                document = await Task.Run(() => ReadDocument(path), cancellationToken) ?? new ReportExceptionDocument();
+                found = await Task.Run(() => ReadDocument(path), cancellationToken);
             }
             catch (JsonException ex)
             {
@@ -95,6 +95,7 @@ public sealed class ReportExceptionSource(AppSettingsService settings, string de
                 throw new RefusedException(TextFormat.Format(ClrModelText.ReportExceptionsUnreadable, path, ex.Message), ex);
             }
 
+            var document = found ?? new ReportExceptionDocument();
             if (NewerVersion(path, document) is { } readOnly)
             {
                 throw new RefusedException(readOnly);
@@ -104,7 +105,9 @@ public sealed class ReportExceptionSource(AppSettingsService settings, string de
             try
             {
                 // The file may lie in the company's repository: never through a file of a fixed temporary name (review WP-77).
-                await AtomicJsonFile.WriteInUserFolderAsync(path, document, ReportExceptionDocument.Options, cancellationToken);
+                await (found is null
+                    ? AtomicJsonFile.CreateInUserFolderAsync(path, document, ReportExceptionDocument.Options, cancellationToken)
+                    : AtomicJsonFile.WriteInUserFolderAsync(path, document, ReportExceptionDocument.Options, cancellationToken));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
@@ -123,14 +126,12 @@ public sealed class ReportExceptionSource(AppSettingsService settings, string de
     /// <summary>The file, parsed; only a successful read is reused while the file is unchanged.</summary>
     private static FileRead<ReportExceptionLoad> Read(string path, FileInfo file)
     {
-        if (!file.Exists)
-        {
-            return new(new ReportExceptionLoad(ReportExceptions.Empty, path, null));
-        }
-
         try
         {
-            var document = ReadDocument(path) ?? new ReportExceptionDocument();
+            if (ReadDocument(path) is not { } document)
+            {
+                return new(new ReportExceptionLoad(ReportExceptions.Empty, path, null));
+            }
             return new(new ReportExceptionLoad(document.Exceptions(), path, null, NewerVersion(path, document)) { Exists = true });
         }
         catch (JsonException ex)
@@ -147,23 +148,28 @@ public sealed class ReportExceptionSource(AppSettingsService settings, string de
             ? TextFormat.Format(ClrModelText.ReportExceptionsNewerVersion, path, document.Version.ToString(CultureInfo.InvariantCulture))
             : null;
 
-    /// <summary>The document; null for a missing or empty file.</summary>
+    /// <summary>The document; null only if opening the file says that there is none (review 3.84.0 saved-state, GS1).</summary>
     /// <exception cref="JsonException">No valid JSON (or not the expected shape).</exception>
     /// <exception cref="IOException">Also for a file larger than <see cref="CachedFileRead{T}.MaxBytes"/>.</exception>
     private static ReportExceptionDocument? ReadDocument(string path)
     {
-        var file = new FileInfo(path);
-        if (!file.Exists)
+        string text;
+        try
+        {
+            using var stream = SharedFile.OpenRead(path);
+            if (stream.Length > CachedFileRead<ReportExceptionLoad>.MaxBytes)
+            {
+                throw CachedFileRead<ReportExceptionLoad>.TooLarge();
+            }
+
+            using var reader = new StreamReader(stream);
+            text = reader.ReadToEnd();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
         }
 
-        if (file.Length > CachedFileRead<ReportExceptionLoad>.MaxBytes)
-        {
-            throw CachedFileRead<ReportExceptionLoad>.TooLarge();
-        }
-
-        var text = File.ReadAllText(path);
-        return string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<ReportExceptionDocument>(text, ReportExceptionDocument.Options);
+        return (string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<ReportExceptionDocument>(text, ReportExceptionDocument.Options)) ?? new ReportExceptionDocument();
     }
 }

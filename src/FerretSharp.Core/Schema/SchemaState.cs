@@ -14,7 +14,7 @@ namespace FerretSharp.Core.Schema;
 /// <param name="PrimaryKeys">The primary keys of those schemas.</param>
 /// <param name="KeyNamedColumns">
 /// The columns of the schema named like a single-column key, what relationships are inferred from (WP-87); null in a state
-/// kept by an earlier version (none until the schema is read again).
+/// kept by an earlier version or when they could not be read (none until the schema is read again).
 /// </param>
 public sealed record SchemaState(
     string Owner,

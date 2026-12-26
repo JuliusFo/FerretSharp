@@ -34,7 +34,7 @@ Muster der Komponenten: `ui.md`; Fenster, Satelliten, Tabs: `ui-windows.md`; Sch
 - Wer Fehler als Ergebnis zeigt statt wirft (Zählen, Nachschlagen), fängt alles außer Abbruch und Verbindungsverlust, nicht nur `DatabaseException`: Die Filterprüfung wirft vorher `QueryValidationException`.
 - Was je Verbinden im Hintergrund liest (eigene Session), bricht ab, sobald `Active.Schema` wechselt, hat ein Zeitlimit und gibt beim Trennen frei, was es hält; „einmal je Verbinden“ merkt sich ein Singleton, nicht die Shell.
 - Was schemaweit auf der Explorer-Session liest, wartet bei einem Schema aus dem Cache auf `SchemaCache.WhenCheckedAsync` – sonst verwirft der Abgleich das Gelesene, über das VPN das teuerste Lesen doppelt.
-- Beziehungen des C#-Modells kommen erst nach dem Verbinden (`ClrModelPhase.Loaded`): Beim Wiederherstellen heißt „nicht gefunden“ nicht „weg“, sonst löscht es das nächste Speichern (`ShellState.ConfirmLinks`).
+- Beziehungen des C#-Modells kommen erst nach dem Verbinden (`ClrModelPhase.Loaded`): Beim Wiederherstellen heißt „nicht gefunden“ nicht „weg“, sonst löscht es das nächste Speichern (`ShellState.ConfirmLinks`). Ebenso vermutete Beziehungen und die einer Audit-Tabelle, solange ihre Quelle nicht gelesen ist (`SchemaCache.KnowsRelationsLike`, R28).
 
 ## Meldungen (WP-110)
 - `Notify` schreibt jede Meldung auch in den Verlauf. Was nach einem `await` oder im Hintergrund meldet, nennt seine Verbindung (`on: shell.SourceOf(workspaceId)`, `NoticeSource.Of(connection)`, `NoticeSource.App`) – sonst hängt der Eintrag an der angezeigten, und ein Prod-Text steht unmaskiert bei Dev.

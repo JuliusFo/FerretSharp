@@ -271,6 +271,26 @@ public sealed class SchemaRefreshTests
         Assert.Equal((true, dropped), (pending.StructureStale, pending.KeepsItsRows)); // FerretGrid.ReloadAsync asks it
     }
 
+    /// <summary>Cross-check of 2026-12-26, 2: the column was back as before, and the tab still only drew its rows until commit or rollback.</summary>
+    [Fact]
+    public async Task A_tab_reads_its_rows_again_once_the_dropped_column_is_back()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var pending = app.AddPendingWork(scope);
+        pending.Details = pending.Changes!.Table;
+        var before = app.KundenDetails;
+        app.KundenDetails = before with { Columns = [before.Columns[0] with { Name = "NR" }] };
+        await app.Lifecycle.RefreshSchemaAsync(scope);
+        Assert.True(pending.KeepsItsRows);
+
+        app.KundenDetails = before;
+        await app.Lifecycle.RefreshSchemaAsync(scope);
+
+        Assert.Equal((false, false, 0), (pending.StructureStale, pending.KeepsItsRows, pending.StructureVersion));
+        Assert.True(pending.Changes!.HasChanges);
+    }
+
     /// <summary>A tab with a pending row and a value typed in its form, whose table got a column.</summary>
     private static async Task<(TestApp App, TableTab Pending)> StaleWhileTypingAsync(Func<bool> typing)
     {

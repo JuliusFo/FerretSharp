@@ -115,7 +115,7 @@
                 }
                 else
                 {
-                    <FilterBar Tab="Tab" Details="_details" OnApply="ApplyFiltersAsync" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
+                    <FilterBar Tab="Tab" Details="_details" AfterTyping="AfterTypingAsync" OnApply="ApplyFiltersAsync" OnShowSql="ShowSql" OnShowPlan="ShowPlan"
                                OnSwitchToCondition="StartCondition" />
                 }
                 @if (_relatedLoad is { Task.IsCompleted: false })
@@ -649,6 +649,12 @@ else if (_dockShown == DockPanel.Inspector)
             var tables = RelatedTableLoader.Outdated(Active, Tab, filterRows).Where(t => !tried.Contains(t)).ToList();
             if (tables.Count == 0)
             {
+                // Waited: the user went on, maybe in a cell, and reading ends its editor without a word (cross-check of 2026-12-26, 1).
+                if (tried.Count > 0 && await AfterTypingAsync())
+                {
+                    continue; // the filter rows may be others by now
+                }
+
                 return true;
             }
 
@@ -668,6 +674,23 @@ else if (_dockShown == DockPanel.Inspector)
                 return false;
             }
         }
+    }
+
+    /// <summary>
+    /// Waits for a cell being edited, for what reads the rows anew after a wait of its own. Not for what the user clicks just now: the
+    /// grid ends the editor with that click and takes the value.
+    /// </summary>
+    /// <returns>Whether there was one to wait for.</returns>
+    private async Task<bool> AfterTypingAsync()
+    {
+        Task<bool> TypingAsync() => _grid?.IsEditingAsync() ?? Task.FromResult(false);
+        if (!await TypingAsync())
+        {
+            return false;
+        }
+
+        await Lifecycle.WhenNotTypingAsync(TypingAsync);
+        return true;
     }
 
     /// <summary>The mode may also change from outside (a table link opens the structure of an open tab).</summary>
@@ -797,9 +820,9 @@ else if (_dockShown == DockPanel.Inspector)
         }
 
         var apply = ++_applies;
-        if (!await EnsureRelatedAsync() || apply != _applies)
+        if (!await EnsureRelatedAsync() || apply != _applies || _closed)
         {
-            return; // cancelled, or applied again meanwhile (another preset): that one reads
+            return; // cancelled, this view built anew or closed meanwhile (the tab named a filter its rows did not have), or applied again meanwhile (another preset): that one reads
         }
 
         FitPreset(_details);

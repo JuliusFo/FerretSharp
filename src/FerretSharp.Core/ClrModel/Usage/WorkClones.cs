@@ -17,10 +17,10 @@ public sealed class WorkClones(string filePath, TimeProvider? timeProvider = nul
 
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private IReadOnlyList<Active> _active = [];
     private IReadOnlyList<RecentFolder> _recent = [];
-    private bool _keepFile;
+    private readonly StateFile<Document> _file = new(filePath, CurrentVersion);
 
     /// <summary>Raised after the active clone of a group changed (on the caller's thread).</summary>
     public event Action? Changed;
@@ -37,28 +37,32 @@ public sealed class WorkClones(string filePath, TimeProvider? timeProvider = nul
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.ReadAsync(async () =>
         {
-            var read = await VersionedJsonFile.ReadAsync<Document>(filePath, CurrentVersion, JsonFiles.Options, cancellationToken);
-            _keepFile = read.State == JsonFileState.Newer;
-            // Entries missing, null or twice (edited by hand): what is readable counts, the first entry of a group wins.
-            _active = (read.Document?.Active ?? []).OfType<Active>()
-                .Where(a => !string.IsNullOrWhiteSpace(a.Path))
-                .Select(a => a with { Group = ConnectionSearch.NormalizeGroup(a.Group) })
-                .DistinctBy(a => a.Group ?? "", ConnectionSearch.GroupNameComparer)
-                .ToList();
-            _recent = (read.Document?.Recent ?? []).OfType<RecentFolder>()
-                .Where(r => !string.IsNullOrWhiteSpace(r.Path))
-                .DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase)
-                .OrderByDescending(r => r.LastUsed)
-                .Take(MaxRecent)
-                .ToList();
-        }
-        finally
+            await ReadAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
+    }
+
+    private async Task ReadAsync(CancellationToken cancellationToken)
+    {
+        var document = await _file.ReadAsync(cancellationToken);
+        if (_file.IsUnread)
         {
-            _gate.Release();
+            return; // still held: what changed meanwhile stays in memory
         }
+        // Entries missing, null or twice (edited by hand): what is readable counts, the first entry of a group wins.
+        _active = (document?.Active ?? []).OfType<Active>()
+            .Where(a => !string.IsNullOrWhiteSpace(a.Path))
+            .Select(a => a with { Group = ConnectionSearch.NormalizeGroup(a.Group) })
+            .DistinctBy(a => a.Group ?? "", ConnectionSearch.GroupNameComparer)
+            .ToList();
+        _recent = (document?.Recent ?? []).OfType<RecentFolder>()
+            .Where(r => !string.IsNullOrWhiteSpace(r.Path))
+            .DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(r => r.LastUsed)
+            .Take(MaxRecent)
+            .ToList();
     }
 
     /// <summary>
@@ -71,10 +75,13 @@ public sealed class WorkClones(string filePath, TimeProvider? timeProvider = nul
     /// </returns>
     public async Task<bool> SetActiveAsync(string? group, string? path, CancellationToken cancellationToken)
     {
-        bool saved;
-        await _gate.WaitAsync(cancellationToken);
-        try
+        var saved = await _gate.SaveAsync(async () =>
         {
+            if (_file.IsUnread)
+            {
+                await ReadAsync(cancellationToken);
+            }
+
             var key = ConnectionSearch.NormalizeGroup(group);
             var full = path is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             var active = _active
@@ -92,14 +99,9 @@ public sealed class WorkClones(string filePath, TimeProvider? timeProvider = nul
                     .Take(MaxRecent)
                     .ToList();
 
-            saved = await WriteAsync(active, recent, cancellationToken);
-            _active = active;
-            _recent = recent;
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            (_active, _recent) = (active, recent);
+            return await _file.WriteAsync(new Document(CurrentVersion, active, recent), cancellationToken);
+        }, cancellationToken);
 
         Changed?.Invoke();
         return saved;
@@ -112,14 +114,17 @@ public sealed class WorkClones(string filePath, TimeProvider? timeProvider = nul
     /// <returns>False if the file could not be written; as <see cref="SetActiveAsync"/>.</returns>
     public async Task<bool> RenameGroupAsync(string from, string to, CancellationToken cancellationToken)
     {
-        bool saved;
-        await _gate.WaitAsync(cancellationToken);
-        try
+        var (saved, renamed) = await _gate.SaveAsync(async () =>
         {
+            if (_file.IsUnread)
+            {
+                await ReadAsync(cancellationToken);
+            }
+
             var source = _active.FirstOrDefault(a => ConnectionSearch.SameGroup(a.Group, from));
             if (source is null)
             {
-                return true;
+                return (true, false);
             }
 
             var target = ConnectionSearch.NormalizeGroup(to);
@@ -130,34 +135,16 @@ public sealed class WorkClones(string filePath, TimeProvider? timeProvider = nul
                 active.Add(source with { Group = target });
             }
 
-            saved = await WriteAsync(active, _recent, cancellationToken);
             _active = active;
-        }
-        finally
+            return (await _file.WriteAsync(new Document(CurrentVersion, active, _recent), cancellationToken), true);
+        }, cancellationToken);
+        if (!renamed)
         {
-            _gate.Release();
+            return true;
         }
 
         Changed?.Invoke();
         return saved;
-    }
-
-    private async Task<bool> WriteAsync(IReadOnlyList<Active> active, IReadOnlyList<RecentFolder> recent, CancellationToken cancellationToken)
-    {
-        if (_keepFile)
-        {
-            return true;
-        }
-
-        try
-        {
-            await AtomicJsonFile.WriteAsync(filePath, new Document(CurrentVersion, active, recent), JsonFiles.Options, cancellationToken);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
     }
 
     /// <param name="Group">The connection group as the lists show it (trimmed); null for connections without one.</param>

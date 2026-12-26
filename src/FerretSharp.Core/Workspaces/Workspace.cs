@@ -370,12 +370,17 @@ public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
         Notes = FitNotes(Notes),
         Tabs = (Tabs ?? []).OfType<TabState>().Select(tab => tab with
         {
+            // Without a table nothing is restored of it, as of a kind of tab only a newer version knows; the null took all workspaces of
+            // the connection with it (review 3.84.0 saved-state, GS11).
+            Table = tab.Table ?? LinqTabState.NoTable,
+            Linq = tab.Linq is { } linq ? linq with { Title = linq.Title ?? "", Code = linq.Code ?? "", Variables = linq.Variables ?? "" } : null,
+            PlSql = tab.PlSql is { Owner: not null, Name: not null } ? tab.PlSql : null,
             FilterRows = FilterCondition.FromFile(tab.FilterRows),
             AppliedFilters = FilterCondition.FromFile(tab.AppliedFilters),
             Sorts = SortSpec.FromFile(tab.Sorts),
             PinnedColumns = (tab.PinnedColumns ?? []).OfType<string>().ToList(),
             ResultPins = tab.ResultPins is { } pins ? ResultPinning.Normalize(pins.OfType<ResultColumnPin>()) : null,
-            Sql = tab.Sql is { } sql ? sql with { Text = sql.Text ?? "", Variables = (sql.Variables ?? []).OfType<SqlVariable>().ToList() } : null,
+            Sql = tab.Sql is { } sql ? sql with { Title = sql.Title ?? "", Text = sql.Text ?? "", Variables = (sql.Variables ?? []).OfType<SqlVariable>().ToList() } : null,
             Records = tab.Records is { } records ? records with
             {
                 Keys = (records.Keys ?? []).Where(k => k is not null).Select(k => (IReadOnlyList<string>)k.OfType<string>().ToList()).ToList(),

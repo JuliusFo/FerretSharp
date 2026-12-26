@@ -128,6 +128,39 @@ public class SchemaCacheForeignKeySourceTests
         Assert.Equal(["FK_AUFTRAG_KUNDE"], cache.ForeignKeys.Select(f => f.Name));
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS3: the empty list of a failed read replaced the columns known before, also in the cache for the next
+    /// start, and what was linked along them was taken for gone.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_failed_read_of_the_key_named_columns_keeps_what_was_known(bool readBefore)
+    {
+        _reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([new PrimaryKeyInfo(Mitarbeiter, ["MITARBEITER_ID"])]);
+        var cache = new SchemaCache(_reader, Owner);
+        if (readBefore)
+        {
+            _reader.GetKeyNamedColumnsAsync(Owner, Arg.Any<CancellationToken>()).Returns([new KeyNamedColumn(Auftrag, "MITARBEITER_ID"), new KeyNamedColumn(Mitarbeiter, "MITARBEITER_ID")]);
+            await cache.LoadAsync(Ct);
+        }
+
+        SchemaState? kept = null;
+        cache.Loaded = (state, _) =>
+        {
+            kept = state;
+            return Task.CompletedTask;
+        };
+        _reader.GetKeyNamedColumnsAsync(Owner, Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("took too long", null));
+        await cache.LoadAsync(Ct);
+
+        var inferred = new ForeignKeyInfo("MITARBEITER_ID", Auftrag, ["MITARBEITER_ID"], Mitarbeiter, ["MITARBEITER_ID"], FkSource.Convention);
+        Assert.Equal(readBefore ? 2 : null, kept!.KeyNamedColumns?.Count);
+        Assert.Equal(readBefore, cache.ForeignKeys.Any(f => f.IsInferred));
+        Assert.Equal(readBefore, cache.KnowsRelationsLike(inferred));
+        Assert.True(cache.KnowsRelationsLike(cache.ForeignKeys[0])); // a constraint that is not there is gone
+    }
+
     [Fact]
     public void Declared_foreign_keys_cannot_be_replaced() =>
         Assert.Throws<ArgumentException>(() => new SchemaCache(_reader, Owner).SetForeignKeys(FkSource.Declared, []));

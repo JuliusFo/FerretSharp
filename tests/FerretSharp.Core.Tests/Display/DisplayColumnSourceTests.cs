@@ -38,6 +38,16 @@ public sealed class DisplayColumnSourceTests : IDisposable
         Assert.Equal(0, load.Columns.Count);
     }
 
+    /// <summary>Review 3.84.0 saved-state, GS1: a file that cannot be opened counted as none, and marking a column wrote a new one.</summary>
+    [Fact]
+    public async Task A_file_that_cannot_be_opened_is_an_error_and_not_none()
+    {
+        var (source, _) = Source(_folder.Path); // a folder: nothing File.Exists knows, and no "not found" either
+
+        Assert.NotNull(source.Current().Error);
+        await Assert.ThrowsAsync<RefusedException>(() => source.SetAsync("KUNDE", "NAME", Ct));
+    }
+
     [Fact]
     public async Task Marking_writes_one_sorted_entry_per_table()
     {

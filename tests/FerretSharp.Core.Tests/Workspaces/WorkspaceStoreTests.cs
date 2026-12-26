@@ -502,6 +502,161 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.True(File.Exists(broken));
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS7: the first file another program held kept all others; what stays is named, also one of a newer
+    /// version.
+    /// </summary>
+    [Fact]
+    public async Task Deleting_for_a_connection_goes_on_past_a_file_it_cannot_remove()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("An open file can be deleted elsewhere.");
+        }
+
+        var workspaces = new[] { Sample("A"), Sample("B"), Sample("C") };
+        foreach (var workspace in workspaces)
+        {
+            await _store.SaveAsync(workspace, Ct);
+        }
+
+        var newer = Path.Combine(_directory, Guid.NewGuid() + ".json");
+        await File.WriteAllTextAsync(newer, $$"""{ "version": 99, "workspace": { "connectionId": "{{_connectionId}}" } }""", Ct);
+        var held = Directory.EnumerateFiles(_directory).First(f => f != newer);
+        IReadOnlyList<string> left;
+        using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.Read)) // readable, not to be deleted
+        {
+            left = await _store.DeleteForConnectionAsync(_connectionId, Ct);
+        }
+
+        Assert.Equal(new[] { held, newer }.Order(), left.Order());
+        Assert.Equal(2, Directory.EnumerateFiles(_directory).Count());
+    }
+
+    /// <summary>Review 3.84.0 saved-state, GS5: a file a backup held for a moment left its workspace out until the next connect.</summary>
+    [Fact]
+    public async Task A_file_held_for_a_moment_is_read_once_it_is_free()
+    {
+        var workspace = Sample("A");
+        await _store.SaveAsync(workspace, Ct);
+        var held = new FileStream(Path.Combine(_directory, workspace.Id + ".json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        var loading = _store.LoadAsync(_connectionId, Ct);
+        await Task.Delay(50, Ct);
+        Assert.False(loading.IsCompleted);
+        await held.DisposeAsync();
+        var result = await loading;
+
+        Assert.Equal("A", Assert.Single(result.Workspaces).Name);
+        Assert.Empty(result.Errors);
+    }
+
+    /// <summary>
+    /// Code review of R28, 3: the pauses for a held file lay inside the gate all connections share, twice per connect – six of them
+    /// took twelve seconds. Others go on meanwhile, opening a session ahead does not wait, and a file that stays held is waited for once.
+    /// </summary>
+    [Fact]
+    public async Task A_file_that_stays_held_is_waited_for_once_and_holds_up_nobody_else()
+    {
+        var other = Sample("B");
+        await _store.SaveAsync(other, Ct);
+        var held = Path.Combine(_directory, Guid.NewGuid() + ".json");
+        await File.WriteAllTextAsync(held, "{}", Ct);
+        var pauses = 0;
+        var paused = new TaskCompletionSource();
+        _store.Pausing = () =>
+        {
+            Interlocked.Increment(ref pauses);
+            paused.TrySetResult();
+        };
+        using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Single((await _store.LoadAsync(_connectionId, Ct, waitForHeld: false)).Errors);
+            Assert.Equal(0, pauses);
+
+            var loading = _store.LoadAsync(_connectionId, Ct);
+            await paused.Task.WaitAsync(Wait.Limit, Ct);
+            await _store.SaveAsync(other, Ct);
+            Assert.False(loading.IsCompleted);
+            Assert.Single((await loading).Errors);
+
+            var before = pauses;
+            Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Errors);
+            Assert.Equal(before, pauses);
+        }
+
+        await _store.LoadAsync(_connectionId, Ct); // free again: held anew, it is waited for anew
+        using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var before = pauses;
+            await _store.LoadAsync(_connectionId, Ct);
+            Assert.True(pauses > before);
+        }
+    }
+
+    /// <summary>Code review of R28, 10: a file nobody can open belonged to no one – neither deleted nor named.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_for_a_connection_names_a_file_held_by_another_program(bool ownerKnown)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Files are not locked elsewhere.");
+        }
+
+        var (mine, others) = (Sample("Mine"), Sample("Others") with { ConnectionId = Guid.NewGuid() });
+        await _store.SaveAsync(mine, Ct);
+        await _store.SaveAsync(others, Ct);
+        var store = ownerKnown ? _store : new WorkspaceStore(_directory);
+        string PathOf(Workspace workspace) => Path.Combine(_directory, workspace.Id + ".json");
+        IReadOnlyList<string> left;
+        using (new FileStream(PathOf(mine), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (new FileStream(PathOf(others), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            left = await store.DeleteForConnectionAsync(_connectionId, Ct);
+        }
+
+        string[] expected = ownerKnown ? [PathOf(mine)] : [PathOf(mine), PathOf(others)];
+        Assert.Equal(expected.Order(), left.Order());
+    }
+
+    /// <summary>Code review of R28, 10: held for a moment only, the file goes after all.</summary>
+    [Fact]
+    public async Task Deleting_for_a_connection_waits_for_a_file_held_for_a_moment()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Files are not locked elsewhere.");
+        }
+
+        var workspace = Sample("Mine");
+        await _store.SaveAsync(workspace, Ct);
+        var path = Path.Combine(_directory, workspace.Id + ".json");
+        var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        _store.Pausing = held.Dispose;
+
+        Assert.Empty(await _store.DeleteForConnectionAsync(_connectionId, Ct));
+        Assert.False(File.Exists(path));
+    }
+
+    /// <summary>Code review of R28, 7: a folder that cannot be listed gave no workspaces, without a word. Played by a file in its place.</summary>
+    [Fact]
+    public async Task A_folder_that_cannot_be_listed_is_reported()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Elsewhere a file in place of a folder counts as no folder.");
+        }
+
+        var path = _folder.Combine("no-folder");
+        await File.WriteAllTextAsync(path, "", Ct);
+        var store = new WorkspaceStore(path);
+
+        Assert.Single((await store.LoadAsync(_connectionId, Ct)).Errors);
+        Assert.Equal([path], await store.DeleteForConnectionAsync(_connectionId, Ct));
+    }
+
     [Theory]
     [InlineData("  Bug 3711 ", "Bug 3711")]
     [InlineData("", null)]

@@ -556,6 +556,47 @@ public sealed class TabViewReadTests : ComponentTest
         Assert.Equal((true, true), (tab.AppliedFilters[0].Enabled, tab.AppliedFilters[0].Relation is not null));
     }
 
+    /// <summary>
+    /// Cross-check of 2026-12-26, 1: a preset that waited – for the C# model or the tables of its relationships – read the rows while a cell
+    /// was being edited, and the text in it was gone without a word.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_preset_that_waited_waits_for_the_cell_being_edited(bool forModel)
+    {
+        var (view, tab, there) = forModel ? await OpenWhileTheModelLoadsAsync(null, created: true) : await OpenWithOrdersAsync();
+        var editing = _grid.Setup<bool>("isEditing", _ => true);
+        editing.SetResult(true);
+        var preset = new FilterPreset(Guid.NewGuid(), "Mit Auftrag", "KUNDEN", [HasOrders()], []);
+        var applying = view.InvokeAsync(() => view.FindComponent<Bunit.TestDoubles.Stub<PresetMenu>>().Instance.Parameters.Get(m => m.OnApply).InvokeAsync(new PresetChoice(preset, Append: false)));
+        await Wait.UntilAsync(() => forModel ? App.Shell.Notice is not null : view.FindAll(".related-loading").Count == 1, "the preset waits");
+        var before = Calls("refresh");
+
+        there.SetResult();
+        await Wait.UntilAsync(() => Calls("isEditing") > 0, "the grid asked");
+        await Wait.UntilAsync(
+            () =>
+            {
+                App.Time.Advance(WorkspaceLifecycle.TypingRecheck);
+                return Calls("isEditing") > 1;
+            },
+            "asked again");
+        Assert.Equal(before, Calls("refresh"));
+        Assert.Empty(tab.AppliedFilters);
+
+        editing.SetResult(false);
+        await Wait.UntilAsync(
+            () =>
+            {
+                App.Time.Advance(WorkspaceLifecycle.TypingRecheck);
+                return Calls("refresh") == before + 1;
+            },
+            "applied once the cell is done");
+        await applying;
+        Assert.Single(tab.AppliedFilters);
+    }
+
     /// <summary>OL1: leaving the connection while the tab waits fits nothing; the next view of the tab waits again.</summary>
     [Fact]
     public async Task A_tab_left_while_it_waits_for_the_model_keeps_its_filter()

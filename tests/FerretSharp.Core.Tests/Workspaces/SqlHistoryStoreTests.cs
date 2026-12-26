@@ -49,6 +49,58 @@ public sealed class SqlHistoryStoreTests : IDisposable
         Assert.Equal($"SELECT {SqlHistoryStore.MaxEntries + 2} FROM dual", history[0].Sql);
     }
 
+    /// <summary>Review 3.84.0 saved-state, GS4: 500 large blocks made a file of many megabytes, written anew after each statement.</summary>
+    [Fact]
+    public async Task The_oldest_go_once_the_statements_are_too_long_together_but_never_the_newest()
+    {
+        var store = new SqlHistoryStore(_folder.Path);
+        var third = new string('x', SqlHistoryStore.MaxCharacters / 3);
+        foreach (var name in "abcd")
+        {
+            await store.AddAsync(Connection, Entry(name + third), Ct);
+        }
+
+        Assert.Equal("dc", string.Concat((await store.LoadAsync(Connection, Ct)).Select(e => e.Sql[0])));
+
+        await store.AddAsync(Connection, Entry("e" + third + third + third), Ct);
+        Assert.Equal("e", string.Concat((await store.LoadAsync(Connection, Ct)).Select(e => e.Sql[0])));
+    }
+
+    /// <summary>Code review of R28, 6: an entry on its way, or one that came later, brought the file of a deleted connection back.</summary>
+    [Fact]
+    public async Task The_history_of_a_deleted_connection_does_not_come_back()
+    {
+        var store = new SqlHistoryStore(_folder.Path);
+        var (adding, go) = (new TaskCompletionSource(), new TaskCompletionSource());
+        store.Adding = () =>
+        {
+            adding.TrySetResult();
+            return go.Task;
+        };
+        var added = store.AddAsync(Connection, Entry("SELECT 'geheim' FROM dual"), Ct);
+        await adding.Task.WaitAsync(Wait.Limit, Ct);
+
+        var deleted = store.DeleteAsync(Connection, Ct);
+        go.SetResult();
+        await added;
+        Assert.Empty(await deleted);
+        await store.AddAsync(Connection, Entry("SELECT 2 FROM dual"), Ct);
+
+        Assert.Empty(Directory.GetFiles(_folder.Path));
+    }
+
+    /// <summary>GS4: entries added side by side from the UI thread keep the order they came in.</summary>
+    [Fact]
+    public async Task Entries_added_at_once_keep_their_order()
+    {
+        var store = new SqlHistoryStore(_folder.Path);
+        using var ui = new UiThread();
+
+        await ui.RunAsync(() => Task.WhenAll(Enumerable.Range(0, 30).Select(i => store.AddAsync(Connection, Entry($"SELECT {i} FROM dual"), Ct))));
+
+        Assert.Equal(Enumerable.Range(0, 30).Reverse().Select(i => $"SELECT {i} FROM dual"), (await store.LoadAsync(Connection, Ct)).Select(e => e.Sql));
+    }
+
     [Fact]
     public async Task Variables_round_trip_and_prod_entries_keep_no_values()
     {
@@ -59,8 +111,25 @@ public sealed class SqlHistoryStoreTests : IDisposable
         var loaded = Assert.Single(await store.LoadAsync(Connection, Ct));
 
         Assert.Equal([new SqlVariable("id", SqlVariableType.Number, "")], loaded.Variables);
-        store.Delete(Connection);
+        await store.DeleteAsync(Connection, Ct);
         Assert.Empty(await store.LoadAsync(Connection, Ct));
+    }
+
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS9: an entry without its statement (edited by hand) threw at the next statement, which had run by then.
+    /// </summary>
+    [Fact]
+    public async Task Entries_edited_by_hand_are_cleaned_up()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_folder.Path, Connection.ToString("D") + ".json"), """
+            { "version": 1, "entries": [ { "sql": null }, { "sql": "SELECT 1 FROM dual", "variables": null },
+              { "sql": "SELECT 2 FROM dual", "variables": [ null, { "name": null, "value": "1" }, { "name": "id", "value": null } ] } ] }
+            """, Ct);
+
+        var history = await new SqlHistoryStore(_folder.Path).AddAsync(Connection, Entry("SELECT 3 FROM dual"), Ct);
+
+        Assert.Equal(["SELECT 3 FROM dual", "SELECT 1 FROM dual", "SELECT 2 FROM dual"], history.Select(e => e.Sql));
+        Assert.Equal([new SqlVariable("id", default, "")], history[2].Variables);
     }
 
     [Fact]

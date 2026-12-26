@@ -340,13 +340,14 @@ public sealed class ShellController : IDisposable
 
     /// <summary>
     /// Linked tabs restored with a relationship of the C# model wait until it is loaded (review WP-113). A failed load or no
-    /// project leaves them waiting (saved with the link): the next load decides.
+    /// project leaves them waiting (saved with the link): the next load decides. Those of an inferred relationship or an audit table
+    /// wait for what these are worked out from.
     /// </summary>
     private void ConfirmLinks(ConnectionScope scope)
     {
-        if (scope.Models.State.Phase == ClrModelPhase.Loaded && scope.Active.Schema is { } schema)
+        if (scope.Active.Schema is { } schema)
         {
-            _state.ConfirmLinks(scope.Id, schema);
+            _state.ConfirmLinks(scope.Id, schema, scope.Models.State.Phase == ClrModelPhase.Loaded);
         }
     }
 

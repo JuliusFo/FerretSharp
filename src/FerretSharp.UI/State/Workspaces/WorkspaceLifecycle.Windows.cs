@@ -75,6 +75,12 @@ public sealed partial class WorkspaceLifecycle
             return true;
         }
 
+        if (_leaving.FirstOrDefault() is { } leaving) // maybe one of another window: the question about it comes up here
+        {
+            shell.Notify(TextFormat.Format(ShellText.Window_RefusedLeaving, leaving.Profile?.Name), on: new(leaving.Id));
+            return true;
+        }
+
         if (window.Open.Select(s => (Scope: s, Refusal: Refusal(s, ShellText.Window_CloseRefusedBusy))).FirstOrDefault(r => r.Refusal is not null)
             is not { Refusal: { } refused } held)
         {
@@ -248,7 +254,13 @@ public sealed partial class WorkspaceLifecycle
             return (TextFormat.Format(busy, name), false);
         }
 
-        if ((hub.WindowOf(scope).Controller?.Lifecycle ?? this).AsksAbout(scope))
+        var there = hub.WindowOf(scope).Controller?.Lifecycle ?? this;
+        if (there._leaving.Contains(scope))
+        {
+            return (TextFormat.Format(ShellText.Window_RefusedLeaving, name), false);
+        }
+
+        if (there.AsksAbout(scope))
         {
             return (TextFormat.Format(ShellText.Window_RefusedQuestion, name), false);
         }
@@ -278,6 +290,6 @@ public sealed partial class WorkspaceLifecycle
             AgentProposal?.WorkspaceId, shell.PendingUnlock, .. PendingLeave?.WorkspaceIds.Select(id => (Guid?)id) ?? [],
             .. ConfirmDrop?.Items.Select(i => (Guid?)i.Workspace.WorkspaceId) ?? [], .. ConfirmStopExports?.Exports.Select(e => e.WorkspaceId) ?? [],
         ];
-        return asked.OfType<Guid>().Any(id => scope.Workspaces.Find(id) is not null);
+        return asked.OfType<Guid>().Any(id => scope.Workspaces.Find(id) is not null) || ConfirmDrop?.Unsaved.Any(u => u.State.ConnectionId == scope.Id) == true;
     }
 }

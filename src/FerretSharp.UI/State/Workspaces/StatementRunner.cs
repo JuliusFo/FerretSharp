@@ -460,14 +460,39 @@ public sealed class StatementRunner(
 
         // Passwords in the text (IDENTIFIED BY) never go into the history (review 3.31.0, A10).
         var entry = new SqlHistoryEntry(SqlRedaction.Redact(log.Sql), at, elapsed, rows, moreRows, changed, error, log.Variables) { Ddl = ddl };
-        try
+        var before = _logging;
+        var logging = _logging = AddAsync(); // kept here: another statement may take its place during the wait
+        if (_historySlow && !before.IsCompleted)
         {
-            return await history.AddAsync(profile.Id, profile.MasksValues ? entry.WithoutValues() : entry, CancellationToken.None);
+            return null; // waited for once: not again for each statement of a script
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+        var slow = _historySlow = await Task.WhenAny(logging, Task.Delay(HistoryWait)) != logging;
+        return slow ? null : await logging;
+
+        async Task<IReadOnlyList<SqlHistoryEntry>?> AddAsync()
         {
-            logger.LogWarning(ex, "SQL history could not be written");
-            return null;
+            try
+            {
+                // All of them: the entries from before the environment was marked as production kept their values (review 3.84.0 saved-state, GS8).
+                return await history.AddAsync(profile.Id, entry, CancellationToken.None, profile.MasksValues ? e => e.WithoutValues() : null);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "SQL history could not be written");
+                return null;
+            }
         }
     }
+
+    /// <summary>
+    /// How long a statement's result waits for its entry in the history: a data folder on a share that does not answer held up every
+    /// result (review 3.84.0 saved-state, GS4). The entry is written once it answers. Proposal, not confirmed.
+    /// </summary>
+    internal static readonly TimeSpan HistoryWait = TimeSpan.FromSeconds(1);
+
+    private Task<IReadOnlyList<SqlHistoryEntry>?> _logging = Task.FromResult<IReadOnlyList<SqlHistoryEntry>?>(null);
+
+    /// <summary>The last entry was not written within <see cref="HistoryWait"/>.</summary>
+    private bool _historySlow;
 }

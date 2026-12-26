@@ -15,6 +15,14 @@ public static class AtomicFile
         WriteAsync(path, path + ".tmp", FileMode.Create, write, cancellationToken);
 
     /// <summary>
+    /// As <see cref="WriteAsync{T}"/>, for a file that was not there when it was read: never over one that is there now – the
+    /// folder could not be reached at the time (review 3.84.0 saved-state, GS1).
+    /// </summary>
+    /// <exception cref="IOException">The file exists now.</exception>
+    public static Task<T> CreateAsync<T>(string path, Func<Stream, CancellationToken, Task<T>> write, CancellationToken cancellationToken) =>
+        WriteAsync(path, path + ".tmp", FileMode.Create, write, cancellationToken, overwrite: false);
+
+    /// <summary>
     /// A file in a folder of the user's – a shared repository (SQL scripts, display columns, report exceptions): like
     /// <see cref="WriteAsync{T}"/>, but the temporary file gets a name of its own and is created new. With the fixed
     /// <c>file.tmp</c> a link of that name in the repository had the content written through it to a file outside, the

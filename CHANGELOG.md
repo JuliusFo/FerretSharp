@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *App statements* marks statements your app canceled, with the time until then, and says how many are missing in the figures because their text is too long to be recorded (from about 32,000 characters) or the app sent more than could be read.
 
 ### Changed
+- The SQL history keeps at most 5 million characters beside its 500 statements; the oldest go first.
 - Hints, table heads, column types and `NULL` are easier to read: text now has a contrast of at least 4.5:1 on the backgrounds of the app, in the light and the dark theme. The accent of the light theme is a little darker.
 - Tabs, the connections on the start page and the rows of *Usage*, *App statements* and *Server load* can be used with the keyboard: Tab goes to them, the arrow keys move between tabs and connections, Enter opens.
 - The cell menu names the column where two foreign keys lead to the same table.
@@ -28,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The server load's list *Since loaded* says when it was read, and is read again when you come back to the page.
 
 ### Security
+- The SQL history of a connection whose environment was marked as production later loses the bind values of its older entries, too, with the next statement.
+- Deleting a connection names files of it that stay in the data folder, such as copies of a broken history; they hold SQL and values.
 - Values between typographic quotes (`’…’`, pasted from a document) stayed readable in the log of a production connection.
 - Reading the C# model no longer sends anything to your project's own database through EF Core. Code in the constructor of the DbContext, in its design-time factory or in `OnModelCreating` that opened a connection or ran a command through EF Core did so for real, at each connect and after each build. It is stopped now; a project that cannot build its model without a database says so instead of loading, one that catches the error (a `DbException`) loads.
 - The connection dialog no longer undoes what another window changed while it was open: a connection made read-only or taken back from agents in the meantime stays so. If both changed address, user, environment, protection or agents, nothing is saved and the dialog shows the current state; the production flag of its environment counts as well. Managing environments, renaming a group and moving a connection no longer write over another window's changes either.
@@ -53,6 +56,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.
+- A workspace that could not be saved (disk full, file held by a backup) lost its tabs and SQL texts when the connection was reconnected or disconnected, or FerretSharp was closed. Reconnecting keeps them now; before disconnecting or quitting you are asked, with *Try again*. The status bar shows it for connections in the background, too.
+- A detail pane with its filters, or a linked tab, along an inferred relationship or from an audit table was gone after a restart when the relationship could not be worked out at that moment.
+- The window no longer stops for a moment with each statement, setting and tab while files are written; a long script with a full SQL history made it sluggish.
+- A value typed in a tab's own window while a question about disconnecting, deleting or closing was open was lost with the answer.
+- A workspace file held for a moment while connecting no longer leaves you with an empty *Workspace 1*; a deleted workspace no longer comes back; deleting a connection no longer stops at the first file in use.
+- The order of connection groups, work clones and window places survive a start at which their file was in use.
+- PL/SQL tabs of another schema come back after a restart.
+- Quick open no longer drops the first letters typed right after the start.
+- Single values edited by hand in settings, workspaces or the SQL history cost only themselves.
 - *App statements* left out every statement the app canceled – often the slow one you were looking for –, showed it as an error with Oracle, and showed `ExecuteDelete` as unknown origin.
 - *Attach again* could attach to another program that had got the process id of your app after it ended, and showed its statements under your app's name.
 - After detaching from an app halted at a breakpoint, attaching to it could fail until you restarted FerretSharp, if another diagnostics tool was connected to it at that moment.
@@ -66,14 +79,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Right after a changed primary key was written, a value typed in the same row could be lost or go to another row. The row takes no value until it is read again.
 - *Set value* on rows not loaded, and Ctrl+Y after *Refresh*, could keep somebody else's value although the grid showed yours.
 - The CLOB/BLOB editor, open while another window wrote the same value, reported a conflict with yourself.
-- A filter preset over a relationship of the C# model was switched off for good if the model was still loading; it is applied afterwards now.
 - Renaming a connection group failed if one of its connections had been saved before a newer check existed.
-- The import refused connections with the user `/` (login of the operating system).
 - Two writes of the same row taken back with ↶ and repeated with ↷: a value a colleague had changed in between was overwritten, or their row deleted, by the second ↷ without asking. The first one now asks.
 - *Copy with related rows* in the mode *Update* replaced a CLOB or BLOB somebody had changed in the target since the preview without a word. The copy stops now and says so.
 - Writing a CLOB or BLOB that somebody else had replaced by a very large one read all of it before asking.
 - A C# model that finished loading or was built anew closed the cell you were typing in, and the text was gone. The columns wait for you now.
-- After a column was dropped, a tab with pending changes showed ORA-00904 instead of its rows.
+- After a column was dropped, a tab with pending changes showed ORA-00904 instead of its rows after every statement; only F5 still reads them again.
 - *Copy as C#* wrote code that does not compile for a join table without a class, for a generic entity and for an abstract base class. The first two are right now; for an abstract class the menu says why there is none.
 - The property of a new foreign key column gets the type of the key it references, in the designer and with *Into project*. It became `long` for a `NUMBER(10)` although the key in the project is an `int`, and EF Core then builds no model with a navigation over it.
 - *Into project* adds the `using` for an enum or another type of your project that the class did not use yet, and after a dropped column names attributes of other entities that still refer to it (`[ForeignKey("KundeId")]`, `[InverseProperty]`).
