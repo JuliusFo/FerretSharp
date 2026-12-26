@@ -201,6 +201,26 @@ public sealed class ServerLoadTrackerTests
         Assert.Null(tracker.Top(null, TopStatementSort.Cpu, StatementFilter.None, 10).Single(r => r.SqlId == "mid").Info);
     }
 
+    /// <summary>
+    /// Review 3.84.0 app statements, AS6: a statement asked for while its cursor was gone from V$SQL stayed without a schema, and
+    /// out of every filter, although it ran on.
+    /// </summary>
+    [Fact]
+    public void A_statement_without_a_schema_is_asked_for_again_once_it_ran_again()
+    {
+        var tracker = Started(Cursor("gone", 0, 0), Cursor("evicted", 0, 0), Cursor("known", 0, 0), Cursor("new", 0, 0));
+        Look(tracker, 30, Cursor("gone", 1, 9), Cursor("evicted", 1, 8), Cursor("known", 1, 7));
+        tracker.AddInfo(["gone", "evicted", "known"], [new StatementInfo("evicted", "SELECT 1", null, null), new StatementInfo("known", "SELECT 2", null, "APP")]);
+        Assert.Empty(tracker.SqlIdsWithoutInfo(10)); // not with every look
+
+        Look(tracker, 60, Cursor("gone", 2, 90), Cursor("evicted", 2, 80), Cursor("known", 2, 70), Cursor("new", 1, 1));
+
+        Assert.Equal(["new", "gone", "evicted"], tracker.SqlIdsWithoutInfo(10)); // the new ones first
+        tracker.AddInfo(["new", "gone", "evicted"], [new StatementInfo("new", "SELECT 3", null, "APP"), new StatementInfo("evicted", "SELECT 1", null, "APP")]);
+        Assert.Empty(tracker.SqlIdsWithoutInfo(10));
+        Assert.Contains("evicted", tracker.Top(null, TopStatementSort.Cpu, new StatementFilter("app"), 10).Select(r => r.SqlId));
+    }
+
     [Fact]
     public void Past_the_limit_the_cheapest_statements_leave_with_their_text()
     {

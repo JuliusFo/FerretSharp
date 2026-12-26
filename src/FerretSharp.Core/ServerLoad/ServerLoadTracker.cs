@@ -32,6 +32,12 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
     private readonly List<Look> _looks = [];
     private readonly List<LoadSample> _history = [];
     private readonly Dictionary<string, StatementInfo?> _info = [];
+
+    /// <summary>
+    /// Statements active again since they were asked for while their cursor was gone from <c>V$SQL</c>: without schema and module
+    /// they stayed out of every filter for good (review 3.84.0 app statements, AS6).
+    /// </summary>
+    private readonly HashSet<string> _askAgain = [];
     private LoadCounters? _load;
     private DateTime? _statementsAt;
     private DateTime? _fullAt;
@@ -189,6 +195,10 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
 
                 Count(look.Deltas, key.SqlId, statement.Plans, delta, to);
                 Count(_sinceStart, key.SqlId, statement.Plans, delta, to);
+                if (_info.TryGetValue(key.SqlId, out var info) && info is not { Users.Count: > 0 })
+                {
+                    _askAgain.Add(key.SqlId);
+                }
             }
 
             if (complete)
@@ -212,8 +222,8 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
     }
 
     /// <summary>
-    /// Statements with figures whose text, module and schema were not asked for yet, the most expensive (CPU) first, at
-    /// most <paramref name="max"/>.
+    /// Statements with figures whose text, module and schema were not asked for yet, the most expensive (CPU) first, then those
+    /// to ask for again, at most <paramref name="max"/>.
     /// </summary>
     public IReadOnlyList<string> SqlIdsWithoutInfo(int max)
     {
@@ -227,7 +237,7 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
                 cpu[sqlId] = Math.Max(cpu.GetValueOrDefault(sqlId), activity.Figures.CpuTime);
             }
 
-            return [.. cpu.Where(s => !_info.ContainsKey(s.Key)).OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal)
+            return [.. cpu.Where(s => !_info.ContainsKey(s.Key) || _askAgain.Contains(s.Key)).OrderBy(s => _info.ContainsKey(s.Key)).ThenByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal)
                 .Take(max).Select(s => s.Key)];
         }
     }
@@ -240,6 +250,7 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             foreach (var sqlId in asked.Where(Known))
             {
                 _info.TryAdd(sqlId, null);
+                _askAgain.Remove(sqlId);
             }
 
             foreach (var info in found.Where(i => Known(i.SqlId)))
@@ -317,6 +328,7 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
         foreach (var sqlId in _info.Keys.Where(k => !_sinceStart.ContainsKey(k) && !inLooks.Contains(k)).ToList())
         {
             _info.Remove(sqlId);
+            _askAgain.Remove(sqlId);
         }
     }
 
