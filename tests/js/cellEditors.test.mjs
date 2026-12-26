@@ -115,6 +115,26 @@ test('Enter keeps the editor open with the reason while .NET refuses the text', 
   assert.deepEqual(edited.edits, [['Meierhofer', 'Meier']]);
 });
 
+test('Ctrl+Enter sets the value in the selected rows, and the editor writes none of its own', async () => {
+  const answers = [{ rows: null, error: 'no number' }, { rows: null, error: '' }, { rows: [], error: null }];
+  const edited = new EditedCell(grid, { ...accepts, GetEditText: () => '12', OnFillValue: () => answers.shift() }, { id: 'c0' });
+  edited.selectedRows = [0, 3];
+  await edited.open();
+  edited.box().value = '13';
+
+  await edited.box().key('Enter', { ctrlKey: true });
+  assert.equal(edited.isOpen, true); // refused: it stays open with the reason
+  assert.equal(edited.gui.querySelector('.fs-editor-error').textContent, 'no number');
+  await edited.box().key('Enter', { ctrlKey: true });
+  assert.equal(edited.isOpen, true); // a read failed and has said why elsewhere
+  await edited.box().key('Enter', { ctrlKey: true });
+  await settle();
+
+  assert.equal(edited.isOpen, false);
+  assert.deepEqual(edited.calls.filter(c => c[0] === 'OnFillValue').at(-1).slice(4), ['13', null, [0, 3]]);
+  assert.deepEqual(edited.edits, []); // else there were two steps to undo
+});
+
 test('a text refused after the cell was left opens the editor again with the text and the reason', async () => {
   const answers = [{ row: null, error: 'no number' }, { row: {}, error: null }];
   const edited = new EditedCell(grid, { ...accepts, GetEditText: () => '12', OnCellEdit: () => answers.shift() }, { id: 'c0' });

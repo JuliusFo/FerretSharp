@@ -107,17 +107,18 @@ export function installPage() {
 
 /**
  * The cell of a grid grid.js made, edited as AG Grid 36 does it with readOnlyEdit: the editor is made and attached; when
- * it ends, its value goes to onCellEditRequest – unless it was cancelled (stopEditing(true), Esc) or the editor itself
- * says so (isCancelAfterEnd). AG Grid also keeps quiet where the value equals the cell's; this one does not, so a test sees it.
+ * it ends, its value goes to onCellEditRequest – unless it was cancelled (the grid's stopEditing(true), Esc) or the editor
+ * itself says so (isCancelAfterEnd). The editor's own params.stopEditing(true) is no cancel: its flag means "do not move on". AG Grid also keeps quiet where the value equals the cell's; this one does not, so a test sees it.
  */
 export class EditedCell {
   /** @param grid grid.js; @param dotnet { method: (...args) => result }; @param meta the column; @param node the row. */
   constructor(grid, dotnet, meta, node = {}) {
     this.calls = [];
+    this.selectedRows = [];
     this.node = { rowIndex: 0, rowPinned: null, data: { [meta.id]: 'as shown' }, setData(data) { this.data = data; }, ...node };
     const api = {
       isDestroyed: () => false, getEditingCells: () => [], stopEditing: cancel => this.end(cancel), startEditingCell: () => this.open(),
-      getSelectedNodes: () => [], refreshInfiniteCache() { }, getAllDisplayedColumns: () => [], destroy() { },
+      getSelectedNodes: () => this.selectedRows.map(rowIndex => ({ rowIndex })), refreshInfiniteCache() { }, getAllDisplayedColumns: () => [], destroy() { },
     };
     this.api = api;
     globalThis.agGrid = {
@@ -142,7 +143,7 @@ export class EditedCell {
     const { component, params } = this.options.columnDefs[0].cellEditorSelector();
     this.editor = new component();
     this.editor.init({
-      ...params, node: this.node, data: this.node.data, column: this.column, api: this.api, eventKey, stopEditing: cancel => this.end(cancel),
+      ...params, node: this.node, data: this.node.data, column: this.column, api: this.api, eventKey, stopEditing: () => this.end(),
     });
     this.gui = this.editor.getGui();
     this.editor.afterGuiAttached();
