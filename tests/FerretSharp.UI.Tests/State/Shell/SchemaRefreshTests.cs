@@ -267,13 +267,8 @@ public sealed class SchemaRefreshTests
         var id = app.KundenDetails.Columns[0];
         app.KundenDetails = app.KundenDetails with { Columns = dropped ? [id with { Name = "NR" }] : [.. app.KundenDetails.Columns, id with { Name = "FAX", Position = 9 }] };
         await app.Lifecycle.RefreshSchemaAsync(scope);
-        Assert.True(pending.StructureStale);
-        var commands = new List<TabCommand>();
-        app.Shell.TabCommandRequested += (tab, command) => { if (tab == pending) { commands.Add(command); } };
 
-        app.Shell.ReloadTableTabs(pending.WorkspaceId);
-
-        Assert.Equal(dropped ? [] : [TabCommand.Reload], commands);
+        Assert.Equal((true, dropped), (pending.StructureStale, pending.KeepsItsRows)); // FerretGrid.ReloadAsync asks it
     }
 
     /// <summary>A tab with a pending row and a value typed in its form, whose table got a column.</summary>

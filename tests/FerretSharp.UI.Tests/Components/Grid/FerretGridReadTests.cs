@@ -686,6 +686,83 @@ public sealed class FerretGridReadTests : ComponentTest
             "the columns relabelled");
     }
 
+    /// <summary>
+    /// R26: right after a changed key was written, and until the rows are read again, the grid holds the row under the key of before. A value
+    /// typed then became a change of a row nobody has – gone from the grid, "row deleted" at the next write.
+    /// </summary>
+    [Fact]
+    public async Task A_row_whose_key_was_just_written_takes_no_value_until_it_is_read_again()
+    {
+        var name = new Core.Schema.ColumnInfo("NAME", "VARCHAR2", 50, false, null, null, true, false, null, 2);
+        App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0], name] };
+        var (grid, tab, data, view) = await OpenAsync();
+        RowPage Rows(params decimal[] ids) => new([.. ids.Select(i => new RowData(new RowKey.PrimaryKey([i]), [i, "n"]))], true, TimeSpan.Zero);
+        data.ReadPageAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(Rows(5, 6), Rows(7, 6));
+        var changes = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
+        var page = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        changes.SetValue(new RowData(new RowKey.PrimaryKey([5m]), [5m, "n"]), 0, "7");
+        changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey> { [changes.Find(new RowKey.PrimaryKey([5m]))!.Id] = new RowKey.PrimaryKey([7m]) });
+
+        Assert.NotNull((await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "neu", null))).Error);
+        Assert.Null((await view.InvokeAsync(() => grid.OnCellEdit(1, null, page.Moves, "c1", "neu", null))).Error); // the other row stands
+        Assert.Equal([new RowKey.PrimaryKey([6m])], changes.PendingOperations().Select(o => o.Key));
+
+        await view.InvokeAsync(grid.ReloadAsync);
+        page = await view.InvokeAsync(() => grid.GetRows(0, 500, []));
+        Assert.Null((await view.InvokeAsync(() => grid.OnCellEdit(0, null, page.Moves, "c1", "neu", null))).Error);
+        Assert.Contains(new RowKey.PrimaryKey([7m]), changes.PendingOperations().Select(o => o.Key));
+    }
+
+    /// <summary>
+    /// R26: a long statement ends while a cell of the workspace is edited – reading the rows again ended the editor without a word. They are
+    /// read once it is closed, once however many statements ended.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a column was dropped while it waited: reading the old ones only failed (code review R26, 3)
+    public async Task The_rows_are_read_again_after_a_statement_once_no_cell_is_edited(bool columnDropped)
+    {
+        var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        js.Mode = JSRuntimeMode.Loose;
+        var editing = js.Setup<bool>("isEditing", _ => true);
+        editing.SetResult(true);
+        var (grid, tab, _, view) = await OpenAsync();
+
+        await view.InvokeAsync(grid.ReloadAfterTypingAsync);
+        await view.InvokeAsync(grid.ReloadAfterTypingAsync);
+        Assert.Empty(js.Invocations["reload"]);
+
+        if (columnDropped)
+        {
+            (tab.StructureStale, tab.LacksColumns) = (true, true);
+        }
+
+        var drawn = js.Invocations["setNewRows"].Count;
+        editing.SetResult(false);
+        if (columnDropped)
+        {
+            await Wait.UntilAsync(
+                () =>
+                {
+                    App.Time.Advance(WorkspaceLifecycle.TypingRecheck);
+                    return js.Invocations["setNewRows"].Count > drawn; // drawn, not read: a new row discarded meanwhile goes
+                },
+                "the rows drawn again");
+            Assert.Empty(js.Invocations["reload"]);
+            return;
+        }
+
+        await Wait.UntilAsync(
+            () =>
+            {
+                App.Time.Advance(WorkspaceLifecycle.TypingRecheck);
+                return js.Invocations["reload"].Count > 0;
+            },
+            "the rows read again");
+        await view.InvokeAsync(() => { });
+        Assert.Single(js.Invocations["reload"]);
+    }
+
     /// <summary>C: a locked workspace edits nothing in the grid either, not only in the database.</summary>
     [Fact]
     public async Task The_grid_of_a_locked_workspace_is_not_editable()

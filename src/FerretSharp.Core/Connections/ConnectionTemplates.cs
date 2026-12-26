@@ -50,13 +50,14 @@ public static class ConnectionTemplates
 
     /// <summary>
     /// The user field holds more than a user – <c>app_a/secret</c> or <c>app_a@db01</c> as in SQL*Plus: refused, the password
-    /// would end up in the name and in connections.json (review WP-116). A quoted name may contain anything.
+    /// would end up in the name and in connections.json (review WP-116). A quoted name may contain anything; <c>/</c> alone is the login
+    /// of the operating system.
     /// </summary>
     public static bool LooksLikeLogin(string user)
     {
         var trimmed = user.Trim();
         var quoted = trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"' && !trimmed[1..^1].Contains('"', StringComparison.Ordinal); // not "app"/"secret"
-        return !quoted && trimmed.IndexOfAny(['/', '@']) >= 0;
+        return !quoted && trimmed != "/" && trimmed.IndexOfAny(['/', '@']) >= 0;
     }
 
     /// <summary>

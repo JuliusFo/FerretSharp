@@ -1149,7 +1149,7 @@ else if (_dockShown == DockPanel.Inspector)
             return;
         }
 
-        if (command is TabCommand.ApplyFilters or TabCommand.Refresh or TabCommand.Reload)
+        if (command is TabCommand.ApplyFilters or TabCommand.Refresh or TabCommand.Reload or TabCommand.ReloadAfterTyping)
         {
             // An open cell menu holds row indexes of the rows before (review 3.44.0, A3): a script of the workspace that
             // reloaded the table made "Delete rows" and "Revert" hit other rows.
@@ -1169,6 +1169,10 @@ else if (_dockShown == DockPanel.Inspector)
                 case TabCommand.Reload when _grid is not null:
                     _footer?.Reset(); // a count under way is of the rows before
                     await _grid.ReloadAsync();
+                    break;
+                case TabCommand.ReloadAfterTyping when _grid is not null:
+                    _footer?.Reset();
+                    await _grid.ReloadAfterTypingAsync();
                     break;
                 case TabCommand.FindColumn when Tab.Mode == TabMode.Data:
                     if (_form is not null && await _form.ContainsFocusAsync())

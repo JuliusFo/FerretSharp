@@ -134,6 +134,21 @@ public sealed class RowBlocks
         return null;
     }
 
+    /// <summary>Grid index by key of every kept row that has one: for many keys at once (<see cref="IndexOf"/> looks through all rows for each).</summary>
+    public Dictionary<RowKey, int> Places()
+    {
+        var places = new Dictionary<RowKey, int>();
+        foreach (var (index, row) in All())
+        {
+            if (row.Key is not RowKey.None)
+            {
+                places.TryAdd(row.Key, index);
+            }
+        }
+
+        return places;
+    }
+
     /// <summary>
     /// Grid index of the row with this key among the kept blocks (the form finds its row again after writing or
     /// reloading, WP-21); null if it is not kept or the rows have no key.

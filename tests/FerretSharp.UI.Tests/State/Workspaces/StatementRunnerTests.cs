@@ -160,7 +160,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         var reloaded = new List<WorkspaceTab>();
         _app.Shell.TabCommandRequested += (tab, command) =>
         {
-            if (command == TabCommand.Reload)
+            if (command == TabCommand.ReloadAfterTyping)
             {
                 reloaded.Add(tab);
             }
@@ -197,7 +197,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         var reloaded = new List<WorkspaceTab>();
         _app.Shell.TabCommandRequested += (tab, command) =>
         {
-            if (command == TabCommand.Reload)
+            if (command == TabCommand.ReloadAfterTyping)
             {
                 reloaded.Add(tab);
                 if (followingFails)
@@ -277,7 +277,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         }
 
         var reloads = 0;
-        _app.Shell.TabCommandRequested += (tab, command) => reloads += tab == table && command == TabCommand.Reload ? 1 : 0;
+        _app.Shell.TabCommandRequested += (tab, command) => reloads += tab == table && command == TabCommand.ReloadAfterTyping ? 1 : 0;
 
         var outcome = await Runner.PlSqlAsync(sql, new QuerySpec("BEGIN EXECUTE IMMEDIATE 'COMMIT'; RAISE PROGRAM_ERROR; END;", []), null, Ct);
 

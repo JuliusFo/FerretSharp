@@ -23,15 +23,17 @@ public static class GridRedraw
     /// The held rows of changes made outside the grid's own edits (edit history, change overview), each once; a new row not
     /// inserted yet is not held – the grid sets its new rows anew.
     /// </summary>
-    public static List<GridRowUpdate> OfChanges(RowBlocks blocks, IEnumerable<RowChange> changes, Func<RowData, Dictionary<string, object?>> draw) =>
-    [
-        .. changes
-            .Where(c => c is not { IsNew: true, IsInserted: false })
-            .Select(c => blocks.IndexOf(c.Key))
-            .OfType<int>()
-            .Distinct()
-            .Select(i => (Index: i, Row: blocks.At(i)))
-            .Where(r => r.Row is not null)
-            .Select(r => new GridRowUpdate(r.Index, draw(r.Row!))),
-    ];
+    public static List<GridRowUpdate> OfChanges(RowBlocks blocks, IEnumerable<RowChange> changes, Func<RowData, Dictionary<string, object?>> draw)
+    {
+        var places = blocks.Places();
+        return
+        [
+            .. changes
+                .Where(c => c is not { IsNew: true, IsInserted: false })
+                .Select(c => places.TryGetValue(c.Key, out var index) ? index : (int?)null)
+                .OfType<int>()
+                .Distinct()
+                .Select(i => new GridRowUpdate(i, draw(blocks.At(i)!))),
+        ];
+    }
 }

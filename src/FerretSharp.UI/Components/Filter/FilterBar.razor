@@ -46,6 +46,9 @@
     [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
 
+    [CascadingParameter]
+    public ClrModelManager Models { get; set; } = null!;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
@@ -186,6 +189,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _presetWait?.Cancel();
         if (_dom is not null)
         {
             await _dom.DisposeAsync();
@@ -194,10 +198,40 @@
         _self?.Dispose();
     }
 
+    /// <summary>The wait of a preset for the C# model (<see cref="ApplyPresetAsync"/>); another choice ends it.</summary>
+    private CancellationTokenSource? _presetWait;
+
+    /// <remarks>
+    /// A relationship nobody knows may be one of the C# model still loading: fitted now, the filter went off for good and the grid showed
+    /// every row (R26, as OL1 for links). Nothing of the tab changes until then, and nothing at all if its rows are edited meanwhile.
+    /// </remarks>
     private async Task ApplyPresetAsync(PresetChoice choice)
     {
-        var applied = FilterPresets.Apply(choice.Preset, Details, Tab.EditedFilters(), choice.Append,
-            Active.Schema is { } schema ? RelationLookup.Of(schema) : null, Tab.Related);
+        _presetWait?.Cancel();
+        _presetWait = null;
+        var applied = Fitted(choice);
+        if (applied.UnknownRelations.Count > 0 && Models.IsPending)
+        {
+            Shell.Notify(TextFormat.Format(GridText.Relation_PresetWaits, choice.Preset.Name));
+            var (wait, before) = (_presetWait = new CancellationTokenSource(), Tab.EditedFilters());
+            try
+            {
+                await Models.WhenLoadedAsync(wait.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (wait.IsCancellationRequested || !FilterCondition.Same(before, Tab.EditedFilters()))
+            {
+                return;
+            }
+
+            _presetWait = null;
+            applied = Fitted(choice);
+        }
+
         Tab.FitRelated = applied.Filters.Any(f => f.Relation is not null); // tables not loaded yet: fitted when they are, on applying
         Tab.SetFilterRows(applied.Filters);
         if (!choice.Append)
@@ -222,8 +256,12 @@
         await OnApply.InvokeAsync();
     }
 
+    private AppliedPreset Fitted(PresetChoice choice) => FilterPresets.Apply(choice.Preset, Details, Tab.EditedFilters(), choice.Append,
+        Active.Schema is { } schema ? RelationLookup.Of(schema) : null, Tab.Related);
+
     private async Task ClearAsync()
     {
+        _presetWait?.Cancel();
         Tab.ClearFilterRows();
         Tab.Preset = null;
         Tab.PresetSorts = null;

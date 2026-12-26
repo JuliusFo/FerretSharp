@@ -121,13 +121,13 @@ public sealed partial class WorkspaceLifecycle
         ArgumentNullException.ThrowIfNull(source);
         // As they were when the user asked: a SQL condition applied while the point is looked up has no rows to take along, the new
         // tab showed the whole table (deep review 3.83.0 read path, A26).
-        var (filters, sorts) = (source.ReadFilter.Conditions, source.Sorts);
+        var (filters, sorts, fit) = (source.ReadFilter.Conditions, source.Sorts, source.FitToStructure);
         if (await PointAsync(ScopeOf(source.WorkspaceId).Active, at) is not { } point)
         {
             return;
         }
 
-        shell.OpenTimeTravel(source.WorkspaceId, source.Table, filters, sorts, new TimeTravelState(point.Scn, at, point.Database));
+        shell.OpenTimeTravel(source.WorkspaceId, source.Table, filters, sorts, new TimeTravelState(point.Scn, at, point.Database), fit);
     }
 
     /// <summary>"Stand zum Startpunkt öffnen" of the diff tab: the table of a diff entry as it was at the start point, with its filter.</summary>

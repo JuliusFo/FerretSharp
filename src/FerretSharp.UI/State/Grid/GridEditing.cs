@@ -20,8 +20,16 @@ public interface IEditableGrid
     /// </summary>
     bool WriteRunning { get; }
 
-    /// <summary>A loaded row by its grid index; null if its block is not (or no longer) loaded.</summary>
+    /// <summary>
+    /// A loaded row by its grid index; null if its block is not (or no longer) loaded, or its key was written since: it is read again then.
+    /// </summary>
     RowData? RowAt(int rowIndex);
+
+    /// <summary>
+    /// <paramref name="row"/> is what the database holds for the workspace since <see cref="ChangeTracker.WrittenAt"/>: read from it just
+    /// now, or its block came after that. Right after a write or its undo the grid still holds the rows of before.
+    /// </summary>
+    bool IsCurrent(int rowIndex, RowData row);
 
     /// <summary>Grid index of a loaded row by its key; null if it is not (or no longer) loaded.</summary>
     int? IndexOf(RowKey key);
@@ -142,8 +150,9 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
     /// <param name="row">The loaded row as the editor opened it, or null for <paramref name="newRow"/>.</param>
     /// <param name="since">Since when the grid shows the row under its key (<see cref="RowBlocks.CameAt"/>): only keys written since are followed.</param>
+    /// <param name="readAt">When the editor read <paramref name="loaded"/>.</param>
     /// <returns>Why the value was not taken; null if it was.</returns>
-    public async Task<string?> SetContentAsync(RowData? row, RowChange? newRow, int column, object? loaded, object? value, long since)
+    public async Task<string?> SetContentAsync(RowData? row, RowChange? newRow, int column, object? loaded, object? value, long since, long readAt)
     {
         if (grid.Changes is not { } changes)
         {
@@ -163,7 +172,12 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
                 return grid.RowNotLoaded;
             }
 
-            (row, newRow, loaded, since) = (stored, null, committed.ValueOf(column), ChangeTracker.Now);
+            if (committed.ValueOf(column) is LobValue)
+            {
+                return GridText.Lob_WrittenMeanwhile; // a trigger filled it: only its preview is known, no reference for a change
+            }
+
+            (row, newRow, loaded, since, readAt) = (stored, null, committed.ValueOf(column), ChangeTracker.Now, ChangeTracker.Now);
         }
 
         EditResult result;
@@ -185,6 +199,11 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
             }
 
             var target = grid.IndexOf(key) is { } at && grid.RowAt(at) is { } now ? now : row with { Key = key };
+            if (!changes.TryFollowLob(key, column, readAt, ref loaded))
+            {
+                return GridText.Lob_WrittenMeanwhile; // by another window; the editor keeps the text
+            }
+
             result = changes.SetContent(target, column, loaded, value);
             if (result.IsValid && grid.IndexOf(key) is { } index && grid.RowAt(index) is { } shown) // read again meanwhile: it may stand elsewhere (A3)
             {
@@ -293,6 +312,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
 
         var changes = grid.Changes;
+        var asked = ChangeTracker.Now;
         string? why = null;
         if (await grid.RangeRowsAsync(from, to, refused => why = refused, marks.Whole) is not { } rows)
         {
@@ -307,7 +327,7 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         }
 
         return ReferenceEquals(grid.Changes, changes)
-            ? Fill([.. rows.Select((row, i) => (from + i, row))], marks.ColumnIndexes, fill)
+            ? Fill([.. rows.Select((row, i) => (from + i, row))], marks.ColumnIndexes, fill, asked)
             : GridFill.Refused(grid.RowNotLoaded);
     }
 
@@ -396,9 +416,16 @@ public sealed class GridEditing(IEditableGrid grid, TableDetails details)
         return ChangeTracker.FillRefusal(rows, fill) is { } refusal ? GridFill.Refused(refusal) : null;
     }
 
-    private GridFill Fill(IReadOnlyList<(int Index, RowData Row)> rows, IReadOnlyList<int> columns, CellFill fill)
+    /// <param name="asked">When the rows were asked for: a write that ended since makes none of them current. Null: they are the grid's.</param>
+    private GridFill Fill(IReadOnlyList<(int Index, RowData Row)> rows, IReadOnlyList<int> columns, CellFill fill, long? asked = null)
     {
         var changes = grid.Changes!;
+        if (asked is null || asked >= changes.WrittenAt)
+        {
+            // Rows of blocks not loaded were read just now: compared with a value of before F5, the same one counted as no change (R26).
+            changes.SeeAgain(rows.Where(r => grid.IsCurrent(r.Index, r.Row)).Select(r => r.Row));
+        }
+
         var result = changes.SetCells([.. rows.Select(r => r.Row)], columns, fill);
         if (result.Error is not null)
         {

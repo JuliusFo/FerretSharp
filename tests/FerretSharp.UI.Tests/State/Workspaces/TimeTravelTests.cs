@@ -35,6 +35,7 @@ public sealed class TimeTravelTests : IAsyncDisposable
     {
         var scope = await _app.OpenAsync(TestApp.Profile("ERP Test"));
         var source = ActiveKunden(scope);
+        source.FitToStructure = true;
         TimeSpan? back = null;
         _app.PointBack = asked =>
         {
@@ -49,6 +50,7 @@ public sealed class TimeTravelTests : IAsyncDisposable
         Assert.NotSame(source, tab);
         Assert.Equal(new TimeTravelState(4000, at, "FREE/FREEPDB1"), tab.TimeTravel);
         Assert.Equal([Open], tab.AppliedFilters);
+        Assert.True(tab.FitToStructure); // R26: from a link's tab that still waits – its filter is checked here, too
         Assert.Equal(source.Sorts, tab.Sorts);
         Assert.InRange(back!.Value, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15.5)); // the server's clock decides, not a zone
         Assert.Equal(new TimeTravelState(4000, at, "FREE/FREEPDB1"), tab.ToState(_app.WorkspaceOf(scope).Tabs).TimeTravel); // saved with the tab

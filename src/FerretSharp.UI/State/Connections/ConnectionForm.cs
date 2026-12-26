@@ -292,8 +292,8 @@ public sealed class ConnectionForm
         }
 
         // As SQL*Plus takes it: the password would stand in connections.json. Only here, not in the validator: a connection saved like
-        // that before must not keep a whole group from being renamed. "/" alone is the login of the operating system.
-        if (!IsTemplate && profile.User != "/" && ConnectionTemplates.LooksLikeLogin(profile.User))
+        // that before must not keep a whole group from being renamed.
+        if (!IsTemplate && ConnectionTemplates.LooksLikeLogin(profile.User))
         {
             errors[ConnectionField.User] = ConnectionText.ImportUserIsLogin;
         }

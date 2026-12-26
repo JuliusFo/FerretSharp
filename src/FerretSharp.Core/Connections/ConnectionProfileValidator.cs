@@ -102,4 +102,15 @@ public static class ConnectionProfileValidator
 
         return errors;
     }
+
+    /// <summary>Whether what <see cref="Validate"/> judges under <paramref name="field"/> is the same in both.</summary>
+    public static bool SameField(string field, ConnectionProfile a, ConnectionProfile b) => field switch
+    {
+        ConnectionField.Name => a.Name == b.Name,
+        ConnectionField.User => a.User == b.User,
+        ConnectionField.Host or ConnectionField.Port or ConnectionField.ServiceOrSid or ConnectionField.Alias => a.Address == b.Address,
+        ConnectionField.ClrProject => a.ClrProject == b.ClrProject && a.ClrModelFile == b.ClrModelFile,
+        ConnectionField.AgentHiddenColumns => a.AgentHiddenColumns == b.AgentHiddenColumns,
+        _ => false,
+    };
 }
