@@ -2,7 +2,10 @@ using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Settings;
+using FerretSharp.Testing;
 using FerretSharp.UI.State;
+using NSubstitute;
 
 namespace FerretSharp.UI.Tests.State;
 
@@ -80,6 +83,91 @@ public sealed class TableGridStateTests
 
         Assert.Equal(refused, error is not null);
         Assert.Equal(rowIndex == 600, error == "not loaded");
+    }
+
+    private static PropertyExport Enum(string column, bool flags, string? converter, params ValueMapping[] values) =>
+        new(column, column, true, false, column, null, converter, null, flags, values);
+
+    /// <summary>
+    /// The other half of the round trip in tests/js/cellEditors.test.mjs (backlog R24): a list and flags give back the very text they were
+    /// loaded with, the form too. That is no change, of any type that can be edited – nor a step for Ctrl+Z.
+    /// </summary>
+    [Fact]
+    public async Task A_cell_left_as_it_was_loaded_stays_as_it_is()
+    {
+        (string Type, int? Length, int? Precision, int? Scale, object? Value, string? Name)[] cells =
+        [
+            ("NUMBER", null, 10, 2, 1234.50m, null),
+            ("NUMBER", null, null, null, 0.0000001m, null), // no exponent
+            ("NUMBER", null, null, null, -7922816251426433759354395033m, null), // 28 digits, as many as can be typed
+            ("NUMBER", null, 5, -2, 12300m, null),
+            ("FLOAT", null, 126, null, 1.5m, null),
+            ("VARCHAR2", 50, null, null, " mit Rand ", null),
+            ("VARCHAR2", 50, null, null, "a\r\nb\r\nc", null),
+            ("CHAR", 5, null, null, "AB   ", null),
+            ("CHAR", 3, null, null, "   ", null),
+            ("NVARCHAR2", 50, null, null, "Ünï \U0001F600", null),
+            ("DATE", null, null, null, new DateTime(2026, 1, 2, 3, 4, 5), null),
+            ("DATE", null, null, null, new DateTime(2026, 1, 2), null),
+            ("DATE", null, null, null, new DateTime(1, 1, 1), null),
+            ("TIMESTAMP(6)", null, null, 6, new DateTime(2026, 1, 2, 3, 4, 5).AddTicks(1234560), null),
+            ("TIMESTAMP(6) WITH TIME ZONE", null, null, 6, new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.FromHours(-5.5)), null),
+            ("TIMESTAMP(6) WITH LOCAL TIME ZONE", null, null, 6, new DateTime(2026, 7, 2, 3, 4, 5), null),
+            ("RAW", 4, null, null, new byte[] { 0, 0xAB }, null),
+            ("VARCHAR2", 50, null, null, null, null),
+            // Through the C# model: a member, a value without one, blanks that pad a CHAR, flags with bits of no member.
+            ("NUMBER", null, 10, 0, 2m, "ART"),
+            ("NUMBER", null, 10, 0, 99m, "ART_FREMD"),
+            ("CHAR", 3, null, null, "O  ", "STATUS"),
+            ("CHAR", 3, null, null, "X  ", "STATUS_FREMD"),
+            ("NUMBER", null, 10, 0, 17m, "RECHTE"),
+        ];
+        var kind = new ValueMapping[] { new("Privat", "1", "1"), new("Gewerbe", "2", "2") };
+        var status = new ValueMapping[] { new("Offen", "0", "O"), new("Zu", "1", "Z") };
+        PropertyExport[] model =
+        [
+            Enum("ART", false, null, kind), Enum("ART_FREMD", false, null, kind), Enum("STATUS", false, "StatusConverter", status),
+            Enum("STATUS_FREMD", false, "StatusConverter", status), Enum("RECHTE", true, null, new("Lesen", "1", "1"), new("Schreiben", "2", "2")),
+        ];
+        var details = new TableDetails(Kunden.Table,
+            [Kunden.Columns[0], .. cells.Select((c, i) => new ColumnInfo(c.Name ?? $"WERT{i}", c.Type, c.Length, true, c.Precision, c.Scale, true, false, null, i + 2))],
+            ["ID"], [], false);
+        var presentation = TablePresentation.Create(details, await MappingAsync(details, model), ClrNameDisplay.Off);
+        var row = new RowData(new RowKey.PrimaryKey([1m]), [1m, .. cells.Select(c => c.Value)]);
+
+        var written = new List<string>();
+        for (var column = 1; column < details.Columns.Count; column++)
+        {
+            Assert.Equal(cells[column - 1].Name is not null, presentation.ValuesOf(column) is not null);
+            var changes = new ChangeTracker(details);
+            var edits = new TableCellEdits(details, presentation, Blocks(row), changes);
+            var text = edits.FlagsEdit(0, null, column)?.Text ?? edits.EditText(0, null, column)!;
+
+            // A text box of the page keeps line breaks as LF; .NET puts those of the value back (FerretGrid.FromBox).
+            var result = changes.SetValue(row, column, LineBreaks.Keep(text, text.ReplaceLineEndings("\n")));
+
+            if (!result.IsValid || changes.PendingCount > 0 || changes.UndoEdit().Count > 0)
+            {
+                written.Add($"{details.Columns[column].Name} {details.Columns[column].DisplayType} {row.Values[column]}: '{text}' {result.Error}");
+            }
+        }
+
+        Findings.AssertNone(written);
+    }
+
+    private static async Task<ClrModelMapping> MappingAsync(TableDetails details, PropertyExport[] properties)
+    {
+        var reader = Substitute.For<ISchemaReader>();
+        reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([details.Table]);
+        reader.GetSynonymTargetsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(SynonymTargets.None);
+        reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, IReadOnlyList<ColumnInfo>> { [details.Table.Name] = details.Columns });
+        var schema = new SchemaCache(reader, details.Table.Owner);
+        await schema.LoadAsync(TestContext.Current.CancellationToken);
+        var entity = new EntityExport("Shop.Kunde", "Shop.Kunde", false, null, details.Table.Name, null, null, null, properties, [], []);
+        return await ClrModelMapping.BuildAsync(
+            new ModelExport(ModelExport.CurrentFormatVersion, "8.0.0", "Shop.Ctx", "options", null, [entity]), schema, TestContext.Current.CancellationToken);
     }
 
     [Fact]

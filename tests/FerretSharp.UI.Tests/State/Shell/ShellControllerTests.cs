@@ -81,6 +81,11 @@ public sealed class ShellControllerTests : IAsyncDisposable
         Assert.Equal(ShellPage.Explorer, _app.Shell.Page);
 
         _app.Shell.ShowModel();
+        _app.Shell.ToggleSidePage(ShellPage.AppStatements, scope.Active);
+        _app.Shell.ToggleSidePage(ShellPage.ServerLoad, scope.Active);
+        _app.Shell.LeaveSidePage(scope.Active);
+        Assert.Equal(ShellPage.Model, _app.Shell.Page);
+
         _app.Shell.ToggleSidePage(ShellPage.Compare, scope.Active);
         await scope.Active.DisconnectAsync();
         _app.Shell.LeaveSidePage(scope.Active);

@@ -6,8 +6,8 @@ namespace FerretSharp.UI.Tests;
 
 /// <summary>
 /// The tests of the pure JavaScript modules (<c>tests/js</c>, ADR 0031; review 3.44.0, C5: the keyboard selection of the
-/// grid had none) run with <c>node --test</c>. Without Node they are skipped – in the CI, where Node is on every runner,
-/// that fails the run.
+/// grid had none) and of the cell editors of the real <c>grid.js</c> on a stand-in page run with <c>node --test</c>. Without Node they are
+/// skipped – in the CI, where Node is on every runner, that fails the run.
 /// </summary>
 public sealed class JsTests
 {

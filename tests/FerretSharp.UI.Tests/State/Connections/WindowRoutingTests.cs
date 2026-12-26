@@ -245,21 +245,34 @@ public sealed class WindowRoutingTests : IAsyncDisposable
         Assert.Same(reloaded.State, old.ShellOf(scope));
     }
 
-    /// <summary>A30: menus and pages opened it here and forgot its place.</summary>
-    [Fact]
-    public async Task Connecting_from_a_page_goes_to_the_remembered_window()
+    /// <summary>A30: menus and pages opened it here and forgot its place. What waits for the connection goes along, a link like a script.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Connecting_from_a_page_goes_to_the_remembered_window(bool link)
     {
         var profile = TestApp.Profile("Test");
         _app.Secrets.SetPassword(profile.Id, "pw");
         var remembered = Guid.NewGuid();
         _app.Hub.RememberedWindowOf = _ => remembered;
 
-        _app.Shell.OpenSqlIn(profile.Id, "SELECT 1 FROM dual"); // as "Compare" and "App statements" do
+        if (link)
+        {
+            _app.Shell.OpenLinkIn(profile.Id, new TableLink(null, null, TestApp.Kunden.Owner, TestApp.Kunden.Name, [], []));
+        }
+        else
+        {
+            _app.Shell.OpenSqlIn(profile.Id, "SELECT 1 FROM dual"); // as "Compare" and "App statements" do
+        }
+
         await _app.Lifecycle.ConnectAsync(profile);
 
         var window = Assert.Single(_app.Hub.Windows, w => w.Id == remembered);
         var there = _app.OpenWindow(window);
-        await Wait.UntilAsync(() => { _app.Pump(); return there.State.Tabs.OfType<SqlTab>().Any(); }, "the script opened there");
+        await Wait.UntilAsync(() => { _app.Pump(); return there.State.Tabs.Any(); }, "what waited opened there");
+        Assert.Equal(link, there.State.Tabs.Single() is TableTab);
+        _app.Shell.ShowExplorer();
+        Assert.Empty(_app.Shell.Tabs); // and not here as well
     }
 
     /// <summary>A32: it counted as the environment it was opened with.</summary>

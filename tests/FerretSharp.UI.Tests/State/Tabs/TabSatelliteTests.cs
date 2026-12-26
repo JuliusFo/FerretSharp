@@ -997,22 +997,64 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Empty(_app.WorkspaceStore.Saved);
     }
 
-    /// <summary>Review 3.83.0 windows, C10.</summary>
-    [Fact]
-    public async Task A_waiting_tab_window_does_not_take_another_tab_at_its_place()
+    /// <summary>
+    /// Review 3.83.0 windows, C10. A table and a PL/SQL unit are recognized by the object, not by what the tab is called: another one at the
+    /// saved place is not the one the window showed.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "same")]
+    [InlineData(false, "other object")]
+    [InlineData(false, "other kind")]
+    [InlineData(true, "same")]
+    [InlineData(true, "other object")]
+    public async Task A_waiting_tab_window_takes_its_own_tab_and_no_other_at_its_place(bool plSql, string at)
     {
         var profile = TestApp.Profile("Test");
+        var otherTable = new TableSummary("ANDERE", "KUNDEN", TableKind.Table);
+        var otherUnit = TestApp.Rechnung with { Owner = "ANDERE" };
+        _app.Tables = [TestApp.Kunden, otherTable];
+        _app.PlSqlObjects = [TestApp.Rechnung, otherUnit];
         var scope = await _app.OpenAsync(profile);
         var id = scope.Workspaces.Active!.Id;
-        var satellite = _app.Shell.ShowInOwnWindow(_app.Shell.OpenTable(TestApp.Kunden)!)!;
+        var satellite = _app.Shell.ShowInOwnWindow(plSql ? _app.Shell.OpenPlSql(TestApp.Rechnung)! : _app.Shell.OpenTable(TestApp.Kunden)!)!;
         await _app.Lifecycle.DisconnectAsync(scope);
-        var saved = _app.WorkspaceStore.Saved[id];
-        _app.WorkspaceStore.Saved[id] = saved with { Tabs = [new SqlTab(id, "SQL 1").ToState([])] }; // the file changed meanwhile
+        WorkspaceTab? changed = at switch // the file changed meanwhile
+        {
+            "same" => null,
+            "other kind" => new SqlTab(id, "SQL 1"),
+            _ => plSql ? new PlSqlTab(id, otherUnit) : new TableTab(id, otherTable),
+        };
+        if (changed is not null)
+        {
+            _app.WorkspaceStore.Saved[id] = _app.WorkspaceStore.Saved[id] with { Tabs = [changed.ToState([])] };
+        }
 
         await _app.OpenAsync(profile);
 
-        Assert.False(satellite.IsOpen);
-        Assert.Single(_app.WorkspaceOf(_app.Hub.Find(profile.Id)!).Bar);
+        Assert.Equal(at == "same", satellite.IsOpen);
+        var workspace = _app.WorkspaceOf(_app.Hub.Find(profile.Id)!);
+        Assert.Equal(at == "same" ? 0 : 1, workspace.Bar.Count());
+        Assert.Equal(at == "same", workspace.Tabs.Contains(satellite.Tab));
+    }
+
+    /// <summary>A view asked for by name (right-click menu, WP-70) shows in the tab's own window; the bar keeps its tab.</summary>
+    [Fact]
+    public async Task A_view_of_a_tab_in_its_own_window_shows_there()
+    {
+        var (_, a, _, _) = await ThreeTabsAsync();
+        var table = _app.Shell.OpenTable(TestApp.Kunden)!;
+        var satellite = _app.Shell.ShowInOwnWindow(table)!;
+        _app.Shell.ShowTab(a);
+        var focused = 0;
+        Satellites.FocusRequested += s => focused += s == satellite ? 1 : 0;
+
+        _app.Shell.ShowTab(table, TabMode.Ddl);
+        Assert.Equal(TabMode.Ddl, table.Mode);
+        _app.Shell.ShowTab(table, TabMode.Ddl, DesignerSection.Columns); // the designer is part of the columns view
+
+        Assert.Equal((TabMode.Structure, DesignerSection.Columns), (table.Mode, table.OpenDesignerAt));
+        Assert.Equal(2, focused);
+        Assert.Same(a, _app.Shell.ActiveTab);
     }
 
     /// <summary>Review 3.83.0 windows, C10.</summary>
