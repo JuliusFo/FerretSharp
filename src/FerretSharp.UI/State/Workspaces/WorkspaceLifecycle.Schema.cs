@@ -118,6 +118,7 @@ public sealed partial class WorkspaceLifecycle
                     return Task.CompletedTask;
                 })
                 {
+                    NamesTable = true,
                     IsAvailable = () => DriftWorkspace(scope, workspaceId) is not null && scope.Active.Schema?.Find(table.Ref) is not null,
                 })],
         };

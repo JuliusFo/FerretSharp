@@ -1198,6 +1198,9 @@
   <data name="Marks_TooMany" xml:space="preserve">
     <value>Mehr als {0:N0} Zellen – nichts kopiert. So viele Werte besser über „Alle Zeilen“ als CSV oder Excel speichern.</value>
   </data>
+  <data name="Marks_ColumnsTooMany" xml:space="preserve">
+    <value>{0}: Mehr als {1:N0} Zellen – nichts kopiert. So viele Werte besser über „Alle Zeilen“ als CSV oder Excel speichern.</value>
+  </data>
   <data name="Marks_None" xml:space="preserve">
     <value>{0}: nichts zu kopieren.</value>
   </data>

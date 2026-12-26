@@ -164,6 +164,48 @@ public sealed class ExportActionsTests : IDisposable
         Assert.DoesNotContain("geheim", string.Join("\n", log.Lines), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Code review of small-index-hints-and-copy-limit, 5: a file export of a second window said its end there – closed by then, or
+    /// left by the connection – and nobody saw it.
+    /// </summary>
+    [Theory]
+    [InlineData("before the click", false)]
+    [InlineData("in the dialog", false)]
+    [InlineData("while writing", false)]
+    [InlineData("while writing", true)]
+    public async Task What_became_of_an_export_is_said_in_the_window_the_connection_is_in_by_then(string moves, bool fails)
+    {
+        await using var app = new TestApp();
+        var other = app.OpenWindow();
+        var scope = await app.OpenInAsync(other.Window, TestApp.Profile("Test"));
+        var actions = new ExportActions(other.State, new DomModule(Substitute.For<IJSRuntime>()), _clipboard, _files, 0, () => Task.CompletedTask, new ListLogger(), scope.Active);
+        void Move(string now)
+        {
+            if (now == moves)
+            {
+                app.Hub.CloseWindow(other.Window); // its connections go to the main window
+                other.Dispose();
+            }
+        }
+
+        _files.AskPathAsync(default!, default!).ReturnsForAnyArgs(_ =>
+        {
+            Move("in the dialog");
+            return _folder.Combine("KUNDEN.csv");
+        });
+
+        Move("before the click");
+        await actions.SaveAllRowsAsync("KUNDEN.csv", "CSV", null, scope.Workspaces.Active!.Id, (stream, _, ct) =>
+        {
+            Move("while writing");
+            return fails ? throw new DatabaseException("Snapshot zu alt", "ORA-01555") : WriteAsync(stream, "a", ct);
+        });
+
+        Assert.Equal((fails ? "ORA-01555" : null, !fails), (app.Shell.ErrorDetails?.ErrorCode, app.Shell.Notice is not null));
+        Assert.Null(other.State.Notice);
+        Assert.Null(other.State.ErrorDetails);
+    }
+
     [Fact]
     public async Task All_rows_do_not_mention_selected_rows_no_longer_loaded()
     {

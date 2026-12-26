@@ -23,6 +23,7 @@
 @inject DisplayColumnSource DisplayColumns
 @inject IClipboardService Clipboard
 @inject IFileSaveService Files
+@inject ConnectionHub Hub
 @inject Core.Settings.AppSettingsService Settings
 
 <div id="@Tab.Id" class="ag-host"></div>
@@ -1493,7 +1494,7 @@
                 TabData.ResetOf(Tab, Active))
             {
                 IsCurrent = () => version == _queryVersion && !Tab.RowsStale,
-                ExportLinks = AllRowsLinks,
+                Export = new(Details.Table.DisplayName, AllRowsLinks),
             };
         }
     }
@@ -1502,7 +1503,7 @@
     private IReadOnlyList<NoticeLink> AllRowsLinks() =>
         new ExportActions(Shell, new DomModule(JS), Clipboard, Files, 0, () => Task.CompletedTask, Logger, Active).AllRowsLinks(
             AllRowsExports.ForTable(Tab, Details, Presentation, Names, Presentations.For, TabData.Of(Tab, Workspaces, Active), TabData.ResetOf(Tab, Active)),
-            Details, Details.ShownColumns(Tab.ShowInvisible), Details.Table.DisplayName);
+            Details, Details.ShownColumns(Tab.ShowInvisible), Details.Table.DisplayName, Hub);
 
     /// <summary>
     /// Rows of a marked range that are not loaded: read like a block, as the database has them; null if it failed or was

@@ -897,6 +897,9 @@ public sealed record Notice(string Text, IReadOnlyList<string> Warnings, DateTim
 /// <param name="Open">Awaited by the click handler, so an exception ends like one of any button.</param>
 public sealed record NoticeLink(string Label, string Title, Func<Task> Open)
 {
-    /// <summary>Whether its target is still there: the history greys the link out otherwise (WP-110). Always, if null.</summary>
+    /// <summary>Whether its target is still there: toast and history grey the link out otherwise (WP-110). Always, if null.</summary>
     public Func<bool>? IsAvailable { get; init; }
+
+    /// <summary><see cref="Label"/> is the name of a table: shown like one, not like an action.</summary>
+    public bool NamesTable { get; init; }
 }

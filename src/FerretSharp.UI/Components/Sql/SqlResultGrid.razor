@@ -22,6 +22,7 @@
 @inject ILogger<SqlResultGrid> Logger
 @inject IClipboardService Clipboard
 @inject IFileSaveService Files
+@inject ConnectionHub Hub
 @inject DisplayColumnSource DisplayColumns
 
 <div class="grid-split result-split">
@@ -718,7 +719,7 @@
             return new MarkedCells(PresentedColumn, Blocks.At, ReadRowsAsync, ExportsAllRows ? AllValuesOf : null, _ => 0, WorkspaceId)
             {
                 IsCurrent = () => order == _orderVersion,
-                ExportLinks = AllRowsLinks,
+                Export = new(ExportName, AllRowsLinks),
             };
         }
     }
@@ -726,7 +727,7 @@
     /// <summary>"All rows" of the result menu's export, for the notice on whole columns with too many cells.</summary>
     private IReadOnlyList<NoticeLink> AllRowsLinks() =>
         new ExportActions(Shell, new DomModule(JS), Clipboard, Files, 0, () => Task.CompletedTask, Logger, Active)
-            .AllRowsLinks(AllRowsOf(), AsTable(), null, ExportName);
+            .AllRowsLinks(AllRowsOf(), AsTable(), null, ExportName, Hub);
 
     /// <summary>Counts the orders the grid showed: rows read for marked cells in an earlier one do not join it (<see cref="MarkedCells.IsCurrent"/>).</summary>
     private int _orderVersion;

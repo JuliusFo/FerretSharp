@@ -7,15 +7,7 @@
     {
         <div class="toast-warning">@Icons.Warning @warning</div>
     }
-    @if (Notice.Links.Count > 0)
-    {
-        <div class="toast-links">
-            @foreach (var link in Notice.Links)
-            {
-                <button type="button" class="link-btn" title="@link.Title" @onclick="() => { Shell.DismissNotice(Notice); return link.Open(); }">@link.Label</button>
-            }
-        </div>
-    }
+    <NoticeLinks Links="Notice.Links" OnFollow="Follow" />
     <button class="icon-btn ghost toast-close" title="@CommonText.Close" @onclick="() => Shell.DismissNotice(Notice)">@Icons.Close</button>
 </div>
 
@@ -25,4 +17,10 @@
 
     [Parameter, EditorRequired]
     public Notice Notice { get; set; } = null!;
+
+    private Task Follow(NoticeLink link)
+    {
+        Shell.DismissNotice(Notice);
+        return link.Open();
+    }
 }

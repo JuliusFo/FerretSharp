@@ -476,14 +476,30 @@ public sealed class CellCopiesTests
                     return all.Read(distinct);
                 },
             };
-        }) with { ExportLinks = () => [link] };
+        }) with { Export = new("KUNDEN", () => [link]) };
 
         await CopyAsync(grid, new GridMarks(-1, -1, kind == MarksCopy.InList ? ["c1"] : ["c2", "c1"], true), kind);
 
         Assert.Equal((read ? 1 : 0, read ? 1 : 0), (reads, _copied.Count));
-        Assert.Equal(!read, _shell.Notice!.Text == TextFormat.Format(GridText.Marks_TooMany, ColumnValues.MaxValues));
+        Assert.Equal(!read, _shell.Notice!.Text == TextFormat.Format(GridText.Marks_ColumnsTooMany, "KUNDEN", ColumnValues.MaxValues));
         Assert.Equal(read ? [] : [link], _shell.Notice.Links);
         Assert.Equal(read ? 5 : 12, _shell.Notice.ShownFor.TotalSeconds); // time to click the link
+    }
+
+    /// <summary>Code review, 4: the notice named no table – two came as one repeated entry, with the links of the last one only.</summary>
+    [Fact]
+    public async Task Too_many_cells_of_two_tables_stay_two_entries_of_the_notice_history()
+    {
+        foreach (var name in new[] { "KUNDEN", "AUFTRAG", "AUFTRAG" })
+        {
+            var grid = Grid(columns => All(columns) with { Total = ColumnValues.MaxValues + 1 }) with
+            {
+                Export = new(name, () => [new NoticeLink(name, "", () => Task.CompletedTask)]),
+            };
+            await CopyAsync(grid, new GridMarks(-1, -1, ["c1"], true), MarksCopy.Cells);
+        }
+
+        Assert.Equal([("AUFTRAG", 2), ("KUNDEN", 1)], _shell.Work.Notices.Entries.Select(e => (e.Links.Single().Label, e.Count)));
     }
 
     [Fact]

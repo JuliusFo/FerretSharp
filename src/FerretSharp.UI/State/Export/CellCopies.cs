@@ -55,9 +55,17 @@ public sealed record MarkedCells(
     /// </summary>
     public Func<bool> IsCurrent { get; init; } = () => true;
 
-    /// <summary>The export of all rows for the notice on whole columns with too many cells (<see cref="ExportActions.AllRowsLinks"/>).</summary>
-    public Func<IReadOnlyList<NoticeLink>>? ExportLinks { get; init; }
+    /// <summary>The way out of whole columns with too many cells.</summary>
+    public MarksExport? Export { get; init; }
 }
+
+/// <summary>What the notice on whole columns with too many cells offers.</summary>
+/// <param name="Name">
+/// The table or result: in the text, so that the notice history does not take the notices of two for a repeated one, whose links
+/// are those of the last (code review, 4).
+/// </param>
+/// <param name="Links">The export of all rows (<see cref="ExportActions.AllRowsLinks"/>).</param>
+public sealed record MarksExport(string Name, Func<IReadOnlyList<NoticeLink>> Links);
 
 /// <summary>
 /// Copies the marked cells of a grid (WP-58): a rectangle as shown – pending values included (A21), rows not loaded read
@@ -325,7 +333,9 @@ public static class CellCopies
         // hold few of them.
         if (kind != MarksCopy.InList && all.Total is { } total && !CellValues.Fits(total, columns.Count))
         {
-            shell.Notify(TextFormat.Format(GridText.Marks_TooMany, ColumnValues.MaxValues), links: grid.ExportLinks?.Invoke(), on: NoticeSource.Of(connection));
+            shell.Notify(grid.Export is { } export
+                ? TextFormat.Format(GridText.Marks_ColumnsTooMany, export.Name, ColumnValues.MaxValues)
+                : TextFormat.Format(GridText.Marks_TooMany, ColumnValues.MaxValues), links: grid.Export?.Links(), on: NoticeSource.Of(connection));
             return;
         }
 

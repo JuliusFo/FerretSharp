@@ -189,7 +189,7 @@ public sealed class ResultPaneTests : ComponentTest
 
         await pane.InvokeAsync(() => pane.Instance.Grid!.OnCopyCells(new GridMarks(-1, -1, ["c0"], true), false));
 
-        Assert.Equal(Resources.GridText.Marks_TooMany.Replace("{0:N0}", ColumnValues.MaxValues.ToString("N0", System.Globalization.CultureInfo.CurrentCulture), StringComparison.Ordinal), App.Shell.Notice!.Text);
+        Assert.StartsWith(Resources.SqlEditorText.Result_DefaultExportName + ": ", App.Shell.Notice!.Text, StringComparison.Ordinal);
         Assert.Equal([Resources.GridText.GridMenu_SaveCsv, Resources.GridText.GridMenu_SaveXlsx], App.Shell.Notice.Links.Select(l => l.Label));
     }
 

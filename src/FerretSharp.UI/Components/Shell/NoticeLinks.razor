@@ -1,0 +1,23 @@
+@* The links of a notice, in the toast and in the notice list: one whose target is gone is greyed out (code review of
+   small-index-hints-and-copy-limit, 3: the toast did not ask). *@
+
+@if (Links.Count > 0)
+{
+    <div class="toast-links">
+        @foreach (var link in Links)
+        {
+            var available = link.IsAvailable?.Invoke() != false;
+            <button type="button" class="link-btn @(link.NamesTable ? "mono" : "")" disabled="@(!available)" title="@(available ? link.Title : ShellText.Notices_LinkGone)"
+                    @onclick="() => OnFollow(link)">@link.Label</button>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<NoticeLink> Links { get; set; } = [];
+
+    /// <summary>Closes what shows the link, then opens it.</summary>
+    [Parameter, EditorRequired]
+    public Func<NoticeLink, Task> OnFollow { get; set; } = null!;
+}

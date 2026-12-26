@@ -45,17 +45,7 @@
                     {
                         <div class="notice-warning">@warning</div>
                     }
-                    @if (entry.Links.Count > 0)
-                    {
-                        <div class="toast-links">
-                            @foreach (var link in entry.Links)
-                            {
-                                var available = link.IsAvailable?.Invoke() != false;
-                                <button type="button" class="link-btn" disabled="@(!available)" title="@(available ? link.Title : ShellText.Notices_LinkGone)"
-                                        @onclick="() => Follow(link)">@link.Label</button>
-                            }
-                        </div>
-                    }
+                    <NoticeLinks Links="entry.Links" OnFollow="Follow" />
                 </div>
             }
         </div>

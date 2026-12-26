@@ -1522,6 +1522,10 @@
     <value>More than {0:N0} cells – nothing copied. For that many, save all rows as CSV or Excel.</value>
     <comment>Notice; {0}: the limit</comment>
   </data>
+  <data name="Marks_ColumnsTooMany" xml:space="preserve">
+    <value>{0}: more than {1:N0} cells – nothing copied. For that many, save all rows as CSV or Excel.</value>
+    <comment>Notice with links to the export; {0}: the table or the name of the result, {1}: the limit</comment>
+  </data>
   <data name="Marks_None" xml:space="preserve">
     <value>{0}: nothing to copy.</value>
     <comment>Notice; {0}: the marked cells or columns</comment>

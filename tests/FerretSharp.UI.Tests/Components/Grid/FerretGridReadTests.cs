@@ -122,12 +122,36 @@ public sealed class FerretGridReadTests : ComponentTest
         await data.DidNotReceiveWithAnyArgs().ReadColumnAllAsync(default!, default!, default!, default!, default, default!, Ct);
         var notice = App.Shell.Notice!;
         Assert.Equal([GridText.GridMenu_SaveCsv, GridText.GridMenu_SaveXlsx], notice.Links.Select(l => l.Label));
+        Assert.StartsWith("KUNDEN: ", notice.Text, StringComparison.Ordinal);
         Assert.All(notice.Links, l => Assert.True(l.IsAvailable!()));
 
         var toast = Render<UI.Components.Shell.NoticeToast>(p => p.AddCascadingValue(App.Shell).Add(t => t.Notice, notice));
         await toast.InvokeAsync(() => toast.FindAll(".toast-links button")[0].ClickAsync());
 
         Assert.Equal("ID\r\n1\r\n2\r\n", await File.ReadAllTextAsync(_folder.Combine("export", "KUNDEN.csv"), Ct));
+    }
+
+    /// <summary>
+    /// Code review of small-index-hints-and-copy-limit, 2: after disconnecting and connecting again the workspace has the same id,
+    /// but the link read on the sessions of the connection that was gone – "cancelled", after the user had chosen a file.
+    /// </summary>
+    [Fact]
+    public async Task The_export_of_a_notice_ends_with_its_connection_also_when_it_is_opened_again()
+    {
+        var (grid, tab, _, view) = await OpenAsync();
+        tab.Loaded.Counted(ColumnValues.MaxValues + 1);
+        await view.InvokeAsync(() => grid.OnCopyCells(new GridMarks(-1, -1, ["c0"], true), false));
+        var link = App.Shell.Notice!.Links[0];
+        Assert.True(link.IsAvailable!());
+        var scope = App.Hub.Open.Single();
+        var profile = scope.Profile!;
+
+        await App.Hub.CloseAsync(scope);
+        Assert.False(link.IsAvailable());
+        await App.OpenAsync(profile);
+
+        Assert.NotNull(App.Shell.FindWorkspace(tab.WorkspaceId));
+        Assert.False(link.IsAvailable());
     }
 
     /// <summary>
