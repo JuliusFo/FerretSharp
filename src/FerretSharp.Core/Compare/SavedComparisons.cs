@@ -41,20 +41,15 @@ public sealed class ComparisonStore(string filePath)
 {
     private const int CurrentVersion = 1;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private readonly JsonFileWriter _writer = new(filePath);
 
     public async Task<IReadOnlyList<SavedComparison>> LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.ReadAsync(async () =>
         {
             return await ReadAsync(cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -65,17 +60,12 @@ public sealed class ComparisonStore(string filePath)
     public async Task<IReadOnlyList<SavedComparison>> UpdateAsync(Func<IReadOnlyList<SavedComparison>, IReadOnlyList<SavedComparison>> change, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(change);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.SaveAsync(async () =>
         {
             var changed = change(await ReadAsync(cancellationToken, toWrite: true));
             await _writer.WriteAsync(new Document(CurrentVersion, changed), JsonFiles.Options, cancellationToken);
             return changed;
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     private async Task<IReadOnlyList<SavedComparison>> ReadAsync(CancellationToken cancellationToken, bool toWrite = false)

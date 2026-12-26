@@ -551,6 +551,66 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.Empty(result.Errors);
     }
 
+    /// <summary>
+    /// Code review of R28, 3: the pauses for a held file lay inside the gate all connections share, twice per connect – six of them
+    /// took twelve seconds. Others go on meanwhile, opening a session ahead does not wait, and a file that stays held is waited for once.
+    /// </summary>
+    [Fact]
+    public async Task A_file_that_stays_held_is_waited_for_once_and_holds_up_nobody_else()
+    {
+        var other = Sample("B");
+        await _store.SaveAsync(other, Ct);
+        var held = Path.Combine(_directory, Guid.NewGuid() + ".json");
+        await File.WriteAllTextAsync(held, "{}", Ct);
+        var pauses = 0;
+        var paused = new TaskCompletionSource();
+        _store.Pausing = () =>
+        {
+            Interlocked.Increment(ref pauses);
+            paused.TrySetResult();
+        };
+        using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Single((await _store.LoadAsync(_connectionId, Ct, waitForHeld: false)).Errors);
+            Assert.Equal(0, pauses);
+
+            var loading = _store.LoadAsync(_connectionId, Ct);
+            await paused.Task.WaitAsync(Wait.Limit, Ct);
+            await _store.SaveAsync(other, Ct);
+            Assert.False(loading.IsCompleted);
+            Assert.Single((await loading).Errors);
+
+            var before = pauses;
+            Assert.Single((await _store.LoadAsync(_connectionId, Ct)).Errors);
+            Assert.Equal(before, pauses);
+        }
+
+        await _store.LoadAsync(_connectionId, Ct); // free again: held anew, it is waited for anew
+        using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var before = pauses;
+            await _store.LoadAsync(_connectionId, Ct);
+            Assert.True(pauses > before);
+        }
+    }
+
+    /// <summary>Code review of R28, 7: a folder that cannot be listed gave no workspaces, without a word. Played by a file in its place.</summary>
+    [Fact]
+    public async Task A_folder_that_cannot_be_listed_is_reported()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Elsewhere a file in place of a folder counts as no folder.");
+        }
+
+        var path = _folder.Combine("no-folder");
+        await File.WriteAllTextAsync(path, "", Ct);
+        var store = new WorkspaceStore(path);
+
+        Assert.Single((await store.LoadAsync(_connectionId, Ct)).Errors);
+        Assert.Equal([path], await store.DeleteForConnectionAsync(_connectionId, Ct));
+    }
+
     [Theory]
     [InlineData("  Bug 3711 ", "Bug 3711")]
     [InlineData("", null)]

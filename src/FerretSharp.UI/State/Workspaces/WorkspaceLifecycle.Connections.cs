@@ -449,13 +449,10 @@ public sealed partial class WorkspaceLifecycle
         }
 
         List<string> left = [.. await window.Shown.Workspaces.DeleteForConnectionAsync(profile.Id)];
-        await Task.Run(() =>
-        {
-            left.AddRange(history.Delete(profile.Id));
-            left.AddRange(conditions.Delete(profile.Id));
-            left.AddRange(recentObjects.Delete(profile.Id));
-            schemaStates?.Forget(profile.Id); // WP-47: the schema as read last and what was seen of it
-        });
+        left.AddRange(await history.DeleteAsync(profile.Id, CancellationToken.None));
+        left.AddRange(await conditions.DeleteAsync(profile.Id, CancellationToken.None));
+        left.AddRange(await recentObjects.DeleteAsync(profile.Id, CancellationToken.None));
+        await Task.Run(() => schemaStates?.Forget(profile.Id)); // WP-47: the schema as read last and what was seen of it
         if (left.Count > 0)
         {
             // SQL and filter values nobody can reach any more through the app (review 3.84.0 saved-state, GS7).

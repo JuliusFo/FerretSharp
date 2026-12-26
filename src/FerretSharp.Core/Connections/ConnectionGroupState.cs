@@ -14,7 +14,7 @@ public sealed class ConnectionGroupState(string filePath)
 {
     public const int CurrentVersion = 1;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private IReadOnlyList<string> _order = [];
     private IReadOnlyList<string> _collapsed = [];
     private IReadOnlyDictionary<string, IReadOnlyList<Guid>> _rollout = Empty;
@@ -69,15 +69,11 @@ public sealed class ConnectionGroupState(string filePath)
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.ReadAsync(async () =>
         {
             await ReadAsync(cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return true;
+        }, cancellationToken);
 
         // The lists rendered with the connections before this was read (E2E of WP-66: after a restart all groups were
         // open and alphabetical until something else rendered them again).
@@ -223,9 +219,7 @@ public sealed class ConnectionGroupState(string filePath)
     /// </summary>
     private async Task<bool> UpdateAsync(Func<GroupState, GroupState> change, CancellationToken cancellationToken)
     {
-        bool saved;
-        await _gate.WaitAsync(cancellationToken);
-        try
+        var saved = await _gate.SaveAsync(async () =>
         {
             if (_file.IsUnread)
             {
@@ -234,13 +228,9 @@ public sealed class ConnectionGroupState(string filePath)
 
             var next = change(new GroupState(_order, _collapsed, _rollout, _expanded));
             (_order, _collapsed, _rollout, _expanded) = (next.Order, next.Collapsed, next.Rollout, next.Expanded);
-            saved = await _file.WriteAsync(new Document(CurrentVersion, next.Order, next.Collapsed, next.Rollout.Count > 0 ? next.Rollout : null,
+            return await _file.WriteAsync(new Document(CurrentVersion, next.Order, next.Collapsed, next.Rollout.Count > 0 ? next.Rollout : null,
                 next.Expanded.Count > 0 ? next.Expanded : null), cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
 
         Changed?.Invoke();
         return saved;

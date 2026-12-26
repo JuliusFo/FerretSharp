@@ -835,6 +835,84 @@ public sealed class WorkspaceManagerTests
         await Wait.UntilAsync(() => _manager.Unsaved.Count == 0 && _manager.SaveError is null, "the answer to count");
     }
 
+    /// <summary>
+    /// Code review of R28, 1: only what the hanging save held counted as unsaved. A workspace changed since – or while a delete held the
+    /// files – was in no question, and gone after "discard".
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_changed_behind_a_save_or_delete_that_does_not_answer_counts_as_unsaved(bool delete)
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var a = _manager.Active!.Id;
+        var b = (await _manager.CreateAsync("B")).Id;
+        var closed = (await _manager.CreateAsync("C")).Id;
+        await _manager.CloseAsync(closed);
+        var (busy, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        Task Hold()
+        {
+            busy.TrySetResult();
+            return answer.Task;
+        }
+
+        _store.OnSave = _ => Hold();
+        _store.OnDelete = Hold;
+        if (!delete)
+        {
+            _manager.UpdateTabs(a, [Tab("KUNDEN")], 0);
+        }
+
+        var hanging = delete ? _manager.DeleteAsync(closed) : _manager.FlushAsync();
+        await busy.Task.WaitAsync(Wait.Limit, Ct);
+        _manager.UpdateTabs(b, [Tab("AUFTRAG")], 0); // the user works on
+
+        var waiting = _manager.SaveWithinAsync(TimeSpan.FromSeconds(3));
+        _time.Advance(TimeSpan.FromSeconds(3));
+        await waiting.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Contains(b, _manager.Unsaved.Select(w => w.Id));
+        Assert.NotNull(_manager.SaveError);
+        _manager.UpdateTabs(a, [Tab("ARTIKEL"), Tab("KUNDEN")], 0); // also what changes while the question is open
+        Assert.Contains(a, _manager.Unsaved.Select(w => w.Id));
+
+        answer.SetResult();
+        await hanging;
+        await _manager.FlushAsync();
+        Assert.Empty(_manager.Unsaved);
+        Assert.Null(_manager.SaveError);
+        Assert.Equal(2, _store.Saved[a].Tabs.Count);
+    }
+
+    /// <summary>Code review of R28, 1: a save that had begun before the last change does not make the workspace a saved one.</summary>
+    [Fact]
+    public async Task A_workspace_changed_during_its_save_stays_unsaved()
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var id = _manager.Active!.Id;
+        _store.FailSaves = new IOException("Datenträger voll");
+        _manager.UpdateTabs(id, [Tab("KUNDEN")], 0);
+        await _manager.FlushAsync();
+        _store.FailSaves = null;
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _store.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        var flush = _manager.FlushAsync();
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+        _manager.UpdateTabs(id, [Tab("KUNDEN"), Tab("AUFTRAG")], 0);
+
+        answer.SetResult();
+        await flush;
+
+        Assert.Equal([id], _manager.Unsaved.Select(w => w.Id));
+        await _manager.FlushAsync();
+        Assert.Empty(_manager.Unsaved);
+        Assert.Null(_manager.SaveError);
+    }
+
     [Fact]
     public async Task Delete_for_connection_removes_its_stored_workspaces()
     {
@@ -882,7 +960,7 @@ public sealed class WorkspaceManagerTests
     {
         public bool Holding { get; set; }
 
-        public Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken) => inner.LoadAsync(connectionId, cancellationToken);
+        public Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken, bool waitForHeld = true) => inner.LoadAsync(connectionId, cancellationToken);
 
         public async Task SaveAsync(Workspace workspace, CancellationToken cancellationToken)
         {

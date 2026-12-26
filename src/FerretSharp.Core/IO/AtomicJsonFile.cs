@@ -16,7 +16,10 @@ public static class AtomicJsonFile
     private static readonly Lock RunningLock = new();
     private static readonly HashSet<Task> Running = [];
 
-    /// <summary>Ends once the writes under way have ended: the app waits for it before it exits. Never fails.</summary>
+    /// <summary>
+    /// Ends once the saves begun have ended, also those waiting for their turn (<see cref="FileGate"/>): the app waits for it before it
+    /// exits. Never fails.
+    /// </summary>
     public static async Task WhenWrittenAsync()
     {
         Task[] running;
@@ -28,9 +31,15 @@ public static class AtomicJsonFile
         await Task.WhenAll(running).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
-    private static Task OnPool(Func<Task> write)
+    private static Task OnPool(Func<Task> write) => OnPool(async () =>
     {
-        var task = Task.Run(write);
+        await write();
+        return true;
+    });
+
+    internal static Task<T> OnPool<T>(Func<Task<T>> save)
+    {
+        var task = Task.Run(save);
         lock (RunningLock)
         {
             Running.Add(task);

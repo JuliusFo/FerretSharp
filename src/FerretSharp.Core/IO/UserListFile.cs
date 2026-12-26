@@ -13,7 +13,7 @@ namespace FerretSharp.Core.IO;
 public abstract class UserListFile<TItem, TDocument>(string filePath)
     where TDocument : class
 {
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private readonly JsonFileWriter _writer = new(filePath);
 
     public string FilePath => filePath;
@@ -36,8 +36,7 @@ public abstract class UserListFile<TItem, TDocument>(string filePath)
     /// <exception cref="IOException">The file is broken, unreadable or of a newer version.</exception>
     public async Task<IReadOnlyList<TItem>> LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.ReadAsync(async () =>
         {
             var read = await ReadAsync(cancellationToken);
             _writer.Read(read.State);
@@ -47,11 +46,7 @@ public abstract class UserListFile<TItem, TDocument>(string filePath)
                 JsonFileState.Ok => EntriesOf(read.Document!),
                 _ => throw Problem(read),
             };
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     /// <exception cref="IOException">
@@ -60,8 +55,7 @@ public abstract class UserListFile<TItem, TDocument>(string filePath)
     public async Task SaveAsync(IReadOnlyList<TItem> entries, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.SaveAsync(async () =>
         {
             var read = await ReadAsync(cancellationToken);
             if (read.State is JsonFileState.Broken or JsonFileState.Newer)
@@ -70,11 +64,7 @@ public abstract class UserListFile<TItem, TDocument>(string filePath)
             }
 
             await _writer.WriteAsync(DocumentOf(entries), JsonFiles.Options, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     private Task<JsonFileRead<TDocument>> ReadAsync(CancellationToken cancellationToken) =>

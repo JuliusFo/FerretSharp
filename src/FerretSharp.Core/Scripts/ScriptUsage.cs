@@ -18,7 +18,7 @@ public sealed class ScriptUsage(string filePath, TimeProvider? timeProvider = nu
     public const int MaxEntries = 200;
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private readonly Lock _valuesLock = new();
     private readonly Dictionary<string, Dictionary<string, string>> _values = new(StringComparer.Ordinal);
     private IReadOnlyList<Use> _uses = [];
@@ -26,16 +26,12 @@ public sealed class ScriptUsage(string filePath, TimeProvider? timeProvider = nu
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.ReadAsync(async () =>
         {
             _uses = [];
             await ReadAsync(cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return true;
+        }, cancellationToken);
     }
 
     /// <summary>What the file holds and what was used since (it could not be read before).</summary>
@@ -79,8 +75,7 @@ public sealed class ScriptUsage(string filePath, TimeProvider? timeProvider = nu
     public async Task<bool> UsedAsync(ScriptEntry script, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(script);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.SaveAsync(async () =>
         {
             if (_file.IsUnread)
             {
@@ -94,11 +89,7 @@ public sealed class ScriptUsage(string filePath, TimeProvider? timeProvider = nu
                 .ToList();
             _uses = uses;
             return await _file.WriteAsync(new Document(CurrentVersion, uses), cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     /// <summary>The values typed for the parameters of <paramref name="script"/> this session (by name, case ignored).</summary>

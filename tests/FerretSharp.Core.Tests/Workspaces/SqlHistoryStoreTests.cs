@@ -66,6 +66,29 @@ public sealed class SqlHistoryStoreTests : IDisposable
         Assert.Equal("e", string.Concat((await store.LoadAsync(Connection, Ct)).Select(e => e.Sql[0])));
     }
 
+    /// <summary>Code review of R28, 6: an entry on its way, or one that came later, brought the file of a deleted connection back.</summary>
+    [Fact]
+    public async Task The_history_of_a_deleted_connection_does_not_come_back()
+    {
+        var store = new SqlHistoryStore(_folder.Path);
+        var (adding, go) = (new TaskCompletionSource(), new TaskCompletionSource());
+        store.Adding = () =>
+        {
+            adding.TrySetResult();
+            return go.Task;
+        };
+        var added = store.AddAsync(Connection, Entry("SELECT 'geheim' FROM dual"), Ct);
+        await adding.Task.WaitAsync(Wait.Limit, Ct);
+
+        var deleted = store.DeleteAsync(Connection, Ct);
+        go.SetResult();
+        await added;
+        Assert.Empty(await deleted);
+        await store.AddAsync(Connection, Entry("SELECT 2 FROM dual"), Ct);
+
+        Assert.Empty(Directory.GetFiles(_folder.Path));
+    }
+
     /// <summary>GS4: entries added side by side from the UI thread keep the order they came in.</summary>
     [Fact]
     public async Task Entries_added_at_once_keep_their_order()
@@ -88,7 +111,7 @@ public sealed class SqlHistoryStoreTests : IDisposable
         var loaded = Assert.Single(await store.LoadAsync(Connection, Ct));
 
         Assert.Equal([new SqlVariable("id", SqlVariableType.Number, "")], loaded.Variables);
-        store.Delete(Connection);
+        await store.DeleteAsync(Connection, Ct);
         Assert.Empty(await store.LoadAsync(Connection, Ct));
     }
 

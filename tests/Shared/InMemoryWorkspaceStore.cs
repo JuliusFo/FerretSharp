@@ -28,7 +28,7 @@ public sealed class InMemoryWorkspaceStore : IWorkspaceStore
 
     public int SaveCount => Volatile.Read(ref _saveCount);
 
-    public Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken) =>
+    public Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken, bool waitForHeld = true) =>
         Task.FromResult(new WorkspaceLoadResult(Saved.Values.Where(w => w.ConnectionId == connectionId).ToList(), LoadErrors.ToList()));
 
     public async Task SaveAsync(Workspace workspace, CancellationToken cancellationToken)
@@ -50,14 +50,22 @@ public sealed class InMemoryWorkspaceStore : IWorkspaceStore
     /// <summary>Thrown by every delete until it is reset: another program holds the file.</summary>
     public Exception? FailDeletes { get; set; }
 
-    public Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken)
+    /// <summary>Held at the start of a delete, as <see cref="OnSave"/>.</summary>
+    public Func<Task>? OnDelete { get; set; }
+
+    public async Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
+        if (OnDelete is { } hold)
+        {
+            await hold();
+        }
+
         if (FailDeletes is { } failure)
         {
-            return Task.FromException(failure);
+            throw failure;
         }
+
         Saved.TryRemove(workspaceId, out _);
-        return Task.CompletedTask;
     }
 
     public Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken)

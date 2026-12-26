@@ -115,14 +115,7 @@ public sealed class WorkspaceManager : IAsyncDisposable
     /// Writes all pending changes now and waits at most <paramref name="limit"/>; what is not written by then counts as
     /// <see cref="Unsaved"/> until it is.
     /// </summary>
-    public async Task SaveWithinAsync(TimeSpan limit)
-    {
-        var flush = FlushAsync();
-        if (await Task.WhenAny(flush, Task.Delay(limit, _time)) != flush)
-        {
-            _saver.Unanswered();
-        }
-    }
+    public Task SaveWithinAsync(TimeSpan limit) => _saver.SaveWithinAsync(limit);
 
     /// <summary>Transaction of the workspace's session; null while the session is not open (yet).</summary>
     public TransactionInfo? TransactionOf(Guid workspaceId) => _sessions.Connection(workspaceId)?.Transaction;
@@ -257,7 +250,7 @@ public sealed class WorkspaceManager : IAsyncDisposable
     /// </summary>
     public async Task OpenAheadAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {
-        var result = await _store.LoadAsync(profile.Id, cancellationToken);
+        var result = await _store.LoadAsync(profile.Id, cancellationToken, waitForHeld: false); // only a guess ahead: attaching waits
         lock (_lock)
         {
             if (WillBeActive(WithKept(result.Workspaces, profile.Id)) is not { Tabs.Count: > 0 } workspace)

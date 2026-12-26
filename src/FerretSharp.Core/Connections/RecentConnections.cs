@@ -10,7 +10,7 @@ public sealed class RecentConnections(string filePath, TimeProvider? timeProvide
     public const int CurrentVersion = 1;
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private Dictionary<Guid, DateTimeOffset> _lastUsed = [];
 
     private readonly StateFile<Document> _file = new(filePath, CurrentVersion);
@@ -31,15 +31,10 @@ public sealed class RecentConnections(string filePath, TimeProvider? timeProvide
     /// </summary>
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.ReadAsync(async () =>
         {
-            _lastUsed = await ReadAsync(cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return _lastUsed = await ReadAsync(cancellationToken);
+        }, cancellationToken);
     }
 
     private async Task<Dictionary<Guid, DateTimeOffset>> ReadAsync(CancellationToken cancellationToken) =>
@@ -50,8 +45,7 @@ public sealed class RecentConnections(string filePath, TimeProvider? timeProvide
 
     public async Task MarkUsedAsync(Guid profileId, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.SaveAsync(async () =>
         {
             if (_file.IsUnread)
             {
@@ -67,11 +61,7 @@ public sealed class RecentConnections(string filePath, TimeProvider? timeProvide
 
             _lastUsed = entries.ToDictionary(e => e.Id, e => e.LastUsed);
             await _file.WriteAsync(new Document(CurrentVersion, entries), cancellationToken); // a convenience: not written, it counts until quitting
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     private sealed record Entry(Guid Id, DateTimeOffset LastUsed);

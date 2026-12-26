@@ -28,7 +28,7 @@ public sealed class WindowLayout(string filePath)
 {
     public const int CurrentVersion = 1;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private Document _document = new(CurrentVersion, null, []);
     private readonly StateFile<Document> _file = new(filePath, CurrentVersion);
 
@@ -46,15 +46,11 @@ public sealed class WindowLayout(string filePath)
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.ReadAsync(async () =>
         {
             await ReadAsync(cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return true;
+        }, cancellationToken);
     }
 
     private async Task ReadAsync(CancellationToken cancellationToken)
@@ -100,34 +96,24 @@ public sealed class WindowLayout(string filePath)
     {
         ArgumentNullException.ThrowIfNull(open);
         ArgumentNullException.ThrowIfNull(inMain);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.SaveAsync(async () =>
         {
             await ReadIfUnreadAsync(cancellationToken);
             _document = Merged(_document, main, open, inMain, known);
             return await _file.WriteAsync(_document, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     /// <summary>Remembers where a tab's window of its own was when it closed (WP-115); false if the file could not be written.</summary>
     public async Task<bool> SaveSatelliteAsync(WindowPlace place, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(place);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.SaveAsync(async () =>
         {
             await ReadIfUnreadAsync(cancellationToken);
             _document = _document with { Satellite = place };
             return await _file.WriteAsync(_document, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     private async Task ReadIfUnreadAsync(CancellationToken cancellationToken)

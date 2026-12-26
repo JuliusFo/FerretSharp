@@ -11,7 +11,10 @@ namespace FerretSharp.Core.Workspaces;
 public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion)
     where TEntry : class
 {
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
+
+    /// <summary>Connections deleted in this run: an entry that comes after it must not bring their file back. Used inside the gate.</summary>
+    private readonly HashSet<Guid> _deleted = [];
 
     public string Directory { get; } = directory;
 
@@ -19,33 +22,15 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
     internal Func<Task>? Adding { get; set; }
 
     /// <summary>Newest first; empty if there is none or the file cannot be read.</summary>
-    public async Task<IReadOnlyList<TEntry>> LoadAsync(Guid connectionId, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            return (await ReadAsync(connectionId, cancellationToken)).Entries;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+    public Task<IReadOnlyList<TEntry>> LoadAsync(Guid connectionId, CancellationToken cancellationToken) =>
+        _gate.ReadAsync(async () => (await ReadAsync(connectionId, cancellationToken)).Entries, cancellationToken);
 
     /// <param name="each">What every entry becomes before it is written, also those already there; null: they stay.</param>
     /// <returns>The history with the new entry, stored if the file allows it.</returns>
-    public async Task<IReadOnlyList<TEntry>> AddAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken, Func<TEntry, TEntry>? each = null)
+    public Task<IReadOnlyList<TEntry>> AddAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken, Func<TEntry, TEntry>? each = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        await _gate.WaitAsync(cancellationToken); // here, so entries go in as they came; the rest off the caller's thread (GS4)
-        try
-        {
-            return await Task.Run(() => AddToFileAsync(connectionId, entry, each, cancellationToken), CancellationToken.None);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        return _gate.SaveAsync(() => AddToFileAsync(connectionId, entry, each, cancellationToken), cancellationToken);
     }
 
     private async Task<IReadOnlyList<TEntry>> AddToFileAsync(Guid connectionId, TEntry entry, Func<TEntry, TEntry>? each, CancellationToken cancellationToken)
@@ -56,7 +41,7 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
         }
 
         var (stored, write) = await ReadAsync(connectionId, cancellationToken);
-        var canWrite = write switch
+        var canWrite = !_deleted.Contains(connectionId) && write switch
         {
             Write.Create or Write.Replace => true,
             Write.AfterCopy => TryKeepCopy(FileOf(connectionId)),
@@ -83,25 +68,33 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
     /// <summary>Puts <paramref name="entry"/> into <paramref name="entries"/> (newest first) and drops what is too old.</summary>
     protected abstract void Add(List<TEntry> entries, TEntry entry);
 
-    /// <summary>Removes a connection's history (the connection was deleted).</summary>
+    /// <summary>
+    /// Removes a connection's history (the connection was deleted), after the entries already on their way: one of them wrote the file
+    /// anew (code review 6).
+    /// </summary>
     /// <returns>What stays: the file if it could not be removed, and the copies of broken ones, which nobody else mentions.</returns>
-    public IReadOnlyList<string> Delete(Guid connectionId)
-    {
-        var path = FileOf(connectionId);
-        try
+    public Task<IReadOnlyList<string>> DeleteAsync(Guid connectionId, CancellationToken cancellationToken) =>
+        _gate.SaveAsync(() =>
         {
-            File.Delete(path);
-            return System.IO.Directory.Exists(Directory) ? [.. System.IO.Directory.EnumerateFiles(Directory, Path.GetFileName(path) + ".bad-*")] : [];
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return [];
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return [path];
-        }
-    }
+            _deleted.Add(connectionId);
+            var path = FileOf(connectionId);
+            IReadOnlyList<string> left;
+            try
+            {
+                File.Delete(path);
+                left = System.IO.Directory.GetFiles(Directory, Path.GetFileName(path) + ".bad-*");
+            }
+            catch (DirectoryNotFoundException)
+            {
+                left = [];
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                left = [path];
+            }
+
+            return Task.FromResult(left);
+        }, cancellationToken);
 
     /// <summary>Whether a new history may replace the file.</summary>
     private enum Write

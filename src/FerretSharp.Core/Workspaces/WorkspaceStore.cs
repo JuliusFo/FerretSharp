@@ -10,7 +10,8 @@ public sealed record WorkspaceLoadResult(IReadOnlyList<Workspace> Workspaces, IR
 
 public interface IWorkspaceStore
 {
-    Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken);
+    /// <param name="waitForHeld">Reads a file another program holds again a few times; false takes what can be read now.</param>
+    Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken, bool waitForHeld = true);
 
     Task SaveAsync(Workspace workspace, CancellationToken cancellationToken);
 
@@ -26,75 +27,63 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
 {
     public const int CurrentVersion = 1;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
+
+    /// <summary>
+    /// Files that stayed unreadable although they were waited for: read once at the next connect, not waited for again until they
+    /// could be read.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _heldForLong = new(StringComparer.OrdinalIgnoreCase);
 
     public string DirectoryPath { get; } = directory;
 
-    public async Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken)
+    public async Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken, bool waitForHeld = true)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        var files = await _gate.ReadAsync(() => ReadAllAsync(cancellationToken), cancellationToken);
+        if (waitForHeld)
         {
-            var workspaces = new List<Workspace>();
-            var errors = new List<string>();
-            foreach (var (_, document, error, owner) in await ReadAllAsync(cancellationToken))
+            files = await WithoutHeldAsync(files, cancellationToken);
+        }
+
+        var workspaces = new List<Workspace>();
+        var errors = new List<string>();
+        foreach (var (_, document, error, owner, _) in files)
+        {
+            if (error is not null)
             {
-                if (error is not null)
+                // Only this connection's files, and those whose connection is unknown (review 3.31.0, A41: a broken
+                // file of one connection was reported on connecting to every other one).
+                if (owner is null || owner == connectionId)
                 {
-                    // Only this connection's files, and those whose connection is unknown (review 3.31.0, A41: a broken
-                    // file of one connection was reported on connecting to every other one).
-                    if (owner is null || owner == connectionId)
-                    {
-                        errors.Add(error);
-                    }
-                }
-                else if (document!.Workspace.ConnectionId == connectionId)
-                {
-                    workspaces.Add(document.Workspace);
+                    errors.Add(error);
                 }
             }
+            else if (document!.Workspace.ConnectionId == connectionId)
+            {
+                workspaces.Add(document.Workspace);
+            }
+        }
 
-            return new WorkspaceLoadResult(workspaces, errors);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        return new WorkspaceLoadResult(workspaces, errors);
     }
 
-    public async Task SaveAsync(Workspace workspace, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            await AtomicJsonFile.WriteAsync(PathOf(workspace.Id), new WorkspaceDocument(CurrentVersion, workspace), JsonFiles.Options, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+    public Task SaveAsync(Workspace workspace, CancellationToken cancellationToken) =>
+        _gate.SaveAsync(
+            () => AtomicJsonFile.WriteAsync(PathOf(workspace.Id), new WorkspaceDocument(CurrentVersion, workspace), JsonFiles.Options, cancellationToken),
+            cancellationToken);
 
-    public async Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
+    public Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken) =>
+        _gate.SaveAsync(() =>
         {
             File.Delete(PathOf(workspaceId));
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+            return Task.CompletedTask;
+        }, cancellationToken);
 
-    public async Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
+    public Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken) =>
+        _gate.SaveAsync<IReadOnlyList<string>>(async () =>
         {
             var left = new List<string>();
-            foreach (var (file, document, _, owner) in await ReadAllAsync(cancellationToken))
+            foreach (var (file, document, _, owner, _) in await ReadAllAsync(cancellationToken))
             {
                 try
                 {
@@ -102,9 +91,9 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
                     {
                         File.Delete(file);
                     }
-                    else if (owner == connectionId)
+                    else if (owner == connectionId || file == DirectoryPath)
                     {
-                        left.Add(file); // broken or of a newer version: kept, but said
+                        left.Add(file); // broken or of a newer version: kept, but said; so is a folder that cannot be listed
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -114,12 +103,7 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
             }
 
             return left;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+        }, cancellationToken);
 
     private string PathOf(Guid workspaceId) => Path.Combine(DirectoryPath, workspaceId.ToString("D") + ".json");
 
@@ -128,67 +112,111 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
 
     private static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>Called before each pause: tests count them.</summary>
+    internal Action? Pausing { get; set; }
+
     /// <summary>
-    /// A file held for a moment while connecting left its workspace out until the next connect (review 3.84.0 saved-state, GS5).
+    /// Reads the files that are held again, a few times: held for a moment while connecting, a file left its workspace out until the next
+    /// connect (review 3.84.0 saved-state, GS5). The pauses lie outside the gate, which all connections share, and a file that stays held
+    /// is waited for once: six connections took twelve seconds (code review 3).
     /// </summary>
-    private static async Task<JsonFileRead<WorkspaceDocument>> ReadAsync(string file, Wait wait, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<StoredFile>> WithoutHeldAsync(IReadOnlyList<StoredFile> files, CancellationToken cancellationToken)
     {
-        while (true)
+        bool WorthWaiting(StoredFile file) => file.IsHeld && !_heldForLong.ContainsKey(file.File);
+        for (var i = 0; i < Retries && files.Any(WorthWaiting); i++)
         {
-            var read = await VersionedJsonFile.ReadAsync<WorkspaceDocument>(file, CurrentVersion, JsonFiles.Options, cancellationToken,
-                complete: document => document.Workspace is not null,
-                normalize: document => document with { Workspace = document.Workspace.Normalized() });
-            if (read.State != JsonFileState.Unreadable || wait.Left == 0)
-            {
-                return read;
-            }
-
-            wait.Left--;
+            Pausing?.Invoke();
             await Task.Delay(RetryPause, cancellationToken);
-        }
-    }
-
-    /// <summary>The pauses left for all files together: many held files must not add up while connecting.</summary>
-    private sealed class Wait
-    {
-        public int Left { get; set; } = Retries;
-    }
-
-    /// <returns>Per file its document or why it cannot be read, and the connection it belongs to as far as known.</returns>
-    private async Task<List<(string File, WorkspaceDocument? Document, string? Error, Guid? Owner)>> ReadAllAsync(CancellationToken cancellationToken)
-    {
-        var result = new List<(string, WorkspaceDocument?, string?, Guid?)>();
-        if (!Directory.Exists(DirectoryPath))
-        {
-            return result;
-        }
-
-        var wait = new Wait();
-        foreach (var file in Directory.EnumerateFiles(DirectoryPath, "*.json"))
-        {
-            var name = Path.GetFileName(file);
-            var read = await ReadAsync(file, wait, cancellationToken);
-            if (read.State == JsonFileState.Missing)
+            var before = files;
+            files = await _gate.ReadAsync(async () =>
             {
-                continue; // deleted meanwhile
+                var again = new List<StoredFile>();
+                foreach (var file in before)
+                {
+                    if (!WorthWaiting(file))
+                    {
+                        again.Add(file);
+                    }
+                    else if (await ReadAsync(file.File, cancellationToken) is { } read)
+                    {
+                        again.Add(read);
+                    }
+                }
+
+                return again;
+            }, cancellationToken);
+        }
+
+        foreach (var file in files)
+        {
+            if (file.IsHeld)
+            {
+                _heldForLong[file.File] = true;
             }
-
-            // Every file on its own: one that cannot be used is reported and left as it is, the others still load (A41).
-            result.Add(read.State switch
+            else
             {
-                // A copy made by hand keeps the id of the original (review 3.83.0 windows, A18): the workspace of one connection read
-                // from its database and wrote into the other's, which had the same id. A file is named after its id.
-                JsonFileState.Ok when !string.Equals(name, Path.GetFileName(PathOf(read.Document!.Workspace.Id)), StringComparison.OrdinalIgnoreCase) =>
-                    (file, null, TextFormat.Format(WorkspaceText.FileNameNotId, name, read.Document.Workspace.Id), read.Document.Workspace.ConnectionId),
-                JsonFileState.Ok => (file, read.Document, null, read.Document!.Workspace.ConnectionId),
-                JsonFileState.Empty => (file, null, TextFormat.Format(CoreText.FileUnexpected, name), null),
-                JsonFileState.Newer => (file, null, TextFormat.Format(CoreText.FileFromNewerVersion, name, read.Version), await OwnerOfAsync(file)),
-                JsonFileState.Broken => (file, null, TextFormat.Format(WorkspaceText.InvalidFile, name, read.Error!.Message), await OwnerOfAsync(file)),
-                _ => (file, null, $"{name}: {read.Error!.Message}", null), // unreadable: rights, locked
-            });
+                _heldForLong.TryRemove(file.File, out _);
+            }
+        }
+
+        return files;
+    }
+
+    /// <param name="Document">Null if it cannot be used, then <paramref name="Error"/> says why.</param>
+    /// <param name="Owner">The connection it belongs to, as far as known.</param>
+    /// <param name="IsHeld">It could not be opened; another program may let go of it.</param>
+    private sealed record StoredFile(string File, WorkspaceDocument? Document, string? Error, Guid? Owner, bool IsHeld = false);
+
+    private async Task<IReadOnlyList<StoredFile>> ReadAllAsync(CancellationToken cancellationToken)
+    {
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(DirectoryPath, "*.json");
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [new(DirectoryPath, null, $"{DirectoryPath}: {ex.Message}", null)]; // Directory.Exists says no to that, too: no workspaces, without a word
+        }
+
+        var result = new List<StoredFile>();
+        foreach (var file in files)
+        {
+            if (await ReadAsync(file, cancellationToken) is { } read)
+            {
+                result.Add(read);
+            }
         }
 
         return result;
+    }
+
+    /// <returns>Null for a file deleted meanwhile.</returns>
+    private async Task<StoredFile?> ReadAsync(string file, CancellationToken cancellationToken)
+    {
+        var name = Path.GetFileName(file);
+        var read = await VersionedJsonFile.ReadAsync<WorkspaceDocument>(file, CurrentVersion, JsonFiles.Options, cancellationToken,
+            complete: document => document.Workspace is not null,
+            normalize: document => document with { Workspace = document.Workspace.Normalized() });
+
+        // Every file on its own: one that cannot be used is reported and left as it is, the others still load (A41).
+        return read.State switch
+        {
+            JsonFileState.Missing => null,
+            // A copy made by hand keeps the id of the original (review 3.83.0 windows, A18): the workspace of one connection read
+            // from its database and wrote into the other's, which had the same id. A file is named after its id.
+            JsonFileState.Ok when !string.Equals(name, Path.GetFileName(PathOf(read.Document!.Workspace.Id)), StringComparison.OrdinalIgnoreCase) =>
+                new(file, null, TextFormat.Format(WorkspaceText.FileNameNotId, name, read.Document.Workspace.Id), read.Document.Workspace.ConnectionId),
+            JsonFileState.Ok => new(file, read.Document, null, read.Document!.Workspace.ConnectionId),
+            JsonFileState.Empty => new(file, null, TextFormat.Format(CoreText.FileUnexpected, name), null),
+            JsonFileState.Newer => new(file, null, TextFormat.Format(CoreText.FileFromNewerVersion, name, read.Version), await OwnerOfAsync(file)),
+            JsonFileState.Broken => new(file, null, TextFormat.Format(WorkspaceText.InvalidFile, name, read.Error!.Message), await OwnerOfAsync(file)),
+            _ => new(file, null, $"{name}: {read.Error!.Message}", null, IsHeld: true), // unreadable: rights, locked
+        };
     }
 
     /// <summary>The connection a broken or newer file names, if its text still shows it.</summary>

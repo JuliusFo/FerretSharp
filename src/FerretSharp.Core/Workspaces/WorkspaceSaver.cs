@@ -18,7 +18,18 @@ internal sealed class WorkspaceSaver(
     private readonly HashSet<Guid> _failed = [];
 
     /// <summary>What the save under way still has to write.</summary>
-    private IReadOnlyList<Workspace> _writing = [];
+    private HashSet<Guid> _writing = [];
+
+    /// <summary>
+    /// The save that was waited for in vain (<see cref="SaveWithinAsync"/>): until it has ended, everything not written is only in memory
+    /// – what a save under way still holds, and what changed since behind it.
+    /// </summary>
+    private Run? _unanswered;
+
+    private sealed class Run
+    {
+        public bool Ended { get; set; }
+    }
     private ITimer? _timer;
 
     /// <summary>Set while a workspace could not be saved; cleared after the next successful save.</summary>
@@ -32,27 +43,58 @@ internal sealed class WorkspaceSaver(
         }
     }
 
-    /// <summary>The last save of this workspace failed: its state is only in memory (review 3.84.0 saved-state, GS2).</summary>
+    /// <summary>
+    /// The last save of this workspace failed, or does not answer: its state is only in memory (review 3.84.0 saved-state, GS2).
+    /// </summary>
     public bool HasFailed(Guid workspaceId)
     {
         lock (_lock)
         {
-            return _failed.Contains(workspaceId);
+            return IsUnsaved(workspaceId);
         }
     }
 
-    /// <summary>The save under way does not answer (a share behind a silent VPN): what it has not written counts as failed until it is.</summary>
-    public void Unanswered()
+    private bool IsUnsaved(Guid workspaceId) =>
+        _failed.Contains(workspaceId) || _unanswered is not null && (_dirty.Contains(workspaceId) || _writing.Contains(workspaceId));
+
+    /// <summary>
+    /// Writes all dirty workspaces now and waits at most <paramref name="limit"/>: a share behind a silent VPN does not fail, it does not
+    /// answer.
+    /// </summary>
+    public async Task SaveWithinAsync(TimeSpan limit)
     {
+        var run = new Run();
+        var flush = Task.Run(() => SaveAsync(run));
+        if (await Task.WhenAny(flush, Task.Delay(limit, time)) == flush)
+        {
+            return;
+        }
+
+        List<Guid> waiting;
         lock (_lock)
         {
-            if (_writing.Count == 0)
+            if (run.Ended)
+            {
+                return; // just now
+            }
+
+            _unanswered = run;
+            waiting = [.. _writing.Union(_dirty)];
+        }
+
+        if (current(waiting) is not [var first, ..]) // outside the lock: the manager's comes first
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (_unanswered != run)
             {
                 return;
             }
 
-            _failed.UnionWith(_writing.Select(w => w.Id));
-            Error = TextFormat.Format(WorkspaceText.SaveFailed, _writing[0].Name, CoreText.FileNotAnswering);
+            Error = TextFormat.Format(WorkspaceText.SaveFailed, first.Name, CoreText.FileNotAnswering);
         }
 
         errorChanged();
@@ -108,7 +150,8 @@ internal sealed class WorkspaceSaver(
         lock (_lock)
         {
             _dirty.IntersectWith(kept);
-            _failed.IntersectWith(kept);
+            _failed.Clear();
+            _failed.UnionWith(kept);
             if (_dirty.Count == 0)
             {
                 _timer?.Dispose();
@@ -123,9 +166,10 @@ internal sealed class WorkspaceSaver(
     /// continuation waited for that thread while it waited in the app's exit for this gate – five seconds, and no session
     /// closed in order (review 3.83.0 windows, A29).
     /// </remarks>
-    public Task FlushAsync() => Task.Run(SaveAsync);
+    public Task FlushAsync() => Task.Run(() => SaveAsync());
 
-    private async Task SaveAsync()
+    /// <param name="run">For <see cref="SaveWithinAsync"/>: which save it waits for.</param>
+    private async Task SaveAsync(Run? run = null)
     {
         await _gate.WaitAsync();
         try
@@ -146,7 +190,7 @@ internal sealed class WorkspaceSaver(
                 var workspace = writing[i];
                 lock (_lock)
                 {
-                    _writing = [.. writing.Skip(i)];
+                    _writing = [.. writing.Skip(i).Select(w => w.Id)];
                 }
 
                 try
@@ -154,7 +198,10 @@ internal sealed class WorkspaceSaver(
                     await store.SaveAsync(workspace, CancellationToken.None);
                     lock (_lock)
                     {
-                        _failed.Remove(workspace.Id);
+                        if (!_dirty.Contains(workspace.Id)) // changed since: what is written is not what is in memory
+                        {
+                            _failed.Remove(workspace.Id);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -170,14 +217,21 @@ internal sealed class WorkspaceSaver(
                 }
             }
 
+            bool changed;
             lock (_lock)
             {
                 _writing = [];
+                run?.Ended = true;
+                _unanswered = _unanswered == run ? null : _unanswered;
+
+                // While something else is still unsaved, the notice stays.
+                var shown = error ?? (_failed.Count > 0 || _unanswered is not null && _dirty.Count > 0 ? Error : null);
+                changed = Error != shown;
+                Error = shown;
             }
 
-            if (Error != error)
+            if (changed)
             {
-                Error = error;
                 errorChanged();
             }
 

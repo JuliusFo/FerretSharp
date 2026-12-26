@@ -1,5 +1,10 @@
 using System.Text.Json;
+using FerretSharp.Core.Compare;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.IO;
+using FerretSharp.Core.Schema;
+using FerretSharp.Core.Settings;
+using FerretSharp.Core.Tests.Connections;
 
 namespace FerretSharp.Core.Tests.IO;
 
@@ -50,6 +55,50 @@ public sealed class AtomicJsonFileTests : IDisposable
 
         Assert.Equal(2, threads.Count);
         Assert.DoesNotContain(ui.ThreadId, threads);
+    }
+
+    /// <summary>
+    /// Code review of R28, 4: of several changes right before quitting only the first was written – the next waited for the UI thread,
+    /// which the exit blocks.
+    /// </summary>
+    [Theory]
+    [InlineData("settings")]
+    [InlineData("connections")]
+    [InlineData("favorites")]
+    [InlineData("comparisons")]
+    [InlineData("groups")]
+    public async Task Everything_saved_before_the_exit_is_written(string kind)
+    {
+        var path = _folder.Combine("file.json");
+        using var ui = new UiThread();
+        var settings = await AppSettingsService.OpenAsync(new SettingsStore(path), DateTimeOffset.Now, Ct);
+        var connections = new ConnectionStore(path);
+        var favorites = new FavoriteStore(path);
+        var comparisons = new ComparisonStore(path);
+        var groups = new ConnectionGroupState(path);
+        Task Save(string name) => kind switch
+        {
+            "settings" => settings.UpdateAsync(s => s with { SqlScriptsPath = name }, Ct),
+            "connections" => connections.SaveAsync(new ConnectionsFile([TestProfiles.HostPort(name)]), Ct),
+            "favorites" => favorites.SaveAsync([new Favorite(SchemaObjectKind.Table, name)], Ct),
+            "comparisons" => comparisons.UpdateAsync(_ => [new SavedComparison(Guid.NewGuid(), name, [])], Ct),
+            _ => groups.SetOrderAsync([name], Ct),
+        };
+
+        var written = await ui.RunAsync(() =>
+        {
+            foreach (var name in new[] { "eins", "zwei", "drei" })
+            {
+                _ = Save(name);
+            }
+
+#pragma warning disable xUnit1031 // the exit blocks this thread, too (App.FinishWrites)
+            Assert.True(Task.Run(AtomicJsonFile.WhenWrittenAsync).Wait(Wait.Limit));
+#pragma warning restore xUnit1031
+            return Task.FromResult(File.ReadAllText(path));
+        });
+
+        Assert.Contains("\"drei\"", written);
     }
 
     private sealed record Noted;

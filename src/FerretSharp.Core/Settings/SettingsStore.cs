@@ -14,7 +14,7 @@ public sealed class SettingsStore(string filePath)
 {
     public const int CurrentVersion = 1;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly FileGate _gate = new();
     private readonly JsonFileWriter _writer = new(filePath);
 
     public string FilePath { get; } = filePath;
@@ -35,8 +35,7 @@ public sealed class SettingsStore(string filePath)
     /// <exception cref="UnauthorizedAccessException">The file cannot be read.</exception>
     public async Task<SettingsRead> ReadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        return await _gate.ReadAsync(async () =>
         {
             var read = await VersionedJsonFile.ReadAsync<SettingsDocument>(FilePath, CurrentVersion, JsonFiles.Options, cancellationToken,
                 complete: document => document.Settings is not null);
@@ -60,11 +59,7 @@ public sealed class SettingsStore(string filePath)
             }
 
             throw new SettingsStoreException(TextFormat.Format(SettingsText.InvalidFile, FilePath, read.Error!.Message), read.Error);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -78,15 +73,10 @@ public sealed class SettingsStore(string filePath)
 
     public async Task SaveAsync(AppSettings settings, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await _gate.SaveAsync(async () =>
         {
             await _writer.WriteAsync(new SettingsDocument(CurrentVersion, settings), JsonFiles.Options, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, cancellationToken);
     }
 
     /// <summary>
