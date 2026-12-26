@@ -289,11 +289,19 @@ public sealed partial class WorkspaceLifecycle(
     }
 
     /// <summary>Deletes the closed workspace the question was about (<see cref="RequestDeleteWorkspace"/>).</summary>
-    public Task DeleteWorkspaceAsync(Guid workspaceId)
+    public async Task DeleteWorkspaceAsync(Guid workspaceId)
     {
+        var name = WorkspaceName(workspaceId);
         ConfirmDeleteWorkspace = null;
         shell.NotifyChanged();
-        return ScopeOf(workspaceId).Workspaces.DeleteAsync(workspaceId);
+        try
+        {
+            await ScopeOf(workspaceId).Workspaces.DeleteAsync(workspaceId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            shell.Notify(TextFormat.Format(ShellText.Lifecycle_WorkspaceNotDeleted, name, ex.Message), level: NoticeLevel.Error, on: shell.SourceOf(workspaceId));
+        }
     }
 
     /// <summary>

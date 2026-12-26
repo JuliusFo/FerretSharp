@@ -751,6 +751,65 @@ public sealed class WorkspaceManagerTests
         Assert.Single(_store.Saved[id].Tabs);
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS5: the workspace that stands in for one whose file cannot be read was saved at once, and was the one
+    /// shown from then on.
+    /// </summary>
+    [Fact]
+    public async Task A_workspace_standing_in_for_an_unreadable_one_is_saved_only_once_used()
+    {
+        _store.LoadErrors.Add("x.json: gesperrt");
+
+        await _manager.AttachAsync(_profile, Ct);
+        Assert.NotNull(_manager.Active);
+        Assert.Empty(_store.Saved);
+
+        _manager.UpdateTabs(_manager.Active.Id, [Tab("KUNDEN")], 0);
+        await _manager.FlushAsync();
+        Assert.Single(_store.Saved);
+    }
+
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS6: a save under way held the state of a workspace deleted meanwhile and wrote its file again.
+    /// </summary>
+    [Fact]
+    public async Task A_workspace_deleted_during_a_save_stays_deleted()
+    {
+        var (a, b) = (Stored("A"), Stored("B", isOpen: false));
+        await _manager.AttachAsync(_profile, Ct);
+        var (saving, go) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _store.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return go.Task;
+        };
+        _manager.SetNotes(a.Id, "eins");
+        _manager.SetNotes(b.Id, "zwei");
+        var flush = _manager.FlushAsync();
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+
+        var deleting = _manager.DeleteAsync(b.Id);
+        go.SetResult();
+        await Task.WhenAll(flush, deleting).WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal([a.Id], _store.Saved.Keys);
+        Assert.Null(_manager.Find(b.Id));
+    }
+
+    /// <summary>GS6: a file that cannot be removed keeps its workspace in the list – it was gone there and back with the next connect.</summary>
+    [Fact]
+    public async Task A_workspace_whose_file_cannot_be_removed_stays()
+    {
+        Stored("A");
+        var b = Stored("B", isOpen: false);
+        await _manager.AttachAsync(_profile, Ct);
+        _store.FailDeletes = new IOException("Datei gesperrt");
+
+        await Assert.ThrowsAsync<IOException>(() => _manager.DeleteAsync(b.Id));
+
+        Assert.NotNull(_manager.Find(b.Id));
+    }
+
     /// <summary>GS2: a share behind a silent VPN does not fail, it does not answer; leaving must not wait for its timeout.</summary>
     [Fact]
     public async Task A_save_that_does_not_answer_counts_as_unsaved_until_it_does()
@@ -837,6 +896,6 @@ public sealed class WorkspaceManagerTests
 
         public Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken) => inner.DeleteAsync(workspaceId, cancellationToken);
 
-        public Task DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken) => inner.DeleteForConnectionAsync(connectionId, cancellationToken);
+        public Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken) => inner.DeleteForConnectionAsync(connectionId, cancellationToken);
     }
 }

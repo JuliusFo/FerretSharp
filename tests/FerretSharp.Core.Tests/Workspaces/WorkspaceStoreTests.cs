@@ -502,6 +502,55 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.True(File.Exists(broken));
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS7: the first file another program held kept all others; what stays is named, also one of a newer
+    /// version.
+    /// </summary>
+    [Fact]
+    public async Task Deleting_for_a_connection_goes_on_past_a_file_it_cannot_remove()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("An open file can be deleted elsewhere.");
+        }
+
+        var workspaces = new[] { Sample("A"), Sample("B"), Sample("C") };
+        foreach (var workspace in workspaces)
+        {
+            await _store.SaveAsync(workspace, Ct);
+        }
+
+        var newer = Path.Combine(_directory, Guid.NewGuid() + ".json");
+        await File.WriteAllTextAsync(newer, $$"""{ "version": 99, "workspace": { "connectionId": "{{_connectionId}}" } }""", Ct);
+        var held = Directory.EnumerateFiles(_directory).First(f => f != newer);
+        IReadOnlyList<string> left;
+        using (new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.Read)) // readable, not to be deleted
+        {
+            left = await _store.DeleteForConnectionAsync(_connectionId, Ct);
+        }
+
+        Assert.Equal(new[] { held, newer }.Order(), left.Order());
+        Assert.Equal(2, Directory.EnumerateFiles(_directory).Count());
+    }
+
+    /// <summary>Review 3.84.0 saved-state, GS5: a file a backup held for a moment left its workspace out until the next connect.</summary>
+    [Fact]
+    public async Task A_file_held_for_a_moment_is_read_once_it_is_free()
+    {
+        var workspace = Sample("A");
+        await _store.SaveAsync(workspace, Ct);
+        var held = new FileStream(Path.Combine(_directory, workspace.Id + ".json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        var loading = _store.LoadAsync(_connectionId, Ct);
+        await Task.Delay(50, Ct);
+        Assert.False(loading.IsCompleted);
+        await held.DisposeAsync();
+        var result = await loading;
+
+        Assert.Equal("A", Assert.Single(result.Workspaces).Name);
+        Assert.Empty(result.Errors);
+    }
+
     [Theory]
     [InlineData("  Bug 3711 ", "Bug 3711")]
     [InlineData("", null)]

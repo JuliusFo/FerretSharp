@@ -233,7 +233,11 @@ public sealed class WorkspaceManager : IAsyncDisposable
                 { IsOpen: false } closed => closed with { IsOpen = true, Order = NextOrder() },
                 var open => open,
             };
-            if (!ReferenceEquals(active, chosen))
+            if (chosen is null && LoadErrors.Count > 0)
+            {
+                _workspaces.Add(active); // stands in for one whose file cannot be read: kept once it is used (review 3.84.0 saved-state, GS5)
+            }
+            else if (!ReferenceEquals(active, chosen))
             {
                 Put(active); // reopened or new: one is always open
             }
@@ -469,30 +473,52 @@ public sealed class WorkspaceManager : IAsyncDisposable
     }
 
     /// <summary>Deletes a closed workspace for good.</summary>
+    /// <exception cref="IOException">Its file cannot be removed; the workspace stays.</exception>
+    /// <exception cref="UnauthorizedAccessException">As above.</exception>
     public async Task DeleteAsync(Guid workspaceId)
     {
-        lock (_lock)
+        var deleted = false;
+        await _saver.BetweenSavesAsync(async () =>
         {
-            if (Get(workspaceId) is not { } workspace)
+            if (!MayDelete())
             {
                 return;
             }
 
-            if (workspace.IsOpen)
+            await _store.DeleteAsync(workspaceId, CancellationToken.None);
+            lock (_lock)
             {
-                throw new RefusedException(WorkspaceText.OnlyClosedCanBeDeleted);
+                if (Get(workspaceId) is { IsOpen: false } workspace) // opened again while its file went: written with the next save
+                {
+                    _workspaces.Remove(workspace);
+                    _saver.Forget(workspaceId);
+                }
             }
 
-            _workspaces.Remove(workspace);
-            _saver.Forget(workspaceId);
+            deleted = true;
+        });
+        if (deleted)
+        {
+            RaiseChanged();
         }
 
-        await _store.DeleteAsync(workspaceId, CancellationToken.None);
-        RaiseChanged();
+        bool MayDelete()
+        {
+            lock (_lock)
+            {
+                return Get(workspaceId) switch
+                {
+                    null => false,
+                    { IsOpen: true } => throw new RefusedException(WorkspaceText.OnlyClosedCanBeDeleted),
+                    _ => true,
+                };
+            }
+        }
     }
 
     /// <summary>Removes the stored workspaces of a deleted connection.</summary>
-    public Task DeleteForConnectionAsync(Guid connectionId) => _store.DeleteForConnectionAsync(connectionId, CancellationToken.None);
+    /// <returns><see cref="IWorkspaceStore.DeleteForConnectionAsync"/></returns>
+    public Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId) => _store.DeleteForConnectionAsync(connectionId, CancellationToken.None);
 
     /// <summary>Records the current tabs of a workspace; saved after <see cref="SaveDelay"/> if anything differs.</summary>
     public void UpdateTabs(Guid workspaceId, IReadOnlyList<TabState> tabs, int activeTabIndex)

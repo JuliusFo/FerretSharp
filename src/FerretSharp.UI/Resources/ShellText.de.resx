@@ -1725,6 +1725,12 @@
   <data name="Dialogs_DropText" xml:space="preserve">
     <value>{0}: Die Verbindung ist verloren. Diese Änderungen lassen sich nicht mehr schreiben und werden verworfen.</value>
   </data>
+  <data name="Lifecycle_DeletedFilesLeft" xml:space="preserve">
+    <value>„{0}“ ist gelöscht, aber diese Dateien davon liegen noch im Datenordner. Sie enthalten SQL und Werte; lösche sie selbst, wenn du sie nicht mehr brauchst.</value>
+  </data>
+  <data name="Lifecycle_WorkspaceNotDeleted" xml:space="preserve">
+    <value>Workspace „{0}“ konnte nicht gelöscht werden: {1}</value>
+  </data>
   <data name="Dialogs_DropNotSavedText" xml:space="preserve">
     <value>{0}: Diese Workspaces ließen sich nicht speichern. Was sich an Tabs, SQL-Texten und Filtern seit dem letzten Speichern geändert hat, ginge verloren.</value>
   </data>

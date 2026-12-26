@@ -16,8 +16,9 @@ public interface IWorkspaceStore
 
     Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken);
 
-    /// <summary>Removes all workspaces of a deleted connection.</summary>
-    Task DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken);
+    /// <summary>Removes all workspaces of a deleted connection, each on its own.</summary>
+    /// <returns>The files that could not be removed (held by another program).</returns>
+    Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken);
 }
 
 /// <summary>One versioned JSON file per workspace (<c>workspaces/{id}.json</c>). Writes are atomic (temp file + move).</summary>
@@ -87,18 +88,32 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
         }
     }
 
-    public async Task DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            foreach (var (file, document, _, _) in await ReadAllAsync(cancellationToken))
+            var left = new List<string>();
+            foreach (var (file, document, _, owner) in await ReadAllAsync(cancellationToken))
             {
-                if (document?.Workspace.ConnectionId == connectionId)
+                try
                 {
-                    File.Delete(file);
+                    if (document?.Workspace.ConnectionId == connectionId)
+                    {
+                        File.Delete(file);
+                    }
+                    else if (owner == connectionId)
+                    {
+                        left.Add(file); // broken or of a newer version: kept, but said
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    left.Add(file); // the first one held kept all that came after it, and the histories (review 3.84.0 saved-state, GS7)
                 }
             }
+
+            return left;
         }
         finally
         {
@@ -107,6 +122,37 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
     }
 
     private string PathOf(Guid workspaceId) => Path.Combine(DirectoryPath, workspaceId.ToString("D") + ".json");
+
+    /// <summary>How often and after how long a file another program holds is read again: a backup or virus scanner lets go soon.</summary>
+    private const int Retries = 4;
+
+    private static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// A file held for a moment while connecting left its workspace out until the next connect (review 3.84.0 saved-state, GS5).
+    /// </summary>
+    private static async Task<JsonFileRead<WorkspaceDocument>> ReadAsync(string file, Wait wait, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var read = await VersionedJsonFile.ReadAsync<WorkspaceDocument>(file, CurrentVersion, JsonFiles.Options, cancellationToken,
+                complete: document => document.Workspace is not null,
+                normalize: document => document with { Workspace = document.Workspace.Normalized() });
+            if (read.State != JsonFileState.Unreadable || wait.Left == 0)
+            {
+                return read;
+            }
+
+            wait.Left--;
+            await Task.Delay(RetryPause, cancellationToken);
+        }
+    }
+
+    /// <summary>The pauses left for all files together: many held files must not add up while connecting.</summary>
+    private sealed class Wait
+    {
+        public int Left { get; set; } = Retries;
+    }
 
     /// <returns>Per file its document or why it cannot be read, and the connection it belongs to as far as known.</returns>
     private async Task<List<(string File, WorkspaceDocument? Document, string? Error, Guid? Owner)>> ReadAllAsync(CancellationToken cancellationToken)
@@ -117,12 +163,11 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
             return result;
         }
 
+        var wait = new Wait();
         foreach (var file in Directory.EnumerateFiles(DirectoryPath, "*.json"))
         {
             var name = Path.GetFileName(file);
-            var read = await VersionedJsonFile.ReadAsync<WorkspaceDocument>(file, CurrentVersion, JsonFiles.Options, cancellationToken,
-                complete: document => document.Workspace is not null,
-                normalize: document => document with { Workspace = document.Workspace.Normalized() });
+            var read = await ReadAsync(file, wait, cancellationToken);
             if (read.State == JsonFileState.Missing)
             {
                 continue; // deleted meanwhile

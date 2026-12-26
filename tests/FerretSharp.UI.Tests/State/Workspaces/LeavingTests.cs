@@ -618,6 +618,26 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.False(Stays());
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS7: the copy of a broken history holds SQL like the history and stayed without a word when its
+    /// connection was deleted. It is not deleted either way – the user is told.
+    /// </summary>
+    [Fact]
+    public async Task Deleting_a_connection_names_the_files_that_stay()
+    {
+        var profile = TestApp.Profile("Test");
+        await _app.OpenAsync(profile);
+        Directory.CreateDirectory(_app.History.Directory);
+        var copy = Path.Combine(_app.History.Directory, profile.Id + ".json.bad-20261226-120000");
+        await File.WriteAllTextAsync(copy, "{ kaputt", Ct);
+        await File.WriteAllTextAsync(Path.Combine(_app.History.Directory, Guid.NewGuid() + ".json.bad-20261226-120000"), "{ kaputt", Ct);
+
+        await _app.Lifecycle.DeleteAsync(profile);
+
+        Assert.Equal([copy], _app.Shell.Notice?.Warnings);
+        Assert.True(File.Exists(copy));
+    }
+
     /// <summary>A SQL tab whose text cannot be saved: the disk is full from now on.</summary>
     private SqlTab UnsavedSql(ConnectionScope scope)
     {

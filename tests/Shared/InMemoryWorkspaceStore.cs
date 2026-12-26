@@ -47,19 +47,26 @@ public sealed class InMemoryWorkspaceStore : IWorkspaceStore
         Saved[workspace.Id] = workspace;
     }
 
+    /// <summary>Thrown by every delete until it is reset: another program holds the file.</summary>
+    public Exception? FailDeletes { get; set; }
+
     public Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
+        if (FailDeletes is { } failure)
+        {
+            return Task.FromException(failure);
+        }
         Saved.TryRemove(workspaceId, out _);
         return Task.CompletedTask;
     }
 
-    public Task DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken)
     {
         foreach (var id in Saved.Values.Where(w => w.ConnectionId == connectionId).Select(w => w.Id).ToList())
         {
             Saved.TryRemove(id, out _);
         }
 
-        return Task.CompletedTask;
+        return Task.FromResult<IReadOnlyList<string>>([]);
     }
 }

@@ -83,6 +83,23 @@ internal sealed class WorkspaceSaver(
     }
 
     /// <summary>
+    /// Runs <paramref name="work"/> while nothing is being saved: a workspace deleted under a save that already held its state came
+    /// back with the file (review 3.84.0 saved-state, GS6).
+    /// </summary>
+    public async Task BetweenSavesAsync(Func<Task> work)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            await work();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
     /// Disconnected (the caller flushed before): nothing dirty but the workspaces of <paramref name="kept"/>, which could not be
     /// saved and are tried again as before.
     /// </summary>
