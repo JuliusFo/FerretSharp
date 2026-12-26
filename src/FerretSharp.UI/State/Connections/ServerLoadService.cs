@@ -84,7 +84,16 @@ public sealed class ServerLoadView(Guid profileId)
     /// <summary>The list since loading, as read last (<see cref="ServerLoadService.LoadSinceLoadAsync"/>).</summary>
     public IReadOnlyList<StatementRow> SinceLoad { get; internal set; } = [];
 
+    /// <summary>When <see cref="SinceLoad"/> was read (this computer's clock); null before the first time.</summary>
+    public DateTimeOffset? SinceLoadAt { get; internal set; }
+
     public bool SinceLoadLoading { get; internal set; }
+
+    /// <summary>The read of <see cref="SinceLoad"/> still running: the next sort or filter cancels it.</summary>
+    internal CancellationTokenSource? SinceLoadReading { get; set; }
+
+    /// <summary>This list is wanted – the page is shown again with it, or the user asked while there was no session: read it with the next.</summary>
+    internal bool SinceLoadDue { get; set; }
 
     public string? SinceLoadError { get; internal set; }
 
@@ -147,9 +156,14 @@ public sealed class ServerLoadView(Guid profileId)
     {
         var lookup = Lookup;
         Lookup = null;
+        Cancel(lookup);
+    }
+
+    internal static void Cancel(CancellationTokenSource? reading)
+    {
         try
         {
-            lookup?.Cancel();
+            reading?.Cancel();
         }
         catch (ObjectDisposedException)
         {
@@ -172,8 +186,8 @@ public sealed class ServerLoadView(Guid profileId)
 /// <summary>
 /// Looks at the server of the connection the server load page shows (WP-75, ADR 0045): a session of its own (ACTION
 /// <see cref="SessionAction"/>, never a workspace's or the explorer's, which work one call after the other), a look every
-/// <see cref="Interval"/> while the page is shown, the session closed when it is left. One page at a time; the state of each
-/// connection stays (<see cref="ServerLoadView"/>).
+/// <see cref="Interval"/> while the page is shown, the session closed when it is left. Each connection shown has a loop of its
+/// own – two windows show two (review 3.84.0 app statements, AS4); its state stays (<see cref="ServerLoadView"/>).
 /// </summary>
 /// <remarks>
 /// Looks run on the pool; <see cref="Changed"/> comes from there. SQL texts of other sessions stay in memory: nothing here
@@ -208,10 +222,14 @@ public sealed class ServerLoadService(
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _switching = new(1, 1);
     private readonly Dictionary<Guid, ServerLoadView> _views = [];
-    private (ServerLoadView View, CancellationTokenSource Stop, Task Loop)? _running;
+    private readonly Dictionary<Guid, Running> _running = [];
 
-    /// <summary>The connection whose page is shown, also when its loop gave up.</summary>
-    private Guid? _shown;
+    /// <summary>
+    /// How many pages show a connection, also when its loop gave up: a page built anew comes before the old one goes.
+    /// </summary>
+    private readonly Dictionary<Guid, int> _shown = [];
+
+    private sealed record Running(ServerLoadView View, CancellationTokenSource Stop, Task Loop);
 
     public event Action? Changed;
 
@@ -244,20 +262,25 @@ public sealed class ServerLoadService(
         }
     }
 
-    /// <summary>The page shows <paramref name="profile"/>: look at its server from now on, and stop looking at another one.</summary>
+    /// <summary>The page shows <paramref name="profile"/>: look at its server from now on.</summary>
     public async Task ShowAsync(ConnectionProfile profile)
     {
         await _switching.WaitAsync();
         try
         {
             var view = For(profile.Id);
-            if (_running is { } running && running.View == view && !running.Loop.IsCompleted)
+            _shown[profile.Id] = _shown.GetValueOrDefault(profile.Id) + 1;
+            if (_running.TryGetValue(profile.Id, out var running) && !running.Loop.IsCompleted)
             {
                 return; // a loop that ended (missing rights) is replaced below
             }
 
-            _shown = profile.Id;
-            await StopAsync();
+            await StopAsync(profile.Id);
+            if (view.Mode == ServerLoadMode.SinceLoad)
+            {
+                (view.SinceLoadDue, view.SinceLoadError) = (true, null);
+            }
+
             if (!view.Stopped) // rights and a refused login do not mend by themselves; „Refresh“ tries again
             {
                 Start(view, profile);
@@ -272,24 +295,26 @@ public sealed class ServerLoadService(
     private void Start(ServerLoadView view, ConnectionProfile profile)
     {
         var stop = new CancellationTokenSource();
-        _running = (view, stop, Task.Run(() => RunAsync(view, profile, stop.Token), CancellationToken.None));
+        _running[profile.Id] = new Running(view, stop, Task.Run(() => RunAsync(view, profile, stop.Token), CancellationToken.None));
     }
 
     /// <summary>
-    /// The page of <paramref name="profileId"/> was left: no more looks, the session closes. What was seen stays. A page for
-    /// another connection may have started already (it is built before the old one goes): that one keeps looking.
+    /// A page of <paramref name="profileId"/> was left: with the last one no more looks, the session closes. What was seen stays.
     /// </summary>
     public async Task HideAsync(Guid profileId)
     {
         await _switching.WaitAsync();
         try
         {
-            if (_running?.View.ProfileId == profileId)
+            var left = _shown.GetValueOrDefault(profileId) - 1;
+            if (left > 0)
             {
-                await StopAsync();
+                _shown[profileId] = left;
+                return;
             }
 
-            _shown = _shown == profileId ? null : _shown;
+            _shown.Remove(profileId);
+            await StopAsync(profileId);
 
             // The statement dialog does not open by itself when the page is shown again (review: it came back as a modal).
             var view = For(profileId);
@@ -336,12 +361,12 @@ public sealed class ServerLoadService(
         await _switching.WaitAsync();
         try
         {
-            if (!view.Stopped || _shown != profile.Id)
+            if (!view.Stopped || !_shown.ContainsKey(profile.Id))
             {
                 return;
             }
 
-            await StopAsync();
+            await StopAsync(profile.Id);
             (view.Stopped, view.Status, view.Error) = (false, ServerLoadStatus.Idle, null);
             Start(view, profile);
         }
@@ -368,34 +393,66 @@ public sealed class ServerLoadService(
         Changed?.Invoke();
     }
 
-    /// <summary>Reads the list since loading with the view's sort and filter, on the page's session.</summary>
+    /// <summary>
+    /// Reads the list since loading with the view's sort and filter, on the page's session. Only the newest read shows: the end of
+    /// one before cleared the spinner and showed its lines under the new sort (review 3.84.0 app statements, AS11).
+    /// </summary>
     public async Task LoadSinceLoadAsync(ConnectionProfile profile)
     {
         var view = For(profile.Id);
+        ServerLoadView.Cancel(view.SinceLoadReading);
         if (view.Connection is not { } connection)
         {
-            view.SinceLoadError = view.Status == ServerLoadStatus.Unavailable ? view.Error : ServerLoadText.ServerLoad_NotWatching;
+            view.SinceLoadDue = true;
+            view.SinceLoadError = view.Status switch
+            {
+                ServerLoadStatus.Connecting => null, // it comes by itself
+                ServerLoadStatus.Unavailable => view.Error,
+                _ => ServerLoadText.ServerLoad_NotWatching,
+            };
             Changed?.Invoke();
             return;
         }
 
+        view.SinceLoadDue = false;
         view.SinceLoadLoading = true;
         view.SinceLoadError = null;
         Changed?.Invoke();
         using var timeout = new CancellationTokenSource(LookupTimeout, _time); // the page's clock (review 3.70.0, C5)
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        view.SinceLoadReading = reading;
+        IReadOnlyList<StatementRow>? rows = null;
+        string? error = null;
         try
         {
             var (sort, filter) = (view.Sort, view.Filter);
-            view.SinceLoad = await Task.Run(() => connection.ServerLoad.ReadTopSinceLoadAsync(sort, filter, TopCount, timeout.Token), CancellationToken.None);
+            rows = await Task.Run(() => connection.ServerLoad.ReadTopSinceLoadAsync(sort, filter, TopCount, reading.Token), CancellationToken.None);
         }
-        catch (Exception ex) when (Failure(ex, profile, timeout) is { } error)
+        catch (Exception ex) when (ex is OperationCanceledException or DatabaseException or RefusedException)
         {
-            view.SinceLoadError = error;
+            error = Failure(ex, profile, timeout); // null: the session was closed, or a newer read took over
         }
         finally
         {
-            view.SinceLoadLoading = false;
-            Changed?.Invoke();
+            if (view.SinceLoadReading == reading)
+            {
+                view.SinceLoadReading = null;
+                if (rows is not null)
+                {
+                    (view.SinceLoad, view.SinceLoadAt) = (rows, _time.GetUtcNow());
+                }
+                else
+                {
+                    // Not the lines of another sort or filter below the error. Without one the session ended under the read: the next
+                    // one reads the list (code review of R27, 6).
+                    (view.SinceLoad, view.SinceLoadAt) = ([], null);
+                    view.SinceLoadDue = error is null;
+                    error ??= ServerLoadText.ServerLoad_NotWatching;
+                }
+
+                (view.SinceLoadError, view.SinceLoadLoading) = (error, false);
+                Changed?.Invoke();
+            }
         }
     }
 
@@ -468,7 +525,7 @@ public sealed class ServerLoadService(
         await _switching.WaitAsync();
         try
         {
-            await StopAsync();
+            await Task.WhenAll(_running.Keys.ToList().Select(StopAsync));
         }
         finally
         {
@@ -478,14 +535,13 @@ public sealed class ServerLoadService(
         _switching.Dispose();
     }
 
-    private async Task StopAsync()
+    private async Task StopAsync(Guid profileId)
     {
-        if (_running is not { } running)
+        if (!_running.Remove(profileId, out var running))
         {
             return;
         }
 
-        _running = null;
         await running.Stop.CancelAsync();
         await CloseAsync(running.View); // a look hanging on a silent line ends at once (OracleSession.DisposeAsync)
         await running.Loop;
@@ -524,6 +580,12 @@ public sealed class ServerLoadService(
                     view.LastLookAt = _time.GetUtcNow();
                     baselineTimeouts = 0;
                     Changed?.Invoke();
+                    if (view is { SinceLoadDue: true, Mode: ServerLoadMode.SinceLoad })
+                    {
+                        // Within a limit of its own: over a silent line the read does not end by its token, and the loop waited for
+                        // it for good (code review of R27, 2).
+                        await WithinLimitAsync(view, _ => LoadSinceLoadAsync(profile), LookTimeout, cancellationToken);
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -536,15 +598,15 @@ public sealed class ServerLoadService(
                 // 3.83.0, A16); the next look tries again.
                 await FailAsync(view, ServerLoadStatus.Failed, ServerLoadText.ServerLoad_LookCancelled);
             }
-            catch (LookTimedOutException) when (reading && ++baselineTimeouts >= 2)
+            catch (LookTimedOutException ex) when (ex.Limit == BaselineTimeout && ++baselineTimeouts >= 2) // not the list read after the look
             {
                 // All cursors once more would load server and line again and again without a result (second review of WP-75).
-                await FailAsync(view, ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_BaselineTooSlow, (int)limit.TotalMinutes), stop: true, ServerLoadText.ServerLoad_StoppedRetry);
+                await FailAsync(view, ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_BaselineTooSlow, (int)ex.Limit.TotalMinutes), stop: true, ServerLoadText.ServerLoad_StoppedRetry);
                 return;
             }
-            catch (LookTimedOutException)
+            catch (LookTimedOutException ex)
             {
-                (view.Status, view.Error) = (ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_LookTimedOut, (int)limit.TotalSeconds));
+                (view.Status, view.Error) = (ServerLoadStatus.Failed, TextFormat.Format(ServerLoadText.ServerLoad_LookTimedOut, (int)ex.Limit.TotalSeconds));
                 Changed?.Invoke();
             }
             catch (ServerLoadUnavailableException ex)
@@ -572,6 +634,18 @@ public sealed class ServerLoadService(
             {
                 logger.LogWarning(ex, "A look at the server load failed");
                 await FailAsync(view, ServerLoadStatus.Failed, ex.Message);
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                return; // whatever closing the session under the look brought up
+            }
+            catch (Exception ex)
+            {
+                // Nothing a look is known to throw: uncaught it ended the loop, and the page went on saying it looks (review 3.84.0
+                // app statements, AS7). It would come again with every look.
+                logger.LogError(ex, "A look at the server load failed unexpectedly");
+                await FailAsync(view, ServerLoadStatus.Failed, ex.Message, stop: true, ServerLoadText.ServerLoad_StoppedRetry);
+                return;
             }
 
             try
@@ -649,7 +723,7 @@ public sealed class ServerLoadService(
 
             await CloseAsync(view);
             cancellationToken.ThrowIfCancellationRequested();
-            throw new LookTimedOutException();
+            throw new LookTimedOutException(timeout);
         }
     }
 
@@ -715,5 +789,8 @@ public sealed class ServerLoadService(
     /// <summary>Opening the session was refused for another reason than the network (wrong password, locked account).</summary>
     private sealed class LoginRefusedException(DatabaseException inner) : DatabaseException(inner.Message, inner.ErrorCode, inner);
 
-    private sealed class LookTimedOutException() : Exception("The look at the server load timed out.");
+    private sealed class LookTimedOutException(TimeSpan limit) : Exception("The look at the server load timed out.")
+    {
+        public TimeSpan Limit => limit;
+    }
 }

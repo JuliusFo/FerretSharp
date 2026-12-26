@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *App statements* names the places in your code that sent each statement, with how often, file and line – also for `async` queries, lazy loading and `SaveChanges`. Unfold a place for the methods that called it, click it to open the line in your editor. No change in the app and no linked project needed. The server load shows these places for the statements of the attached app before its estimated candidates. Attaching reads the app's compiled methods once: about a second for a very large app. (WP-45)
 
 - *Reload schema* in the command palette, as the ↻ at the top of the explorer does; give it a key under *Settings › Shortcuts*.
+- *App statements* marks statements your app canceled, with the time until then, and says how many are missing in the figures because their text is too long to be recorded (from about 32,000 characters) or the app sent more than could be read.
 
 ### Changed
 - Hints, table heads, column types and `NULL` are easier to read: text now has a contrast of at least 4.5:1 on the backgrounds of the app, in the light and the dark theme. The accent of the light theme is a little darker.
@@ -24,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The import preview shows the default schema, app environment and columns hidden from agents it brings, and says that a connection exists as production also when you add a copy.
 - The notice of SQL an agent put into the editor says how many statements it holds and how many of them are more than a query.
 - An agent's message may have at most 8 MB, at most 16 of its calls wait at once, and it gets at most 1,000 characters of a script's description.
+- The server load's list *Since loaded* says when it was read, and is read again when you come back to the page.
 
 ### Security
 - Values between typographic quotes (`’…’`, pasted from a document) stayed readable in the log of a production connection.
@@ -51,6 +53,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- *App statements* left out every statement the app canceled – often the slow one you were looking for –, showed it as an error with Oracle, and showed `ExecuteDelete` as unknown origin.
+- *Attach again* could attach to another program that had got the process id of your app after it ended, and showed its statements under your app's name.
+- After detaching from an app halted at a breakpoint, attaching to it could fail until you restarted FerretSharp, if another diagnostics tool was connected to it at that moment.
+- With the server load open in two windows, the first one stopped looking but kept saying "every 30 s".
+- The server load named only one schema and module of a statement that several run, and a filter on another one did not find it. A statement whose cursor was gone when it was first seen stayed without a schema for good.
+- An unexpected error ended the looks at the server load without a word; it stops with a message now, and *Refresh* starts it again.
+- Sorting the list *Since loaded* twice in a row showed the lines of the first sort for a moment.
+- After daylight saving time ended on the database server, "last 5 min" counted up to an hour too much.
+- The server load needs less memory over an hour with statements that hold literals, and the list of app statements stays quick with very long statements.
 - A cell you were typing in closed without a word when a long statement or DDL of the workspace ended. The rows are read again once you are done.
 - Right after a changed primary key was written, a value typed in the same row could be lost or go to another row. The row takes no value until it is read again.
 - *Set value* on rows not loaded, and Ctrl+Y after *Refresh*, could keep somebody else's value although the grid showed yours.

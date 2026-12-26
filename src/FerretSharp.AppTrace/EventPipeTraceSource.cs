@@ -82,8 +82,9 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         return [.. processes.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Id)];
     }
 
-    public async IAsyncEnumerable<EfEvent> AttachAsync(int processId, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<EfEvent> AttachAsync(TraceableProcess process, [EnumeratorCancellation] CancellationToken ct)
     {
+        var processId = process.Id;
         // Starting the session and reading the stream header are commands to the app's diagnostics server, which does not
         // answer while the app is halted at a breakpoint: off the caller's thread, given up after a while and on cancel
         // (review 3.31.0, A24 – a detach or switch waited for the app to run again). What it answers later is stopped then.
@@ -96,7 +97,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
                 await ending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing); // however it ended, it is over
             }
 
-            return await BlockingWork.Run(() => Open(processId)).ConfigureAwait(false);
+            return await BlockingWork.Run(() => Open(process)).ConfigureAwait(false);
         }, CancellationToken.None);
         (EventPipeSession Session, TraceLogEventSource Source) opened;
         try
@@ -122,7 +123,7 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
                 throw;
             }
 
-            throw new RefusedException(TextFormat.Format(AppTraceText.NotAnswering, AppName(processId), processId), ex);
+            throw new RefusedException(TextFormat.Format(AppTraceText.NotAnswering, process.Name, processId), ex);
         }
 
         var (session, source) = opened;
@@ -281,9 +282,10 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
     }
 
     /// <summary>The session and its event source (which reads the stream header).</summary>
-    private (EventPipeSession Session, TraceLogEventSource Source) Open(int processId)
+    private (EventPipeSession Session, TraceLogEventSource Source) Open(TraceableProcess process)
     {
-        var session = Start(processId);
+        var processId = process.Id;
+        var session = Start(process);
         try
         {
             // Without TraceLog's own listing of the methods: it waits for a first event without a limit, and it keeps the IL
@@ -296,16 +298,21 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
             DisposeQuietly(session, processId);
             if (HasEnded(processId))
             {
-                throw new RefusedException(TextFormat.Format(AppTraceText.ProcessGone, AppName(processId), processId), ex);
+                throw Gone(process, ex);
             }
 
             throw;
         }
     }
 
-    private EventPipeSession Start(int processId)
+    private EventPipeSession Start(TraceableProcess process)
     {
-        var name = AppName(processId);
+        var processId = process.Id;
+        if (IsAnother(process))
+        {
+            throw Gone(process, null);
+        }
+
         var providers = new[]
         {
             new EventPipeProvider(Provider, EventLevel.Verbose, EventsKeyword | IgnoreShortCutKeywords,
@@ -319,16 +326,21 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }
         catch (ServerNotAvailableException ex) when (!IsRunning(processId))
         {
-            throw new RefusedException(TextFormat.Format(AppTraceText.ProcessGone, name, processId), ex);
+            throw Gone(process, ex);
         }
         catch (Exception ex) when (ex is ServerNotAvailableException or ServerErrorException or UnauthorizedAccessException or UnsupportedCommandException)
         {
             logger.LogWarning(ex, "Attaching to process {ProcessId} failed", processId);
-            throw new RefusedException(TextFormat.Format(AppTraceText.NoDiagnostics, name, processId, ex.Message), ex);
+            throw new RefusedException(TextFormat.Format(AppTraceText.NoDiagnostics, process.Name, processId, ex.Message), ex);
         }
     }
 
-    /// <summary>Ends the session; the app may have ended already, then there is nothing to stop. Never throws.</summary>
+    /// <summary>
+    /// Ends the session; the app may have ended already, then there is nothing to stop. Never throws. If the app lives but the stop
+    /// did not get through (another tool holds the only connection it takes while halted), it cannot be sent again: the stream
+    /// is closed, so the runtime ends the session by itself – else it ran on for good, and no later attach was answered (review
+    /// 3.84.0 app statements, AS10, reproduced).
+    /// </summary>
     private void Stop(EventPipeSession session, int processId)
     {
         try
@@ -337,7 +349,14 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Stopping the trace of process {ProcessId} failed (ended or not answering)", processId);
+            if (!IsRunning(processId))
+            {
+                logger.LogDebug(ex, "Stopping the trace of process {ProcessId} failed: it ended", processId);
+                return;
+            }
+
+            logger.LogWarning(ex, "Stopping the trace of process {ProcessId} failed; closing its stream instead", processId);
+            CloseStream(session, processId);
         }
     }
 
@@ -346,16 +365,23 @@ public sealed class EventPipeTraceSource(ILogger<EventPipeTraceSource> logger) :
 
     private static readonly Dictionary<string, string> NoFields = [];
 
-    private static string AppName(int processId)
+    private static RefusedException Gone(TraceableProcess process, Exception? inner) =>
+        new(TextFormat.Format(AppTraceText.ProcessGone, process.Name, process.Id), inner);
+
+    /// <summary>
+    /// The app ended and Windows gave its id to another process ("Attach again", an old list; review 3.84.0 app statements, AS9): its
+    /// statements would show under the app's name and connection. A few seconds apart is the same one, Linux works the time out.
+    /// </summary>
+    private static bool IsAnother(TraceableProcess listed)
     {
         try
         {
-            using var process = Process.GetProcessById(processId);
-            return TraceableProcess.NameOf(process.ProcessName, ProcessCommandLine.Read(processId));
+            using var process = Process.GetProcessById(listed.Id);
+            return listed.StartTime is { } then && StartTime(process) is { } now && (now - then).Duration() > TimeSpan.FromSeconds(5);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            return "?";
+            return false; // gone: attaching says so
         }
     }
 

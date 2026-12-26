@@ -352,7 +352,8 @@
     {
         var rows = view.Top;
         var appIds = Trace.SqlIdsOn(Profile.Id);
-        var loading = view.Mode == ServerLoadMode.SinceLoad && view.SinceLoadLoading;
+        var loading = view.Mode == ServerLoadMode.SinceLoad
+            && (view.SinceLoadLoading || (view.SinceLoadDue && view.Status is (ServerLoadStatus.Connecting or ServerLoadStatus.Baseline)));
         return @<section class="settings-section load-statements">
             <h2>@ServerLoadText.ServerLoad_Statements</h2>
             <div class="load-toolbar">
@@ -382,9 +383,17 @@
             {
                 <div class="test-result error"><span>@listError</span></div>
             }
+            else if (view.Mode == ServerLoadMode.SinceLoad && !loading && view.SinceLoadAt is { } readAt)
+            {
+                <p class="hint load-read-at">@TextFormat.Format(ServerLoadText.ServerLoad_ListReadAt, readAt.ToLocalTime().Date == DateTimeOffset.Now.Date ? TimeText.TimeOfDay(readAt) : TimeText.Exact(readAt))</p>
+            }
             @if (loading)
             {
                 <p class="hint"><span class="spinner small"></span> @ServerLoadText.ServerLoad_ReadingList</p>
+            }
+            else if (rows.Count == 0 && view.Mode == ServerLoadMode.SinceLoad && (view.SinceLoadError is not null || view.SinceLoadAt is null))
+            {
+                @* the error above says it, or the list is not read yet *@
             }
             else if (rows.Count == 0)
             {
@@ -446,9 +455,15 @@
     /// <summary>Schema, module and plans of a line, each after „ · “.</summary>
     internal static string Detail(StatementRow row)
     {
-        var parts = new[] { row.Info?.Schema, row.Info?.Module, row.Plans > 1 ? TextFormat.Format(ServerLoadText.ServerLoad_Plans, row.Plans) : null }
+        var parts = new[] { Few(row.Info?.Users.Select(u => u.Schema)), Few(row.Info?.Users.Select(u => u.Module)), row.Plans > 1 ? TextFormat.Format(ServerLoadText.ServerLoad_Plans, row.Plans) : null }
             .Where(p => !string.IsNullOrEmpty(p));
         return string.Concat(parts.Select(p => " · " + p));
+
+        static string Few(IEnumerable<string?>? names)
+        {
+            var known = (names ?? []).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal).ToList();
+            return string.Join(", ", known.Take(2)) + (known.Count > 2 ? $" +{known.Count - 2}" : "");
+        }
     }
 
     private RenderFragment SortHeader(ServerLoadView view, TopStatementSort sort, StatementColumn column) =>

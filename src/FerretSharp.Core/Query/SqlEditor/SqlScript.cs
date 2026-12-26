@@ -60,6 +60,20 @@ public static class SqlScript
     public static string OneLine(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>
+    /// The start of a statement on one line, for a list that renders often: a text can have 30,000 characters, a line shows some
+    /// hundred (review 3.84.0 app statements, AS13).
+    /// </summary>
+    public static string Preview(string sql, int length = 500)
+    {
+        if (sql.Length <= length)
+        {
+            return OneLine(sql);
+        }
+
+        return OneLine(sql[..(char.IsHighSurrogate(sql[length - 1]) ? length - 1 : length)]) + " …";
+    }
+
+    /// <summary>
     /// The first word of a statement in upper case, comments skipped (<c>SELECT</c>, <c>UPDATE</c>) – for labels; R5b: the
     /// LINQ console showed "--" for a query with <c>TagWith</c>.
     /// </summary>

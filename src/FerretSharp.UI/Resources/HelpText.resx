@@ -326,4 +326,7 @@
   <data name="AppStatements_Debugger" xml:space="preserve">
     <value>An app halted at a breakpoint answers nothing. Attach while it runs; if it halts right after, most places stay unknown – attach again once it runs on.</value>
   </data>
+  <data name="AppStatements_LimitLong" xml:space="preserve">
+    <value>A statement whose text is longer than about 32,000 characters does not reach the recording – a long IN list or a large SaveChanges, for example. The page says how many are missing.</value>
+  </data>
 </root>

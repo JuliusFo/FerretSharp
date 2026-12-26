@@ -258,4 +258,7 @@
   <data name="AppStatements_Debugger" xml:space="preserve">
     <value>Eine App, die an einem Breakpoint hält, antwortet nicht. Hänge dich an, während sie läuft; hält sie direkt danach, bleiben die meisten Stellen unbekannt – dann neu anhängen, sobald sie weiterläuft.</value>
   </data>
+  <data name="AppStatements_LimitLong" xml:space="preserve">
+    <value>Ein Statement mit einem Text über etwa 32.000 Zeichen kommt im Mitschnitt nicht an, zum Beispiel eine lange IN-Liste oder ein großes SaveChanges. Die Seite sagt, wie viele fehlen.</value>
+  </data>
 </root>

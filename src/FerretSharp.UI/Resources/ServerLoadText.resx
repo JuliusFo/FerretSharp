@@ -375,4 +375,8 @@
   <data name="ServerLoad_StoppedRefused" xml:space="preserve">
     <value>So that the account is not locked, the page does not log in again. Change the password under “Edit” or disconnect and connect again, then “Refresh”.</value>
   </data>
+  <data name="ServerLoad_ListReadAt" xml:space="preserve">
+    <value>List read at {0} – “Refresh” reads it again.</value>
+    <comment>{0}: time of day, with the date if it was not today</comment>
+  </data>
 </root>

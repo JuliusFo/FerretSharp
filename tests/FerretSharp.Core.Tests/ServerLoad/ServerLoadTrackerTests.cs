@@ -143,6 +143,169 @@ public sealed class ServerLoadTrackerTests
         Assert.True(tracker.History[1].AfterGap);
     }
 
+    /// <summary>
+    /// Review 3.84.0 app statements, AS14: daylight saving time ends, the server's clock goes back an hour. "Last 5 min" counted
+    /// the looks from before, which then lay in its future.
+    /// </summary>
+    [Fact]
+    public void After_the_clock_went_back_a_window_does_not_count_the_looks_before()
+    {
+        var tracker = Started(Cursor("before", 0, 0), Cursor("after", 0, 0));
+        Look(tracker, 3000, Cursor("before", 1, 900));
+        Look(tracker, 30, Cursor("before", 2, 1800));
+
+        Look(tracker, 30 - 3600);
+        Assert.Null(tracker.Latest);
+        Look(tracker, 30, Cursor("after", 1, 100));
+        Look(tracker, 600, Cursor("after", 2, 200));
+
+        Assert.Equal(["after"], tracker.Top(TimeSpan.FromHours(1), TopStatementSort.Cpu, StatementFilter.None, 10).Select(r => r.SqlId));
+        Assert.Equal(["before", "after"], tracker.Top(null, TopStatementSort.Cpu, StatementFilter.None, 10).Select(r => r.SqlId)); // since opened stays
+        Assert.All(tracker.History, s => Assert.True(s.To <= tracker.LastLookAt));
+    }
+
+    /// <summary>
+    /// Code review of R27, 8: the clock went back while the page was closed, or the instance restarted then. By local time the gap of
+    /// 70 minutes had taken 10, so "last 15 min" counted its work; by UTC it is what it was.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_gap_over_the_end_of_daylight_saving_time_is_as_long_as_it_was(bool restarted)
+    {
+        var summer = TimeSpan.FromHours(2);
+        LoadCounters At(double minutes, TimeSpan offset, DateTime? startedAt = null) =>
+            Counters(T0.AddMinutes(minutes) + offset, startedAt: startedAt, executions: restarted && startedAt is null ? 1000 : 2000) with { Utc = T0.AddMinutes(minutes) };
+        var tracker = new ServerLoadTracker();
+        tracker.AddLoad(At(0, summer));
+        tracker.Rebase(At(0, summer), [Cursor("before", 0, 0), Cursor("gap", 0, 0), Cursor("after", 0, 0)]);
+        tracker.AddLoad(At(0.5, summer));
+        tracker.AddStatements([Cursor("before", 1, 100)]);
+
+        var winter = summer - TimeSpan.FromHours(1);
+        var again = At(70.5, winter, restarted ? T0.AddMinutes(30) : null);
+        tracker.AddLoad(again);
+        Assert.Equal(restarted, tracker.NeedsBaseline);
+        if (restarted)
+        {
+            tracker.Rebase(again, [Cursor("after", 0, 0)]);
+        }
+        else
+        {
+            Assert.Equal(70 * 60, (tracker.Latest!.To - tracker.Latest.From).TotalSeconds);
+            Assert.Equal(T0.AddMinutes(0.5) + winter, tracker.StatementsSince); // else what was last active in the hour told twice is missed
+            tracker.AddStatements([Cursor("gap", 1, 1000)]);
+        }
+
+        tracker.AddLoad(At(71, winter, restarted ? T0.AddMinutes(30) : null));
+        tracker.AddStatements([Cursor("after", 1, 1)]);
+
+        Assert.Equal(["after"], tracker.Top(TimeSpan.FromMinutes(15), TopStatementSort.Cpu, StatementFilter.None, 10).Select(r => r.SqlId));
+        Assert.Equal(restarted ? ["before", "after"] : ["gap", "before", "after"], tracker.Top(null, TopStatementSort.Cpu, StatementFilter.None, 10).Select(r => r.SqlId));
+    }
+
+    /// <summary>
+    /// Second pass of the review of R27, K1: the clock goes forward and a statement ran before it did, with its LAST_ACTIVE_TIME an
+    /// hour earlier than the next look reads from. It was missed, and the hourly full read counted it into "last 5 min".
+    /// </summary>
+    [Theory]
+    [InlineData(0)] // the page looked all the time
+    [InlineData(8 * 60)] // it was closed over the night
+    public void What_ran_before_the_clock_went_forward_is_read_at_the_next_look(double closedMinutes)
+    {
+        LoadCounters At(double minutes, int offset) => Counters(T0.AddMinutes(minutes).AddHours(offset)) with { Utc = T0.AddMinutes(minutes) };
+        var tracker = new ServerLoadTracker();
+        tracker.AddLoad(At(0, 1));
+        tracker.Rebase(At(0, 1), []);
+        var lastActive = T0.AddMinutes(0.4).AddHours(1); // winter time
+
+        tracker.AddLoad(At(0.5 + closedMinutes, 2));
+        Assert.True(ServerLoadMonitor.ActiveSince(tracker.StatementsSince!.Value) <= lastActive);
+        tracker.AddStatements([]);
+        tracker.AddLoad(At(1 + closedMinutes, 2));
+        Assert.True(ServerLoadMonitor.ActiveSince(tracker.StatementsSince!.Value) <= T0.AddMinutes(0.5 + closedMinutes).AddHours(1)); // figures come late
+        tracker.AddStatements([]);
+        tracker.AddLoad(At(1.5 + closedMinutes, 2));
+        Assert.Equal(T0.AddMinutes(1 + closedMinutes).AddHours(2), tracker.StatementsSince);
+    }
+
+    /// <summary>Second pass, K2: with literal SQL the new statements fill every look, and no known one was asked for again.</summary>
+    [Fact]
+    public void A_share_of_every_look_is_for_the_statements_to_ask_again()
+    {
+        var tracker = Started(Cursor("shared", 0, 0));
+        Look(tracker, 30, Cursor("shared", 1, 1));
+        tracker.AddInfo(["shared"], [new StatementInfo("shared", "SELECT 1", null, "APP")]);
+
+        Look(tracker, ServerLoadTracker.InfoAge.TotalSeconds, [Cursor("shared", 2, 2), .. Enumerable.Range(0, 20).Select(i => Cursor($"literal{i:00}", 1, 100))]);
+
+        var asked = tracker.SqlIdsWithoutInfo(10);
+        Assert.Equal((10, "shared"), (asked.Count, asked[^1]));
+        Assert.Equal(21, tracker.SqlIdsWithoutInfo(100).Count);
+    }
+
+    /// <summary>
+    /// Code review of R27, 7: a figure beyond a long makes a statement unreadable, not gone. The hourly full read dropped it, and
+    /// readable again it counted everything since loading.
+    /// </summary>
+    [Fact]
+    public void A_statement_unreadable_for_a_while_counts_only_what_it_did_since()
+    {
+        static StatementCounters Unreadable(string sqlId) => new(sqlId, 1, 0, null);
+        var tracker = Started(Cursor("held", 1000, 1000), Unreadable("never"), Cursor("below", 1000, 1000));
+
+        Look(tracker, 3600, Unreadable("held"));
+        Assert.True(tracker.FullReadDue);
+        tracker.AddLoad(Counters(tracker.LastLookAt!.Value.AddSeconds(30)));
+        tracker.AddStatements([Unreadable("held"), Unreadable("never"), Unreadable("below")], complete: true);
+        Assert.Empty(tracker.Top(null, TopStatementSort.Cpu, StatementFilter.None, 10));
+
+        Look(tracker, 30, Cursor("held", 1010, 1020), Cursor("never", 5000, 5000), Cursor("below", 1005, 990)); // back from below zero: no reload
+        Assert.Equal([("held", 20L)], tracker.Top(null, TopStatementSort.Cpu, StatementFilter.None, 10).Select(r => (r.SqlId, r.Figures.CpuTime)));
+        Look(tracker, 30, Cursor("never", 5001, 5003), Cursor("below", 1006, 995));
+        Assert.Equal([("held", 20L), ("below", 5L), ("never", 3L)], tracker.Top(null, TopStatementSort.Cpu, StatementFilter.None, 10).Select(r => (r.SqlId, r.Figures.CpuTime)));
+    }
+
+    /// <summary>
+    /// Code review of R27, 3: a schema that begins to run a known statement was never learned. Asked for again once the info is
+    /// old, after those without one; what was known stays although its cursor may be gone by now.
+    /// </summary>
+    [Fact]
+    public void An_active_statement_with_old_info_is_asked_for_again_and_learns_another_schema()
+    {
+        var tracker = Started(Cursor("shared", 0, 0), Cursor("quiet", 0, 0), Cursor("new", 0, 0));
+        Look(tracker, 30, Cursor("shared", 1, 90), Cursor("quiet", 1, 80));
+        tracker.AddInfo(["shared", "quiet"], [new StatementInfo("shared", "SELECT 1", "Web", "APP_DEV"), new StatementInfo("quiet", "SELECT 2", null, "APP_DEV")]);
+        Look(tracker, 30, Cursor("shared", 2, 180));
+        Assert.Empty(tracker.SqlIdsWithoutInfo(10)); // not with every look
+
+        Look(tracker, ServerLoadTracker.InfoAge.TotalSeconds, Cursor("shared", 3, 270), Cursor("new", 1, 1));
+        Assert.Equal(["new", "shared"], tracker.SqlIdsWithoutInfo(10));
+        tracker.AddInfo(["new", "shared"], [new StatementInfo("new", "SELECT 3", null, "APP_DEV"), new StatementInfo("shared", "SELECT 1", "Web", "APP_TEST")]);
+
+        Assert.Empty(tracker.SqlIdsWithoutInfo(10));
+        Assert.Equal(["shared"], tracker.Top(null, TopStatementSort.Cpu, new StatementFilter("app_test"), 10).Select(r => r.SqlId));
+        Look(tracker, ServerLoadTracker.InfoAge.TotalSeconds, Cursor("shared", 4, 360));
+        tracker.AddInfo(["shared"], [new StatementInfo("shared", "SELECT 1", null, null)]); // its cursors are gone just now
+        Assert.Equal("APP_TEST, APP_DEV", tracker.Top(null, TopStatementSort.Cpu, StatementFilter.None, 1).Single().Info!.Schema);
+    }
+
+    /// <summary>Review 3.84.0 app statements, AS12: literal SQL makes new SQL_IDs with every look; an hour of them had no limit.</summary>
+    [Fact]
+    public void The_looks_of_an_hour_hold_a_bounded_number_of_lines_and_keep_the_most_expensive()
+    {
+        var tracker = new ServerLoadTracker(maxStatements: 10);
+        tracker.AddLoad(Counters(T0));
+        tracker.Rebase(Counters(T0), []);
+        for (var look = 0; look < 20; look++)
+        {
+            Look(tracker, 30, [Cursor("app", look + 1, (look + 1) * 1000), .. Enumerable.Range(0, 9).Select(i => Cursor($"literal{look}-{i}", 1, 10 + look))]);
+            Assert.InRange(tracker.LookLines, 1, 10 * ServerLoadTracker.LookFactor);
+        }
+
+        Assert.Equal(("app", 20L), tracker.Top(TimeSpan.FromHours(1), TopStatementSort.Cpu, StatementFilter.None, 1).Select(r => (r.SqlId, r.Figures.Executions)).Single());
+    }
+
     [Fact]
     public void Sorted_per_execution_a_statement_not_executed_yet_comes_last_and_ties_go_by_sql_id()
     {
@@ -173,6 +336,20 @@ public sealed class ServerLoadTrackerTests
         Assert.Equal(["batch"], tracker.Top(null, TopStatementSort.Cpu, new StatementFilter("batch shop", "plus sql"), 10).Select(r => r.SqlId));
     }
 
+    /// <summary>Review 3.84.0 app statements, AS5: only the last schema by name counted, a filter on another found nothing.</summary>
+    [Theory]
+    [InlineData("app_dev", null, true)]
+    [InlineData("app_test", null, true)]
+    [InlineData("app_dev", "job", true)]
+    [InlineData("app_test", "job", false)] // the job runs in the other schema
+    public void A_filter_finds_a_statement_by_each_schema_and_module_that_ran_it(string schema, string? module, bool found)
+    {
+        var info = new StatementInfo("a", "SELECT 1", [new("APP_DEV", "Job"), new("APP_TEST", "Web")]);
+
+        Assert.Equal(found, new StatementFilter(schema, module).Matches(info));
+        Assert.Equal(("APP_DEV, APP_TEST", "Job, Web"), (info.Schema, info.Module));
+    }
+
     [Fact]
     public void Info_is_asked_for_once_per_statement_the_most_expensive_first_even_if_it_was_gone()
     {
@@ -185,6 +362,26 @@ public sealed class ServerLoadTrackerTests
 
         Assert.Equal(["cheap"], tracker.SqlIdsWithoutInfo(10));
         Assert.Null(tracker.Top(null, TopStatementSort.Cpu, StatementFilter.None, 10).Single(r => r.SqlId == "mid").Info);
+    }
+
+    /// <summary>
+    /// Review 3.84.0 app statements, AS6: a statement asked for while its cursor was gone from V$SQL stayed without a schema, and
+    /// out of every filter, although it ran on.
+    /// </summary>
+    [Fact]
+    public void A_statement_without_a_schema_is_asked_for_again_once_it_ran_again()
+    {
+        var tracker = Started(Cursor("gone", 0, 0), Cursor("evicted", 0, 0), Cursor("known", 0, 0), Cursor("new", 0, 0));
+        Look(tracker, 30, Cursor("gone", 1, 9), Cursor("evicted", 1, 8), Cursor("known", 1, 7));
+        tracker.AddInfo(["gone", "evicted", "known"], [new StatementInfo("evicted", "SELECT 1", null, null), new StatementInfo("known", "SELECT 2", null, "APP")]);
+        Assert.Empty(tracker.SqlIdsWithoutInfo(10)); // not with every look
+
+        Look(tracker, 60, Cursor("gone", 2, 90), Cursor("evicted", 2, 80), Cursor("known", 2, 70), Cursor("new", 1, 1));
+
+        Assert.Equal(["new", "gone", "evicted"], tracker.SqlIdsWithoutInfo(10)); // the new ones first
+        tracker.AddInfo(["new", "gone", "evicted"], [new StatementInfo("new", "SELECT 3", null, "APP"), new StatementInfo("evicted", "SELECT 1", null, "APP")]);
+        Assert.Empty(tracker.SqlIdsWithoutInfo(10));
+        Assert.Contains("evicted", tracker.Top(null, TopStatementSort.Cpu, new StatementFilter("app"), 10).Select(r => r.SqlId));
     }
 
     [Fact]
