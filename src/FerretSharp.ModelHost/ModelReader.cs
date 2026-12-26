@@ -188,8 +188,12 @@ internal static class ModelReader
             TryGetValue(property.GetPrecision) ?? storeType?.Precision,
             TryGetValue(property.GetScale) ?? storeType?.Scale,
             store is { } nullableIn ? TryGetValue(() => (bool?)property.IsColumnNullable(nullableIn)) : null,
-            ConverterNeedsInstance: userConverter?.GetType() is { } own && (own.IsNestedPrivate || own.GetConstructor(Type.EmptyTypes) is null));
+            ConverterNeedsInstance: userConverter?.GetType() is { } own && (!IsReachable(own) || own.GetConstructor(Type.EmptyTypes) is null));
     }
+
+    /// <summary>Code outside its class can name the type: neither it nor a class around it is private or protected.</summary>
+    private static bool IsReachable(Type type) =>
+        !type.IsNestedPrivate && !type.IsNestedFamily && !type.IsNestedFamANDAssem && (type.DeclaringType is not { } outer || IsReachable(outer));
 
     private static T? TryGetValue<T>(Func<T?> read)
         where T : struct

@@ -247,7 +247,7 @@ public sealed class ModelHostTests
         Assert.Equal("Parcel.Size", parcel.Properties.Single(p => p.Name == "ParcelSize").ClrType);
         Assert.Equal(["Label", "Content"], parcel.RequiredMembers!);
         Assert.Null(result.Model.Entities.Single(e => e.Name.EndsWith(".Thing", StringComparison.Ordinal)).RequiredMembers);
-        Assert.Equal([("Fragile", "Parcel.YesNo", false), ("Insured", "BoolToStringConverter", true)],
+        Assert.Equal([("Fragile", "Parcel.YesNo", false), ("Heavy", "Parcel.Inner.YesNo", true), ("Insured", "BoolToStringConverter", true)],
             parcel.Properties.Where(p => p.Converter is not null).Select(p => (p.Name, p.Converter!, p.ConverterNeedsInstance)));
         Assert.Equal(["Carrier"], result.Model.Entities.Where(e => e.IsAbstract).Select(e => ClrModelMapping.ShortName(e.ClrType)));
         Assert.Equal([new SplitTableExport("V_READING_REMARK", null, IsView: true)], result.Model.Entities.Single(e => e.View == "V_READING").SplitTables!);

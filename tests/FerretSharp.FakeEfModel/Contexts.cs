@@ -37,6 +37,16 @@ public sealed class Parcel
 
     public bool Insured { get; set; }
 
+    public bool Heavy { get; set; }
+
+    /// <summary>A class around a converter nobody outside can name.</summary>
+    private static class Inner
+    {
+        public sealed class YesNo() : ValueConverter<bool, string>(b => b ? "Y" : "N", s => s == "Y");
+    }
+
+    public static ValueConverter Unreachable => new Inner.YesNo();
+
     /// <summary>A converter inside its class.</summary>
     public sealed class YesNo() : ValueConverter<bool, string>(b => b ? "Y" : "N", s => s == "Y");
 }
@@ -70,6 +80,7 @@ public class ParcelContext(DbContextOptions<ParcelContext> options) : DbContext(
     {
         modelBuilder.Entity<Parcel>().Property(p => p.Fragile).HasConversion<Parcel.YesNo>();
         modelBuilder.Entity<Parcel>().Property(p => p.Insured).HasConversion(new BoolToStringConverter("N", "Y"));
+        modelBuilder.Entity<Parcel>().Property(p => p.Heavy).HasConversion(Parcel.Unreachable);
         modelBuilder.Entity<Carrier>();
         modelBuilder.Entity<Ship>();
         modelBuilder.Entity<Reading>().ToView("V_READING").SplitToView("V_READING_REMARK", v => v.Property(r => r.Remark));

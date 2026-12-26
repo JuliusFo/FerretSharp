@@ -139,7 +139,7 @@ public sealed record SplitTableExport(string Table, string? Schema, bool IsView 
 /// </param>
 /// <param name="ConverterNeedsInstance">
 /// <c>HasConversion&lt;T&gt;()</c> cannot create the converter: it has no parameterless constructor (<c>new BoolToStringConverter("N", "J")</c>) or
-/// is private to its class (optional; an older export says false for one, too).
+/// cannot be named outside its class (private, protected) (optional; an older export says false for one, too).
 /// </param>
 public sealed record PropertyExport(
     string Name,
