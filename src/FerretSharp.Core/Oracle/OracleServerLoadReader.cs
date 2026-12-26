@@ -124,8 +124,8 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
     /// The number of plans comes from the cursors in <c>V$SQL</c> – <c>V$SQLSTATS</c> has one row per statement and container, with
     /// its latest plan only; a statement no longer there, or one without a plan (hash 0: a block), counts as one.
     /// Module and schema come from <c>V$SQL</c> too; a statement no longer there has none and drops out of a filter. A filter
-    /// looks at every cursor, not at the list shown (<see cref="UsersSql"/>). Only the top statements look up the rest in
-    /// <c>V$SQL</c> (review of WP-75: grouping all of it costs library cache mutexes on a large shared pool).
+    /// looks at every cursor, not at the list shown (<see cref="UsersList"/>). Only the top statements look up the rest in
+    /// <c>V$SQL</c>, by one join (review of WP-75: grouping all of it costs library cache mutexes on a large shared pool).
     /// </summary>
     internal static string TopSinceLoadSql(TopStatementSort sort, bool filtered, bool asAgentsSee = false)
     {
@@ -134,6 +134,7 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
         const string Plain = "REGEXP_REPLACE(c.module, '@[^ (]*')";
         var module = asAgentsSee ? $"SUBSTR({Plain}, GREATEST(INSTR({Plain}, '/', -1), INSTR({Plain}, '\\', -1)) + 1)" : "c.module";
         var schema = asAgentsSee ? ExternalUserSql("c.parsing_schema_name") : "c.parsing_schema_name";
+        // The hint: with statistics on V$SQLSTATS the optimizer of 19c takes the top rows for all of them and reads V$SQL whole.
         var order = $"ORDER BY {SortExpression(sort)} DESC NULLS LAST, s.sql_id";
         var where = filtered
             ? $"""
@@ -150,30 +151,28 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
                          FROM v$sqlstats{where}
                         GROUP BY sql_id),
                  s AS (SELECT * FROM a s {order} FETCH FIRST :top ROWS ONLY)
-            SELECT s.sql_id, {string.Join(", ", FigureColumns.Select(c => "s." + c))}, GREATEST(NVL(p.plans, 1), 1) plans, s.sql_text, u.users, s.last_active_time
+            SELECT s.sql_id, {string.Join(", ", FigureColumns.Select(c => "s." + c))}, GREATEST(NVL(u.plans, 1), 1) plans, s.sql_text, u.users, s.last_active_time
               FROM s
-              LEFT JOIN (SELECT sql_id, COUNT(DISTINCT NULLIF(plan_hash_value, 0)) plans FROM v$sql WHERE sql_id IN (SELECT sql_id FROM s) GROUP BY sql_id) p
-                ON p.sql_id = s.sql_id
-              LEFT JOIN ({UsersSql("SELECT sql_id FROM s")}) u ON u.sql_id = s.sql_id
+              LEFT JOIN (SELECT sql_id, MAX(plans) plans, {UsersList} users
+                           FROM (SELECT sql_id, parsing_schema_name, module, COUNT(DISTINCT NULLIF(plan_hash_value, 0)) OVER (PARTITION BY sql_id) plans,
+                                        DENSE_RANK() OVER (PARTITION BY sql_id ORDER BY parsing_schema_name, module) n,
+                                        ROW_NUMBER() OVER (PARTITION BY sql_id, parsing_schema_name, module ORDER BY plan_hash_value) twin
+                                   FROM (SELECT /*+ LEADING(s) USE_NL(c) */ s.sql_id, c.plan_hash_value, c.parsing_schema_name, {ModuleColumn("c")} module
+                                           FROM s
+                                           LEFT JOIN v$sql c ON c.sql_id = s.sql_id))
+                          GROUP BY sql_id) u
+                ON u.sql_id = s.sql_id
              {order}
             """;
     }
 
     /// <summary>
-    /// The first <see cref="StatementInfo.MaxUsers"/> pairs of parsing schema and module per statement as one text, a line each
-    /// with a tab between (<see cref="UsersOf"/>): at most 20 × (128 + 64) bytes, within <c>LISTAGG</c>'s 4000.
+    /// The first <see cref="StatementInfo.MaxUsers"/> pairs of parsing schema and module of a statement as one text, a line each
+    /// with a tab between (<see cref="UsersOf"/>): at most 20 × (128 + 64) bytes, within <c>LISTAGG</c>'s 4000. <c>n</c> numbers the
+    /// pairs, <c>twin</c> the cursors of one.
     /// </summary>
-    private static string UsersSql(string sqlIds) => $"""
-        SELECT sql_id, LISTAGG({UserColumns}, CHR(10)) WITHIN GROUP (ORDER BY n) users
-          FROM (SELECT sql_id, parsing_schema_name, module, ROW_NUMBER() OVER (PARTITION BY sql_id ORDER BY parsing_schema_name, module) n
-                  FROM (SELECT DISTINCT sql_id, parsing_schema_name, {ModuleColumn("v$sql")} module
-                          FROM v$sql
-                         WHERE sql_id IN ({sqlIds})))
-         WHERE n <= {StatementInfo.MaxUsers}
-         GROUP BY sql_id
-        """;
-
-    private const string UserColumns = "parsing_schema_name || CHR(9) || module";
+    private static readonly string UsersList =
+        $"LISTAGG(CASE WHEN parsing_schema_name IS NOT NULL AND twin = 1 AND n <= {StatementInfo.MaxUsers} THEN parsing_schema_name || CHR(9) || module END, CHR(10)) WITHIN GROUP (ORDER BY n)";
 
     private static string ModuleColumn(string alias) => $"TRANSLATE({alias}.module, CHR(9) || CHR(10), '  ')";
 
@@ -199,8 +198,8 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
     {
         var ids = string.Join(", ", Enumerable.Range(0, count).Select(i => $":id{i}"));
         return $"""
-            SELECT sql_id, MAX(sql_text), LISTAGG(CASE WHEN parsing_schema_name IS NOT NULL AND n <= {StatementInfo.MaxUsers} THEN {UserColumns} END, CHR(10)) WITHIN GROUP (ORDER BY n)
-              FROM (SELECT sql_id, sql_text, parsing_schema_name, module, ROW_NUMBER() OVER (PARTITION BY sql_id ORDER BY parsing_schema_name, module) n
+            SELECT sql_id, MAX(sql_text), {UsersList}
+              FROM (SELECT sql_id, sql_text, parsing_schema_name, module, 1 twin, ROW_NUMBER() OVER (PARTITION BY sql_id ORDER BY parsing_schema_name, module) n
                       FROM (SELECT DISTINCT s.sql_id, s.sql_text, c.parsing_schema_name, {ModuleColumn("c")} module
                               FROM v$sqlstats s
                               LEFT JOIN v$sql c ON c.sql_id = s.sql_id
