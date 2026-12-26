@@ -702,15 +702,16 @@ public sealed partial class ShellState
     /// A time travel tab (WP-78) of <paramref name="table"/> at <paramref name="at"/>, right after the active tab: read only,
     /// with the filters and sort order it was asked with (those of the tab it came from, or of a diff's table).
     /// </summary>
+    /// <param name="fit">The filters came with a link and were not checked against the table yet (<see cref="TableTab.FitToStructure"/>).</param>
     public TableTab? OpenTimeTravel(
-        Guid workspaceId, TableSummary table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts, TimeTravelState at)
+        Guid workspaceId, TableSummary table, IReadOnlyList<FilterCondition> filters, IReadOnlyList<SortSpec> sorts, TimeTravelState at, bool fit = false)
     {
         if (FindWorkspace(workspaceId) is not { } workspace)
         {
             return null;
         }
 
-        var tab = new TableTab(workspaceId, table) { TimeTravel = at, PointChecked = true, AppliedFilters = filters, Sorts = sorts };
+        var tab = new TableTab(workspaceId, table) { TimeTravel = at, PointChecked = true, AppliedFilters = filters, Sorts = sorts, FitToStructure = fit };
         tab.SetFilterRows(filters);
         return InsertAfterActive(workspace, tab);
     }

@@ -2529,6 +2529,10 @@
   <data name="Relation_None" xml:space="preserve">
     <value>This table has no known relationship.</value>
   </data>
+  <data name="Relation_PresetWaits" xml:space="preserve">
+    <value>The preset “{0}” may use a relationship of the C# model, which is still loading – it is applied afterwards.</value>
+    <comment>{0} = name of the preset</comment>
+  </data>
   <data name="Relation_UnknownInPreset" xml:space="preserve">
     <value>The preset “{0}” filters over relationships this connection does not know – switched off: {1}</value>
     <comment>{0} = name of the preset, {1} = tables</comment>

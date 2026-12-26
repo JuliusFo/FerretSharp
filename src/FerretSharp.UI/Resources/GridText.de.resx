@@ -1996,6 +1996,9 @@
   <data name="Relation_None" xml:space="preserve">
     <value>Diese Tabelle hat keine bekannte Beziehung.</value>
   </data>
+  <data name="Relation_PresetWaits" xml:space="preserve">
+    <value>Die Vorlage „{0}“ nutzt vielleicht eine Beziehung des C#-Modells, das noch lädt – sie wird danach angewendet.</value>
+  </data>
   <data name="Relation_UnknownInPreset" xml:space="preserve">
     <value>Die Vorlage „{0}“ filtert über Beziehungen, die diese Verbindung nicht kennt – ausgeschaltet: {1}</value>
   </data>
