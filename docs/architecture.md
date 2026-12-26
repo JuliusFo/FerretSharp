@@ -194,7 +194,7 @@ record PendingOperation(RowChange Change, OperationKind Kind, RowKey Key, IReadO
 
 ### 1.7 Eigene Dateien (R5b)
 
-Geschrieben wird atomar (`AtomicJsonFile`) mit `JsonFiles.Options`, gelesen über `VersionedJsonFile.ReadAsync`: die Version vor dem Dokument (eine neuere Datei mit unbekannter Form heißt „neuer“, nicht „kaputt“), Listen, die von Hand auf `null` stehen, werden leer. Beides läuft im Thread-Pool, die Reihenfolge hält die Sperre des jeweiligen Speichers (R28). „Fehlt“ heißt eine Datei nur, wenn das Öffnen es sagt; eine nicht erreichbare Freigabe ist „nicht lesbar“. Wer „fehlt“ gelesen hat, legt die Datei nur an und ersetzt keine, die inzwischen da ist (`JsonFileWriter`). Ohne erreichbaren Datenordner startet die App nicht (`DataFolderStart`). Was ein Zustand bedeutet, entscheidet jede Datei ausdrücklich:
+Geschrieben wird atomar (`AtomicJsonFile`) mit `JsonFiles.Options`, gelesen über `VersionedJsonFile.ReadAsync`: die Version vor dem Dokument (eine neuere Datei mit unbekannter Form heißt „neuer“, nicht „kaputt“), Listen, die von Hand auf `null` stehen, werden leer. Beides läuft im Thread-Pool, die Reihenfolge hält die Sperre des jeweiligen Speichers (`FileGate`, R28); beim Beenden wartet die App auf alles, was dort ansteht. „Fehlt“ heißt eine Datei nur, wenn das Öffnen es sagt; eine nicht erreichbare Freigabe ist „nicht lesbar“. Wer „fehlt“ gelesen hat, legt die Datei nur an und ersetzt keine, die inzwischen da ist (`JsonFileWriter`). Ohne erreichbaren Datenordner startet die App nicht (`DataFolderStart`). Was ein Zustand bedeutet, entscheidet jede Datei ausdrücklich:
 
 | Datei | kaputt / leer | nicht lesbar | neuer |
 |---|---|---|---|
@@ -202,7 +202,7 @@ Geschrieben wird atomar (`AtomicJsonFile`) mit `JsonFiles.Options`, gelesen übe
 | `recent.json` | kein Verlauf | kein Verlauf, vor dem nächsten Schreiben neu gelesen (`StateFile`, R28) | kein Verlauf, Datei bleibt (nur im Speicher) |
 | `connection-groups.json` (WP-66, gemerkte Ziele WP-105, aufgeklappte Vorlagen WP-116) | alles aufgeklappt, alphabetisch, nichts gemerkt | ebenso, vor der nächsten Änderung neu gelesen, bis dahin nicht geschrieben | wie kaputt, Datei bleibt (Änderungen nur im Speicher) |
 | `settings.json` | Standard, Kopie `.bad-…` vor dem ersten Speichern (R4a) | Standard, ohne Kopie nichts speichern | wie kaputt |
-| `workspaces*.json` | je Datei gemeldet (nur bei ihrer Verbindung), nicht angefasst | kurz erneut gelesen, dann gemeldet; ein Ersatz-Workspace wird erst bei Benutzung gespeichert | gemeldet |
+| `workspaces*.json` | je Datei gemeldet (nur bei ihrer Verbindung), nicht angefasst | kurz erneut gelesen (einmal je Datei, die gesperrt bleibt), dann gemeldet; ein Ersatz-Workspace wird erst bei Benutzung gespeichert | gemeldet |
 | `history*.json` | Kopie `.bad-…`, dann neuer Verlauf | nur anzeigen, nicht schreiben | nur anzeigen, nicht schreiben |
 | `conditions*.json` (WP-79, zuletzt angewendete Bedingungen) | wie `history*.json` (gemeinsam über `HistoryFileStore`) | wie `history*.json` | wie `history*.json` |
 | `comparisons.json` | Fehler auf der Seite (leer = keine), Speichern verweigert (Gesamt-Review 3.40.0, ST-8) | Fehler, beim nächsten Besuch oder Speichern erneut gelesen; Speichern erst danach | Fehler, Speichern verweigert |

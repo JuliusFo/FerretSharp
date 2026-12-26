@@ -10,7 +10,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-saved-state.md`) in 
 - `DataFolderStart`: Ohne Datenordner startet die App nicht mehr ohne Sperre, sondern fragt „Erneut versuchen?“; „Nein“ beendet. Einmal wird vorher still wiederholt, weil die Sperrdatei einer gerade endenden Instanz kurz ablehnt.
 
 **Nicht gespeicherte Workspaces (GS2)**
-- `WorkspaceManager.Unsaved`: Workspaces, deren letztes Speichern scheiterte oder nach 3 s nicht antwortete (`SaveWithinAsync`).
+- `WorkspaceManager.Unsaved`: Workspaces, deren letztes Speichern scheiterte. Antwortet das Speichern nach 3 s nicht (`SaveWithinAsync`), zählt alles, was noch nicht auf der Platte ist, auch was sich seitdem geändert hat.
 - Trennen, Neuverbinden nach einer Änderung der Verbindung und Beenden speichern zuerst. Was nicht geht, nennt die Frage „Änderungen verwerfen?“ mit „Erneut versuchen“. Die Antwort gilt für den gezeigten Stand; geändert wird neu gefragt.
 - `DetachAsync` hält den Stand, `AttachAsync` derselben Verbindung nimmt ihn vor der Datei. Der Versuch alle 30 s läuft dazwischen weiter.
 - `AutoReconnect` wartet und versucht alle 2 s zu speichern; Banner und Statusleiste sagen es.
@@ -25,13 +25,13 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-saved-state.md`) in 
 - `SchemaCache.KnowsRelationsLike` sagt, ob eine fehlende Beziehung wirklich weg ist. Verknüpfungen und Detailbereiche über vermutete Beziehungen und Audit-Tabellen warten sonst wie die des C#-Modells. `ConfirmLinks` läuft auch nach dem Neulesen des Schemas und sobald die Audit-Vorlage da ist (`AuditTemplateFound`).
 
 **UI-Thread (GS4)**
-- `AtomicJsonFile` und `VersionedJsonFile` arbeiten im Pool, der Verlauf ganz (`HistoryFileStore`). Die Reihenfolge hält die Sperre des jeweiligen Speichers. `App.OnExit` wartet bis 2 s auf laufende Schreibvorgänge.
+- `AtomicJsonFile` und `VersionedJsonFile` arbeiten im Pool, der Verlauf ganz (`HistoryFileStore`). Die Reihenfolge hält `FileGate`, die Sperre des jeweiligen Speichers: Warten, Lesen und Schreiben brauchen den Thread des Aufrufers nicht. `App.OnExit` wartet bis 2 s auf alles, was bis dahin zum Speichern anstand.
 - Ein Ergebnis wartet höchstens 1 s auf seinen Eintrag im Verlauf, bei einer hängenden Freigabe nur einmal je Skript.
 - Der SQL-Verlauf hält höchstens 5 Millionen Zeichen, das neueste Statement immer.
 - Dabei gefunden: Die Schnellsuche setzte ihre Parameter erst nach dem Lesen der Favoriten; bis dahin Getipptes ging verloren.
 
 **Workspace-Dateien (GS5–GS7, GS11, GS12)**
-- Eine gesperrte Datei wird beim Verbinden bis zu viermal im Abstand von 250 ms neu gelesen, zusammen für alle Dateien. Der Ersatz-Workspace wird erst bei Benutzung gespeichert.
+- Gesperrte Dateien werden beim Verbinden bis zu viermal im Abstand von 250 ms neu gelesen. Gewartet wird außerhalb der Sperre, die alle Verbindungen teilen, und auf eine Datei, die gesperrt bleibt, nur einmal. Der Ersatz-Workspace wird erst bei Benutzung gespeichert.
 - Löschen läuft zwischen zwei Speicherläufen und nimmt den Workspace erst danach aus der Liste.
 - Löschen einer Verbindung geht über gesperrte Dateien hinweg und nennt, was liegen bleibt, auch Kopien `.bad-…` und Workspaces einer neueren Version. Gelöscht werden die nicht.
 - Ein Tab ohne Tabelle fällt für sich weg, ein PL/SQL-Tab eines fremden Schemas kommt wieder.
@@ -62,9 +62,8 @@ Zu jedem Befund scheitert mindestens ein Test, sobald der Fix zurückgenommen is
 
 ## Nicht nachgestellt
 
-- **Echte Freigabe über ein stilles VPN:** nirgends. „Nicht erreichbar“ spielt in den Tests ein Ordner anstelle der Datei, „antwortet nicht“ ein angehaltener Fake.
-- **Dialog beim Start** (`Program`): nur die Regel `DataFolderStart` ist getestet, der Dialog selbst nicht angesehen.
-- **An der laufenden App** ist nichts geprüft: Frage mit „Erneut versuchen“, Statusleiste, Banner, Warten beim Beenden (`App.FinishWrites`).
+- **Echte Freigabe über ein stilles VPN:** nirgends. „Nicht erreichbar“ spielt in den Tests ein Ordner anstelle der Datei und in der App ein fehlendes Laufwerk, „antwortet nicht“ ein angehaltener Fake.
+- **An der laufenden App** nicht geprüft (siehe „E2E“): Beenden mit gesperrter Datei, Neuverbinden von selbst samt Banner, Warten beim Beenden (`App.FinishWrites`).
 - **Schnellsuche:** kein eigener Test; ohne den Fix scheiterten vorhandene Tests ab und zu.
 - **Wie oft die 60-s-Grenze** beim Lesen der Spalten mit Schlüsselnamen greift.
 
@@ -75,6 +74,7 @@ Zu jedem Befund scheitert mindestens ein Test, sobald der Fix zurückgenommen is
 - **GS2:** Mit ungespeicherten Workspaces hält FerretSharp auch das Ende der Windows-Sitzung auf, wie bei anderer offener Arbeit.
 - **GS5:** Bleibt die Datei länger gesperrt, fehlt der Workspace bis zum nächsten Verbinden; einen Knopf „Erneut lesen“ gibt es nicht (Backlog).
 - **GS8:** Geändert wird die Datei erst mit dem nächsten Statement auf der Verbindung.
+- **Beenden:** Gezählt wird, was beim Speicher schon angekommen ist. Von mehreren Klicks auf Favoriten oder Verbindungen direkt hintereinander warten die späteren vorher in der Oberfläche; schließt das Fenster in genau diesem Moment, fehlen sie.
 - **GS13:** Was geändert wurde, solange eine Datei mit Gruppen, Klonen oder Fenstern nicht lesbar war, weicht beim Neulesen ihrem Inhalt.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
@@ -88,3 +88,24 @@ Zu jedem Befund scheitert mindestens ein Test, sobald der Fix zurückgenommen is
 - **GS8:** auch die Fehlertexte älterer Einträge auf den Code gekürzt.
 
 Reste stehen im Backlog („R28“).
+
+## Nachtrag: Code-Review (2026-12-26)
+
+Eigener Reviewer, geprüft `340a73c6..2d4d1944`: 1× S, 3× M, 4× K, alle behoben. Seine Tests sind sinngemäß übernommen; zu jedem Punkt außer 8 scheitert einer ohne den Fix.
+
+- **1, S, behoben:** Hing ein Speichern, zählte nur als ungespeichert, was es gerade schrieb. Ein seitdem geänderter Workspace stand in keiner Frage und war nach „Verwerfen“ weg; hing ein Löschen, kam gar keine Frage. Jetzt zählt alles, was nicht geschrieben ist, auch was sich während der Frage ändert. Ein gelungenes Speichern gilt nicht für einen Workspace, der sich währenddessen geändert hat.
+- **2, M, behoben:** Das neue Warten auf die Dateien lag hinter der Frage nach getippten Werten: Was in diesen bis zu 3 s in eine Zelle getippt wurde, fiel weg. Trennen, Neuverbinden nach einer Änderung, Schließen des letzten Workspaces und `AutoReconnect` speichern jetzt zuerst und fragen dann, wie Beenden.
+- **3, M, behoben:** Die Pausen für eine gesperrte Workspace-Datei lagen in der gemeinsamen Sperre, zweimal je Verbinden: Sechs Verbindungen brauchten 12,4 s (Messung des Reviewers). Die Session, die im Voraus öffnet, wartet nicht mehr.
+- **4, M, behoben:** Von zwei schnellen Änderungen vor dem Beenden ging die letzte verloren, weil ihre Fortsetzung den UI-Thread brauchte, den das Ende blockiert. `FileGate` ersetzt die Sperre in allen Speichern der App. Gewählt statt `ConfigureAwait(false)` an jeder Stelle, damit keine vergessen wird.
+- **5, K, behoben:** Endeten zwei Statements zugleich, nahm das erste den Verlaufseintrag des zweiten für seinen und zeigte keinen Verlauf.
+- **6, K, behoben:** Ein wartender Eintrag brachte den Verlauf einer gelöschten Verbindung zurück, auch ein später eintreffender. `HistoryFileStore` merkt sich gelöschte Verbindungen bis zum Ende der App.
+- **7, K, behoben (vorher schon so):** Ein Workspace-Ordner, der sich nicht auflisten lässt, hieß „keine Workspaces“. Jetzt steht er in den Fehlern.
+- **8, K, behoben (vorher schon so):** Workspace-Dateien werden im Pool gelöscht; dafür gibt es keinen eigenen Test.
+
+## E2E (2026-12-26)
+
+Vom Koordinator in der App geprüft, auf dem Stand vor den Korrekturen des Code-Reviews:
+
+- **Workspace-Datei von einem anderen Programm gesperrt:** „Workspace nicht gespeichert“ in der Statusleiste. „Trennen“ fragt nach 0,1 s und nennt den Grund. „Erneut versuchen“ speichert und trennt. War die Datei wieder frei, wurde der Text von selbst gespeichert.
+- **Start mit einem Datenordner auf einem Laufwerk, das es nicht gibt:** Die Frage kommt, „Ja“ fragt erneut. Als das Laufwerk da war, startete die App, `connections.json` war unverändert.
+- **Nicht geprüft:** eine echte Freigabe, Beenden mit gesperrter Datei, Neuverbinden von selbst, die Korrekturen des Code-Reviews.

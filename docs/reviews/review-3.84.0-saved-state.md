@@ -11,7 +11,7 @@ Gelesen hat ein Agent, nur lesend, ohne Tests auszuführen (Stand `1caeafba`, 3.
 - **Gemessen** = Zahl im Protokoll von R28.
 - **Am Code** = im Code verfolgt, nicht ausgeführt.
 
-**Ergebnis:** 2× S, 3× M, 8× K. alle behoben, GS7 zum Teil: Kopien und unlesbare Dateien werden genannt, nicht gelöscht. Umgesetzt als R28 (Branch `wp/r28-review-saved-state`, Protokoll `docs/work-packages/r28-review-saved-state.md`).
+**Ergebnis:** 2× S, 3× M, 8× K. alle behoben, GS7 zum Teil: Kopien und unlesbare Dateien werden genannt, nicht gelöscht. Umgesetzt als R28 (Branch `wp/r28-review-saved-state`, Protokoll `docs/work-packages/r28-review-saved-state.md`, dort auch der Code-Review und was in der App geprüft ist).
 
 Schwere: **S** Datenverlust, Leck oder die App startet nicht mehr · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
