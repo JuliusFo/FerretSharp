@@ -352,7 +352,8 @@
     {
         var rows = view.Top;
         var appIds = Trace.SqlIdsOn(Profile.Id);
-        var loading = view.Mode == ServerLoadMode.SinceLoad && view.SinceLoadLoading;
+        var loading = view.Mode == ServerLoadMode.SinceLoad
+            && (view.SinceLoadLoading || (view.SinceLoadDue && view.Status is (ServerLoadStatus.Connecting or ServerLoadStatus.Baseline)));
         return @<section class="settings-section load-statements">
             <h2>@ServerLoadText.ServerLoad_Statements</h2>
             <div class="load-toolbar">

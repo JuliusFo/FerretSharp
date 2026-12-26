@@ -92,7 +92,7 @@ public sealed class ServerLoadView(Guid profileId)
     /// <summary>The read of <see cref="SinceLoad"/> still running: the next sort or filter cancels it.</summary>
     internal CancellationTokenSource? SinceLoadReading { get; set; }
 
-    /// <summary>The page is shown again with this list: read it anew once there is a session.</summary>
+    /// <summary>This list is wanted – the page is shown again with it, or the user asked while there was no session: read it with the next.</summary>
     internal bool SinceLoadDue { get; set; }
 
     public string? SinceLoadError { get; internal set; }
@@ -276,7 +276,11 @@ public sealed class ServerLoadService(
             }
 
             await StopAsync(profile.Id);
-            view.SinceLoadDue = view.Mode == ServerLoadMode.SinceLoad;
+            if (view.Mode == ServerLoadMode.SinceLoad)
+            {
+                (view.SinceLoadDue, view.SinceLoadError) = (true, null);
+            }
+
             if (!view.Stopped) // rights and a refused login do not mend by themselves; „Refresh“ tries again
             {
                 Start(view, profile);
@@ -396,15 +400,21 @@ public sealed class ServerLoadService(
     public async Task LoadSinceLoadAsync(ConnectionProfile profile)
     {
         var view = For(profile.Id);
-        view.SinceLoadDue = false;
         ServerLoadView.Cancel(view.SinceLoadReading);
         if (view.Connection is not { } connection)
         {
-            view.SinceLoadError = view.Status == ServerLoadStatus.Unavailable ? view.Error : ServerLoadText.ServerLoad_NotWatching;
+            view.SinceLoadDue = true;
+            view.SinceLoadError = view.Status switch
+            {
+                ServerLoadStatus.Connecting => null, // it comes by itself
+                ServerLoadStatus.Unavailable => view.Error,
+                _ => ServerLoadText.ServerLoad_NotWatching,
+            };
             Changed?.Invoke();
             return;
         }
 
+        view.SinceLoadDue = false;
         view.SinceLoadLoading = true;
         view.SinceLoadError = null;
         Changed?.Invoke();
@@ -431,9 +441,13 @@ public sealed class ServerLoadService(
                 {
                     (view.SinceLoad, view.SinceLoadAt) = (rows, _time.GetUtcNow());
                 }
-                else if (error is not null)
+                else
                 {
-                    (view.SinceLoad, view.SinceLoadAt) = ([], null); // not the lines of another sort or filter below the error
+                    // Not the lines of another sort or filter below the error. Without one the session ended under the read: the next
+                    // one reads the list (code review of R27, 6).
+                    (view.SinceLoad, view.SinceLoadAt) = ([], null);
+                    view.SinceLoadDue = error is null;
+                    error ??= ServerLoadText.ServerLoad_NotWatching;
                 }
 
                 (view.SinceLoadError, view.SinceLoadLoading) = (error, false);
@@ -566,9 +580,11 @@ public sealed class ServerLoadService(
                     view.LastLookAt = _time.GetUtcNow();
                     baselineTimeouts = 0;
                     Changed?.Invoke();
-                    if (view.SinceLoadDue)
+                    if (view is { SinceLoadDue: true, Mode: ServerLoadMode.SinceLoad })
                     {
-                        await LoadSinceLoadAsync(profile);
+                        // Within a limit of its own: over a silent line the read does not end by its token, and the loop waited for
+                        // it for good (code review of R27, 2).
+                        await WithinLimitAsync(view, _ => LoadSinceLoadAsync(profile), LookTimeout, cancellationToken);
                     }
                 }
             }
