@@ -1,6 +1,8 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Scripts;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
@@ -365,12 +367,23 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
         var gone = _app.WorkspaceOf(test).WorkspaceId;
         var closed = AddTab(test, TestApp.Kunden);
         var shell = _app.Shell;
+        var root = new ScriptRoot(ScriptRootKind.Personal, "scripts");
+        var script = new ScriptDocument(new ParsedScript(new ScriptHeader("Kunden", [], []), "SELECT 1 FROM dual", []), "HASH");
+        var customer = new RowData(new RowKey.PrimaryKey([1m]), [1m]);
+        var jump = FkNavigation.Incoming(_app.KundenDetails, customer,
+            new ForeignKeyInfo("FK_AUFTRAG_KUNDE", new TableRef("APP_USER", "AUFTRAG"), ["KUNDE_ID"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared));
+        var orders = new TableSummary("APP_USER", "AUFTRAG", TableKind.Table);
         shell.ClearWorkspaces(test.Id);
 
         // Ways that name their workspace.
         Assert.Null(shell.OpenTable(gone, TestApp.Kunden));
         Assert.Null(shell.OpenTableIn(gone, TestApp.Kunden));
         Assert.Null(shell.OpenModelDrift(gone, TestApp.Kunden, []));
+        Assert.Null(shell.OpenScriptIn(gone, root, "a.sql", script));
+        Assert.Null(shell.OpenScriptRun(gone, root, "a.sql", script, [], spread: null, run: false));
+        Assert.Null(shell.OpenTimeTravel(gone, TestApp.Kunden, [], [], new TimeTravelState(4711, DateTimeOffset.UnixEpoch, "FREE")));
+        Assert.Null(shell.OpenLinked(closed, orders, jump));
+        Assert.False(shell.OpenLinkedWhereSet(closed, orders, jump));
         Assert.Null(shell.DuplicateTab(closed));
         Assert.Null(shell.ShowInOwnWindow(closed));
         Assert.False(shell.RevealInExplorer(closed));
@@ -378,12 +391,12 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
         shell.CloseTabs(closed, [closed]);
         Assert.Empty(shell.Tabs); // Dev's workspace, shown
 
-        // Ways that open where the user is: no connection is shown any more.
+        // Ways that open where the user is: no workspace is left at all.
         shell.ClearWorkspaces(shell.ActiveWorkspace!.ConnectionId);
         WorkspaceTab?[] opened =
         [
             shell.OpenFiltered(TestApp.Kunden, []), shell.Jump(TestApp.Kunden, []), shell.OpenLinq(), shell.OpenSql(), shell.OpenSynonymList(),
-            shell.OpenGrantList(), shell.OpenNewTable("APP_USER"), shell.OpenPlSql(TestApp.Rechnung), shell.OpenRecords(TestApp.Kunden, _app.KundenDetails, []),
+            shell.OpenGrantList(), shell.OpenNewTable("APP_USER"), shell.OpenPlSql(TestApp.Rechnung), shell.OpenRecords(TestApp.Kunden, _app.KundenDetails, [customer]),
             shell.ReopenClosedTab(),
         ];
         Assert.All(opened, Assert.Null);
@@ -391,8 +404,8 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// The change overview shows a row (WP-30): its tab comes forward with the explorer and is told to go to the row – and a command of the
-    /// window's keys goes to the active tab, only while the explorer shows it.
+    /// The change overview shows a row (WP-30): its tab becomes active and is told to go to the row – and a command of the window's keys goes
+    /// to the active tab, only while the explorer shows it.
     /// </summary>
     [Fact]
     public async Task Commands_reach_the_tab_they_are_for()
@@ -408,6 +421,7 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
         _app.Shell.RequestTabCommand(TabCommand.Refresh);
         _app.Shell.ShowConnections();
         _app.Shell.RequestTabCommand(TabCommand.Refresh); // no tab to be seen
+        _app.Shell.ShowExplorer(); // the overview stands beside the tabs
         _app.Shell.ShowRow(pending, row);
 
         Assert.Equal([(sql, TabCommand.Refresh), (pending, TabCommand.FocusRow)], commands);

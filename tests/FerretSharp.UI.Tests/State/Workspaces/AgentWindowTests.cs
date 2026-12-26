@@ -205,16 +205,25 @@ public sealed class AgentWindowTests : IAsyncDisposable
 
     /// <summary>
     /// Deep review 3.84.0 write path, C: the table's own window is asked last whether a value is typed there. Locked meanwhile, or with a
-    /// change of the user's own by then, the workspace takes no proposal.
+    /// change of the user's own by then, the workspace takes no proposal. Nor does another one if it was closed – no read runs any more that
+    /// closing would ask about (backlog R10, C2).
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_proposal_is_not_applied_to_a_workspace_that_changed_while_its_window_was_asked(bool locked)
+    [InlineData("locked")]
+    [InlineData("changed")]
+    [InlineData("closed")]
+    public async Task A_proposal_is_not_applied_to_a_workspace_that_changed_while_its_window_was_asked(string meanwhile)
     {
         _app.KundenDetails = Kunden;
-        var scope = await OpenAsync("ERP Test", readOnly: true);
-        await Lifecycle.UnlockAsync(scope.Workspaces.Active!.Id);
+        // On a read-only connection a closed workspace is refused as locked before its tab is looked for.
+        var scope = await OpenAsync("ERP Test", readOnly: meanwhile != "closed");
+        await scope.Workspaces.CreateAsync("Zweiter"); // the last one could not be closed
+        _app.Pump();
+        if (meanwhile != "closed")
+        {
+            await Lifecycle.UnlockAsync(scope.Workspaces.Active!.Id);
+        }
+
         var table = _app.Shell.OpenTable(TestApp.Kunden)!;
         table.TrackerFor(Kunden, _app.Editing.GateOf(table.WorkspaceId));
         _app.ByKeys = (_, _, _) => [Row(9, "Weg")];
@@ -224,13 +233,18 @@ public sealed class AgentWindowTests : IAsyncDisposable
         {
             if (++asked == 2) // the first time before the rows are read
             {
-                if (locked)
+                switch (meanwhile)
                 {
-                    await scope.Workspaces.LockAsync(table.WorkspaceId, Ct);
-                }
-                else
-                {
-                    table.Changes!.AddRow();
+                    case "locked":
+                        await scope.Workspaces.LockAsync(table.WorkspaceId, Ct);
+                        break;
+                    case "changed":
+                        table.Changes!.AddRow();
+                        break;
+                    default:
+                        await Lifecycle.CloseWorkspaceAsync(table.WorkspaceId);
+                        _app.Pump();
+                        break;
                 }
             }
 
@@ -240,6 +254,9 @@ public sealed class AgentWindowTests : IAsyncDisposable
 
         Assert.Equal(2, asked);
         Assert.DoesNotContain(table.Changes?.PendingOperations() ?? [], o => o.Kind == OperationKind.Delete);
+        Assert.Equal(meanwhile == "closed" ? 1 : 2, _app.Shell.AllWorkspaces.Count());
+        Assert.DoesNotContain(_app.Shell.AllWorkspaces.SelectMany(w => w.TableTabs), t => t != table);
+        Assert.NotEqual(TextFormat.Plural(1, ShellText.AgentProposal_AppliedOne, ShellText.AgentProposal_AppliedOther, TestApp.Kunden.DisplayName), _app.Shell.Notice?.Text);
     }
 
     /// <summary>
@@ -399,6 +416,8 @@ public sealed class AgentWindowTests : IAsyncDisposable
         await Task.WhenAll(clicks);
 
         Assert.Equal(1, table.Changes!.PendingCount);
+        // The second is not refused over the changes of the first either: the user would read that nothing was taken.
+        Assert.Equal(TextFormat.Plural(1, ShellText.AgentProposal_AppliedOne, ShellText.AgentProposal_AppliedOther, TestApp.Kunden.DisplayName), _app.Shell.Notice?.Text);
     }
 
     /// <summary>
