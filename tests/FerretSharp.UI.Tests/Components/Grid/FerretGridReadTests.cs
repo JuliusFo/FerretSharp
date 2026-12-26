@@ -105,6 +105,31 @@ public sealed class FerretGridReadTests : ComponentTest
         Assert.Equal("ID\tNAME\r\n0\tn0\r\n2\tab\r\n", Copied());
     }
 
+    /// <summary>Whole columns with too many cells, the rows counted: nothing is read, and the notice's link saves all rows as the menu does.</summary>
+    [Fact]
+    public async Task Too_many_cells_of_whole_columns_are_offered_as_a_file()
+    {
+        var files = App.Services.GetRequiredService<IFileSaveService>();
+        files.AskPathAsync(default!, default!).ReturnsForAnyArgs(call => _folder.Combine("export", call.ArgAt<string>(0)));
+        Directory.CreateDirectory(_folder.Combine("export"));
+        var (grid, tab, data, view) = await OpenAsync();
+        tab.Loaded.Counted(ColumnValues.MaxValues + 1);
+        data.ReadAllAsync(default!, default!, default!, default!, Ct).ReturnsForAnyArgs(call =>
+            call.Arg<RowBlockHandler>()(Page(1, 2, true).Rows, data, Ct));
+
+        await view.InvokeAsync(() => grid.OnCopyCells(new GridMarks(-1, -1, ["c0"], true), false));
+
+        await data.DidNotReceiveWithAnyArgs().ReadColumnAllAsync(default!, default!, default!, default!, default, default!, Ct);
+        var notice = App.Shell.Notice!;
+        Assert.Equal([GridText.GridMenu_SaveCsv, GridText.GridMenu_SaveXlsx], notice.Links.Select(l => l.Label));
+        Assert.All(notice.Links, l => Assert.True(l.IsAvailable!()));
+
+        var toast = Render<UI.Components.Shell.NoticeToast>(p => p.AddCascadingValue(App.Shell).Add(t => t.Notice, notice));
+        await toast.InvokeAsync(() => toast.FindAll(".toast-links button")[0].ClickAsync());
+
+        Assert.Equal("ID\r\n1\r\n2\r\n", await File.ReadAllTextAsync(_folder.Combine("export", "KUNDEN.csv"), Ct));
+    }
+
     /// <summary>
     /// The versions of an audit table (review 3.83.0 schema-compare-audit, C8, A37): asked again after a commit, off for the tab once
     /// it failed – planned anew with every filter it held the session again each time –, never on a time travel.

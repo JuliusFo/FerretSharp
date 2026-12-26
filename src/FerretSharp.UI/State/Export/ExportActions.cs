@@ -234,6 +234,36 @@ public sealed class ExportActions(
         Action? resetSession = null, int pending = 0) =>
         SaveFileAsync(fileName, filter, total, write, warnings => [.. warnings, .. ColumnValueCopies.PendingLeftOut(pending)], workspaceId, resetSession);
 
+    /// <summary>All rows of a grid's query as CSV.</summary>
+    /// <param name="shown">The columns the grid shows (<see cref="TableDetails.ShownColumns"/>, WP-119); null writes all.</param>
+    /// <param name="name">The offered file name without extension.</param>
+    public Task SaveAllCsvAsync(AllRowsExport all, TableDetails table, IReadOnlyList<int>? shown, string name) =>
+        SaveAllRowsAsync(name + ".csv", GridText.Export_CsvFilter, all.Total, all.WorkspaceId, (stream, progress, ct) =>
+            RowExport.WriteAsync(all.Read, DelimitedExport.CreateWriter(stream, table, shown), null, progress, ct), all.ResetSession, all.Pending?.Invoke() ?? 0);
+
+    /// <summary>All rows of a grid's query as an Excel file.</summary>
+    /// <param name="excel">The columns and the names they write, looked up while reading.</param>
+    /// <param name="name">The offered file name without extension.</param>
+    public Task SaveAllXlsxAsync(AllRowsExport all, AllRowsExcel excel, string name) =>
+        SaveAllRowsAsync(name + ".xlsx", GridText.Export_XlsxFilter, all.Total, all.WorkspaceId, async (stream, progress, ct) =>
+            await RowExport.WriteAsync(all.Read, await XlsxExport.CreateWriterAsync(stream, excel.Columns, name, null, ct), excel.Names, progress, ct),
+            all.ResetSession, all.Pending?.Invoke() ?? 0);
+
+    /// <summary>
+    /// The way out of a copy with too many cells: "all rows" of the export menu as links of its notice, one per format – the
+    /// export has no dialog of its own to open.
+    /// </summary>
+    /// <param name="shown">As in <see cref="SaveAllCsvAsync"/>.</param>
+    public IReadOnlyList<NoticeLink> AllRowsLinks(AllRowsExport all, TableDetails table, IReadOnlyList<int>? shown, string name)
+    {
+        bool IsOpen() => shell.FindWorkspace(all.WorkspaceId) is not null; // the history keeps the link longer than the workspace may live
+        return
+        [
+            new(GridText.GridMenu_SaveCsv, all.TitleOf(GridText.GridMenu_SaveCsvTitle), () => SaveAllCsvAsync(all, table, shown, name)) { IsAvailable = IsOpen },
+            new(GridText.GridMenu_SaveXlsx, all.TitleOf(GridText.GridMenu_SaveXlsxTitle), () => SaveAllXlsxAsync(all, all.Excel(), name)) { IsAvailable = IsOpen },
+        ];
+    }
+
     /// <summary>
     /// An export to a file (review 3.40.0 A13, WP-54): the native dialog first, then the file is written in the background,
     /// block by block, shown in the status bar with its rows and a cancel button. It goes into a temporary file beside the

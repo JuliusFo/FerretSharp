@@ -112,7 +112,11 @@ public sealed partial class WorkspaceLifecycle
         {
             // Into a linked project only: a model file cannot be written into (review WP-104) – the notice still names the tables.
             Links = scope.Models.State.Link is null ? [] : [.. drifted.Take(SchemaRefreshResult.MaxNamed)
-                .Select(table => new NoticeLink(table.Name, ShellText.Schema_NewModelDriftLink, () => OpenModelDrift(scope, workspaceId, table))
+                .Select(table => new NoticeLink(table.Name, ShellText.Schema_NewModelDriftLink, () =>
+                {
+                    OpenModelDrift(scope, workspaceId, table);
+                    return Task.CompletedTask;
+                })
                 {
                     IsAvailable = () => DriftWorkspace(scope, workspaceId) is not null && scope.Active.Schema?.Find(table.Ref) is not null,
                 })],

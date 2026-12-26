@@ -103,10 +103,10 @@
         StateHasChanged();
     });
 
-    private void Follow(NoticeLink link)
+    private Task Follow(NoticeLink link)
     {
         _menu?.Close();
-        link.Open();
+        return link.Open();
     }
 
     private static string TimeOf(NoticeEntry entry)

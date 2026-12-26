@@ -449,6 +449,43 @@ public sealed class CellCopiesTests
         Assert.Empty(_shell.BackgroundReads.Running);
     }
 
+    /// <summary>
+    /// Decision of the user, 2026-11-12: whole columns known to be too large are not read up to the limit just to say so; the
+    /// notice offers the export. An unknown number of rows is read as before, and so is an IN list – it takes each value once.
+    /// </summary>
+    [Theory]
+    [InlineData(ColumnValues.MaxValues / 2 + 1, MarksCopy.Cells, false)]
+    [InlineData(ColumnValues.MaxValues / 2 + 1, MarksCopy.Table, false)]
+    [InlineData(ColumnValues.MaxValues / 2 + 1, MarksCopy.Markdown, false)]
+    [InlineData(ColumnValues.MaxValues / 2, MarksCopy.Cells, true)]
+    [InlineData(null, MarksCopy.Cells, true)]
+    [InlineData(ColumnValues.MaxValues + 1, MarksCopy.InList, true)]
+    public async Task Whole_columns_known_to_have_too_many_cells_are_not_read(int? rows, MarksCopy kind, bool read)
+    {
+        var reads = 0;
+        var link = new NoticeLink("Export", "", () => Task.CompletedTask);
+        var grid = Grid(columns =>
+        {
+            var all = All(columns, Row(1), Row(2));
+            return all with
+            {
+                Total = rows,
+                Read = distinct =>
+                {
+                    reads++;
+                    return all.Read(distinct);
+                },
+            };
+        }) with { ExportLinks = () => [link] };
+
+        await CopyAsync(grid, new GridMarks(-1, -1, kind == MarksCopy.InList ? ["c1"] : ["c2", "c1"], true), kind);
+
+        Assert.Equal((read ? 1 : 0, read ? 1 : 0), (reads, _copied.Count));
+        Assert.Equal(!read, _shell.Notice!.Text == TextFormat.Format(GridText.Marks_TooMany, ColumnValues.MaxValues));
+        Assert.Equal(read ? [] : [link], _shell.Notice.Links);
+        Assert.Equal(read ? 5 : 12, _shell.Notice.ShownFor.TotalSeconds); // time to click the link
+    }
+
     [Fact]
     public async Task A_whole_column_gives_an_in_list_and_lob_columns_are_refused()
     {

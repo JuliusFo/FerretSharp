@@ -54,12 +54,16 @@ public sealed record MarkedCells(
     /// were read again. Reading the rest of a range then would join rows of two queries (<see cref="CellCopies.RowsAsync"/>).
     /// </summary>
     public Func<bool> IsCurrent { get; init; } = () => true;
+
+    /// <summary>The export of all rows for the notice on whole columns with too many cells (<see cref="ExportActions.AllRowsLinks"/>).</summary>
+    public Func<IReadOnlyList<NoticeLink>>? ExportLinks { get; init; }
 }
 
 /// <summary>
 /// Copies the marked cells of a grid (WP-58): a rectangle as shown – pending values included (A21), rows not loaded read
 /// first – or whole columns, all their rows read again in the background like the values of a column (WP-57), with a note
-/// on pending changes the read does not have. Up to <see cref="ColumnValues.MaxValues"/> cells; beyond that nothing.
+/// on pending changes the read does not have. Up to <see cref="ColumnValues.MaxValues"/> cells; beyond that nothing – whole
+/// columns whose number of rows is known are not read then, the notice offers the export instead.
 /// </summary>
 public static class CellCopies
 {
@@ -317,6 +321,14 @@ public static class CellCopies
         }
 
         var all = allOf(columns);
+        // Known before reading (decision of the user, 2026-11-12). Not for an IN list: it takes each value once, and many rows may
+        // hold few of them.
+        if (kind != MarksCopy.InList && all.Total is { } total && !CellValues.Fits(total, columns.Count))
+        {
+            shell.Notify(TextFormat.Format(GridText.Marks_TooMany, ColumnValues.MaxValues), links: grid.ExportLinks?.Invoke(), on: NoticeSource.Of(connection));
+            return;
+        }
+
         var extra = ColumnValueCopies.PendingLeftOut(grid.PendingIn(columns));
         var presented = columns.Select((c, i) => grid.ColumnOf(c) with { Source = all.ValueIndexes[i] }).ToList();
         if (kind == MarksCopy.InList)

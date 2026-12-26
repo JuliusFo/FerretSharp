@@ -12,7 +12,7 @@
         <div class="toast-links">
             @foreach (var link in Notice.Links)
             {
-                <button type="button" class="link-btn" title="@link.Title" @onclick="() => { Shell.DismissNotice(Notice); link.Open(); }">@link.Label</button>
+                <button type="button" class="link-btn" title="@link.Title" @onclick="() => { Shell.DismissNotice(Notice); return link.Open(); }">@link.Label</button>
             }
         </div>
     }

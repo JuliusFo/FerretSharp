@@ -887,11 +887,15 @@ public sealed record Notice(string Text, IReadOnlyList<string> Warnings, DateTim
 {
     /// <summary>Links below the warnings, each doing something (WP-104: open a table's preview); the notice closes on a click.</summary>
     public IReadOnlyList<NoticeLink> Links { get; init; } = [];
+
+    /// <summary>How long the toast stays: longer with warnings to read or a link to click; the history keeps it after that.</summary>
+    public TimeSpan ShownFor => TimeSpan.FromSeconds(Warnings.Count > 0 || Links.Count > 0 ? 12 : 5);
 }
 
 /// <summary>A link of a <see cref="Notice"/>.</summary>
 /// <param name="Title">The tooltip: what a click does.</param>
-public sealed record NoticeLink(string Label, string Title, Action Open)
+/// <param name="Open">Awaited by the click handler, so an exception ends like one of any button.</param>
+public sealed record NoticeLink(string Label, string Title, Func<Task> Open)
 {
     /// <summary>Whether its target is still there: the history greys the link out otherwise (WP-110). Always, if null.</summary>
     public Func<bool>? IsAvailable { get; init; }
