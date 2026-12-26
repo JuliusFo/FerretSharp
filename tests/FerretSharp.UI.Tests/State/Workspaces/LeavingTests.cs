@@ -1,4 +1,5 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
@@ -517,6 +518,26 @@ public sealed class LeavingTests : IAsyncDisposable
         await _app.Lifecycle.LeaveAsync(commit: true);
 
         Assert.Equal(0, commits);
+    }
+
+    /// <summary>
+    /// Code review of R28, 9: deleted here, saved again with its id from a dialog open in another window – no history until the restart.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_deleted_connection_saved_again_keeps_a_history(bool inBackground)
+    {
+        var profile = TestApp.Profile("Test");
+        _app.Secrets.SetPassword(profile.Id, "pw");
+        await _app.Connections.SaveAsync(profile, "pw", Ct);
+        await _app.Lifecycle.DeleteAsync(profile);
+        await _app.Connections.SaveAsync(profile, "pw", Ct);
+
+        await (inBackground ? _app.Lifecycle.ConnectInBackgroundAsync(profile) : _app.Lifecycle.ConnectAsync(profile));
+        await _app.History.AddAsync(profile.Id, new SqlHistoryEntry("SELECT 1 FROM dual", DateTimeOffset.Now, TimeSpan.Zero, 1, false, false, null, []), Ct);
+
+        Assert.Single(await _app.History.LoadAsync(profile.Id, Ct));
     }
 
     /// <summary>A20: closing took seconds over a silent VPN.</summary>

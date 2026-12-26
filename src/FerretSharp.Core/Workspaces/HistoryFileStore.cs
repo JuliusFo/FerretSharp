@@ -96,6 +96,13 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
             return Task.FromResult(left);
         }, cancellationToken);
 
+    /// <summary>
+    /// The connection is there again: deleted here and saved once more from a dialog still open in another window, it got no history
+    /// until the app was restarted, without a word (code review 9). After a deletion still on its way.
+    /// </summary>
+    public Task AllowAsync(Guid connectionId, CancellationToken cancellationToken) =>
+        _gate.ReadAsync(() => Task.FromResult(_deleted.Remove(connectionId)), cancellationToken);
+
     /// <summary>Whether a new history may replace the file.</summary>
     private enum Write
     {

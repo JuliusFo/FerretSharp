@@ -53,6 +53,8 @@ public sealed partial class WorkspaceLifecycle
             }
         }
 
+        AllowHistories(profile);
+
         // Showing (and opening the scope) here on the UI thread; only connecting runs in the background – ActiveConnection
         // reports progress through its Changed event and never throws.
         var scope = window.Show(profile);
@@ -90,6 +92,7 @@ public sealed partial class WorkspaceLifecycle
             return false;
         }
 
+        AllowHistories(profile);
         var scope = window.OpenInBackground(profile);
         await Task.Run(() => scope.Active.ConnectAsync(profile, CancellationToken.None));
         return true;
@@ -441,6 +444,20 @@ public sealed partial class WorkspaceLifecycle
         }
 
         await closing;
+    }
+
+    /// <summary>
+    /// A connection deleted here may be back with its id: "Save" in a dialog that was open in another window (code review of R28, 9).
+    /// Not waited for – every entry of a history comes after it in the same gate.
+    /// </summary>
+    private void AllowHistories(ConnectionProfile profile)
+    {
+        if (connections.Profiles.Any(p => p.Id == profile.Id))
+        {
+            _ = history.AllowAsync(profile.Id, CancellationToken.None);
+            _ = conditions.AllowAsync(profile.Id, CancellationToken.None);
+            _ = recentObjects.AllowAsync(profile.Id, CancellationToken.None);
+        }
     }
 
     private async Task DeleteCoreAsync(ConnectionProfile profile)

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.IO;
@@ -33,7 +34,7 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
     /// Files that stayed unreadable although they were waited for: read once at the next connect, not waited for again until they
     /// could be read.
     /// </summary>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _heldForLong = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _heldForLong = new(StringComparer.OrdinalIgnoreCase);
 
     public string DirectoryPath { get; } = directory;
 
@@ -69,7 +70,11 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
 
     public Task SaveAsync(Workspace workspace, CancellationToken cancellationToken) =>
         _gate.SaveAsync(
-            () => AtomicJsonFile.WriteAsync(PathOf(workspace.Id), new WorkspaceDocument(CurrentVersion, workspace), JsonFiles.Options, cancellationToken),
+            () =>
+            {
+                _owners[PathOf(workspace.Id)] = workspace.ConnectionId;
+                return AtomicJsonFile.WriteAsync(PathOf(workspace.Id), new WorkspaceDocument(CurrentVersion, workspace), JsonFiles.Options, cancellationToken);
+            },
             cancellationToken);
 
     public Task DeleteAsync(Guid workspaceId, CancellationToken cancellationToken) =>
@@ -79,12 +84,39 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
             return Task.CompletedTask;
         }, cancellationToken);
 
-    public Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken) =>
-        _gate.SaveAsync<IReadOnlyList<string>>(async () =>
+    public async Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken)
+    {
+        var (left, held) = await DeleteForConnectionAsync(connectionId, () => ReadAllAsync(cancellationToken), cancellationToken);
+        if (held.Count == 0)
         {
-            var left = new List<string>();
-            foreach (var (file, document, _, owner, _) in await ReadAllAsync(cancellationToken))
+            return left;
+        }
+
+        // Held by another program, a file says neither whose it is nor can it go: it stayed without a word (code review 10).
+        var again = await WithoutHeldAsync(held, cancellationToken);
+        var (leftThen, heldThen) = await DeleteForConnectionAsync(connectionId, () => Task.FromResult(again), cancellationToken);
+        return [.. left, .. leftThen, .. heldThen.Select(f => f.File)];
+    }
+
+    /// <returns>What stays, and apart from it the files held by another program that are or may be of this connection.</returns>
+    private Task<(List<string> Left, List<StoredFile> Held)> DeleteForConnectionAsync(
+        Guid connectionId, Func<Task<IReadOnlyList<StoredFile>>> read, CancellationToken cancellationToken) =>
+        _gate.SaveAsync(async () =>
+        {
+            var (left, held) = (new List<string>(), new List<StoredFile>());
+            foreach (var stored in await read())
             {
+                var (file, document, _, owner, _) = stored;
+                if (stored.IsHeld)
+                {
+                    if (!_owners.TryGetValue(file, out var known) || known == connectionId)
+                    {
+                        held.Add(stored);
+                    }
+
+                    continue;
+                }
+
                 try
                 {
                     if (document?.Workspace.ConnectionId == connectionId)
@@ -102,8 +134,11 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
                 }
             }
 
-            return left;
+            return (left, held);
         }, cancellationToken);
+
+    /// <summary>The connection of each file read or written in this run: one that is held now is not named for another connection.</summary>
+    private readonly ConcurrentDictionary<string, Guid> _owners = new(StringComparer.OrdinalIgnoreCase);
 
     private string PathOf(Guid workspaceId) => Path.Combine(DirectoryPath, workspaceId.ToString("D") + ".json");
 
@@ -188,6 +223,11 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
         {
             if (await ReadAsync(file, cancellationToken) is { } read)
             {
+                if (read.Owner is { } owner)
+                {
+                    _owners[file] = owner;
+                }
+
                 result.Add(read);
             }
         }

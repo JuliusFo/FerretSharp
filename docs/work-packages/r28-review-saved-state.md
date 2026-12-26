@@ -63,7 +63,7 @@ Zu jedem Befund scheitert mindestens ein Test, sobald der Fix zurückgenommen is
 ## Nicht nachgestellt
 
 - **Echte Freigabe über ein stilles VPN:** nirgends. „Nicht erreichbar“ spielt in den Tests ein Ordner anstelle der Datei und in der App ein fehlendes Laufwerk, „antwortet nicht“ ein angehaltener Fake.
-- **An der laufenden App** nicht geprüft (siehe „E2E“): Beenden mit gesperrter Datei, Neuverbinden von selbst samt Banner, Warten beim Beenden (`App.FinishWrites`).
+- **An der laufenden App** nicht geprüft (siehe „E2E“): Neuverbinden von selbst samt Banner, Warten beim Beenden (`App.FinishWrites`).
 - **Schnellsuche:** kein eigener Test; ohne den Fix scheiterten vorhandene Tests ab und zu.
 - **Wie oft die 60-s-Grenze** beim Lesen der Spalten mit Schlüsselnamen greift.
 
@@ -102,10 +102,16 @@ Eigener Reviewer, geprüft `340a73c6..2d4d1944`: 1× S, 3× M, 4× K, alle behob
 - **7, K, behoben (vorher schon so):** Ein Workspace-Ordner, der sich nicht auflisten lässt, hieß „keine Workspaces“. Jetzt steht er in den Fehlern.
 - **8, K, behoben (vorher schon so):** Workspace-Dateien werden im Pool gelöscht; dafür gibt es keinen eigenen Test.
 
+**Zweiter Durchgang** (derselbe Reviewer, `840f4a9a`, `1c4cc077`, `dc4755c9` auf `e888b2fc`): 1 bis 8 sind weg, kein neues S oder M, 2× K, beide behoben. Diese beiden Korrekturen hat niemand unabhängig geprüft.
+
+- **9, K, behoben (neu durch 6):** Wurde eine Verbindung gelöscht und aus einem noch offenen Dialog in einem anderen Fenster mit derselben Id wieder gespeichert, schrieb sie bis zum Neustart keinen Verlauf. Beim Verbinden gilt sie jetzt wieder als vorhanden (`HistoryFileStore.AllowAsync`).
+- **10, K, behoben (zum Teil vorher schon so):** Eine Workspace-Datei, die beim Löschen der Verbindung exklusiv gesperrt war, blieb ohne Meldung liegen. Jetzt wird bis zu 1 s gewartet und eine weiter gesperrte genannt. Wem sie gehört, weiß der Speicher aus diesem Lauf (`WorkspaceStore._owners`); ist es unbekannt, wird sie mit genannt, und die Meldung sagt, dass sie zu einer anderen Verbindung gehören kann.
+
 ## E2E (2026-12-26)
 
 Vom Koordinator in der App geprüft, auf dem Stand vor den Korrekturen des Code-Reviews:
 
 - **Workspace-Datei von einem anderen Programm gesperrt:** „Workspace nicht gespeichert“ in der Statusleiste. „Trennen“ fragt nach 0,1 s und nennt den Grund. „Erneut versuchen“ speichert und trennt. War die Datei wieder frei, wurde der Text von selbst gespeichert.
 - **Start mit einem Datenordner auf einem Laufwerk, das es nicht gibt:** Die Frage kommt, „Ja“ fragt erneut. Als das Laufwerk da war, startete die App, `connections.json` war unverändert.
-- **Nicht geprüft:** eine echte Freigabe, Beenden mit gesperrter Datei, Neuverbinden von selbst, die Korrekturen des Code-Reviews.
+- **Beenden mit gesperrter Workspace-Datei** (nach den Korrekturen 1 bis 8, `e888b2fc`): Nach 0,1 s kommt die Frage mit Workspace und Grund, „Erneut versuchen“ fragt wieder, solange die Datei gesperrt ist. Danach wurde gespeichert und die App beendet, der Text stand in der Datei.
+- **Nicht geprüft:** eine echte Freigabe, Neuverbinden von selbst, die Korrekturen 9 und 10.

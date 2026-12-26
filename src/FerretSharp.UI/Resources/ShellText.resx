@@ -2098,7 +2098,7 @@
     <comment>{0} = what was asked for, e.g. “Reconnect “ERP””</comment>
   </data>
   <data name="Lifecycle_DeletedFilesLeft" xml:space="preserve">
-    <value>“{0}” is deleted, but these files of it are still in the data folder. They hold SQL and values; delete them yourself if you no longer need them.</value>
+    <value>“{0}” is deleted, but these files of it are still in the data folder. They hold SQL and values; delete them yourself if you no longer need them. One in use by another program may belong to another connection.</value>
     <comment>{0} = name of the connection; the paths follow</comment>
   </data>
   <data name="Lifecycle_WorkspaceNotDeleted" xml:space="preserve">

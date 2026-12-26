@@ -180,6 +180,7 @@ internal sealed class WorkspaceSaver(
                 _timer?.Dispose();
                 _timer = null;
                 ids = [.. _dirty];
+                _writing = [.. ids]; // never counted nowhere in between
                 _dirty.Clear();
             }
 

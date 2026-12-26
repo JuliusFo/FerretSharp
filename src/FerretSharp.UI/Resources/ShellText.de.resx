@@ -1726,7 +1726,7 @@
     <value>{0}: Die Verbindung ist verloren. Diese Änderungen lassen sich nicht mehr schreiben und werden verworfen.</value>
   </data>
   <data name="Lifecycle_DeletedFilesLeft" xml:space="preserve">
-    <value>„{0}“ ist gelöscht, aber diese Dateien davon liegen noch im Datenordner. Sie enthalten SQL und Werte; lösche sie selbst, wenn du sie nicht mehr brauchst.</value>
+    <value>„{0}“ ist gelöscht, aber diese Dateien davon liegen noch im Datenordner. Sie enthalten SQL und Werte; lösche sie selbst, wenn du sie nicht mehr brauchst. Eine, die gerade ein anderes Programm sperrt, kann auch zu einer anderen Verbindung gehören.</value>
   </data>
   <data name="Lifecycle_WorkspaceNotDeleted" xml:space="preserve">
     <value>Workspace „{0}“ konnte nicht gelöscht werden: {1}</value>

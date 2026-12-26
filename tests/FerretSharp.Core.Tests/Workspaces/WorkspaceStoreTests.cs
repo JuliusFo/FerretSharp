@@ -594,6 +594,52 @@ public sealed class WorkspaceStoreTests : IDisposable
         }
     }
 
+    /// <summary>Code review of R28, 10: a file nobody can open belonged to no one – neither deleted nor named.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_for_a_connection_names_a_file_held_by_another_program(bool ownerKnown)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Files are not locked elsewhere.");
+        }
+
+        var (mine, others) = (Sample("Mine"), Sample("Others") with { ConnectionId = Guid.NewGuid() });
+        await _store.SaveAsync(mine, Ct);
+        await _store.SaveAsync(others, Ct);
+        var store = ownerKnown ? _store : new WorkspaceStore(_directory);
+        string PathOf(Workspace workspace) => Path.Combine(_directory, workspace.Id + ".json");
+        IReadOnlyList<string> left;
+        using (new FileStream(PathOf(mine), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (new FileStream(PathOf(others), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            left = await store.DeleteForConnectionAsync(_connectionId, Ct);
+        }
+
+        string[] expected = ownerKnown ? [PathOf(mine)] : [PathOf(mine), PathOf(others)];
+        Assert.Equal(expected.Order(), left.Order());
+    }
+
+    /// <summary>Code review of R28, 10: held for a moment only, the file goes after all.</summary>
+    [Fact]
+    public async Task Deleting_for_a_connection_waits_for_a_file_held_for_a_moment()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Files are not locked elsewhere.");
+        }
+
+        var workspace = Sample("Mine");
+        await _store.SaveAsync(workspace, Ct);
+        var path = Path.Combine(_directory, workspace.Id + ".json");
+        var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        _store.Pausing = held.Dispose;
+
+        Assert.Empty(await _store.DeleteForConnectionAsync(_connectionId, Ct));
+        Assert.False(File.Exists(path));
+    }
+
     /// <summary>Code review of R28, 7: a folder that cannot be listed gave no workspaces, without a word. Played by a file in its place.</summary>
     [Fact]
     public async Task A_folder_that_cannot_be_listed_is_reported()
