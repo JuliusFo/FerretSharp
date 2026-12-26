@@ -179,13 +179,14 @@ public sealed class AgentDiagnosticsToolsTests
     {
         await OpenAsync();
         _load.ReadTopStatementsAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns([Row("a1", "SELECT 1 FROM dual") with { Info = new StatementInfo("a1", "SELECT 1 FROM dual", null, "OPS$JDOE") }]);
+            .Returns([Row("a1", "SELECT 1 FROM dual") with { Info = new StatementInfo("a1", "SELECT 1 FROM dual", [new("APP", @"web@host1"), new("OPS$JDOE", null)]) }]);
         _load.ReadActiveSessionsAsync(Arg.Any<CancellationToken>()).Returns([AgentSession.Of(Session(12) with { User = "OPS$JDOE" })]);
 
         var json = JsonSerializer.Serialize(await Box.ServerLoadAsync("erp", null, null, null, null, Ct));
 
         Assert.DoesNotContain("JDOE", json, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("(external user)", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("host1", json, StringComparison.Ordinal);
     }
 
     /// <summary>An idle blocker (an open transaction) is not in the list of active sessions; it is read only if anyone waits.</summary>

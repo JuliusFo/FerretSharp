@@ -454,9 +454,15 @@
     /// <summary>Schema, module and plans of a line, each after „ · “.</summary>
     internal static string Detail(StatementRow row)
     {
-        var parts = new[] { row.Info?.Schema, row.Info?.Module, row.Plans > 1 ? TextFormat.Format(ServerLoadText.ServerLoad_Plans, row.Plans) : null }
+        var parts = new[] { Few(row.Info?.Users.Select(u => u.Schema)), Few(row.Info?.Users.Select(u => u.Module)), row.Plans > 1 ? TextFormat.Format(ServerLoadText.ServerLoad_Plans, row.Plans) : null }
             .Where(p => !string.IsNullOrEmpty(p));
         return string.Concat(parts.Select(p => " · " + p));
+
+        static string Few(IEnumerable<string?>? names)
+        {
+            var known = (names ?? []).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal).ToList();
+            return string.Join(", ", known.Take(2)) + (known.Count > 2 ? $" +{known.Count - 2}" : "");
+        }
     }
 
     private RenderFragment SortHeader(ServerLoadView view, TopStatementSort sort, StatementColumn column) =>

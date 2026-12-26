@@ -398,6 +398,59 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
     }
 
     /// <summary>
+    /// Review 3.84.0 app statements, AS5: the same app in two schemas sends the same text, one SQL_ID. The list named only the last
+    /// schema and module by name, and a filter on the other found nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_statement_two_schemas_run_names_both_and_is_found_by_each()
+    {
+        await using var connection = await OpenAsync();
+        var tag = $"fs{Guid.NewGuid():N}"[..12];
+        var sql = $"SELECT /* {tag} */ COUNT(*) FROM dual";
+        var own = new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { Pooling = false };
+        var external = new OracleConnectionStringBuilder(own.ConnectionString) { UserID = ExternalNamedUser, Password = NoRightsPassword };
+        await using var first = new OracleConnection(own.ConnectionString);
+        await using var second = new OracleConnection(external.ConnectionString);
+        foreach (var (session, module) in new[] { (first, $"{tag}\tweb"), (second, $"{tag}job") })
+        {
+            await session.OpenAsync(Ct);
+            await using var command = session.CreateCommand();
+            command.CommandText = $"BEGIN DBMS_APPLICATION_INFO.SET_MODULE('{module}', NULL); END;";
+            await command.ExecuteNonQueryAsync(Ct);
+            // A cursor of its own, as with tables of its own: over the same objects Oracle shares one, with the first schema only.
+            command.CommandText = $"ALTER SESSION SET optimizer_index_cost_adj = {(session == first ? 90 : 80)}";
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        async Task<StatementRow?> FindAsync(string? schema, string? module) =>
+            (await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, new StatementFilter(schema, module), 100_000, Ct))
+                .SingleOrDefault(r => r.SqlId == Plans.SqlId(sql));
+
+        await Wait.UntilAsync(async () =>
+        {
+            foreach (var session in new[] { first, second }) // again if Oracle dropped the cursors meanwhile
+            {
+                await using var command = session.CreateCommand();
+                command.CommandText = sql;
+                await command.ExecuteScalarAsync(Ct);
+            }
+
+            return (await FindAsync(null, null))?.Info?.Users.Count == 2;
+        }, "both cursors in V$SQL");
+
+        StatementUser[] users = [new(Owner, $"{tag} web"), new(ExternalNamedUser.Trim('"').ToUpperInvariant(), $"{tag}job")];
+        foreach (var row in new[] { await FindAsync(Owner, tag), await FindAsync(users[1].Schema, "job"), await FindAsync(null, "web") })
+        {
+            Assert.Equal(users.OrderBy(u => u.Schema, StringComparer.Ordinal), row!.Info!.Users);
+        }
+
+        Assert.Null(await FindAsync(Owner, $"{tag}job"));
+        var info = Assert.Single(await connection.ServerLoad.ReadStatementInfoAsync([Plans.SqlId(sql), "0000000000000"], Ct));
+        Assert.Equal(users.OrderBy(u => u.Schema, StringComparer.Ordinal), info.Users);
+        Assert.StartsWith("SELECT", info.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Decision of the user 2026-12-04: a database user naming an OS account (OPS$…) reaches agents as "(external user)" – so
     /// the schema filter for agents finds the statement by that, never by the OS account's name; the page filters the name.
     /// </summary>

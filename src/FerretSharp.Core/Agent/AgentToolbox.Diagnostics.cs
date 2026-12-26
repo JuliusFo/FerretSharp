@@ -181,7 +181,9 @@ public sealed partial class AgentToolbox
     {
         var f = row.Figures;
         return new AgentStatementLoad(
-            row.SqlId, StatementText(row.Info?.Text, numbers), row.Info?.MayBeCut == true ? true : null, AgentSession.WithoutHost(row.Info?.Module), AgentSession.DatabaseUser(row.Info?.Schema),
+            row.SqlId, StatementText(row.Info?.Text, numbers), row.Info?.MayBeCut == true ? true : null, 
+            StatementInfo.Joined((row.Info?.Users ?? []).Select(u => AgentSession.WithoutHost(u.Module))),
+            StatementInfo.Joined((row.Info?.Users ?? []).Select(u => AgentSession.DatabaseUser(u.Schema))),
             f.Executions, MsFromMicros(f.ElapsedTime), MsFromMicros(f.PerExecution(f.ElapsedTime)), MsFromMicros(f.CpuTime), f.BufferGets, f.DiskReads, f.Rows,
             MsFromMicros(f.UserIoWait), MsFromMicros(f.ConcurrencyWait), MsFromMicros(f.ApplicationWait), row.Plans, row.LastActive);
     }

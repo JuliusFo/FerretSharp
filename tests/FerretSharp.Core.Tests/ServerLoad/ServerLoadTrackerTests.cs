@@ -173,6 +173,20 @@ public sealed class ServerLoadTrackerTests
         Assert.Equal(["batch"], tracker.Top(null, TopStatementSort.Cpu, new StatementFilter("batch shop", "plus sql"), 10).Select(r => r.SqlId));
     }
 
+    /// <summary>Review 3.84.0 app statements, AS5: only the last schema by name counted, a filter on another found nothing.</summary>
+    [Theory]
+    [InlineData("app_dev", null, true)]
+    [InlineData("app_test", null, true)]
+    [InlineData("app_dev", "job", true)]
+    [InlineData("app_test", "job", false)] // the job runs in the other schema
+    public void A_filter_finds_a_statement_by_each_schema_and_module_that_ran_it(string schema, string? module, bool found)
+    {
+        var info = new StatementInfo("a", "SELECT 1", [new("APP_DEV", "Job"), new("APP_TEST", "Web")]);
+
+        Assert.Equal(found, new StatementFilter(schema, module).Matches(info));
+        Assert.Equal(("APP_DEV, APP_TEST", "Job, Web"), (info.Schema, info.Module));
+    }
+
     [Fact]
     public void Info_is_asked_for_once_per_statement_the_most_expensive_first_even_if_it_was_gone()
     {
