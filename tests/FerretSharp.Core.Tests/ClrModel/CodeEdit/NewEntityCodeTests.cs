@@ -363,6 +363,7 @@ public sealed class NewEntityCodeTests
     public async Task What_the_project_uses_globally_gets_no_using()
     {
         using var clone = new TestFolder();
+        Write(clone, "App/App.csproj", Sdk);
         Write(clone, "App/GlobalUsings.cs", "global using Microsoft.EntityFrameworkCore;\nglobal using Shop.Data.Configurations;\n");
         Write(clone, "App/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
         Write(clone, "App/Data/KundeConfiguration.cs", "namespace Shop.Data.Configurations;\n\npublic class KundeConfiguration : IEntityTypeConfiguration<Kunde>;\n");

@@ -70,6 +70,7 @@ public sealed class EntityCodeChangeAttributeTests
     [InlineData("[Column(TypeName = \"VARCHAR2(100)\")]", "[Column(\"FIRMA\", TypeName = \"VARCHAR2(100)\")]")]
     [InlineData("[Required, Column]", "[Required, Column(\"FIRMA\")]")]
     [InlineData("[Column()]", "[Column(\"FIRMA\")]")]
+    [InlineData("[Column(name: \"NAME\")]", "[Column(name: \"FIRMA\")]")] // got the name a second time (code review, 8)
     public async Task The_new_name_goes_into_the_column_attribute_there_is(string before, string after)
     {
         const string property = "\n    public string Name { get; set; } = \"\";";

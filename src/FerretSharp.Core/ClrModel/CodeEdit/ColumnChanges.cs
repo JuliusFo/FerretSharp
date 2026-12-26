@@ -64,6 +64,18 @@ public static class ColumnChanges
     }
 
     /// <summary>
+    /// The foreign keys with the columns they reference in <paramref name="table"/> itself by the names of before the renames, as the
+    /// model has them: a key renamed in the same draft was not found (code review, 9). A new column under an old name is no key.
+    /// </summary>
+    public static IReadOnlyList<ForeignKeyInfo> ByOldNames(TableRef table, IReadOnlyList<ForeignKeyInfo> keys, IReadOnlyDictionary<string, string> renames)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(renames);
+        string Old(string column) => renames.FirstOrDefault(r => r.Value == column).Key ?? (renames.ContainsKey(column) ? "" : column);
+        return renames.Count == 0 ? keys : [.. keys.Select(k => k.To == table ? k with { ToColumns = [.. k.ToColumns.Select(Old)] } : k)];
+    }
+
+    /// <summary>
     /// The changes between the table as it was and its columns now – after a run that may have stopped halfway, or several
     /// runs (review WP-41): a rename counts if the new name is there, else the column is looked for under its old name.
     /// Columns before in their order, then the new ones in theirs.

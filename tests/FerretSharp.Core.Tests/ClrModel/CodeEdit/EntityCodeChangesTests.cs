@@ -486,7 +486,7 @@ public sealed class EntityCodeChangesTests
         };
         var changes = ColumnChanges.Of(Kunden, draft);
         using var clone = new FerretSharp.Testing.TestFolder();
-        File.WriteAllText(clone.Combine("Kunde.cs"), usings + Entity);
+        File.WriteAllText(clone.Combine("Kunde.cs"), usings + (column == "ART" ? Entity.Replace("KundeStatus? Status", "Kundenart? Status", StringComparison.Ordinal) : Entity));
         if (enumNamespace is not null)
         {
             File.WriteAllText(clone.Combine("Farbe.cs"), $"namespace {enumNamespace};\n\npublic enum Farbe {{ A = 1 }}\n");
@@ -499,7 +499,33 @@ public sealed class EntityCodeChangesTests
         Assert.True(plan.CanWrite, string.Join("\n", plan.Problems));
         Assert.StartsWith((expected ?? usings) + "namespace Shop;\n", text, StringComparison.Ordinal);
         Assert.Contains(column == "FARBE" ? "public Farbe Farbe { get; set; }" : "public Kundenart Art { get; set; }", text, StringComparison.Ordinal);
-        Assert.Equal(expected is null, plan.Notes.Contains("Der Namespace von Farbe ist unbekannt – das using bitte von Hand ergänzen."));
+        Assert.Equal(expected is null, plan.Notes.Any(n => n.StartsWith("Der Namespace von", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Code review, 9: the foreign key references the table's own key, which the same draft renames – the draft and, after the run, the
+    /// schema name it anew, the model as before. The name it gave up belongs to a new column.
+    /// </summary>
+    [Theory]
+    [InlineData("KUNDE_NR", "int")]
+    [InlineData("KUNDE_ID", "long")]
+    public async Task A_foreign_key_on_a_key_renamed_in_the_same_draft_has_its_type(string references, string type)
+    {
+        var number = new ColumnInfo("WERBER_ID", "NUMBER", null, false, 10, 0, true, false, null, 13);
+        var draft = TableDraft.Of(Kunden) with
+        {
+            Columns = [.. TableDraft.Of(Kunden).Columns.Select(c => c.Original == "KUNDE_ID" ? c with { Column = c.Column with { Name = "KUNDE_NR" } } : c),
+                new ColumnDraft(null, number), new ColumnDraft(null, number with { Name = "KUNDE_ID" })],
+            AddedConstraints = [new ConstraintDraft("FK_WERBER", ConstraintType.ForeignKey, ["WERBER_ID"], References: Kunden.Table.Ref, ReferencedColumns: [references])],
+        };
+        var renamed = Kunden.Columns.Select(c => c.Name == "KUNDE_ID" ? c with { Name = "KUNDE_NR" } : c).ToList();
+
+        foreach (var mapping in new[] { await MappingAsync(), await MappingAsync(kunden: renamed) }) // before and after the run
+        {
+            var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(), ColumnChanges.ForeignKeysOf(Kunden.Table.Ref, draft));
+
+            Assert.Contains($"    public {type}? WerberId {{ get; set; }}\n", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
+        }
     }
 
     /// <summary>

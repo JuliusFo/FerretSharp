@@ -126,7 +126,7 @@ public static class NewEntityCode
         }
 
         var entityText = style.NullableReferences ? suggestion.Entity : WithoutReferenceNullability(suggestion.Entity, principals);
-        edits.Create(Created(scan.Root, entityFile, entityPlace, [.. entityUsings, .. typeUsings.Where(n => n.Length > 0 && n != entityPlace.Namespace)], style.GlobalUsings, entityText));
+        edits.Create(Created(scan.Root, entityFile, entityPlace, [.. entityUsings, .. typeUsings.Where(n => n.Length > 0 && n != entityPlace.Namespace)], scan.GlobalUsings(entityFile), entityText));
 
         // The configuration: EF Core, the entity's namespace, the converters it names.
         var converters = model.Entities.SelectMany(e => e.Properties).Select(p => p.Converter).OfType<string>()
@@ -149,7 +149,7 @@ public static class NewEntityCode
         }
 
         string[] configUsings = ["Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Metadata.Builders", entityPlace.Namespace, .. converterUsings];
-        edits.Create(Created(scan.Root, configFile, configPlace, configUsings.Where(n => n.Length > 0 && n != configPlace.Namespace), style.GlobalUsings, suggestion.Configuration));
+        edits.Create(Created(scan.Root, configFile, configPlace, configUsings.Where(n => n.Length > 0 && n != configPlace.Namespace), scan.GlobalUsings(configFile), suggestion.Configuration));
 
         // The context: DbSet and registration.
         if (contextParts.Count == 0)
@@ -290,7 +290,7 @@ public static class NewEntityCode
             copy = copy[..(span.Start - start)] + replacement + copy[(span.End - start)..];
         }
 
-        edits.InsertAfter(part.File, last, copy);
+        edits.InsertProperty(part.File, last, [.. sets.Where(s => s.c == part).Select(s => s.p)], copy);
         AddUsing(scan, edits, part.File, last, entityNamespace);
     }
 

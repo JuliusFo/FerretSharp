@@ -301,6 +301,9 @@ public sealed class EntityCodeChangeSitesTests
         Assert.Contains(".HasMaxLength(30);", configuration, StringComparison.Ordinal);
         Assert.Contains("builder.Property(a => a.Rabatt).HasPrecision(5, 2);", configuration, StringComparison.Ordinal);
         Assert.DoesNotContain("Notiz", configuration, StringComparison.Ordinal);
+        // Its properties have a blank line between them (code review of the leftovers, 11).
+        Assert.Contains("BearbeiterId { get; set; }\n\n    public decimal? Rabatt { get; set; }\n\n    public Kunde Kunde",
+            TextOf(plan, Path.Combine($"{sample}.Entities", "Auftrag.cs"))!.ReplaceLineEndings("\n"), StringComparison.Ordinal);
         Assert.DoesNotContain(plan.Notes, n => n.StartsWith("Auftrag wird auch in", StringComparison.Ordinal));
     }
 

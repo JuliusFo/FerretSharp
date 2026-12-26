@@ -1057,7 +1057,7 @@ else
             return [];
         }
 
-        var keys = ColumnChanges.ForeignKeysOf(Details.Table.Ref, draft);
+        var keys = ColumnChanges.ByOldNames(Details.Table.Ref, ColumnChanges.ForeignKeysOf(Details.Table.Ref, draft), ColumnChanges.RenamesOf(draft));
         return designer.NewColumns().Where(c => !c.CanStayUnknown).Select(c => PropertyCode.Suggest(mapping.Model, c, EntityCode.KeyOf(mapping, keys, c.Name)))
             .ToList();
     }

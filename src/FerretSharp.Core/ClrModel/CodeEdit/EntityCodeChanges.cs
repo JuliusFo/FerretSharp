@@ -21,7 +21,8 @@ public static partial class EntityCodeChanges
 {
     /// <summary>
     /// The identifiers a scan must find files by: the entity's name, the names its configuration uses, and the contexts – they
-    /// tell which configuration is the linked one's own (<see cref="ConfigurationSites"/>), also if they name no entity. For new
+    /// tell which configuration is the linked one's own (<see cref="ConfigurationSites"/>), also if they name no entity, and so do
+    /// the methods that only take a <c>ModelBuilder</c> on (code review, 1). For new
     /// columns also the types of the project a property of them may get, from a column of that name or the key they reference: their
     /// namespace may need a <c>using</c>.
     /// </summary>
@@ -34,7 +35,7 @@ public static partial class EntityCodeChanges
             .Select(p => p.ClrType).Where(NewEntityCode.IsProjectType).Select(NewEntityCode.OutermostType).Distinct(StringComparer.Ordinal);
         return
         [
-            ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", ConfigurationSites.OnModelCreating, ClrModelMapping.ShortName(model.ContextType),
+            ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", "ModelBuilder", ConfigurationSites.OnModelCreating, ClrModelMapping.ShortName(model.ContextType),
             .. types,
         ];
     }
@@ -92,6 +93,7 @@ public static partial class EntityCodeChanges
             Leaving = changes.Where(c => c.Kind is ColumnChangeKind.Dropped or ColumnChangeKind.Renamed)
                 .Select(c => PropertyOf(mapping, entity, table, c.Column)?.Name).OfType<string>().ToHashSet(StringComparer.Ordinal),
         };
+        var keys = ColumnChanges.ByOldNames(table, outgoing ?? [], changes.Where(c => c.Kind == ColumnChangeKind.Renamed).ToDictionary(c => c.Column, c => c.After!.Name, StringComparer.Ordinal));
         var added = new List<string>();
         foreach (var change in changes)
         {
@@ -101,7 +103,7 @@ public static partial class EntityCodeChanges
                     notes.Add(TextFormat.Format(ClrModelText.EntityInvisibleLeftOut, change.Column));
                     break;
                 case ColumnChangeKind.Added:
-                    Add(context, mapping, change.After!, added, outgoing ?? []);
+                    Add(context, mapping, change.After!, added, keys);
                     break;
                 case ColumnChangeKind.Facets or ColumnChangeKind.TypeChanged:
                     Follow(context, PropertyOf(mapping, entity, table, change.Column), change.Before!, change.After!, change.Kind == ColumnChangeKind.TypeChanged);
@@ -237,9 +239,10 @@ public static partial class EntityCodeChanges
             context.Notes.Add($"{suggestion.Name}: {note}");
         }
 
-        // The class may lack the using of an enum or another type it did not have yet (deep review 3.84.0 code-write, GD13).
+        // The file may lack the using of an enum or another type it did not have yet (deep review 3.84.0 code-write, GD13) – also if a
+        // base class or another part of the class has it (code review, 7).
         var file = target.File;
-        if (NewEntityCode.IsProjectType(suggestion.Type) && context.Entity.Entity.Properties.All(p => p.ClrType != suggestion.Type))
+        if (NewEntityCode.IsProjectType(suggestion.Type) && !target.Declaration.Members.OfType<PropertyDeclarationSyntax>().Any(p => p.Type.ToString().TrimEnd('?') == suggestion.Type))
         {
             if (NewEntityCode.NamespacesOf(context.Scan, suggestion.Type) is [var ns]
                 && (context.Scan.Sees(file, target.Declaration, ns) || TakesUsing(file.Root)))
@@ -258,7 +261,7 @@ public static partial class EntityCodeChanges
         var declaration = context.Style.References(suggestion.Declaration);
         if (after is not null)
         {
-            context.Edits.InsertAfter(file, after, declaration);
+            context.Edits.InsertProperty(file, after, properties, declaration);
         }
         else
         {
@@ -403,7 +406,7 @@ public static partial class EntityCodeChanges
                     yield return new(FacetKind.Required, file, attribute, null, Requires: true, Declaration: declaration);
                     break;
                 case "Column":
-                    if (args is [{ NameEquals: null, NameColon: null } name, ..])
+                    if (args.FirstOrDefault(a => a is { NameEquals: null, NameColon: null or { Name.Identifier.ValueText: "name" } }) is { } name)
                     {
                         yield return new(FacetKind.ColumnName, file, attribute, name.Expression, Declaration: declaration);
                     }
