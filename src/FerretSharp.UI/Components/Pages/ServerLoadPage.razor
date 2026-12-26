@@ -382,9 +382,17 @@
             {
                 <div class="test-result error"><span>@listError</span></div>
             }
+            else if (view.Mode == ServerLoadMode.SinceLoad && !loading && view.SinceLoadAt is { } readAt)
+            {
+                <p class="hint load-read-at">@TextFormat.Format(ServerLoadText.ServerLoad_ListReadAt, readAt.ToLocalTime().Date == DateTimeOffset.Now.Date ? TimeText.TimeOfDay(readAt) : TimeText.Exact(readAt))</p>
+            }
             @if (loading)
             {
                 <p class="hint"><span class="spinner small"></span> @ServerLoadText.ServerLoad_ReadingList</p>
+            }
+            else if (rows.Count == 0 && view.Mode == ServerLoadMode.SinceLoad && (view.SinceLoadError is not null || view.SinceLoadAt is null))
+            {
+                @* the error above says it, or the list is not read yet *@
             }
             else if (rows.Count == 0)
             {

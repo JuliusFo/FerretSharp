@@ -312,4 +312,7 @@
   <data name="ServerLoad_StoppedRefused" xml:space="preserve">
     <value>Damit das Konto nicht gesperrt wird, meldet sich die Seite nicht noch einmal an. Passwort unter „Bearbeiten“ ändern oder die Verbindung trennen und neu verbinden, danach „Aktualisieren“.</value>
   </data>
+  <data name="ServerLoad_ListReadAt" xml:space="preserve">
+    <value>Liste gelesen um {0} – „Aktualisieren“ liest sie neu.</value>
+  </data>
 </root>

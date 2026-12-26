@@ -293,6 +293,7 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         await _service.LoadSinceLoadAsync(_profile);
         Assert.Same(rows, view.SinceLoad);
         Assert.Null(view.SinceLoadError);
+        Assert.Equal(_time.GetUtcNow(), view.SinceLoadAt);
 
         _reader.ReadTopSinceLoadAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
@@ -306,6 +307,68 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         await loading.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
 
         Assert.Equal(ServerLoadText.ServerLoad_TimedOut, view.SinceLoadError);
+        Assert.False(view.SinceLoadLoading);
+    }
+
+    /// <summary>
+    /// Review 3.84.0 app statements, AS8: the page shown again in this mode kept the list of hours ago under a new "As of".
+    /// </summary>
+    [Fact]
+    public async Task The_list_since_loading_is_read_again_when_the_page_is_shown_again()
+    {
+        IReadOnlyList<StatementRow> old = [new StatementRow("old", 1, default, null, null)], fresh = [new StatementRow("new", 1, default, null, null)];
+        _reader.ReadTopSinceLoadAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(old, fresh);
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        var view = _service.For(_profile.Id);
+        view.Mode = ServerLoadMode.SinceLoad;
+        await _service.LoadSinceLoadAsync(_profile);
+        Assert.Same(old, view.SinceLoad);
+
+        await _service.HideAsync(_profile.Id);
+        _time.Advance(TimeSpan.FromHours(3));
+        await _service.ShowAsync(_profile);
+
+        await Wait.UntilAsync(() => ReferenceEquals(fresh, view.SinceLoad), "the list to be read again");
+        Assert.Equal(_time.GetUtcNow(), view.SinceLoadAt);
+        await Wait.UntilAsync(() => // later looks leave it alone: reading it costs the server
+        {
+            _time.Advance(ServerLoadService.Interval);
+            return Looks >= 4;
+        }, "two more looks");
+        await _reader.Received(2).ReadTopSinceLoadAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_new_sort_cancels_the_read_before_whose_end_leaves_the_new_one_alone()
+    {
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        var view = _service.For(_profile.Id);
+        var first = new TaskCompletionSource<IReadOnlyList<StatementRow>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<IReadOnlyList<StatementRow>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = CancellationToken.None;
+        _reader.ReadTopSinceLoadAsync(TopStatementSort.Cpu, Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            token = call.Arg<CancellationToken>();
+            return first.Task;
+        });
+        _reader.ReadTopSinceLoadAsync(TopStatementSort.Rows, Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(second.Task);
+        var byCpu = _service.LoadSinceLoadAsync(_profile);
+        await Wait.UntilAsync(() => token.CanBeCanceled, "the first read");
+        view.Sort = TopStatementSort.Rows;
+        var byRows = _service.LoadSinceLoadAsync(_profile);
+
+        Assert.True(token.IsCancellationRequested);
+        first.SetResult([new StatementRow("by-cpu", 1, default, null, null)]);
+        await byCpu;
+        Assert.True(view.SinceLoadLoading);
+        Assert.Empty(view.SinceLoad);
+
+        IReadOnlyList<StatementRow> rows = [new StatementRow("by-rows", 1, default, null, null)];
+        second.SetResult(rows);
+        await byRows;
+        Assert.Same(rows, view.SinceLoad);
         Assert.False(view.SinceLoadLoading);
     }
 

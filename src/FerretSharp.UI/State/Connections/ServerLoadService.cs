@@ -84,7 +84,16 @@ public sealed class ServerLoadView(Guid profileId)
     /// <summary>The list since loading, as read last (<see cref="ServerLoadService.LoadSinceLoadAsync"/>).</summary>
     public IReadOnlyList<StatementRow> SinceLoad { get; internal set; } = [];
 
+    /// <summary>When <see cref="SinceLoad"/> was read (this computer's clock); null before the first time.</summary>
+    public DateTimeOffset? SinceLoadAt { get; internal set; }
+
     public bool SinceLoadLoading { get; internal set; }
+
+    /// <summary>The read of <see cref="SinceLoad"/> still running: the next sort or filter cancels it.</summary>
+    internal CancellationTokenSource? SinceLoadReading { get; set; }
+
+    /// <summary>The page is shown again with this list: read it anew once there is a session.</summary>
+    internal bool SinceLoadDue { get; set; }
 
     public string? SinceLoadError { get; internal set; }
 
@@ -147,9 +156,14 @@ public sealed class ServerLoadView(Guid profileId)
     {
         var lookup = Lookup;
         Lookup = null;
+        Cancel(lookup);
+    }
+
+    internal static void Cancel(CancellationTokenSource? reading)
+    {
         try
         {
-            lookup?.Cancel();
+            reading?.Cancel();
         }
         catch (ObjectDisposedException)
         {
@@ -262,6 +276,7 @@ public sealed class ServerLoadService(
             }
 
             await StopAsync(profile.Id);
+            view.SinceLoadDue = view.Mode == ServerLoadMode.SinceLoad;
             if (!view.Stopped) // rights and a refused login do not mend by themselves; „Refresh“ tries again
             {
                 Start(view, profile);
@@ -374,10 +389,15 @@ public sealed class ServerLoadService(
         Changed?.Invoke();
     }
 
-    /// <summary>Reads the list since loading with the view's sort and filter, on the page's session.</summary>
+    /// <summary>
+    /// Reads the list since loading with the view's sort and filter, on the page's session. Only the newest read shows: the end of
+    /// one before cleared the spinner and showed its lines under the new sort (review 3.84.0 app statements, AS11).
+    /// </summary>
     public async Task LoadSinceLoadAsync(ConnectionProfile profile)
     {
         var view = For(profile.Id);
+        view.SinceLoadDue = false;
+        ServerLoadView.Cancel(view.SinceLoadReading);
         if (view.Connection is not { } connection)
         {
             view.SinceLoadError = view.Status == ServerLoadStatus.Unavailable ? view.Error : ServerLoadText.ServerLoad_NotWatching;
@@ -389,19 +409,36 @@ public sealed class ServerLoadService(
         view.SinceLoadError = null;
         Changed?.Invoke();
         using var timeout = new CancellationTokenSource(LookupTimeout, _time); // the page's clock (review 3.70.0, C5)
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        view.SinceLoadReading = reading;
+        IReadOnlyList<StatementRow>? rows = null;
+        string? error = null;
         try
         {
             var (sort, filter) = (view.Sort, view.Filter);
-            view.SinceLoad = await Task.Run(() => connection.ServerLoad.ReadTopSinceLoadAsync(sort, filter, TopCount, timeout.Token), CancellationToken.None);
+            rows = await Task.Run(() => connection.ServerLoad.ReadTopSinceLoadAsync(sort, filter, TopCount, reading.Token), CancellationToken.None);
         }
-        catch (Exception ex) when (Failure(ex, profile, timeout) is { } error)
+        catch (Exception ex) when (ex is OperationCanceledException or DatabaseException or RefusedException)
         {
-            view.SinceLoadError = error;
+            error = Failure(ex, profile, timeout); // null: the session was closed, or a newer read took over
         }
         finally
         {
-            view.SinceLoadLoading = false;
-            Changed?.Invoke();
+            if (view.SinceLoadReading == reading)
+            {
+                view.SinceLoadReading = null;
+                if (rows is not null)
+                {
+                    (view.SinceLoad, view.SinceLoadAt) = (rows, _time.GetUtcNow());
+                }
+                else if (error is not null)
+                {
+                    (view.SinceLoad, view.SinceLoadAt) = ([], null); // not the lines of another sort or filter below the error
+                }
+
+                (view.SinceLoadError, view.SinceLoadLoading) = (error, false);
+                Changed?.Invoke();
+            }
         }
     }
 
@@ -529,6 +566,10 @@ public sealed class ServerLoadService(
                     view.LastLookAt = _time.GetUtcNow();
                     baselineTimeouts = 0;
                     Changed?.Invoke();
+                    if (view.SinceLoadDue)
+                    {
+                        await LoadSinceLoadAsync(profile);
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
