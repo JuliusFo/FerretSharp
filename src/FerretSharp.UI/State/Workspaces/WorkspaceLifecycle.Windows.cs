@@ -75,6 +75,12 @@ public sealed partial class WorkspaceLifecycle
             return true;
         }
 
+        if (_leaving.FirstOrDefault() is { } leaving) // maybe one of another window: the question about it comes up here
+        {
+            shell.Notify(TextFormat.Format(ShellText.Window_RefusedLeaving, leaving.Profile?.Name), on: new(leaving.Id));
+            return true;
+        }
+
         if (window.Open.Select(s => (Scope: s, Refusal: Refusal(s, ShellText.Window_CloseRefusedBusy))).FirstOrDefault(r => r.Refusal is not null)
             is not { Refusal: { } refused } held)
         {

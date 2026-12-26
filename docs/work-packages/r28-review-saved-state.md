@@ -115,7 +115,9 @@ Ein frischer Reviewer las `1caeafba..e888b2fc`: die Überschreibfehler, R26, die
 - **2, K, behoben:** Kam eine gelöschte Spalte genau so wieder, zeichnete ein Tab mit ausstehenden Änderungen bis Commit, Rollback oder F5 nur noch.
 - **3, K, behoben (R28 mit WP-112):** Während das Trennen auf die Dateien wartet, ließ sich die Verbindung in ein anderes Fenster verschieben oder ihr Fenster schließen; die Frage kam dann im alten. Bis dahin bleibt sie jetzt, wo sie ist, mit Meldung.
 - **4, K, behoben:** Der CHANGELOG nannte zwei Fehler, die nie ausgeliefert waren.
-- **5, K, behoben (C#-Reste):** Welche Konfiguration zum Kontext gehört, dauerte im ungünstigen Fall mit 1.700 Entities 8,2 s (425: 0,5 s; Messung des Reviewers). Die Basisklassen eines Typs werden je Suchlauf einmal bestimmt.
+- **5, K, behoben (C#-Reste):** Welche Konfiguration zum Kontext gehört, dauerte im ungünstigen Fall mit 1.700 Entities 8,2 s (425: 0,5 s; Messung des Reviewers). Basisklassen und globale `using` werden je Suchlauf einmal bestimmt.
+
+**Letzter Durchgang** über diese Korrekturen, 9, 10 und die letzten vier von R27 (`e888b2fc..5cb2bccf`): kein Fund von S oder M in der App; ein vorhandener Test hing durch 3 in jedem zweiten bis dritten Lauf. Dazu 4× K, alles behoben, danach hat niemand mehr unabhängig geprüft: Spaltenköpfe blieben alt, wenn die Spalte während der Eingabe zurückkam; das Fenster, das eine Verbindung eines anderen trennt, ließ sich dabei schließen; zu 5 war nur die Hälfte der Zeit weg (1.700 Entities: 4 s), die globalen `using` waren der Rest – nach der Korrektur nicht mehr gemessen; eine schon geschlossene Tab-Ansicht setzte ihren Filter noch.
 
 **Grenze:** Eine Vorlage wartet nur auf das C#-Modell, nicht auf vermutete Beziehungen, die noch nicht gelesen sind. Sie geht dann mit Hinweis aus.
 

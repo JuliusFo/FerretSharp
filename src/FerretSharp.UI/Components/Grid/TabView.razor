@@ -820,9 +820,9 @@ else if (_dockShown == DockPanel.Inspector)
         }
 
         var apply = ++_applies;
-        if (!await EnsureRelatedAsync() || apply != _applies)
+        if (!await EnsureRelatedAsync() || apply != _applies || _closed)
         {
-            return; // cancelled, or applied again meanwhile (another preset): that one reads
+            return; // cancelled, this view built anew or closed meanwhile (the tab named a filter its rows did not have), or applied again meanwhile (another preset): that one reads
         }
 
         FitPreset(_details);
