@@ -330,11 +330,40 @@ public sealed class NewEntityCodeTests
         Assert.Equal(enumNamespace is null, plan.Notes.Contains("Der Namespace von Kundenart ist unbekannt – das using bitte von Hand ergänzen."));
     }
 
+    /// <summary>
+    /// Review since 3.84.0, D: the key a foreign key references may be a type of the project's own that is no enum – the new entity took it
+    /// over without its <c>using</c>, and nothing said so.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_entity_sees_the_type_of_the_key_it_references(bool found)
+    {
+        var mapping = await MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Name == "KundeId" ? p with { ClrType = "KundenNr", Converter = "KundenNrConverter", ProviderClrType = "int" } : p)],
+        });
+        using var clone = new TestFolder();
+        Write(clone, "App/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
+        if (found)
+        {
+            Write(clone, "App/Values/KundenNr.cs", "namespace Shop.Values;\n\npublic readonly record struct KundenNr(int Wert);\n");
+        }
+
+        var plan = Plan(mapping, clone);
+
+        var entity = plan.Files.Single(f => f.Relative == Path.Combine("App", "Auftrag.cs")).NewText;
+        Assert.Contains("public KundenNr KundeId { get; set; }", entity, StringComparison.Ordinal);
+        Assert.Equal(found, entity.StartsWith("using Shop.Values;\n", StringComparison.Ordinal));
+        Assert.Equal(!found, plan.Notes.Contains("Der Namespace von KundenNr ist unbekannt – das using bitte von Hand ergänzen."));
+    }
+
     /// <summary>A <c>global using</c> of the project, in a file that names nothing else: neither a new file nor the context gets that using again.</summary>
     [Fact]
     public async Task What_the_project_uses_globally_gets_no_using()
     {
         using var clone = new TestFolder();
+        Write(clone, "App/App.csproj", Sdk);
         Write(clone, "App/GlobalUsings.cs", "global using Microsoft.EntityFrameworkCore;\nglobal using Shop.Data.Configurations;\n");
         Write(clone, "App/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
         Write(clone, "App/Data/KundeConfiguration.cs", "namespace Shop.Data.Configurations;\n\npublic class KundeConfiguration : IEntityTypeConfiguration<Kunde>;\n");
@@ -347,5 +376,49 @@ public sealed class NewEntityCodeTests
         Assert.StartsWith("using Microsoft.EntityFrameworkCore.Metadata.Builders;\n\nnamespace Shop.Data.Configurations;\n",
             plan.Files.Single(f => f.Relative == Path.Combine("App", "Data", "AuftragConfiguration.cs")).NewText, StringComparison.Ordinal);
         Assert.StartsWith("namespace Shop;\n", plan.Files.Single(f => f.Relative == Path.Combine("App", "Ctx.cs")).NewText, StringComparison.Ordinal);
+    }
+
+    /// <summary>GD14: a converter inside a class is written with it (<c>JaNein</c> alone is CS0246) and seen where that class is; an older export names it alone.</summary>
+    [Theory]
+    [InlineData("Umwandlung.JaNein", true)]
+    [InlineData("JaNein", false)]
+    public async Task A_nested_converter_is_written_with_its_class_and_gets_the_using_of_it(string converter, bool inClass)
+    {
+        var mapping = await MappingAsync(kunde: e => e with
+        {
+            Properties = [.. e.Properties.Select(p => p.Converter == "JaNeinConverter" ? p with { Converter = converter } : p)],
+        });
+        using var clone = new TestFolder();
+        Write(clone, "App/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
+        Write(clone, "App/Umwandlung.cs", "namespace Shop.Values;\n\npublic static class Umwandlung\n{\n    public class JaNein : ValueConverter<bool, string>;\n}\n");
+
+        var plan = Plan(mapping, clone);
+
+        var configuration = plan.Files.Single(f => f.Relative == Path.Combine("App", "AuftragConfiguration.cs")).NewText;
+        Assert.Contains($".HasConversion<{converter}>();", configuration, StringComparison.Ordinal);
+        Assert.Contains("using Shop.Values;\n", configuration, StringComparison.Ordinal);
+        Assert.Equal(inClass, NewEntityCode.Words(mapping.Model, "Auftrag").Contains("Umwandlung"));
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("Der Namespace von", StringComparison.Ordinal));
+    }
+
+    /// <summary>Code review of the leftovers, 3: a <c>global using</c> of the project with the configurations took the using from the entity in another one.</summary>
+    [Fact]
+    public async Task A_global_using_counts_only_for_the_new_file_in_its_project()
+    {
+        using var clone = new TestFolder();
+        Write(clone, "Data/Data.csproj", Sdk);
+        Write(clone, "Data/GlobalUsings.cs", "global using Microsoft.EntityFrameworkCore;\nglobal using Shop.Enums;\n");
+        Write(clone, "Data/KundeConfiguration.cs", "namespace Shop.Data;\n\npublic class KundeConfiguration : IEntityTypeConfiguration<Kunde>;\n");
+        Write(clone, "Entities/Entities.csproj", Sdk);
+        Write(clone, "Entities/Kunde.cs", "namespace Shop;\n\npublic class Kunde\n{\n}\n");
+        Write(clone, "Entities/Kundenart.cs", "namespace Shop.Enums;\n\npublic enum Kundenart { Privat = 1 }\n");
+        var mapping = await MappingAsync();
+        var table = Auftrag with { Columns = [.. Auftrag.Columns, Kunden.Columns.Single(c => c.Name == "KUNDENART")] };
+
+        var plan = NewEntityCode.Plan(mapping, table, [], "Auftrag",
+            CodeScan.Read(clone.Path, NewEntityCode.Words(mapping.Model, "Auftrag"), TestContext.Current.CancellationToken));
+
+        Assert.StartsWith("using Shop.Enums;\n", plan.Files.Single(f => f.Relative == Path.Combine("Entities", "Auftrag.cs")).NewText, StringComparison.Ordinal);
+        Assert.StartsWith("using Microsoft.EntityFrameworkCore.Metadata.Builders;\n", plan.Files.Single(f => f.Relative == Path.Combine("Data", "AuftragConfiguration.cs")).NewText, StringComparison.Ordinal);
     }
 }

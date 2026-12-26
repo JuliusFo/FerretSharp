@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *App statements* names the places in your code that sent each statement, with how often, file and line – also for `async` queries, lazy loading and `SaveChanges`. Unfold a place for the methods that called it, click it to open the line in your editor. No change in the app and no linked project needed. The server load shows these places for the statements of the attached app before its estimated candidates. Attaching reads the app's compiled methods once: about a second for a very large app. (WP-45)
 
 - *Reload schema* in the command palette, as the ↻ at the top of the explorer does; give it a key under *Settings › Shortcuts*.
+- *App statements* marks statements your app canceled, with the time until then, and says how many are missing in the figures because their text is too long to be recorded (from about 32,000 characters) or the app sent more than could be read.
 
 ### Changed
 - The SQL history keeps at most 5 million characters beside its 500 statements; the oldest go first.
@@ -25,10 +26,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The import preview shows the default schema, app environment and columns hidden from agents it brings, and says that a connection exists as production also when you add a copy.
 - The notice of SQL an agent put into the editor says how many statements it holds and how many of them are more than a query.
 - An agent's message may have at most 8 MB, at most 16 of its calls wait at once, and it gets at most 1,000 characters of a script's description.
+- The server load's list *Since loaded* says when it was read, and is read again when you come back to the page.
 
 ### Security
 - The SQL history of a connection whose environment was marked as production later loses the bind values of its older entries, too, with the next statement.
 - Deleting a connection names files of it that stay in the data folder, such as copies of a broken history; they hold SQL and values.
+- Values between typographic quotes (`’…’`, pasted from a document) stayed readable in the log of a production connection.
 - Reading the C# model no longer sends anything to your project's own database through EF Core. Code in the constructor of the DbContext, in its design-time factory or in `OnModelCreating` that opened a connection or ran a command through EF Core did so for real, at each connect and after each build. It is stopped now; a project that cannot build its model without a database says so instead of loading, one that catches the error (a `DbException`) loads.
 - The connection dialog no longer undoes what another window changed while it was open: a connection made read-only or taken back from agents in the meantime stays so. If both changed address, user, environment, protection or agents, nothing is saved and the dialog shows the current state; the production flag of its environment counts as well. Managing environments, renaming a group and moving a connection no longer write over another window's changes either.
 - The connection dialog refuses a user that also holds a password (`app/secret`); it ended up in the connections file.
@@ -63,11 +66,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - PL/SQL tabs of another schema come back after a restart.
 - Quick open no longer drops the first letters typed right after the start.
 - Single values edited by hand in settings, workspaces or the SQL history cost only themselves.
+- *App statements* left out every statement the app canceled – often the slow one you were looking for –, showed it as an error with Oracle, and showed `ExecuteDelete` as unknown origin.
+- *Attach again* could attach to another program that had got the process id of your app after it ended, and showed its statements under your app's name.
+- After detaching from an app halted at a breakpoint, attaching to it could fail until you restarted FerretSharp, if another diagnostics tool was connected to it at that moment.
+- With the server load open in two windows, the first one stopped looking but kept saying "every 30 s".
+- The server load named only one schema and module of a statement that several run, and a filter on another one did not find it. A statement whose cursor was gone when it was first seen stayed without a schema for good.
+- An unexpected error ended the looks at the server load without a word; it stops with a message now, and *Refresh* starts it again.
+- Sorting the list *Since loaded* twice in a row showed the lines of the first sort for a moment.
+- After daylight saving time ended on the database server, "last 5 min" counted up to an hour too much.
+- The server load needs less memory over an hour with statements that hold literals, and the list of app statements stays quick with very long statements.
+- A cell you were typing in closed without a word when a long statement or DDL of the workspace ended. The rows are read again once you are done.
+- Right after a changed primary key was written, a value typed in the same row could be lost or go to another row. The row takes no value until it is read again.
+- *Set value* on rows not loaded, and Ctrl+Y after *Refresh*, could keep somebody else's value although the grid showed yours.
+- The CLOB/BLOB editor, open while another window wrote the same value, reported a conflict with yourself.
+- A filter preset over a relationship of the C# model was switched off for good if the model was still loading; it is applied afterwards now.
+- Renaming a connection group failed if one of its connections had been saved before a newer check existed.
+- The import refused connections with the user `/` (login of the operating system).
 - Two writes of the same row taken back with ↶ and repeated with ↷: a value a colleague had changed in between was overwritten, or their row deleted, by the second ↷ without asking. The first one now asks.
 - *Copy with related rows* in the mode *Update* replaced a CLOB or BLOB somebody had changed in the target since the preview without a word. The copy stops now and says so.
 - Writing a CLOB or BLOB that somebody else had replaced by a very large one read all of it before asking.
 - A C# model that finished loading or was built anew closed the cell you were typing in, and the text was gone. The columns wait for you now.
 - After a column was dropped, a tab with pending changes showed ORA-00904 instead of its rows.
+- *Copy as C#* wrote code that does not compile for a join table without a class, for a generic entity and for an abstract base class. The first two are right now; for an abstract class the menu says why there is none.
+- The property of a new foreign key column gets the type of the key it references, in the designer and with *Into project*. It became `long` for a `NUMBER(10)` although the key in the project is an `int`, and EF Core then builds no model with a navigation over it.
+- *Into project* adds the `using` for an enum or another type of your project that the class did not use yet, and after a dropped column names attributes of other entities that still refer to it (`[ForeignKey("KundeId")]`, `[InverseProperty]`).
+- *Into project* wrote a second `[Column]` attribute when a column was renamed whose property already had one for its type.
+- *Into project* no longer takes a `global using` of another project of the solution for one of the file it changes, and a new property keeps the blank lines the class has between its properties.
+- Suggested configurations no longer use `HasConversion<T>()` for a converter that needs arguments, such as `BoolToStringConverter`, and write a converter inside a class with that class (`Kunde.JaNein`).
+- LINQ from a filter over an optional parent left out rows whose column is NULL, with NOT or "≠", if the property in the C# model is not nullable.
+- The C# model report, the status bar and *Columns* listed a difference of an inherited property once per derived class.
+- The query from the relationship diagram that reads each child once no longer writes `x.x.Nr` for an entity that begins with X.
+- In the table designer, a second column of a foreign key got the referenced key's only column again. It gets the column of its own name, or you are asked to choose one.
 - After a menu, *Find column*, quick open or a dialog closed, the keyboard was dead until you clicked: the focus now goes back to the cell or editor it came from.
 - Some dialogs (import, export, environments, copy) opened without the focus: Escape did nothing, and Enter pressed the button behind them.
 - In a narrow window or beside an open dock, *Apply* of the filter bar ran under the bar at the right, and the footer of the grid was cut off.

@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Oracle.ManagedDataAccess.Client;
 
 namespace FerretSharp.FakeEfModel;
@@ -31,11 +32,59 @@ public sealed class Parcel
     public Size ParcelSize { get; set; }
 
     public required Thing Content { get; set; }
+
+    public bool Fragile { get; set; }
+
+    public bool Insured { get; set; }
+
+    public bool Heavy { get; set; }
+
+    /// <summary>A class around a converter nobody outside can name.</summary>
+    private static class Inner
+    {
+        public sealed class YesNo() : ValueConverter<bool, string>(b => b ? "Y" : "N", s => s == "Y");
+    }
+
+    public static ValueConverter Unreachable => new Inner.YesNo();
+
+    /// <summary>A converter inside its class.</summary>
+    public sealed class YesNo() : ValueConverter<bool, string>(b => b ? "Y" : "N", s => s == "Y");
+}
+
+/// <summary>A class no object can be created of, over one table with its derived class.</summary>
+public abstract class Carrier
+{
+    public int Id { get; set; }
+}
+
+public sealed class Ship : Carrier
+{
+    public int Decks { get; set; }
+}
+
+/// <summary>Split over two views.</summary>
+public sealed class Reading
+{
+    public int Id { get; set; }
+
+    public int Weight { get; set; }
+
+    public string? Remark { get; set; }
 }
 
 public class ParcelContext(DbContextOptions<ParcelContext> options) : DbContext(options)
 {
     public DbSet<Parcel> Parcels => Set<Parcel>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Parcel>().Property(p => p.Fragile).HasConversion<Parcel.YesNo>();
+        modelBuilder.Entity<Parcel>().Property(p => p.Insured).HasConversion(new BoolToStringConverter("N", "Y"));
+        modelBuilder.Entity<Parcel>().Property(p => p.Heavy).HasConversion(Parcel.Unreachable);
+        modelBuilder.Entity<Carrier>();
+        modelBuilder.Entity<Ship>();
+        modelBuilder.Entity<Reading>().ToView("V_READING").SplitToView("V_READING_REMARK", v => v.Property(r => r.Remark));
+    }
 }
 
 /// <summary>Nothing listens there: a command that reaches it fails at once instead of waiting.</summary>

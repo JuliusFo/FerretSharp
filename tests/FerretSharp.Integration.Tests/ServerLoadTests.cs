@@ -135,6 +135,8 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         await monitor.OpenAsync(null, Ct);
         Assert.Equal(1, monitor.Environment!.Instances);
         Assert.True(monitor.Environment.Cpus > 0);
+        var counters = await connection.ServerLoad.ReadCountersAsync(Ct);
+        Assert.Equal(0, (counters.At - counters.Utc!.Value).Ticks % TimeSpan.TicksPerMinute); // the offset exactly: every look compares it
 
         // Longer than SQL_TEXT, which keeps 1000 bytes – with umlauts about 500 characters (second review of WP-75): the list
         // marks it as maybe cut, the details bring the whole text.
@@ -395,6 +397,115 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         Assert.True(await FoundAsync($"{tag}host", withoutHost: false)); // the page filters the whole module
         Assert.False(await FoundAsync($"{tag}host", withoutHost: true));
         Assert.False(await FoundAsync("Apps", withoutHost: true)); // nor the folder
+    }
+
+    /// <summary>
+    /// Code review of R27, 1: a look must not read the whole library cache (V$SQL without its index on SQL_ID), on production every
+    /// 30 s. The plans of both statements, for the optimizer of 19c and of 23ai.
+    /// </summary>
+    [Theory]
+    [InlineData("19.1.0", false)]
+    [InlineData("19.1.0", true)]
+    [InlineData("23.1.0", false)]
+    [InlineData("23.1.0", true)]
+    public async Task Texts_and_users_are_read_over_the_index_of_the_library_cache(string optimizer, bool list)
+    {
+        await using var connection = await OpenAsync();
+        var top = await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, StatementFilter.None, 50, Ct);
+        var (info, ids) = OracleServerLoadReader.InfoLookup([.. top.Select(r => r.SqlId)]);
+        var tag = $"/* fs{Guid.NewGuid():N} */ ";
+        var sql = (list ? OracleServerLoadReader.TopSinceLoadSql(TopStatementSort.Cpu, filtered: false) : info) + tag;
+        await using var session = new OracleConnection(new OracleConnectionStringBuilder(System()) { Pooling = false }.ConnectionString);
+        await session.OpenAsync(Ct);
+        await using var command = session.CreateCommand();
+        command.CommandText = $"ALTER SESSION SET optimizer_features_enable = '{optimizer}'";
+        await command.ExecuteNonQueryAsync(Ct);
+        command.BindByName = true;
+        command.CommandText = sql;
+        foreach (var (name, value) in list ? [("top", 50)] : ids.Select(p => (p.Name, p.Value!)))
+        {
+            command.Parameters.Add(new OracleParameter(name, value));
+        }
+
+        var plan = new List<string>();
+        await Wait.UntilAsync(async () => // again should Oracle have dropped the plan already
+        {
+            await using (var rows = await command.ExecuteReaderAsync(Ct))
+            {
+                while (await rows.ReadAsync(Ct))
+                {
+                }
+            }
+
+            await using var steps = session.CreateCommand();
+            steps.CommandText = "SELECT operation || ' ' || options || ' ' || object_name FROM v$sql_plan WHERE sql_id = :id ORDER BY child_number, id";
+            steps.Parameters.Add(new OracleParameter("id", Plans.SqlId(sql)));
+            plan.Clear();
+            await using var reader = await steps.ExecuteReaderAsync(Ct);
+            while (await reader.ReadAsync(Ct))
+            {
+                plan.Add(reader.GetString(0));
+            }
+
+            return plan.Count > 0;
+        }, "the plan");
+
+        var cursors = plan.Where(s => s.Contains("X$KGLCURSOR", StringComparison.Ordinal)).ToList();
+        Assert.True(cursors.Count > 0 && cursors.All(s => s.Contains("FIXED INDEX", StringComparison.Ordinal)), string.Join(Environment.NewLine, plan));
+        Assert.True(list || plan.Count(s => s.Contains("X$KKSSQLSTAT", StringComparison.Ordinal)) == 1, string.Join(Environment.NewLine, plan)); // V$SQLSTATS once
+    }
+
+    /// <summary>
+    /// Review 3.84.0 app statements, AS5: the same app in two schemas sends the same text, one SQL_ID. The list named only the last
+    /// schema and module by name, and a filter on the other found nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_statement_two_schemas_run_names_both_and_is_found_by_each()
+    {
+        await using var connection = await OpenAsync();
+        var tag = $"fs{Guid.NewGuid():N}"[..12];
+        var sql = $"SELECT /* {tag} */ COUNT(*) FROM dual";
+        var own = new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { Pooling = false };
+        var external = new OracleConnectionStringBuilder(own.ConnectionString) { UserID = ExternalNamedUser, Password = NoRightsPassword };
+        await using var first = new OracleConnection(own.ConnectionString);
+        await using var second = new OracleConnection(external.ConnectionString);
+        foreach (var (session, module) in new[] { (first, $"{tag}\tweb"), (second, $"{tag}job") })
+        {
+            await session.OpenAsync(Ct);
+            await using var command = session.CreateCommand();
+            command.CommandText = $"BEGIN DBMS_APPLICATION_INFO.SET_MODULE('{module}', NULL); END;";
+            await command.ExecuteNonQueryAsync(Ct);
+            // A cursor of its own, as with tables of its own: over the same objects Oracle shares one, with the first schema only.
+            command.CommandText = $"ALTER SESSION SET optimizer_index_cost_adj = {(session == first ? 90 : 80)}";
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        async Task<StatementRow?> FindAsync(string? schema, string? module) =>
+            (await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, new StatementFilter(schema, module), 100_000, Ct))
+                .SingleOrDefault(r => r.SqlId == Plans.SqlId(sql));
+
+        await Wait.UntilAsync(async () =>
+        {
+            foreach (var session in new[] { first, second }) // again if Oracle dropped the cursors meanwhile
+            {
+                await using var command = session.CreateCommand();
+                command.CommandText = sql;
+                await command.ExecuteScalarAsync(Ct);
+            }
+
+            return (await FindAsync(null, null))?.Info?.Users.Count == 2;
+        }, "both cursors in V$SQL");
+
+        StatementUser[] users = [new(Owner, $"{tag} web"), new(ExternalNamedUser.Trim('"').ToUpperInvariant(), $"{tag}job")];
+        foreach (var row in new[] { await FindAsync(Owner, tag), await FindAsync(users[1].Schema, "job"), await FindAsync(null, "web") })
+        {
+            Assert.Equal(users.OrderBy(u => u.Schema, StringComparer.Ordinal), row!.Info!.Users);
+        }
+
+        Assert.Null(await FindAsync(Owner, $"{tag}job"));
+        var info = Assert.Single(await connection.ServerLoad.ReadStatementInfoAsync([Plans.SqlId(sql), "0000000000000"], Ct));
+        Assert.Equal(users.OrderBy(u => u.Schema, StringComparer.Ordinal), info.Users);
+        Assert.StartsWith("SELECT", info.Text, StringComparison.Ordinal);
     }
 
     /// <summary>

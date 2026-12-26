@@ -17,7 +17,7 @@ public enum StatementOrigin
 
     SaveChanges,
 
-    /// <summary><c>ExecuteUpdate</c>/<c>ExecuteDelete</c> (EF calls it <c>BulkUpdate</c>).</summary>
+    /// <summary><c>ExecuteUpdate</c>/<c>ExecuteDelete</c> (<c>BulkUpdate</c> is EF's older name of the first).</summary>
     ExecuteUpdate,
 
     /// <summary>Migrations, value generators, scaffolding.</summary>
@@ -36,7 +36,7 @@ public static class StatementOrigins
         "FromSqlQuery" => StatementOrigin.FromSql,
         "ExecuteSqlRaw" => StatementOrigin.ExecuteSql,
         "SaveChanges" => StatementOrigin.SaveChanges,
-        "BulkUpdate" => StatementOrigin.ExecuteUpdate,
+        "BulkUpdate" or "ExecuteUpdate" or "ExecuteDelete" => StatementOrigin.ExecuteUpdate,
         "Migrations" or "ValueGenerator" or "Scaffolding" => StatementOrigin.Other,
         _ => StatementOrigin.Unknown,
     };

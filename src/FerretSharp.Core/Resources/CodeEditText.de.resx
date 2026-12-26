@@ -78,6 +78,9 @@
   <data name="Note_NavigationLeft" xml:space="preserve">
     <value>Die Navigation {0} nutzt {1} als Fremdschlüssel – bitte von Hand anpassen.</value>
   </data>
+  <data name="Note_InverseNamed" xml:space="preserve">
+    <value>{1}, Zeile {2} nennt die Navigation {0}: {3} – fällt die Navigation weg, muss auch das geändert werden.</value>
+  </data>
   <data name="Note_NotALiteral" xml:space="preserve">
     <value>{0} in {1}, Zeile {2} ist keine Zahl im Code – bitte von Hand auf {3} setzen.</value>
   </data>

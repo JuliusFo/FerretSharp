@@ -30,3 +30,15 @@ Die Werte in `V$SQL`/`V$SQLAREA` zählen seit dem Laden eines Cursors in den Sha
 - Ein Statement, das zwischen zwei Blicken geladen und wieder verdrängt wurde, fehlt im Zeitfenster.
 - In einer PDB gelten Statements und Sessions für die PDB, die Host-CPU für den ganzen Host; auf RAC zeigt die Seite nur die Instanz ihrer Session (Hinweise auf der Seite).
 - Rechte: `SELECT_CATALOG_ROLE` oder Grants auf die Views; ohne sie eine Meldung mit dem `GRANT`.
+
+## Nachtrag R27 (2026-12-26)
+
+Befunde AS4–AS8, AS12 und AS14 in `docs/reviews/review-3.84.0-app-statements.md`. Zahlen und Verhalten sind Vorschläge (nicht bestätigt).
+
+- Jede gezeigte Verbindung hat ihre eigene Schleife und Session, auch in zwei Fenstern zugleich.
+- Schema und Modul kommen als Paare, bis zu 20 je Statement. Der Filter in „Seit Laden“ sucht über alle Cursor in `V$SQL`.
+- Ein Statement ohne Schema wird erneut nachgelesen, sobald es wieder lief, eines mit Schema nach 10 Minuten.
+- Die Abfrage der Texte erreicht `V$SQL` nur über einen Join mit `V$SQLSTATS`. Mit einer eigenen `IN`-Liste las Oracle bei jedem Blick den ganzen Library Cache; ein Test prüft den Plan.
+- „Seit Laden“ wird auch beim Wiederöffnen der Seite gelesen und nennt seine Zeit.
+- Die Blicke einer Stunde halten zusammen höchstens 100.000 Zeilen. Bei einer Zeitumstellung am Server rücken Zeitfenster und Diagramm mit, gemessen an der UTC-Zeit.
+- Ein unerwarteter Fehler hält die Schleife an, statt sie still zu beenden.

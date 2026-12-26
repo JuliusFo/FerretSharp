@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
@@ -39,7 +40,8 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
                (SELECT MAX(value) FROM v$sys_time_model WHERE stat_name = 'DB CPU'),
                (SELECT MAX(value) FROM v$sysstat WHERE name = 'execute count'),
                (SELECT MAX(value) FROM v$sysstat WHERE name = 'session logical reads'),
-               (SELECT MAX(value) FROM v$sysstat WHERE name = 'user commits')
+               (SELECT MAX(value) FROM v$sysstat WHERE name = 'user commits'),
+               SYS_EXTRACT_UTC(SYSTIMESTAMP)
           FROM dual
         """;
 
@@ -121,42 +123,64 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
     /// <c>V$SQLAREA</c> already lost it (E2E of WP-75: the most expensive statement of a finished batch was missing).
     /// The number of plans comes from the cursors in <c>V$SQL</c> – <c>V$SQLSTATS</c> has one row per statement and container, with
     /// its latest plan only; a statement no longer there, or one without a plan (hash 0: a block), counts as one.
-    /// Module and schema come from <c>V$SQL</c> too; a statement no longer there has none and drops out of a filter. Without a
-    /// filter only the top statements look into <c>V$SQL</c> (review of WP-75: grouping all of it costs library cache
-    /// mutexes on a large shared pool); with one, all of them must.
+    /// Module and schema come from <c>V$SQL</c> too; a statement no longer there has none and drops out of a filter. A filter
+    /// looks at every cursor, not at the list shown (<see cref="UsersSql"/>). Only the top statements look up the rest in
+    /// <c>V$SQL</c> (review of WP-75: grouping all of it costs library cache mutexes on a large shared pool).
     /// </summary>
     internal static string TopSinceLoadSql(TopStatementSort sort, bool filtered, bool asAgentsSee = false)
     {
         // Module and schema as agents see them (StatementFilter.AsAgentsSee): the module without '@host' and without a folder,
         // a schema naming an OS account as AgentSession.ExternalUser.
-        const string Plain = "REGEXP_REPLACE(i.module, '@[^ (]*')";
-        var module = asAgentsSee ? $"SUBSTR({Plain}, GREATEST(INSTR({Plain}, '/', -1), INSTR({Plain}, '\\', -1)) + 1)" : "i.module";
-        var schema = asAgentsSee ? ExternalUserSql("i.parsing_schema_name") : "i.parsing_schema_name";
+        const string Plain = "REGEXP_REPLACE(c.module, '@[^ (]*')";
+        var module = asAgentsSee ? $"SUBSTR({Plain}, GREATEST(INSTR({Plain}, '/', -1), INSTR({Plain}, '\\', -1)) + 1)" : "c.module";
+        var schema = asAgentsSee ? ExternalUserSql("c.parsing_schema_name") : "c.parsing_schema_name";
         var order = $"ORDER BY {SortExpression(sort)} DESC NULLS LAST, s.sql_id";
-        var columns = $"s.sql_id, {string.Join(", ", FigureColumns.Select(c => "s." + c))}, GREATEST(NVL(i.plans, 1), 1) plans, s.sql_text, i.module, i.parsing_schema_name, s.last_active_time";
-        var figures = $"SELECT sql_id, {string.Join(", ", FigureColumns.Select(c => $"SUM({c}) {c}"))}, "
-            + "MAX(sql_text) sql_text, MAX(last_active_time) last_active_time FROM v$sqlstats GROUP BY sql_id";
-        const string Info = "SELECT sql_id, MAX(module) module, MAX(parsing_schema_name) parsing_schema_name, "
-            + "COUNT(DISTINCT NULLIF(plan_hash_value, 0)) plans FROM v$sql";
-        return filtered
+        var where = filtered
             ? $"""
-              SELECT {columns}
-                FROM ({figures}) s
-                LEFT JOIN ({Info} GROUP BY sql_id) i ON i.sql_id = s.sql_id
-               WHERE (:schema_part IS NULL OR INSTR(UPPER({schema}), UPPER(:schema_part)) > 0)
-                 AND (:module_part IS NULL OR INSTR(UPPER({module}), UPPER(:module_part)) > 0)
-               {order}
-               FETCH FIRST :top ROWS ONLY
+
+                             WHERE sql_id IN (SELECT c.sql_id
+                                                FROM v$sql c
+                                               WHERE (:schema_part IS NULL OR INSTR(UPPER({schema}), UPPER(:schema_part)) > 0)
+                                                 AND (:module_part IS NULL OR INSTR(UPPER({module}), UPPER(:module_part)) > 0))
               """
-            : $"""
-              WITH a AS ({figures}),
-                   s AS (SELECT * FROM a s {order} FETCH FIRST :top ROWS ONLY)
-              SELECT {columns}
-                FROM s
-                LEFT JOIN ({Info} WHERE sql_id IN (SELECT sql_id FROM s) GROUP BY sql_id) i ON i.sql_id = s.sql_id
-               {order}
-              """;
+            : "";
+        return $"""
+            WITH a AS (SELECT sql_id, {string.Join(", ", FigureColumns.Select(c => $"SUM({c}) {c}"))},
+                              MAX(sql_text) sql_text, MAX(last_active_time) last_active_time
+                         FROM v$sqlstats{where}
+                        GROUP BY sql_id),
+                 s AS (SELECT * FROM a s {order} FETCH FIRST :top ROWS ONLY)
+            SELECT s.sql_id, {string.Join(", ", FigureColumns.Select(c => "s." + c))}, GREATEST(NVL(p.plans, 1), 1) plans, s.sql_text, u.users, s.last_active_time
+              FROM s
+              LEFT JOIN (SELECT sql_id, COUNT(DISTINCT NULLIF(plan_hash_value, 0)) plans FROM v$sql WHERE sql_id IN (SELECT sql_id FROM s) GROUP BY sql_id) p
+                ON p.sql_id = s.sql_id
+              LEFT JOIN ({UsersSql("SELECT sql_id FROM s")}) u ON u.sql_id = s.sql_id
+             {order}
+            """;
     }
+
+    /// <summary>
+    /// The first <see cref="StatementInfo.MaxUsers"/> pairs of parsing schema and module per statement as one text, a line each
+    /// with a tab between (<see cref="UsersOf"/>): at most 20 × (128 + 64) bytes, within <c>LISTAGG</c>'s 4000.
+    /// </summary>
+    private static string UsersSql(string sqlIds) => $"""
+        SELECT sql_id, LISTAGG({UserColumns}, CHR(10)) WITHIN GROUP (ORDER BY n) users
+          FROM (SELECT sql_id, parsing_schema_name, module, ROW_NUMBER() OVER (PARTITION BY sql_id ORDER BY parsing_schema_name, module) n
+                  FROM (SELECT DISTINCT sql_id, parsing_schema_name, {ModuleColumn("v$sql")} module
+                          FROM v$sql
+                         WHERE sql_id IN ({sqlIds})))
+         WHERE n <= {StatementInfo.MaxUsers}
+         GROUP BY sql_id
+        """;
+
+    private const string UserColumns = "parsing_schema_name || CHR(9) || module";
+
+    private static string ModuleColumn(string alias) => $"TRANSLATE({alias}.module, CHR(9) || CHR(10), '  ')";
+
+    internal static IReadOnlyList<StatementUser> UsersOf(string? users) =>
+        users is null ? [] : [.. users.Split('\n').Select(line => line.Split('\t')).Select(u => new StatementUser(NullIfEmpty(u[0]), NullIfEmpty(u.ElementAtOrDefault(1))))];
+
+    private static string? NullIfEmpty(string? text) => string.IsNullOrEmpty(text) ? null : text;
 
     /// <summary>
     /// <paramref name="column"/> as agents see a database user: <c>AgentSession.ExternalUser</c> where it names an OS account –
@@ -167,15 +191,23 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
 
     /// <summary>
     /// Text (from <c>V$SQLSTATS</c>, which keeps it longest), module and schema (from <c>V$SQL</c>) of up to
-    /// <see cref="ServerLoadMonitor.InfoBatch"/> statements, one bind each.
+    /// <see cref="ServerLoadMonitor.InfoBatch"/> statements, one bind each. <c>V$SQL</c> only by joining it to the rows of
+    /// <c>V$SQLSTATS</c>: with the binds in an IN list of its own Oracle read the whole library cache, at every look (code review of
+    /// R27, 1; the test looks at the plan).
     /// </summary>
-    internal static string InfoSql(int count) => $"""
-        SELECT s.sql_id, MAX(s.sql_text), MAX(i.module), MAX(i.parsing_schema_name)
-          FROM v$sqlstats s
-          LEFT JOIN v$sql i ON i.sql_id = s.sql_id
-         WHERE s.sql_id IN ({string.Join(", ", Enumerable.Range(0, count).Select(i => $":id{i}"))})
-         GROUP BY s.sql_id
-        """;
+    internal static string InfoSql(int count)
+    {
+        var ids = string.Join(", ", Enumerable.Range(0, count).Select(i => $":id{i}"));
+        return $"""
+            SELECT sql_id, MAX(sql_text), LISTAGG(CASE WHEN parsing_schema_name IS NOT NULL AND n <= {StatementInfo.MaxUsers} THEN {UserColumns} END, CHR(10)) WITHIN GROUP (ORDER BY n)
+              FROM (SELECT sql_id, sql_text, parsing_schema_name, module, ROW_NUMBER() OVER (PARTITION BY sql_id ORDER BY parsing_schema_name, module) n
+                      FROM (SELECT DISTINCT s.sql_id, s.sql_text, c.parsing_schema_name, {ModuleColumn("c")} module
+                              FROM v$sqlstats s
+                              LEFT JOIN v$sql c ON c.sql_id = s.sql_id
+                             WHERE s.sql_id IN ({ids})))
+             GROUP BY sql_id
+            """;
+    }
 
     /// <summary>
     /// The statement and its binds for <paramref name="sqlIds"/>, the IN list filled up to the next of
@@ -229,7 +261,8 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
                 Long(reader, 7) ?? 0,
                 Long(reader, 8) ?? 0,
                 Long(reader, 9) ?? 0,
-                waits.ToDictionary(w => w.Class, w => w.Micros, StringComparer.Ordinal)), cancellationToken);
+                waits.ToDictionary(w => w.Class, w => w.Micros, StringComparer.Ordinal),
+                Date(reader, 10)), cancellationToken);
             return rows[0];
         });
 
@@ -248,7 +281,7 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
         var (sql, parameters) = InfoLookup(sqlIds);
         return GuardAsync<IReadOnlyList<StatementInfo>>(async () => await session.ReadListAsync(
             sql, parameters,
-            reader => new StatementInfo(Text(reader, 0) ?? "", Text(reader, 1), Text(reader, 2), Text(reader, 3)), cancellationToken));
+            reader => new StatementInfo(Text(reader, 0) ?? "", Text(reader, 1), UsersOf(Text(reader, 2))), cancellationToken));
     }
 
     public Task<StatementText?> ReadFullTextAsync(string sqlId, CancellationToken cancellationToken) =>
@@ -277,7 +310,7 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
             {
                 var sqlId = Text(reader, 0) ?? "";
                 return new StatementRow(sqlId, Int(reader, 11), ReadFigures(reader, 1),
-                    new StatementInfo(sqlId, Text(reader, 12), Text(reader, 13), Text(reader, 14)), Date(reader, 15));
+                    new StatementInfo(sqlId, Text(reader, 12), UsersOf(Text(reader, 13))), Date(reader, 14));
             }, cancellationToken));
 
     public Task<IReadOnlyList<ActiveSession>> ReadActiveSessionsAsync(CancellationToken cancellationToken) =>
@@ -295,14 +328,25 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
 
     private static string? Part(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static StatementCounters ReadCounters(DbDataReader reader) =>
-        new(Text(reader, 0) ?? "", Long(reader, 1) ?? 0, Int(reader, 2) ?? 0, ReadFigures(reader, 3));
+    /// <summary>
+    /// Without figures if one is more than a counter reaches: Oracle keeps them unsigned, and one that went below zero reads as
+    /// about 1.8E19 – beyond a long. As 0, or left out, the statement would count as loaded again, with all its figures.
+    /// </summary>
+    internal static StatementCounters ReadCounters(DbDataReader reader) =>
+        new(Text(reader, 0) ?? "", Long(reader, 1) ?? 0, Int(reader, 2) ?? 0,
+            Enumerable.Range(3, FigureColumns.Length).All(i => Figure(reader, i) is not null) ? ReadFigures(reader, 3) : null);
+
+    /// <summary>A figure, 0 for NULL; null beyond a long (<see cref="ReadCounters"/>).</summary>
+    private static long? Figure(DbDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? 0
+        : Convert.ToDecimal(reader.GetValue(ordinal), CultureInfo.InvariantCulture) is >= long.MinValue and <= long.MaxValue and var value ? (long)value
+        : null;
 
     /// <summary>The figures in the order of <see cref="FigureColumns"/> from <paramref name="first"/> on.</summary>
     private static StatementFigures ReadFigures(DbDataReader reader, int first) =>
-        new(Long(reader, first) ?? 0, Long(reader, first + 1) ?? 0, Long(reader, first + 2) ?? 0, Long(reader, first + 3) ?? 0,
-            Long(reader, first + 4) ?? 0, Long(reader, first + 5) ?? 0, Long(reader, first + 6) ?? 0, Long(reader, first + 7) ?? 0,
-            Long(reader, first + 8) ?? 0, Long(reader, first + 9) ?? 0);
+        new(Figure(reader, first) ?? 0, Figure(reader, first + 1) ?? 0, Figure(reader, first + 2) ?? 0, Figure(reader, first + 3) ?? 0,
+            Figure(reader, first + 4) ?? 0, Figure(reader, first + 5) ?? 0, Figure(reader, first + 6) ?? 0, Figure(reader, first + 7) ?? 0,
+            Figure(reader, first + 8) ?? 0, Figure(reader, first + 9) ?? 0);
 
     private static async Task<T> GuardAsync<T>(Func<Task<T>> read)
     {

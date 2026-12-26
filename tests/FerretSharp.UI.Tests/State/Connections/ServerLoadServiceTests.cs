@@ -137,22 +137,41 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_page_of_another_connection_takes_over_and_the_old_page_leaving_late_does_not_stop_it()
+    public async Task Pages_of_two_connections_both_look_and_leaving_one_stops_only_its_own()
     {
         var other = Profile("Test");
         _secrets.SetPassword(other.Id, "secret");
         await _service.ShowAsync(_profile);
         await ParkedAsync();
 
-        await _service.ShowAsync(other); // the new page is built before the old one goes
+        await _service.ShowAsync(other); // in a second window, or a new page built before the old one goes
         await ParkedAsync(2);
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(4);
+        Assert.Equal(4, Looks);
+        Assert.Equal([ServerLoadStatus.Watching, ServerLoadStatus.Watching], new[] { _profile, other }.Select(p => _service.For(p.Id).Status));
+
         await _service.HideAsync(_profile.Id);
         _time.Advance(ServerLoadService.Interval);
-        await ParkedAsync(3);
+        await ParkedAsync(5);
 
         Assert.Equal(ServerLoadStatus.Idle, _service.For(_profile.Id).Status);
         Assert.Equal(ServerLoadStatus.Watching, _service.For(other.Id).Status);
-        Assert.Equal(3, Looks);
+        Assert.Equal(5, Looks);
+    }
+
+    [Fact]
+    public async Task A_page_built_anew_for_the_same_connection_goes_on_when_the_old_one_goes()
+    {
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+
+        await _service.ShowAsync(_profile);
+        await _service.HideAsync(_profile.Id);
+
+        Assert.Equal(ServerLoadStatus.Watching, _service.For(_profile.Id).Status);
+        await _service.HideAsync(_profile.Id);
+        Assert.Equal(ServerLoadStatus.Idle, _service.For(_profile.Id).Status);
     }
 
     [Fact]
@@ -274,6 +293,7 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         await _service.LoadSinceLoadAsync(_profile);
         Assert.Same(rows, view.SinceLoad);
         Assert.Null(view.SinceLoadError);
+        Assert.Equal(_time.GetUtcNow(), view.SinceLoadAt);
 
         _reader.ReadTopSinceLoadAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
@@ -287,6 +307,159 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         await loading.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
 
         Assert.Equal(ServerLoadText.ServerLoad_TimedOut, view.SinceLoadError);
+        Assert.False(view.SinceLoadLoading);
+    }
+
+    /// <summary>
+    /// Review 3.84.0 app statements, AS8: the page shown again in this mode kept the list of hours ago under a new "As of".
+    /// </summary>
+    [Fact]
+    public async Task The_list_since_loading_is_read_again_when_the_page_is_shown_again()
+    {
+        IReadOnlyList<StatementRow> old = [new StatementRow("old", 1, default, null, null)], fresh = [new StatementRow("new", 1, default, null, null)];
+        _reader.ReadTopSinceLoadAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(old, fresh);
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        var view = _service.For(_profile.Id);
+        view.Mode = ServerLoadMode.SinceLoad;
+        await _service.LoadSinceLoadAsync(_profile);
+        Assert.Same(old, view.SinceLoad);
+
+        await _service.HideAsync(_profile.Id);
+        _time.Advance(TimeSpan.FromHours(3));
+        await _service.ShowAsync(_profile);
+
+        await Wait.UntilAsync(() => ReferenceEquals(fresh, view.SinceLoad), "the list to be read again");
+        Assert.Equal(_time.GetUtcNow(), view.SinceLoadAt);
+        await Wait.UntilAsync(() => // later looks leave it alone: reading it costs the server
+        {
+            _time.Advance(ServerLoadService.Interval);
+            return Looks >= 4;
+        }, "two more looks");
+        await _reader.Received(2).ReadTopSinceLoadAsync(Arg.Any<TopStatementSort>(), Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A line gone silent: the call ends only when the session is closed (<c>SessionGate</c>), not on its token.</summary>
+    private Func<Task<IReadOnlyList<StatementRow>>> SilentUntilClosed()
+    {
+        var closed = new TaskCompletionSource<IReadOnlyList<StatementRow>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _connection.When(c => c.DisposeAsync()).Do(_ => closed.TrySetCanceled());
+        return () => closed.Task;
+    }
+
+    /// <summary>Code review of R27, 2: the loop waited for the list without a limit, over a silent VPN for ever.</summary>
+    [Fact]
+    public async Task A_silent_line_under_the_list_read_with_the_page_ends_with_the_limit_of_a_look()
+    {
+        var silent = SilentUntilClosed();
+        _reader.ReadTopSinceLoadAsync(default, StatementFilter.None, default, TestContext.Current.CancellationToken).ReturnsForAnyArgs(_ => silent());
+        var view = _service.For(_profile.Id);
+        view.Mode = ServerLoadMode.SinceLoad;
+        await _service.ShowAsync(_profile);
+        await Wait.UntilAsync(() => view.SinceLoadLoading, "the list to be read");
+
+        await Wait.UntilAsync(() => _time.DueTimes.Count(d => d == ServerLoadService.LookTimeout) >= 1, "the limit of reading the list");
+        _time.Advance(ServerLoadService.LookTimeout);
+
+        await Wait.UntilAsync(() => view.Status == ServerLoadStatus.Failed, "the end of the wait");
+        await _connection.Received().DisposeAsync();
+        Assert.Equal((false, ServerLoadText.ServerLoad_TimedOut), (view.SinceLoadLoading, view.SinceLoadError));
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(ServerLoadService.Interval);
+            return Looks >= 2;
+        }, "the next look");
+    }
+
+    /// <summary>Code review of R27, 5: a click on a column while the page connects took the wish to read the list again with it.</summary>
+    [Fact]
+    public async Task A_list_asked_for_while_the_page_connects_is_read_once_there_is_a_session()
+    {
+        IReadOnlyList<StatementRow> old = [new StatementRow("old", 1, default, null, null)], fresh = [new StatementRow("new", 1, default, null, null)];
+        _reader.ReadTopSinceLoadAsync(default, StatementFilter.None, default, TestContext.Current.CancellationToken).ReturnsForAnyArgs(old, fresh);
+        var view = _service.For(_profile.Id);
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        view.Mode = ServerLoadMode.SinceLoad;
+        await _service.LoadSinceLoadAsync(_profile);
+        await _service.HideAsync(_profile.Id);
+        var open = new TaskCompletionSource<IDatabaseConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _connector.OpenAsync(_profile, "secret", "", TestContext.Current.CancellationToken).ReturnsForAnyArgs(_ => open.Task);
+        await _service.ShowAsync(_profile);
+        await Wait.UntilAsync(() => view.Status == ServerLoadStatus.Connecting, "connecting");
+
+        view.Sort = TopStatementSort.Rows;
+        await _service.LoadSinceLoadAsync(_profile);
+        Assert.Null(view.SinceLoadError); // it comes by itself: nothing to click
+        open.SetResult(_connection);
+
+        await Wait.UntilAsync(() => ReferenceEquals(fresh, view.SinceLoad), "the list in the new order");
+        await _reader.Received(1).ReadTopSinceLoadAsync(TopStatementSort.Rows, Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>Code review of R27, 6: the lines of the old order stayed under the new column without a word.</summary>
+    [Fact]
+    public async Task A_read_ended_with_its_session_leaves_no_list_of_another_order_and_is_read_again()
+    {
+        var silent = SilentUntilClosed();
+        IReadOnlyList<StatementRow> byCpu = [new StatementRow("by-cpu", 1, default, null, null)], byRows = [new StatementRow("by-rows", 1, default, null, null)];
+        _reader.ReadTopSinceLoadAsync(default, StatementFilter.None, default, TestContext.Current.CancellationToken)
+            .ReturnsForAnyArgs(_ => Task.FromResult(byCpu), _ => silent(), _ => Task.FromResult(byRows));
+        var view = _service.For(_profile.Id);
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        view.Mode = ServerLoadMode.SinceLoad;
+        await _service.LoadSinceLoadAsync(_profile);
+        _reader.ReadCountersAsync(Arg.Any<CancellationToken>()).Returns(
+            _ => throw new DatabaseException("ORA-03113", "ORA-03113"),
+            _ => new LoadCounters(T0.AddHours(1), T0, 4, 0, 0, 0, 0, 0, 0, 0, new Dictionary<string, long>()));
+
+        view.Sort = TopStatementSort.Rows;
+        var list = _service.LoadSinceLoadAsync(_profile);
+        await Wait.UntilAsync(() => view.SinceLoadLoading, "the second read");
+        _service.SetPaused(_profile.Id, false); // wakes the loop: its look fails and closes the session
+        await list.WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+
+        Assert.Empty(view.SinceLoad);
+        Assert.Equal(ServerLoadText.ServerLoad_NotWatching, view.SinceLoadError);
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(ServerLoadService.Interval);
+            return ReferenceEquals(byRows, view.SinceLoad);
+        }, "the list of the next session");
+        Assert.Null(view.SinceLoadError);
+    }
+
+    [Fact]
+    public async Task A_new_sort_cancels_the_read_before_whose_end_leaves_the_new_one_alone()
+    {
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        var view = _service.For(_profile.Id);
+        var first = new TaskCompletionSource<IReadOnlyList<StatementRow>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<IReadOnlyList<StatementRow>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = CancellationToken.None;
+        _reader.ReadTopSinceLoadAsync(TopStatementSort.Cpu, Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            token = call.Arg<CancellationToken>();
+            return first.Task;
+        });
+        _reader.ReadTopSinceLoadAsync(TopStatementSort.Rows, Arg.Any<StatementFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(second.Task);
+        var byCpu = _service.LoadSinceLoadAsync(_profile);
+        await Wait.UntilAsync(() => token.CanBeCanceled, "the first read");
+        view.Sort = TopStatementSort.Rows;
+        var byRows = _service.LoadSinceLoadAsync(_profile);
+
+        Assert.True(token.IsCancellationRequested);
+        first.SetResult([new StatementRow("by-cpu", 1, default, null, null)]);
+        await byCpu;
+        Assert.True(view.SinceLoadLoading);
+        Assert.Empty(view.SinceLoad);
+
+        IReadOnlyList<StatementRow> rows = [new StatementRow("by-rows", 1, default, null, null)];
+        second.SetResult(rows);
+        await byRows;
+        Assert.Same(rows, view.SinceLoad);
         Assert.False(view.SinceLoadLoading);
     }
 
@@ -520,6 +693,29 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         await Wait.UntilAsync(() => _connection.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync)), "the late session to close");
         Assert.Empty(_reader.ReceivedCalls());
         Assert.Null(_service.For(_profile.Id).Connection);
+    }
+
+    /// <summary>
+    /// Review 3.84.0 app statements, AS7: an error nobody expected ended the loop, the page went on saying "every 30 s", and leaving
+    /// it threw the same error.
+    /// </summary>
+    [Fact]
+    public async Task A_look_that_fails_unexpectedly_stops_with_a_word_and_refresh_starts_again()
+    {
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        var view = _service.For(_profile.Id);
+        _reader.ReadStatementsAsync(Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<IReadOnlyList<StatementCounters>>(new OverflowException("too large")), _ => Task.FromResult<IReadOnlyList<StatementCounters>>([]));
+
+        _time.Advance(ServerLoadService.Interval);
+
+        await Wait.UntilAsync(() => view.Stopped, "the stop");
+        Assert.Equal((ServerLoadStatus.Failed, "too large", ServerLoadText.ServerLoad_StoppedRetry), (view.Status, view.Error, view.StoppedHint));
+        await _connection.Received(1).DisposeAsync();
+        await _service.RefreshAsync(_profile);
+        await Wait.UntilAsync(() => view.Status == ServerLoadStatus.Watching, "the new loop to look");
+        await _service.HideAsync(_profile.Id);
     }
 
     /// <summary>Review 3.83.0, A16: a cancel that is not the page's own (a DBA) ended the loop without a word; now it shows, and the next look goes on.</summary>

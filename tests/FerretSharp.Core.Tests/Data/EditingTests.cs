@@ -980,6 +980,106 @@ public class EditingTests
         Assert.Equal(1m, Assert.Single(unkeyed.PendingOperations()).Expected[I("ID")]);
     }
 
+    /// <summary>
+    /// Code review R26: what an open LOB editor compares with follows only a write of its very cell, and only to a whole value. The first
+    /// version took the grid's preview after any write of the tab: a change behind it, or somebody else's text, went unnoticed.
+    /// </summary>
+    [Fact]
+    public void An_open_lob_editor_follows_only_writes_of_its_own_cell()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var (one, two) = (new RowKey.PrimaryKey([1m]), new RowKey.PrimaryKey([2m]));
+        var opened = ChangeTracker.Now;
+        tracker.SetContent(Row(1, "Anna"), I("NOTIZ"), loaded: "alt", value: "neu");
+        tracker.SetValue(Row(2, "Bert"), I("NAME"), "Berta");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+
+        Assert.Equal((true, "gelesen"), Follow(two)); // its LOB was not written
+        Assert.Equal((true, "neu"), Follow(one));
+        tracker.UndoFlush(batch);
+        Assert.Equal((true, "alt"), Follow(one));
+
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.Clear(); // committed: nobody knows the whole value any more
+        Assert.Equal((false, "gelesen"), Follow(one));
+        Assert.Equal((true, "gelesen"), Follow(two));
+        opened = ChangeTracker.Now; // opened after it all
+        Assert.Equal((true, "gelesen"), Follow(one));
+
+        (bool, object?) Follow(RowKey key)
+        {
+            object? reference = "gelesen";
+            return (tracker.TryFollowLob(key, I("NOTIZ"), opened, ref reference), reference);
+        }
+    }
+
+    /// <summary>Code review R26, 8 and 10: what is known of a LOB goes along with a key written later, and ends where nobody knows.</summary>
+    [Fact]
+    public void What_is_known_of_a_written_lob_goes_along_with_its_row()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var opened = ChangeTracker.Now;
+        RowKey one = new RowKey.PrimaryKey([1m]), nine = new RowKey.PrimaryKey([9m]);
+        tracker.SetContent(Row(1, "Anna"), I("NOTIZ"), loaded: "alt", value: "neu");
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.SetValue(Row(1, "Anna"), I("ID"), "9");
+        var key = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey> { [tracker.Find(one)!.Id] = nine });
+        Assert.Equal((true, "neu"), Follow(nine));
+        Assert.Equal((true, "gelesen"), Follow(one)); // another row may take the key
+
+        tracker.UndoFlush(key);
+        Assert.Equal((true, "neu"), Follow(one));
+
+        opened = ChangeTracker.Now; // read "neu"; then a PL/SQL block ends the transaction – committed or rolled back, nobody knows
+        tracker.SetValue(Row(1, "Anna"), I("NAME"), "Anne");
+        tracker.DiscardPending();
+        tracker.SetValue(Row(1, "Anna"), I("NAME"), "Anne");
+        tracker.ForgetFlushed();
+        Assert.Equal((false, "gelesen"), Follow(one));
+
+        (bool, object?) Follow(RowKey row)
+        {
+            object? reference = "gelesen";
+            return (tracker.TryFollowLob(row, I("NOTIZ"), opened, ref reference), reference);
+        }
+    }
+
+    /// <summary>
+    /// R26: "Set value" reads rows of the range that are not loaded. One edited before F5 brought somebody else's value was compared with
+    /// the value of before: the same one again counted as no change, and the other's stayed in the database.
+    /// </summary>
+    [Fact]
+    public void A_value_set_for_many_rows_is_compared_with_the_row_as_just_read()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier", 10m), I("NAME"), "Müller");
+
+        tracker.SeeAgain([Row(1, "Meier", 20m)]);
+        tracker.SetCells([Row(1, "Meier", 20m)], [I("BETRAG")], CellFill.Value("10"));
+
+        var update = Assert.Single(tracker.PendingOperations());
+        Assert.Equal((10m, 20m, "Meier"), (update.Values[I("BETRAG")], update.Expected[I("BETRAG")], update.Expected[I("NAME")]));
+    }
+
+    /// <summary>R26: taken back with Ctrl+Z the change is not tracked, F5 passes it by, and Ctrl+Y brought the row of before back.</summary>
+    [Fact]
+    public void An_edit_applied_again_after_F5_shows_the_row_as_read()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier", 10m), I("NAME"), "Müller");
+        tracker.UndoEdit();
+        tracker.Adopt([Row(1, "Meier", 20m)]);
+        var change = Assert.Single(tracker.RedoEdit());
+
+        tracker.SeeAgain([Row(1, "Meier", 20m)]);
+        Assert.Equal((20m, "Müller"), (change.ValueOf(I("BETRAG")), change.ValueOf(I("NAME"))));
+
+        // Written, it goes by the write: the grid may hold the row of before still.
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.SeeAgain([Row(1, "Meier", 5m)]);
+        Assert.Equal((20m, "Müller"), (change.ValueOf(I("BETRAG")), change.ValueOf(I("NAME"))));
+    }
+
     /// <summary>A6: a value for a new row that was committed or removed meanwhile hung on nothing, and no one was told.</summary>
     [Fact]
     public void A_new_row_that_is_no_longer_there_takes_no_value()

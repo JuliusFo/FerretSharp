@@ -72,6 +72,23 @@ public sealed class CodeChangePlacementTests
         Assert.Equal(Class(expected), TextOf(plan, "Kunde.cs"));
     }
 
+    /// <summary>
+    /// Seen in the app (code review, 11): in a class with a blank line between all its properties a new one stuck to the one above, which
+    /// has a doc comment, before a navigation. Where most stand close, it does too.
+    /// </summary>
+    [Theory]
+    [InlineData("    public int KundeId { get; set; }\n\n    /// <summary>Who.</summary>\n    public string Name { get; set; }\n", "\n    public Kunde Werber { get; set; }\n", true)]
+    [InlineData("    public int KundeId { get; set; }\n\n    public string Name { get; set; }\n", "", true)]
+    [InlineData("    public int KundeId { get; set; }\n    public string Name { get; set; }\n", "\n    public Kunde Werber { get; set; }\n", false)]
+    public async Task A_new_property_keeps_the_distance_the_properties_have(string above, string below, bool blank)
+    {
+        string Class(string body) => $"namespace Shop;\n\npublic class Kunde\n{{\n{body}}}\n";
+
+        var plan = await PlanAsync(Class(above + below), "// nothing\n", add: true);
+
+        Assert.Equal(Class(above + (blank ? "\n" : "") + "    public decimal? Rabatt { get; set; }\n" + below), TextOf(plan, "Kunde.cs"));
+    }
+
     /// <summary>GW-1: the same between configuration statements.</summary>
     [Fact]
     public async Task Neighbouring_removals_of_statements_and_a_new_one_share_the_blank_lines_between_them()

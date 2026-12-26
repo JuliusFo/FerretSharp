@@ -302,7 +302,8 @@ public sealed class StatementRunner(
         if (wrote || changedSchema)
         {
             var owner = lifecycle.ShellOf(scope);
-            owner.ReloadTableTabs(workspaceId);
+            // A long statement or DDL: typing in a table was asked about before it began, and is allowed while it runs (R26).
+            owner.ReloadTableTabs(workspaceId, afterTyping: true);
             owner.NotifyChanged();
         }
     }

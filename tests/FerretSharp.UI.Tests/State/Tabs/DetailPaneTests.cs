@@ -431,6 +431,7 @@ public sealed class DetailPaneTests : IAsyncDisposable
 
         Assert.True(pane.ReloadsOn(host, TabCommand.Refresh));
         Assert.True(pane.ReloadsOn(host, TabCommand.Reload));
+        Assert.True(pane.ReloadsOn(host, TabCommand.ReloadAfterTyping));
         Assert.True(pane.ReloadsOn(sameTable, TabCommand.Reload));
         Assert.False(pane.ReloadsOn(sameTable, TabCommand.Refresh)); // F5 there is for that tab
         Assert.False(pane.ReloadsOn(otherWorkspace, TabCommand.Reload)); // another session

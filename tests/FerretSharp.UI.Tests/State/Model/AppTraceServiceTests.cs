@@ -119,6 +119,12 @@ public sealed class AppTraceServiceTests : IAsyncDisposable
         Assert.Equal([("GetOpen", 2), ("Raw", 1)], _service.CallersOn(profile.Id, sqlId).Select(p => (p.Frames[0].Method, p.Count)));
         Assert.Empty(_service.CallersOn(profile.Id, "another"));
         Assert.Empty(_service.CallersOn(Guid.NewGuid(), sqlId));
+
+        // Not hashed again with every event (review 3.84.0 app statements, AS13).
+        var known = Assert.Single(_service.SqlIdsOn(profile.Id));
+        await RunAsync("4", "LinqQuery", "GetOpen");
+        await Wait.UntilAsync(() => _service.Snapshot.Count == 4);
+        Assert.Same(known, Assert.Single(_service.SqlIdsOn(profile.Id)));
     }
 
     /// <summary>
@@ -403,7 +409,7 @@ public sealed class AppTraceServiceTests : IAsyncDisposable
 
         public IReadOnlyList<TraceableProcess> ListProcesses() => ListError is { } error ? throw error : Processes;
 
-        public async IAsyncEnumerable<EfEvent> AttachAsync(int processId, [EnumeratorCancellation] CancellationToken ct)
+        public async IAsyncEnumerable<EfEvent> AttachAsync(TraceableProcess process, [EnumeratorCancellation] CancellationToken ct)
         {
             if (AttachError is { } error)
             {
