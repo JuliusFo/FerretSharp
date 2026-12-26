@@ -28,12 +28,12 @@ public sealed class OracleServerLoadReaderTests
 
     /// <summary>
     /// Review 3.84.0 app statements, AS7: a counter below zero reads as about 1.8E19 and threw an overflow – one such cursor ended
-    /// the looks. The statement is left out: with 0 it would count as loaded again.
+    /// the looks. The statement comes without figures: with 0, or left out, it would count as loaded again (code review of R27, 7).
     /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_statement_with_a_figure_beyond_a_long_is_left_out(bool beyond)
+    public void A_statement_with_a_figure_beyond_a_long_comes_without_figures(bool beyond)
     {
         using var table = new DataTable();
         table.Columns.Add("sql_id", typeof(string));
@@ -46,6 +46,6 @@ public sealed class OracleServerLoadReaderTests
         using var reader = table.CreateDataReader();
         reader.Read();
 
-        Assert.Equal(beyond ? null : new StatementCounters("abc", 4711, 3, new StatementFigures(1, 2, 3, 4, 5, 6, 7, 8, 9, 0)), OracleServerLoadReader.ReadCounters(reader));
+        Assert.Equal(new StatementCounters("abc", 4711, 3, beyond ? null : new StatementFigures(1, 2, 3, 4, 5, 6, 7, 8, 9, 0)), OracleServerLoadReader.ReadCounters(reader));
     }
 }

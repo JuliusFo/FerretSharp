@@ -135,6 +135,8 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         await monitor.OpenAsync(null, Ct);
         Assert.Equal(1, monitor.Environment!.Instances);
         Assert.True(monitor.Environment.Cpus > 0);
+        var counters = await connection.ServerLoad.ReadCountersAsync(Ct);
+        Assert.Equal(0, (counters.At - counters.Utc!.Value).Ticks % TimeSpan.TicksPerMinute); // the offset exactly: every look compares it
 
         // Longer than SQL_TEXT, which keeps 1000 bytes – with umlauts about 500 characters (second review of WP-75): the list
         // marks it as maybe cut, the details bring the whole text.

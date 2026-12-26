@@ -40,7 +40,8 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
                (SELECT MAX(value) FROM v$sys_time_model WHERE stat_name = 'DB CPU'),
                (SELECT MAX(value) FROM v$sysstat WHERE name = 'execute count'),
                (SELECT MAX(value) FROM v$sysstat WHERE name = 'session logical reads'),
-               (SELECT MAX(value) FROM v$sysstat WHERE name = 'user commits')
+               (SELECT MAX(value) FROM v$sysstat WHERE name = 'user commits'),
+               SYS_EXTRACT_UTC(SYSTIMESTAMP)
           FROM dual
         """;
 
@@ -260,18 +261,15 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
                 Long(reader, 7) ?? 0,
                 Long(reader, 8) ?? 0,
                 Long(reader, 9) ?? 0,
-                waits.ToDictionary(w => w.Class, w => w.Micros, StringComparer.Ordinal)), cancellationToken);
+                waits.ToDictionary(w => w.Class, w => w.Micros, StringComparer.Ordinal),
+                Date(reader, 10)), cancellationToken);
             return rows[0];
         });
 
     public Task<IReadOnlyList<StatementCounters>> ReadStatementsAsync(DateTime? activeSince, CancellationToken cancellationToken) =>
-        GuardAsync<IReadOnlyList<StatementCounters>>(async () =>
-        {
-            var rows = activeSince is { } since
-                ? await session.ReadListAsync(StatementsSinceSql, [new QueryParameter("since", since, OracleTypeHint.Date)], ReadCounters, cancellationToken, many: true)
-                : await session.ReadListAsync(AllStatementsSql, [], ReadCounters, cancellationToken, many: true);
-            return [.. rows.OfType<StatementCounters>()];
-        });
+        GuardAsync<IReadOnlyList<StatementCounters>>(async () => activeSince is { } since
+            ? await session.ReadListAsync(StatementsSinceSql, [new QueryParameter("since", since, OracleTypeHint.Date)], ReadCounters, cancellationToken, many: true)
+            : await session.ReadListAsync(AllStatementsSql, [], ReadCounters, cancellationToken, many: true));
 
     public Task<IReadOnlyList<StatementInfo>> ReadStatementInfoAsync(IReadOnlyList<string> sqlIds, CancellationToken cancellationToken)
     {
@@ -331,14 +329,12 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
     private static string? Part(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <summary>
-    /// Null for a statement with a figure no counter reaches: Oracle keeps them unsigned, and one that went below zero reads as
-    /// about 1.8E19 – beyond a long. As 0 the statement would count as loaded again, with all its figures; left out, it keeps
-    /// what is held until its figures make sense again.
+    /// Without figures if one is more than a counter reaches: Oracle keeps them unsigned, and one that went below zero reads as
+    /// about 1.8E19 – beyond a long. As 0, or left out, the statement would count as loaded again, with all its figures.
     /// </summary>
-    internal static StatementCounters? ReadCounters(DbDataReader reader) =>
-        Enumerable.Range(3, FigureColumns.Length).All(i => Figure(reader, i) is not null)
-            ? new(Text(reader, 0) ?? "", Long(reader, 1) ?? 0, Int(reader, 2) ?? 0, ReadFigures(reader, 3))
-            : null;
+    internal static StatementCounters ReadCounters(DbDataReader reader) =>
+        new(Text(reader, 0) ?? "", Long(reader, 1) ?? 0, Int(reader, 2) ?? 0,
+            Enumerable.Range(3, FigureColumns.Length).All(i => Figure(reader, i) is not null) ? ReadFigures(reader, 3) : null);
 
     /// <summary>A figure, 0 for NULL; null beyond a long (<see cref="ReadCounters"/>).</summary>
     private static long? Figure(DbDataReader reader, int ordinal) =>

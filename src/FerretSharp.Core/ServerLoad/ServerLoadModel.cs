@@ -71,6 +71,7 @@ public sealed record ServerEnvironment(int ContainerId, int Instances, int Cpus)
 /// <param name="BusyTime">CPU time of all CPUs of the host in centiseconds (<c>V$OSSTAT</c>); null where the platform does not count it.</param>
 /// <param name="DbTime">Time of all sessions in calls in microseconds (<c>V$SYS_TIME_MODEL</c>).</param>
 /// <param name="WaitTime">Foreground wait time per wait class in microseconds, without Idle.</param>
+/// <param name="Utc"><paramref name="At"/> in UTC: how long a gap was when the server's clock was set back or forward in it.</param>
 public sealed record LoadCounters(
     DateTime At,
     DateTime StartedAt,
@@ -82,7 +83,8 @@ public sealed record LoadCounters(
     long Executions,
     long LogicalReads,
     long Commits,
-    IReadOnlyDictionary<string, long> WaitTime);
+    IReadOnlyDictionary<string, long> WaitTime,
+    DateTime? Utc = null);
 
 /// <summary>The load between two looks, as averages over that time.</summary>
 /// <param name="HostCpu">Share of the host's CPU time in use, 0 to 1; null without <c>BUSY_TIME</c>/<c>IDLE_TIME</c>.</param>
@@ -184,7 +186,8 @@ public enum TopStatementSort
 /// One row of <c>V$SQLSTATS</c>: a statement (in a container database per container) with its figures over all its plans;
 /// <paramref name="PlanHash"/> is the plan of the child cursor active last, not the one the figures belong to.
 /// </summary>
-public sealed record StatementCounters(string SqlId, long PlanHash, int ContainerId, StatementFigures Figures);
+/// <param name="Figures">Null while one is beyond a long: a counter below zero, which Oracle reads as about 1.8E19.</param>
+public sealed record StatementCounters(string SqlId, long PlanHash, int ContainerId, StatementFigures? Figures);
 
 /// <summary>What is known of a statement besides its figures.</summary>
 /// <param name="Text">
