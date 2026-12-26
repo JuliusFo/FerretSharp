@@ -292,6 +292,7 @@
                 return;
             }
 
+            Request.ReadAt = ChangeTracker.Now;
             var result = await Shell.RunDbAsync(Logger, Active, async () =>
             {
                 var data = await TabData.GetAsync(Tab, Workspaces, Active, token); // a time travel tab: the value then

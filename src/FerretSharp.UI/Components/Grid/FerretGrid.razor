@@ -284,22 +284,45 @@
         }
 
         _awaitsEditor = true;
-        Fire(async () =>
+        AfterEditing(() =>
         {
-            try
-            {
-                await Lifecycle.WhenNotTypingAsync(Bridge.IsEditingAsync);
-            }
-            finally
-            {
-                _awaitsEditor = false;
-            }
-
-            if (Bridge.IsCreated)
-            {
-                await UpdateColumnsAsync();
-            }
+            _awaitsEditor = false;
+            return UpdateColumnsAsync();
         });
+    }
+
+    private void AfterEditing(Func<Task> work) => Fire(async () =>
+    {
+        await Lifecycle.WhenNotTypingAsync(Bridge.IsEditingAsync); // says no once the grid is gone
+        if (Bridge.IsCreated)
+        {
+            await work();
+        }
+    });
+
+    private bool _reloadAwaitsEditor;
+
+    /// <summary>
+    /// <see cref="ReloadAsync"/> once no cell is being edited: reading the rows again ends the editor without a word. What is typed is a
+    /// pending change by then and compared as ever.
+    /// </summary>
+    public async Task ReloadAfterTypingAsync()
+    {
+        if (!await Bridge.IsEditingAsync())
+        {
+            await ReloadAsync();
+            return;
+        }
+
+        if (!_reloadAwaitsEditor)
+        {
+            _reloadAwaitsEditor = true;
+            AfterEditing(() =>
+            {
+                _reloadAwaitsEditor = false;
+                return ReloadAsync();
+            });
+        }
     }
 
     /// <summary>
@@ -603,7 +626,29 @@
 
     bool IEditableGrid.WriteRunning => WriteRunning;
 
-    RowData? IEditableGrid.RowAt(int rowIndex) => Blocks.At(rowIndex);
+    RowData? IEditableGrid.RowAt(int rowIndex) => Blocks.At(rowIndex) is { } row && row.Key.Equals(KeyNowOf(rowIndex, row)) ? row : null;
+
+    private (ChangeTracker Changes, long Came, long Asked, Func<RowKey, RowKey?> Now)? _keysSince;
+
+    /// <summary>
+    /// The key a held row has by now. Right after a write that changed it, and until the rows are read again, the grid holds the row under
+    /// the key of before – which nobody has, or another row (R26: what was typed then hung on nothing, or went to that row).
+    /// </summary>
+    private RowKey? KeyNowOf(int rowIndex, RowData row)
+    {
+        if (Tab.Changes is not { } changes)
+        {
+            return row.Key;
+        }
+
+        var (came, now) = (Blocks.CameAt(rowIndex), ChangeTracker.Now);
+        if (_keysSince is not { } known || known.Changes != changes || known.Came != came || known.Asked != now)
+        {
+            _keysSince = known = (changes, came, now, changes.KeysSince(came)); // once for many rows
+        }
+
+        return known.Now(row.Key);
+    }
 
     Dictionary<string, object?> IEditableGrid.Draw(RowChange? change, IReadOnlyList<object?>? values) => GridRow(change, values);
 
@@ -624,7 +669,7 @@
     int? IEditableGrid.AllRows => RowCount;
 
     async Task<IReadOnlyList<RowData>?> IEditableGrid.RangeRowsAsync(int from, int to, Action<string> refused, bool all) =>
-        (await CellCopies.RangeRowsAsync(Shell, Logger, Active, Marked with { RowAt = Blocks.At, ReadRows = ReadRowsAsync }, from, to, refused,
+        (await CellCopies.RangeRowsAsync(Shell, Logger, Active, Marked with { RowAt = ((IEditableGrid)this).RowAt, ReadRows = ReadRowsAsync }, from, to, refused,
             GridText.Fill_ReadLabel, GridText.Fill_ReadTitle, GridText.Fill_ReadCancelled, all)).Rows;
 
     /// <summary>When the connection's schema was loaded last (<see cref="OnShellChanged"/>).</summary>
@@ -674,7 +719,7 @@
     {
         foreach (var (index, row) in Blocks.All())
         {
-            if (Tab.Changes?.Find(row.Key) is { IsNew: false, Deleted: null } change)
+            if (KeyNowOf(index, row) is { } key && Tab.Changes?.Find(key) is { IsNew: false, Deleted: null } change)
             {
                 Blocks.Replace(index, row with { Values = [.. row.Values.Select((_, column) => change.ValueOf(column))] });
             }
@@ -711,6 +756,9 @@
         /// <summary>Since when the row has its key, for <see cref="ChangeTracker.KeySince"/>: when its block came, not when the editor opened –
         /// right after a write the grid still holds it under the key of before (code review R24, 3).</summary>
         public long Shown { get; init; } = ChangeTracker.Now;
+
+        /// <summary>When the editor read the value from the database, for <see cref="ChangeTracker.LobsWrittenAt"/>.</summary>
+        public long ReadAt { get; set; } = ChangeTracker.Now;
     }
 
     /// <summary>
@@ -764,7 +812,7 @@
 
     /// <summary>The LOB editor's result: the whole new value; <paramref name="loaded"/> is what it read from the database.</summary>
     public Task<string?> SetLobAsync(LobRequest request, object? loaded, object? value) =>
-        Editing.SetContentAsync(request.NewRow is null ? request.Row : null, request.NewRow, request.Column, loaded, value, request.Shown);
+        Editing.SetContentAsync(request.NewRow is null ? request.Row : null, request.NewRow, request.Column, loaded, value, request.Shown, request.ReadAt);
 
     /// <summary>
     /// A grid row: display texts by column id; a row the tab's changes know shows their values (pending, else as stored after
@@ -958,6 +1006,8 @@
             return;
         }
 
+        // Tracked again after a time without: F5 did not reach them meanwhile (R26).
+        changes.SeeAgain(touched.Select(c => Blocks.IndexOf(c.Key) is { } index ? Blocks.At(index) : null).OfType<RowData>());
         await RedrawAsync(touched);
         ChangesMade();
     });

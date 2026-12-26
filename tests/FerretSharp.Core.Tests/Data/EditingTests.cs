@@ -980,6 +980,41 @@ public class EditingTests
         Assert.Equal(1m, Assert.Single(unkeyed.PendingOperations()).Expected[I("ID")]);
     }
 
+    /// <summary>
+    /// R26: "Set value" reads rows of the range that are not loaded. One edited before F5 brought somebody else's value was compared with
+    /// the value of before: the same one again counted as no change, and the other's stayed in the database.
+    /// </summary>
+    [Fact]
+    public void A_value_set_for_many_rows_is_compared_with_the_row_as_just_read()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier", 10m), I("NAME"), "Müller");
+
+        tracker.SetCells([Row(1, "Meier", 20m)], [I("BETRAG")], CellFill.Value("10"));
+
+        var update = Assert.Single(tracker.PendingOperations());
+        Assert.Equal((10m, 20m, "Meier"), (update.Values[I("BETRAG")], update.Expected[I("BETRAG")], update.Expected[I("NAME")]));
+    }
+
+    /// <summary>R26: taken back with Ctrl+Z the change is not tracked, F5 passes it by, and Ctrl+Y brought the row of before back.</summary>
+    [Fact]
+    public void An_edit_applied_again_after_F5_shows_the_row_as_read()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        tracker.SetValue(Row(1, "Meier", 10m), I("NAME"), "Müller");
+        tracker.UndoEdit();
+        tracker.Adopt([Row(1, "Meier", 20m)]);
+        var change = Assert.Single(tracker.RedoEdit());
+
+        tracker.SeeAgain([Row(1, "Meier", 20m)]);
+        Assert.Equal((20m, "Müller"), (change.ValueOf(I("BETRAG")), change.ValueOf(I("NAME"))));
+
+        // Written, it goes by the write: the grid may hold the row of before still.
+        tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.SeeAgain([Row(1, "Meier", 5m)]);
+        Assert.Equal((20m, "Müller"), (change.ValueOf(I("BETRAG")), change.ValueOf(I("NAME"))));
+    }
+
     /// <summary>A6: a value for a new row that was committed or removed meanwhile hung on nothing, and no one was told.</summary>
     [Fact]
     public void A_new_row_that_is_no_longer_there_takes_no_value()
