@@ -19,3 +19,8 @@ Befunde: `docs/reviews/review-3.84.0-unreleased.md`. Branch `wp/r26-review-since
 ## Tests
 - Core: `EditingTests`, `SqlRedactionTests`, `ConnectionManagerTests`, `ConnectionTemplatesTests`.
 - UI: `FerretGridReadTests`, `GridEditingTests`, `TabViewReadTests`, `TimeTravelTests`. Sechs Tests erwarten nach einem Statement jetzt `ReloadAfterTyping`.
+
+## E2E (2026-12-26)
+Testinstanz mit eigener DB und verknüpftem Beispielprojekt.
+- **RS1:** Ein `UPDATE` über rund 20 s im SQL-Tab, währenddessen eine Zelle derselben Tabelle geöffnet (Doppelklick mit echter Maus) und getippt. Nach dem Ende blieb der Editor samt Text offen; nach Enter war der Wert ausstehend und die Zeile des Statements neu gelesen.
+- Nur durch Tests abgedeckt: RS2 bis RS4 und RE1 bis RE5. RS2 braucht einen Roundtrip von spürbarer Dauer, lokal ist das Neulesen zu schnell.
