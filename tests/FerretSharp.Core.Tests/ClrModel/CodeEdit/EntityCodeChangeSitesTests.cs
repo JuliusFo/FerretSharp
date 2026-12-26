@@ -1,6 +1,8 @@
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Design;
 using FerretSharp.Core.Schema;
+using FerretSharp.Testing;
+using NSubstitute;
 using static FerretSharp.Core.Tests.ClrModel.CodeGenerationModel;
 
 namespace FerretSharp.Core.Tests.ClrModel;
@@ -219,6 +221,79 @@ public sealed class EntityCodeChangeSitesTests
 
         Assert.Equal(changed, TextOf(plan, file)?.Contains("b.Property(k => k.Rabatt)", StringComparison.Ordinal) == true);
         Assert.Equal(!changed, plan.Notes.Any(n => n.StartsWith($"Kunde wird auch in {file}, Zeile 7 konfiguriert", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Review since 3.84.0, A: a naming convention in OnModelCreating makes KUNDEN of <c>ToTable("Kunden")</c>. Compared word for word the
+    /// only configuration counted as another context's. A name of any other form does not count either where only the linked context
+    /// takes the class from its assembly; where another one may have it, it still does.
+    /// </summary>
+    [Theory]
+    [InlineData("Kunden", true, true)]
+    [InlineData("tblKunde", false, true)]
+    [InlineData("tblKunde", true, false)]
+    public async Task A_table_named_before_a_naming_convention_does_not_rule_a_configuration_out(string table, bool otherTakesIt, bool changed)
+    {
+        const string registration = "modelBuilder.ApplyConfigurationsFromAssembly(typeof(Ctx).Assembly);";
+        using var clone = new FerretSharp.Testing.TestFolder();
+        File.WriteAllText(clone.Combine("Shop.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        var mapping = await MappingAsync();
+        var draft = TableDraft.Of(Kunden);
+        draft = draft with { Columns = [.. draft.Columns.Select(LongerName)] };
+        var configuration = Configuration($"b.ToTable(\"{table}\");\n        " + Length);
+        var scan = CodeScan.Of(clone.Path, [("Kunde.cs", Kunde), ("C.cs", configuration), ("Ctx.cs", Context(registration + "\n        OracleNames.Apply(modelBuilder);")),
+            ("TestCtx.cs", Context(otherTakesIt ? registration : "", name: "TestCtx"))]);
+
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), scan);
+
+        Assert.Equal(changed ? configuration.Replace("100", "150", StringComparison.Ordinal) : null, TextOf(plan, "C.cs"));
+        Assert.Equal(!changed, plan.Notes.Any(n => n.StartsWith("Kunde wird auch in C.cs", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Review since 3.84.0, A: the sample project, which names its tables by a convention – every kind of change reaches its configuration.</summary>
+    [Fact]
+    public async Task Changes_of_the_sample_project_reach_its_configuration()
+    {
+        const string sample = "FerretSharp.SampleModel";
+        var table = new TableDetails(new TableSummary(Owner, "AUFTRAG", TableKind.Table),
+            [
+                new("AUFTRAG_ID", "NUMBER", null, false, 9, 0, false, false, null, 1), new("STATUS", "VARCHAR2", 20, true, null, null, false, false, null, 2),
+                new("NOTIZ", "CLOB", null, false, null, null, true, false, null, 3),
+            ], ["AUFTRAG_ID"], [], false);
+        PropertyExport Property(string name, string type, string column) => new(name, type, name == "Notiz", false, column, null, null, null, false, null);
+        var entity = new EntityExport($"{sample}.Entities.Auftrag", $"{sample}.Entities.Auftrag", false, null, "AUFTRAG", null, null, null,
+            [Property("AuftragId", "int", "AUFTRAG_ID"), Property("Status", "AuftragStatus", "STATUS") with { Converter = "UpperCaseEnumConverter<AuftragStatus>", ProviderClrType = "string", MaxLength = 20 }, Property("Notiz", "string", "NOTIZ")],
+            ["AuftragId"], [], "Auftraege");
+        var reader = NSubstitute.Substitute.For<ISchemaReader>();
+        reader.GetTablesAsync(Owner, TestContext.Current.CancellationToken).ReturnsForAnyArgs([table.Table]);
+        reader.GetSynonymTargetsAsync(Owner, TestContext.Current.CancellationToken).ReturnsForAnyArgs(SynonymTargets.None);
+        reader.GetForeignKeysAsync([], TestContext.Current.CancellationToken).ReturnsForAnyArgs([]);
+        reader.GetColumnsAsync(Owner, TestContext.Current.CancellationToken).ReturnsForAnyArgs(new Dictionary<string, IReadOnlyList<ColumnInfo>> { ["AUFTRAG"] = table.Columns });
+        var schema = new SchemaCache(reader, Owner);
+        await schema.LoadAsync(TestContext.Current.CancellationToken);
+        var mapping = await ClrModelMapping.BuildAsync(new ModelExport(1, "8.0.0", $"{sample}.Data.AppDbContext", "options", null, [entity]), schema, TestContext.Current.CancellationToken);
+        var draft = TableDraft.Of(table);
+        draft = draft with
+        {
+            Columns = [.. draft.Columns.Select(c => c.Original switch
+                {
+                    "STATUS" => c with { Column = c.Column with { Length = 30 } },
+                    "NOTIZ" => c with { Dropped = true },
+                    _ => c,
+                }), new ColumnDraft(null, Rabatt)],
+        };
+        var changes = ColumnChanges.Of(table, draft);
+
+        var plan = EntityCodeChanges.Plan(mapping, table.Table.Ref, changes,
+            CodeScan.Read(Path.Combine(Repository.Root, "samples"), EntityCodeChanges.Words(mapping.Model, entity, changes), TestContext.Current.CancellationToken));
+
+        Assert.True(plan.CanWrite, string.Join("\n", plan.Problems));
+        var configuration = TextOf(plan, Path.Combine($"{sample}.Data", "Configurations", "AuftragConfiguration.cs"));
+        Assert.NotNull(configuration);
+        Assert.Contains(".HasMaxLength(30);", configuration, StringComparison.Ordinal);
+        Assert.Contains("builder.Property(a => a.Rabatt).HasPrecision(5, 2);", configuration, StringComparison.Ordinal);
+        Assert.DoesNotContain("Notiz", configuration, StringComparison.Ordinal);
+        Assert.DoesNotContain(plan.Notes, n => n.StartsWith("Auftrag wird auch in", StringComparison.Ordinal));
     }
 
     /// <summary>GW-6: the linked context is found for that also where it names no entity itself; another one that only registers a configuration, too (finding 2).</summary>

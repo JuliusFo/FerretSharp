@@ -24,9 +24,10 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
             : scan.Types.Where(t => t.Declaration.Members.OfType<MethodDeclarationSyntax>().Any(m => m.Identifier.ValueText == OnModelCreating)).Select(t => t.FullName)
                 .Except(context.Select(p => p.FullName)).ToHashSet(StringComparer.Ordinal);
 
-        // Also a single class (code review of R22, finding 2): the new line went to the other context without a word.
+        // Also a single class (code review of R22, finding 2): the new line went to the other context without a word. The table it
+        // names speaks against it only where it is not clear whose it is: code may name the tables (review since 3.84.0, A).
         var others = sites.Where(s => s.Kind == ConfigSiteKind.Class
-            ? !Registers(scan, context, s) && (NotRegistered(scan, otherContexts, context, s) || NamesTable(s, entity) == false)
+            ? !Registers(scan, context, s) && (NotRegistered(scan, otherContexts, context, s) || NamesTable(s, entity) == false && !IsOnlyOurs(scan, otherContexts, context, s))
             : TypeOf(s) is { } type && otherContexts.Contains(CodeScan.FullName(type))).ToList();
         var classes = sites.Where(s => s.Kind == ConfigSiteKind.Class).Except(others).ToList();
         if (classes.Count > 1)
@@ -131,6 +132,23 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
         bool MayServe(SyntaxNode place) => ConfigurationSites.MayServe(scan, otherContexts, place);
     }
 
+    /// <summary>The linked context takes the class from its assembly, and no other context of the clone creates it or may take it from one.</summary>
+    private static bool IsOnlyOurs(CodeScan scan, HashSet<string> otherContexts, List<TypeSite> context, ConfigSite site)
+    {
+        if (FromAssembly(scan, context, site, context.FirstOrDefault()) != AssemblyUse.Holds)
+        {
+            return false;
+        }
+
+        var theirs = scan.Types.Where(t => otherContexts.Contains(t.FullName)).ToList();
+        var helpers = scan.Types.Except(theirs).Except(context).ToList();
+        return !Registers(scan, theirs, site) && !Registers(scan, helpers, site, NotForUs)
+               && !theirs.Any(t => FromAssembly(scan, [t], site, t) is AssemblyUse.Holds or AssemblyUse.Unknown)
+               && !helpers.Any(t => FromAssembly(scan, [t], site, t, NotForUs) is AssemblyUse.Holds or AssemblyUse.Unknown);
+
+        bool NotForUs(SyntaxNode place) => !MayServe(scan, otherContexts, place);
+    }
+
     /// <summary>What <c>ApplyConfigurationsFromAssembly</c> of a context says about a configuration class.</summary>
     private enum AssemblyUse
     {
@@ -170,7 +188,10 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
         _ => null,
     };
 
-    /// <summary>Whether <c>ToTable</c>/<c>ToView</c> names the entity's table or view; null if it names none as text.</summary>
+    /// <summary>
+    /// Whether <c>ToTable</c>/<c>ToView</c> names the entity's table or view; null if it names none as text. The model has the final
+    /// name: code in <c>OnModelCreating</c> may make <c>AUFTRAG_POSITION</c> of <c>ToTable("AuftragPosition")</c>.
+    /// </summary>
     private static bool? NamesTable(ConfigSite site, EntityExport entity)
     {
         // The table of an owned type or a join entity is not the entity's: b.OwnsOne(…).ToTable("ADRESSEN").
@@ -180,7 +201,10 @@ internal sealed record ConfigurationSites(IReadOnlyList<ConfigSite> Used, IReadO
             .Select(c => c.ArgumentList.Arguments.FirstOrDefault()?.Expression)
             .OfType<LiteralExpressionSyntax>().Where(l => l.IsKind(SyntaxKind.StringLiteralExpression)).Select(l => l.Token.ValueText)
             .ToList();
-        return names.Count == 0 ? null : names.Any(n => n == entity.Table || n == entity.View);
+        return names.Count == 0 ? null : names.Any(n => Fits(n, entity.Table) || Fits(n, entity.View));
+
+        static bool Fits(string written, string? name) =>
+            string.Equals(written, name, StringComparison.OrdinalIgnoreCase) || string.Equals(PropertyCode.UpperSnake(written), name, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? ProjectOf(CodeScan scan, ScannedFile file) =>
