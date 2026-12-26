@@ -28,6 +28,49 @@ public sealed class AtomicJsonFileTests : IDisposable
         Assert.False(File.Exists(path + ".tmp"));
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS4: called from the UI thread, reading, writing and forcing to the disk ran there. A write under way
+    /// is waited for before the app exits.
+    /// </summary>
+    [Fact]
+    public async Task Files_are_read_and_written_off_the_ui_thread()
+    {
+        using var ui = new UiThread();
+        var threads = new System.Collections.Concurrent.ConcurrentBag<int>();
+        var options = new JsonSerializerOptions { Converters = { new ThreadNoting(threads) } };
+        var path = _folder.Combine("threads.json");
+
+        await ui.RunAsync(async () =>
+        {
+            var writing = AtomicJsonFile.WriteAsync(path, new Noted(), options, Ct);
+            await AtomicJsonFile.WhenWrittenAsync();
+            Assert.True(writing.IsCompletedSuccessfully);
+            await VersionedJsonFile.ReadAsync<Noted>(path, 1, options, Ct);
+        });
+
+        Assert.Equal(2, threads.Count);
+        Assert.DoesNotContain(ui.ThreadId, threads);
+    }
+
+    private sealed record Noted;
+
+    private sealed class ThreadNoting(System.Collections.Concurrent.ConcurrentBag<int> threads) : System.Text.Json.Serialization.JsonConverter<Noted>
+    {
+        public override Noted Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            threads.Add(Environment.CurrentManagedThreadId);
+            reader.Skip();
+            return new Noted();
+        }
+
+        public override void Write(Utf8JsonWriter writer, Noted value, JsonSerializerOptions options)
+        {
+            threads.Add(Environment.CurrentManagedThreadId);
+            writer.WriteStartObject();
+            writer.WriteEndObject();
+        }
+    }
+
     [Fact]
     public async Task A_failed_write_keeps_the_old_file_and_removes_the_temporary_one()
     {

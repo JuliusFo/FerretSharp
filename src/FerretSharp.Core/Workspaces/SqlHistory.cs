@@ -27,11 +27,18 @@ public sealed record SqlHistoryEntry(
 
 /// <summary>
 /// The SQL editor's history, one file per connection (<c>history\{id}.json</c>), newest first, at most
-/// <see cref="MaxEntries"/>. Running the same statement again replaces its last entry instead of adding one.
+/// <see cref="MaxEntries"/> and <see cref="MaxCharacters"/>. Running the same statement again replaces its last entry instead of
+/// adding one.
 /// </summary>
 public sealed class SqlHistoryStore(string directory) : HistoryFileStore<SqlHistoryEntry>(directory, FileVersion)
 {
     public const int MaxEntries = 500;
+
+    /// <summary>
+    /// The statements and values together: the file is written anew after each statement, and large blocks run again and again made
+    /// it tens of megabytes (review 3.84.0 saved-state, GS4). The newest stays, however long. Proposal, not confirmed.
+    /// </summary>
+    public const int MaxCharacters = 5_000_000;
     private const int FileVersion = 1;
 
     protected override void Add(List<SqlHistoryEntry> entries, SqlHistoryEntry entry)
@@ -45,6 +52,14 @@ public sealed class SqlHistoryStore(string directory) : HistoryFileStore<SqlHist
         if (entries.Count > MaxEntries)
         {
             entries.RemoveRange(MaxEntries, entries.Count - MaxEntries);
+        }
+
+        var characters = 0L;
+        var tooMuch = entries.FindIndex(e => (characters += e.Sql.Length + (e.Error?.Length ?? 0) + e.Variables.Sum(v => (long)v.Value.Length)) > MaxCharacters);
+        if (tooMuch >= 0)
+        {
+            tooMuch = Math.Max(tooMuch, 1);
+            entries.RemoveRange(tooMuch, entries.Count - tooMuch);
         }
     }
 

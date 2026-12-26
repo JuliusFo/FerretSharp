@@ -49,6 +49,35 @@ public sealed class SqlHistoryStoreTests : IDisposable
         Assert.Equal($"SELECT {SqlHistoryStore.MaxEntries + 2} FROM dual", history[0].Sql);
     }
 
+    /// <summary>Review 3.84.0 saved-state, GS4: 500 large blocks made a file of many megabytes, written anew after each statement.</summary>
+    [Fact]
+    public async Task The_oldest_go_once_the_statements_are_too_long_together_but_never_the_newest()
+    {
+        var store = new SqlHistoryStore(_folder.Path);
+        var third = new string('x', SqlHistoryStore.MaxCharacters / 3);
+        foreach (var name in "abcd")
+        {
+            await store.AddAsync(Connection, Entry(name + third), Ct);
+        }
+
+        Assert.Equal("dc", string.Concat((await store.LoadAsync(Connection, Ct)).Select(e => e.Sql[0])));
+
+        await store.AddAsync(Connection, Entry("e" + third + third + third), Ct);
+        Assert.Equal("e", string.Concat((await store.LoadAsync(Connection, Ct)).Select(e => e.Sql[0])));
+    }
+
+    /// <summary>GS4: entries added side by side from the UI thread keep the order they came in.</summary>
+    [Fact]
+    public async Task Entries_added_at_once_keep_their_order()
+    {
+        var store = new SqlHistoryStore(_folder.Path);
+        using var ui = new UiThread();
+
+        await ui.RunAsync(() => Task.WhenAll(Enumerable.Range(0, 30).Select(i => store.AddAsync(Connection, Entry($"SELECT {i} FROM dual"), Ct))));
+
+        Assert.Equal(Enumerable.Range(0, 30).Reverse().Select(i => $"SELECT {i} FROM dual"), (await store.LoadAsync(Connection, Ct)).Select(e => e.Sql));
+    }
+
     [Fact]
     public async Task Variables_round_trip_and_prod_entries_keep_no_values()
     {

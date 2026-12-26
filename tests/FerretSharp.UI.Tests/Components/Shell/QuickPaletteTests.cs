@@ -48,7 +48,7 @@ public sealed class QuickPaletteTests : ComponentTest
     }
 
     private static Task TypeAsync(IRenderedComponent<QuickPalette> box, string text) =>
-        box.Find(".popover-search input").InputAsync(new ChangeEventArgs { Value = text });
+        box.InvokeAsync(() => box.Find(".popover-search input").InputAsync(new ChangeEventArgs { Value = text })); // the favorites read meanwhile render the box
 
     [Fact]
     public async Task A_dot_reads_the_columns_and_enter_opens_the_data_view_with_the_jump_to_the_column()

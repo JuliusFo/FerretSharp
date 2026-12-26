@@ -50,8 +50,14 @@ public static class VersionedJsonFile
     /// is <see cref="JsonFileState.Empty"/>; a complete one goes through <paramref name="normalize"/> (collections set to
     /// null by hand become empty) and is <see cref="JsonFileState.Ok"/>.
     /// </summary>
-    public static async Task<JsonFileRead<T>> ReadAsync<T>(string path, int currentVersion, JsonSerializerOptions options, CancellationToken cancellationToken,
+    /// <remarks>On the thread pool, also <paramref name="complete"/> and <paramref name="normalize"/> (as <see cref="AtomicJsonFile"/>).</remarks>
+    public static Task<JsonFileRead<T>> ReadAsync<T>(string path, int currentVersion, JsonSerializerOptions options, CancellationToken cancellationToken,
         Func<T, bool>? complete = null, Func<T, T>? normalize = null)
+        where T : class =>
+        Task.Run(() => ReadCoreAsync(path, currentVersion, options, complete, normalize, cancellationToken), CancellationToken.None);
+
+    private static async Task<JsonFileRead<T>> ReadCoreAsync<T>(string path, int currentVersion, JsonSerializerOptions options,
+        Func<T, bool>? complete, Func<T, T>? normalize, CancellationToken cancellationToken)
         where T : class
     {
         int? version = null;

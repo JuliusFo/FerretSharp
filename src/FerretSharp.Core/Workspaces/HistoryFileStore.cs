@@ -15,6 +15,9 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
 
     public string Directory { get; } = directory;
 
+    /// <summary>Called off the caller's thread before an entry is added: tests play a share that does not answer.</summary>
+    internal Func<Task>? Adding { get; set; }
+
     /// <summary>Newest first; empty if there is none or the file cannot be read.</summary>
     public async Task<IReadOnlyList<TEntry>> LoadAsync(Guid connectionId, CancellationToken cancellationToken)
     {
@@ -33,32 +36,42 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
     public async Task<IReadOnlyList<TEntry>> AddAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        await _gate.WaitAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken); // here, so entries go in as they came; the rest off the caller's thread (GS4)
         try
         {
-            var (stored, write) = await ReadAsync(connectionId, cancellationToken);
-            var canWrite = write switch
-            {
-                Write.Create or Write.Replace => true,
-                Write.AfterCopy => TryKeepCopy(FileOf(connectionId)),
-                _ => false,
-            };
-            var entries = stored.ToList();
-            Add(entries, entry);
-            if (canWrite)
-            {
-                var (path, file) = (FileOf(connectionId), new HistoryFile(fileVersion, entries));
-                await (write == Write.Create
-                    ? AtomicJsonFile.CreateAsync(path, file, JsonFiles.Options, cancellationToken)
-                    : AtomicJsonFile.WriteAsync(path, file, JsonFiles.Options, cancellationToken));
-            }
-
-            return entries;
+            return await Task.Run(() => AddToFileAsync(connectionId, entry, cancellationToken), CancellationToken.None);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private async Task<IReadOnlyList<TEntry>> AddToFileAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken)
+    {
+        if (Adding is { } hold)
+        {
+            await hold();
+        }
+
+        var (stored, write) = await ReadAsync(connectionId, cancellationToken);
+        var canWrite = write switch
+        {
+            Write.Create or Write.Replace => true,
+            Write.AfterCopy => TryKeepCopy(FileOf(connectionId)),
+            _ => false,
+        };
+        var entries = stored.ToList();
+        Add(entries, entry);
+        if (canWrite)
+        {
+            var (path, file) = (FileOf(connectionId), new HistoryFile(fileVersion, entries));
+            await (write == Write.Create
+                ? AtomicJsonFile.CreateAsync(path, file, JsonFiles.Options, cancellationToken)
+                : AtomicJsonFile.WriteAsync(path, file, JsonFiles.Options, cancellationToken));
+        }
+
+        return entries;
     }
 
     /// <summary>Puts <paramref name="entry"/> into <paramref name="entries"/> (newest first) and drops what is too old.</summary>

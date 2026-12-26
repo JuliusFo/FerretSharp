@@ -46,6 +46,31 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         Assert.Equal([query.Sql], (await _app.History.LoadAsync(profile.Id, Ct)).Select(h => h.Sql));
     }
 
+    /// <summary>
+    /// Review 3.84.0 saved-state, GS4: a history on a share that does not answer held up each result. It is waited for once, and the
+    /// entries are written in order when it answers.
+    /// </summary>
+    [Fact]
+    public async Task A_history_that_does_not_answer_holds_up_no_result()
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var workspace = scope.Workspaces.Active!.Id;
+        _app.ReadSql = (_, _) => Task.FromResult(new SqlPage([], [], IsLastPage: true, TimeSpan.Zero));
+        var answer = new TaskCompletionSource();
+        _app.History.Adding = () => answer.Task;
+
+        foreach (var sql in new[] { "SELECT 1 FROM dual", "SELECT 2 FROM dual", "SELECT 3 FROM dual" })
+        {
+            var outcome = await Runner.ReadAsync(workspace, new QuerySpec(sql, []), 500, new StatementLog(sql, []), Ct).WaitAsync(Wait.Limit, Ct);
+            Assert.NotNull(outcome.FirstPage);
+            Assert.Null(outcome.History);
+        }
+
+        answer.SetResult();
+        Assert.Equal(["SELECT 3 FROM dual", "SELECT 2 FROM dual", "SELECT 1 FROM dual"], (await _app.History.LoadAsync(profile.Id, Ct)).Select(h => h.Sql));
+    }
+
     [Fact]
     public async Task On_prod_the_history_keeps_no_values_and_without_a_log_nothing_goes_into_it()
     {
