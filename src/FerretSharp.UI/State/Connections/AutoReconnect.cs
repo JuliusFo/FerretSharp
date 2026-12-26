@@ -166,12 +166,14 @@ public sealed class AutoReconnect(
             return;
         }
 
-        // Asked before the checks below, so nothing changes between them and the attempt.
-        var isTyping = run.Attempts == 0 && typing is not null && await typing(scope);
+        // Both waits come before the checks below, so nothing changes between them and the attempt, and typing last: a value typed
+        // while the files were waited for was dropped (code review 2).
         if (run.Attempts == 0 && scope.Workspaces.Unsaved.Count > 0)
         {
             await scope.Workspaces.SaveWithinAsync(HoldRecheck);
         }
+
+        var isTyping = run.Attempts == 0 && typing is not null && await typing(scope);
         if (!IsCurrent(scope, run) || run.Phase == ReconnectPhase.Connecting)
         {
             return;

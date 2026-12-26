@@ -189,7 +189,12 @@ public sealed partial class WorkspaceLifecycle
     public async Task ReconnectChangedAsync(ConnectionProfile profile)
     {
         var scope = hub.Find(profile.Id);
-        if (scope is not null && await RefusedByTypingAsync(scope))
+        if (scope is not null)
+        {
+            await SaveBeforeClosingAsync([scope]);
+        }
+
+        if (scope is not null && await RefusedByTypingAsync(scope)) // after the wait for the files: typed meanwhile it counts, too (code review 2)
         {
             return; // the offer stays: without it the session would go on with the profile of before, also one marked as production
         }
@@ -204,7 +209,6 @@ public sealed partial class WorkspaceLifecycle
             return;
         }
 
-        await SaveBeforeClosingAsync([scope]);
         await GuardAsync(new Leaving(TextFormat.Format(ShellText.Lifecycle_DisconnectWhat, profile.Name), () => WorkspacesOf([scope]), async () =>
         {
             if (!hub.Open.Contains(scope))
@@ -234,28 +238,27 @@ public sealed partial class WorkspaceLifecycle
     /// </summary>
     public async Task DisconnectAllAsync(IReadOnlyList<ConnectionScope> scopes, string what)
     {
-        if (!await RefusedByTypingAsync([.. scopes.Where(s => s.Lost is null)], workspaceId: null))
+        var page = shell.Page;
+        await SaveBeforeClosingAsync(scopes);
+        Task<bool> RefusedAsync() => RefusedByTypingAsync([.. StillOpen(scopes).Where(s => s.Lost is null)], workspaceId: null);
+        if (await RefusedAsync()) // after the wait for the files, as before quitting: typed meanwhile it was dropped (code review 2)
         {
-            await AskAndDisconnectAsync(scopes, what);
+            return;
         }
+
+        await GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes, page))
+        {
+            EndsSessions = true,
+            Closing = () => StillOpen(scopes),
+            RefusedByTyping = RefusedAsync,
+        });
     }
 
     /// <summary>A value is being typed in one of its tabs, and it is not lost: said, and nothing closes.</summary>
     private async Task<bool> RefusedByTypingAsync(ConnectionScope scope) =>
         scope.Lost is null && await RefusedByTypingAsync([scope], workspaceId: null);
 
-    /// <summary>Whoever calls it has made sure that no value is being typed there.</summary>
-    private async Task AskAndDisconnectAsync(IReadOnlyList<ConnectionScope> scopes, string what)
-    {
-        var page = shell.Page;
-        await SaveBeforeClosingAsync(scopes);
-        await GuardAsync(new Leaving(what, () => WorkspacesOf(scopes), () => DisconnectCoreAsync(scopes, page))
-        {
-            EndsSessions = true,
-            Closing = () => StillOpen(scopes),
-            RefusedByTyping = () => RefusedByTypingAsync([.. StillOpen(scopes).Where(s => s.Lost is null)], workspaceId: null),
-        });
-    }
+
 
     private IReadOnlyList<ConnectionScope> StillOpen(IReadOnlyList<ConnectionScope> scopes) => [.. scopes.Where(hub.Open.Contains)];
 

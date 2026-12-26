@@ -460,14 +460,14 @@ public sealed class StatementRunner(
         // Passwords in the text (IDENTIFIED BY) never go into the history (review 3.31.0, A10).
         var entry = new SqlHistoryEntry(SqlRedaction.Redact(log.Sql), at, elapsed, rows, moreRows, changed, error, log.Variables) { Ddl = ddl };
         var before = _logging;
-        _logging = AddAsync();
+        var logging = _logging = AddAsync(); // kept here: another statement may take its place during the wait
         if (_historySlow && !before.IsCompleted)
         {
             return null; // waited for once: not again for each statement of a script
         }
 
-        _historySlow = await Task.WhenAny(_logging, Task.Delay(HistoryWait)) != _logging;
-        return _historySlow ? null : await _logging;
+        var slow = _historySlow = await Task.WhenAny(logging, Task.Delay(HistoryWait)) != logging;
+        return slow ? null : await logging;
 
         async Task<IReadOnlyList<SqlHistoryEntry>?> AddAsync()
         {

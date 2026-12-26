@@ -693,6 +693,76 @@ public sealed class LeavingTests : IAsyncDisposable
         Assert.Equal(tryAgain, _app.WorkspaceStore.Saved[id].Tabs.Count == 1);
     }
 
+    /// <summary>
+    /// Code review of R28, 2: leaving waits for the files first; a value typed in a cell meanwhile was dropped without a word. In the
+    /// window of the connection, which no question locks yet.
+    /// </summary>
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("reconnect changed")]
+    [InlineData("close last workspace")]
+    public async Task A_value_typed_while_leaving_waits_for_the_files_keeps_the_connection(string way)
+    {
+        var profile = TestApp.Profile("Test");
+        var scope = await _app.OpenAsync(profile);
+        var typing = false;
+        _app.Window.Typing = () => Task.FromResult(typing);
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _app.WorkspaceStore.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        _app.Shell.OpenTable(TestApp.Kunden);
+
+        var leaving = way switch
+        {
+            "disconnect" => _app.Lifecycle.DisconnectAsync(scope),
+            "reconnect changed" => _app.Lifecycle.ReconnectChangedAsync(profile),
+            _ => _app.Lifecycle.RequestCloseWorkspaceAsync(scope.Workspaces.Active!.Id, lastDisconnects: true),
+        };
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+        typing = true;
+        answer.SetResult();
+        await leaving.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Contains(scope, _app.Hub.Open);
+        Assert.NotNull(_app.Shell.Notice);
+    }
+
+    /// <summary>Code review of R28, 1: quitting named the workspace of the hanging save and not the one changed since.</summary>
+    [Fact]
+    public async Task Quitting_names_every_workspace_behind_a_save_that_does_not_answer()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var first = scope.Workspaces.Active!.Id;
+        await scope.Workspaces.CreateAsync("Zweiter");
+        _app.Pump();
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _app.WorkspaceStore.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        scope.Workspaces.SetNotes(first, "eins");
+        var hanging = scope.Workspaces.FlushAsync();
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+        _app.Shell.OpenSql("SELECT 1 FROM dual"); // in the second one
+        _app.Shell.MarkDirty();
+
+        var approved = false;
+        var exit = _app.Lifecycle.RequestExitAsync(() => approved = true);
+        _app.Time.Advance(WorkspaceLifecycle.SaveWait);
+        await exit.WaitAsync(Wait.Limit, Ct);
+        var named = _app.Lifecycle.ConfirmDrop?.Unsaved.Select(u => u.State.Name).ToList();
+        answer.SetResult(); // before the asserts: the app waits for the save when it is disposed
+        await hanging;
+
+        Assert.False(approved);
+        Assert.NotNull(named);
+        Assert.Contains("Zweiter", named);
+    }
+
     /// <summary>GS2: the answer counts for the state it was asked about, not for what was written since in a tab's own window.</summary>
     [Fact]
     public async Task An_unsaved_workspace_changed_since_the_question_is_asked_about_again()

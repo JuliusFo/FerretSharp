@@ -197,7 +197,7 @@ public sealed partial class WorkspaceLifecycle(
 
         if (last)
         {
-            await AskAndDisconnectAsync([scope], DisconnectWhat(scope));
+            await DisconnectAsync(scope); // saves, then asks the pages again
         }
         else if (scope.Workspaces.Find(workspaceId) is { IsPinned: true })
         {
