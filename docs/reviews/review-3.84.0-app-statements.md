@@ -10,9 +10,8 @@ Ein Agent las den ganzen Ablauf, nur lesend, am Stand `1caeafba` (3.84.0 plus Un
 - **Nachgestellt** = ein Test zeigte das falsche Verhalten am alten Code, oder er scheitert, sobald der Fix zurückgenommen ist.
 - **Gemessen** = an der Test-App (`FakeEfApp`) oder gegen Oracle 23 in einem eigenen Container.
 - **Am Code** = im Code bestätigt.
-- **Verdacht** = die Folge ist am Code verfolgt, der Auslöser nicht belegt.
 
-**Ergebnis:** 8× M (davon einer mit unbelegtem Auslöser), 6× K. Kein Geheimnis verlässt den Mitschnitt, und das Anhängen friert die App nicht ein. Die meisten Befunde betreffen Invariante 3: Zahlen waren still falsch oder unvollständig. Umgesetzt als R27 (Branch `wp/r27-review-app-statements`).
+**Ergebnis:** 8× M (davon einer mit unbelegtem Auslöser), 6× K, alle behoben. Kein Geheimnis verlässt den Mitschnitt, und das Anhängen friert die App nicht ein. Die meisten Befunde betreffen Invariante 3: Zahlen waren still falsch oder unvollständig. Umgesetzt als R27 (Branch `wp/r27-review-app-statements`, Protokoll `docs/work-packages/r27-review-app-statements.md`).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Schaden an der App · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
@@ -21,7 +20,7 @@ Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Schaden an der Ap
 | # | Invariante (Vorschlag, nicht bestätigt) | Ergebnis vor R27 |
 |---|---|---|
 | 1 | Nichts Geheimes der mitgeschnittenen App verlässt den Mitschnitt: kein Connection-String, keine Parameterwerte auf Prod oder an Agenten, keine Benutzernamen und Pfade über das Nötige hinaus; ausgeblendete Spalten bleiben es | Hält. Fehlertexte können Werte nennen, stehen aber nur auf der Seite (ADR 0023). Zahlen ohne bekannte Verbindung bleiben offen (Entscheidung des Nutzers, 3.75.0 A14) |
-| 2 | Anhängen schadet der App nie: kein Einfrieren, keine Session und kein Port bleiben nach Trennen, Absturz, Abbruch oder Ende einer Seite belegt; eine angehaltene App blockiert die Oberfläche nie | Hält. Rand: AS10 (Verdacht), AS9 |
+| 2 | Anhängen schadet der App nie: kein Einfrieren, keine Session und kein Port bleiben nach Trennen, Absturz, Abbruch oder Ende einer Seite belegt; eine angehaltene App blockiert die Oberfläche nie | Hält. Rand: AS10, AS9 |
 | 3 | Zahlen, Zeiten, N+1-Hinweise und Stellen stimmen oder sagen, dass sie es nicht tun | Lücke: AS1, AS2, AS3, AS5, AS6, AS8; Rand AS11, AS14. Neustart der Instanz, Planwechsel, Container, getrennte Contexts und unbekannte Stellen halten |
 | 4 | Die Serverlast liest nur, sagt fehlende Rechte, kostet den Server wenig und läuft auf Prod nur auf eine Aktion des Nutzers; was sie über sich sagt, stimmt | Lesen, Rechte und Anmeldung halten. Lücke: AS4, AS7 (die Seite behauptete zu schauen und tat es nicht) |
 | 5 | Speicher und Rendern bleiben in stundenlangen Aufzeichnungen begrenzt | Mitschnitt hält. Rand: AS12, AS13 |
@@ -39,25 +38,25 @@ Orte ab `src/`: `AT` = `FerretSharp.AppTrace`, `CA` = `FerretSharp.Core/AppTrace
 
 | # | Ort | Befund → Lösung | Beleg | Stand |
 |---|---|---|---|---|
-| AS1 | `AT/EventPipeTraceSource`, `CA/StatementRecording` | **Verlorene Ereignisse zeigte der Mitschnitt nie.** Die Runtime verwirft jedes Ereignis über 64 KB, also jedes Statement ab rund 32.000 Zeichen (lange `IN`-Liste, großer `SaveChanges`-Block), und alles, was nicht mehr in den Puffer passt. Summen und Anteile waren zu klein, oft fehlte das teuerste Statement.<br>→ Zählen, was begann und ohne Ergebnis endete, und es auf der Seite nennen. | am Code | offen |
-| AS2 | `CA/EfEvents` | **Abgebrochene Commands fehlten ganz.** EF Core meldet `CommandCanceled` statt `CommandError`; das Ereignis stand nicht in der Feldliste. Oft ist es das langsame Statement, wegen dem man sich anhängt.<br>→ Anfordern, als Lauf mit eigener Zahl zeigen. | am Code | offen |
-| AS3 | `CA/StatementOrigin` | **`ExecuteDelete` erschien als „Unbekannt“** und konnte nach einem Lazy-Load-Ereignis ohne Abfrage als Lazy Loading zählen. EF hat dafür seit Version 7 einen eigenen Namen.<br>→ `ExecuteUpdate` und `ExecuteDelete` gehören zur selben Herkunft wie `BulkUpdate`. | am Code | offen |
-| AS4 | `UI/State/Connections/ServerLoadService` | **Zwei Fenster mit „Serverlast“: Die Seite des ersten stand still und behauptete „alle 30 s“.** Der Dienst kannte nur eine Schleife; „Aktualisieren“ weckte niemanden.<br>→ Eine Schleife je gezeigter Verbindung. | am Code | offen |
-| AS5 | `FerretSharp.Core/Oracle/OracleServerLoadReader` | **Von mehreren Schemas und Modulen eines Statements zählte nur das alphabetisch letzte.** Liegt dieselbe App in zwei Schemas, fand der Filter auf das erste nichts, auch für Agenten.<br>→ Alle lesen (begrenzt) und jedes filtern. | am Code | offen |
-| AS6 | `SL/ServerLoadTracker` | **Ein Statement, dessen Cursor beim ersten Nachlesen verdrängt war, blieb für immer ohne Schema und Modul** und fiel aus jedem Filter, auch wenn es weiterlief.<br>→ Erneut fragen, wenn es wieder aktiv war. | am Code | offen |
-| AS7 | `UI/State/Connections/ServerLoadService` | **Eine unerwartete Ausnahme beendete die Schleife ohne ein Wort,** und das Verlassen der Seite scheiterte an derselben Ausnahme. Denkbarer Auslöser: ein übergelaufener Zähler in `V$SQLSTATS` (`OverflowException`).<br>→ Anhalten mit Meldung; Zähler außerhalb des Bereichs zählen nicht. | Verdacht (Auslöser) | offen |
-| AS8 | `UI/Components/Pages/ServerLoadPage` | **„Seit Laden“ zeigte eine alte Liste unter einem frischen „Stand“,** auch Stunden später beim Wiederöffnen und im Excel-Export.<br>→ Die Liste nennt ihre eigene Zeit und wird beim Wiederöffnen neu gelesen. | am Code | offen |
+| AS1 | `AT/EventPipeTraceSource`, `CA/StatementRecording` | **Verlorene Ereignisse zeigte der Mitschnitt nie.** Die Runtime verwirft jedes Ereignis über 64 KB, also jedes Statement ab rund 32.000 Zeichen (lange `IN`-Liste, großer `SaveChanges`-Block), und alles, was nicht mehr in den Puffer passt. Summen und Anteile waren zu klein, oft fehlte das teuerste Statement.<br>→ Zählen, was begann und ohne Ergebnis endete, und es auf der Seite nennen. | gemessen an der Test-App | behoben |
+| AS2 | `CA/EfEvents` | **Abgebrochene Commands fehlten ganz.** EF Core meldet `CommandCanceled` statt `CommandError`; das Ereignis stand nicht in der Feldliste. Oft ist es das langsame Statement, wegen dem man sich anhängt.<br>→ Anfordern, als Lauf mit eigener Zahl zeigen. | gemessen an der Test-App | behoben |
+| AS3 | `CA/StatementOrigin` | **`ExecuteDelete` erschien als „Unbekannt“** und konnte nach einem Lazy-Load-Ereignis ohne Abfrage als Lazy Loading zählen. EF hat dafür seit Version 7 einen eigenen Namen.<br>→ `ExecuteUpdate` und `ExecuteDelete` gehören zur selben Herkunft wie `BulkUpdate`. | gemessen an der Test-App | behoben |
+| AS4 | `UI/State/Connections/ServerLoadService` | **Zwei Fenster mit „Serverlast“: Die Seite des ersten stand still und behauptete „alle 30 s“.** Der Dienst kannte nur eine Schleife; „Aktualisieren“ weckte niemanden.<br>→ Eine Schleife je gezeigter Verbindung. | nachgestellt | behoben |
+| AS5 | `FerretSharp.Core/Oracle/OracleServerLoadReader` | **Von mehreren Schemas und Modulen eines Statements zählte nur das alphabetisch letzte.** Liegt dieselbe App in zwei Schemas, fand der Filter auf das erste nichts, auch für Agenten.<br>→ Alle lesen (begrenzt) und jedes filtern. | am Code; der neue Stand gemessen | behoben |
+| AS6 | `SL/ServerLoadTracker` | **Ein Statement, dessen Cursor beim ersten Nachlesen verdrängt war, blieb für immer ohne Schema und Modul** und fiel aus jedem Filter, auch wenn es weiterlief.<br>→ Erneut fragen, wenn es wieder aktiv war. | nachgestellt | behoben |
+| AS7 | `UI/State/Connections/ServerLoadService` | **Eine unerwartete Ausnahme beendete die Schleife ohne ein Wort,** und das Verlassen der Seite scheiterte an derselben Ausnahme. Denkbarer Auslöser: ein übergelaufener Zähler in `V$SQLSTATS` (`OverflowException`).<br>→ Anhalten mit Meldung; Zähler außerhalb des Bereichs zählen nicht. | Folge nachgestellt, Auslöser nicht belegt | behoben |
+| AS8 | `UI/Components/Pages/ServerLoadPage` | **„Seit Laden“ zeigte eine alte Liste unter einem frischen „Stand“,** auch Stunden später beim Wiederöffnen und im Excel-Export.<br>→ Die Liste nennt ihre eigene Zeit und wird beim Wiederöffnen neu gelesen. | nachgestellt | behoben |
 
 ### Klein
 
 | # | Befund → Lösung | Beleg | Stand |
 |---|---|---|---|
-| AS9 | „Erneut anhängen“ prüfte nicht, ob hinter der PID noch derselbe Prozess steht. → Startzeit vergleichen. | am Code | offen |
-| AS10 | Scheitert der Stopp bei laufender App, bleibt ihre Session offen und jedes weitere Anhängen gesperrt. → Erst nachstellen. | Verdacht | offen |
-| AS11 | Schnelles Umsortieren in „Seit Laden“ zeigte kurz die Zeilen der vorigen Sortierung. → Nur das jüngste Lesen zählt. | am Code | offen |
-| AS12 | Das Zeitfenster hielt jede `SQL_ID` jedes Blicks eine Stunde lang; die Grenze von 20.000 galt nur für „seit Öffnen“. → Grenze auch dort. | am Code, Größe geschätzt | offen |
-| AS13 | Die Liste zeichnete volle SQL-Texte, und die Serverlast rechnete alle `SQL_ID`s bei jedem Rendern neu. → Kürzen und merken. | am Code, nicht gemessen | offen |
-| AS14 | Nach dem Ende der Sommerzeit am Server zählten „letzte 5/15/60 min“ bis zu eine Stunde zu viel. → Fenster neu beginnen. | am Code | offen |
+| AS9 | „Erneut anhängen“ prüfte nicht, ob hinter der PID noch derselbe Prozess steht. → Startzeit vergleichen. | nachgestellt | behoben |
+| AS10 | Scheitert der Stopp bei laufender App, bleibt ihre Session offen und jedes weitere Anhängen gesperrt. Nachgestellt: App angehalten, ein anderes Werkzeug hält ihre einzige Diagnose-Verbindung. → Den Strom schließen, die App beendet die Session dann selbst. | nachgestellt (Windows) | behoben |
+| AS11 | Schnelles Umsortieren in „Seit Laden“ zeigte kurz die Zeilen der vorigen Sortierung. → Nur das jüngste Lesen zählt. | nachgestellt | behoben |
+| AS12 | Das Zeitfenster hielt jede `SQL_ID` jedes Blicks eine Stunde lang; die Grenze von 20.000 galt nur für „seit Öffnen“. → Grenze auch dort. | nachgestellt, Größe geschätzt | behoben |
+| AS13 | Die Liste zeichnete volle SQL-Texte, und die Serverlast rechnete alle `SQL_ID`s bei jedem Rendern neu. → Kürzen und merken. | nachgestellt (Zwischenspeicher), Dauer nicht gemessen | behoben |
+| AS14 | Nach dem Ende der Sommerzeit am Server zählten „letzte 5/15/60 min“ bis zu eine Stunde zu viel. → Fenster neu beginnen. | nachgestellt | behoben |
 
 ## Ohne Befund geprüft (Auszug)
 

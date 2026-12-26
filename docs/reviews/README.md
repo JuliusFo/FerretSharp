@@ -6,7 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
-| [3.84.0-app-statements](review-3.84.0-app-statements.md) | 2026-12-26 | Tiefen-Review Statements der App und Serverlast, ein Agent | R27 | – |
+| [3.84.0-app-statements](review-3.84.0-app-statements.md) | 2026-12-26 | Tiefen-Review Statements der App und Serverlast, ein Agent | [R27](../work-packages/r27-review-app-statements.md) | – |
 | [3.84.0-ui](review-3.84.0-ui.md) | 2026-12-25 | Oberfläche an der laufenden App: Tastatur, Lesbarkeit, Layout, Texte | [R25](../work-packages/r25-review-ui.md) | – |
 | [3.84.0-write-path](review-3.84.0-write-path.md) | 2026-12-25 | Tiefen-Review Schreibweg (zum zweiten Mal), vier Agenten nach Blickwinkel | [R24](../work-packages/r24-review-write-path.md) | – |
 | [3.84.0-outside-input](review-3.84.0-outside-input.md) | 2026-12-25 | Tiefen-Review Eingaben von außen (Agenten, Links, Import), drei Agenten nach Blickwinkel | [R23](../work-packages/r23-review-outside-input.md) | – |

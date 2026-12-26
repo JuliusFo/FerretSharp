@@ -25,3 +25,7 @@
   - Zeit je Stelle, nicht nur die Anzahl.
   - .NET 11: Mit „Runtime Async“ gibt es keine `AsyncStateMachineBox` mehr; das Ende einer Kette muss dann anders erkannt werden.
   - Nicht geprüft: Apps mit EF Core 9/10.
+- Reste aus R27 (2026-12-26, `docs/work-packages/r27-review-app-statements.md`):
+  - Verlorene Ereignisse, von denen auch der Anfang fehlt (Puffer voll), zählt nichts. TraceEvent liefert `EventsLost` live nicht; die Sequenznummern des Stroms gibt es nur intern.
+  - Hinweis auf verlorene und abgebrochene Statements und die Zeile „Liste gelesen um“ einmal in der laufenden App ansehen.
+  - `StatementRecording` hält je Statement den ganzen Text, bei 2.000 langen Texten über 100 MB. Bisher nur gerechnet.
