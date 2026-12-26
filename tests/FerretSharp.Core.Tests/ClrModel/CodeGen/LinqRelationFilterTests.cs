@@ -91,7 +91,7 @@ public class LinqRelationFilterTests
     /// member itself to ask, the relation filter has no guard for them.
     /// </summary>
     [Theory]
-    [InlineData(RelationMatch.HasNone, "!(x.Bearbeiter != null && x.Bearbeiter.Nr != null && x.Bearbeiter.Nr < 7)")]
+    [InlineData(RelationMatch.HasNone, "!(x.Bearbeiter != null && (int?)x.Bearbeiter.Nr != null && x.Bearbeiter.Nr < 7)")]
     [InlineData(RelationMatch.Has, "x.Bearbeiter != null && x.Bearbeiter.Nr < 7")]
     public async Task Null_in_a_property_that_is_not_nullable_is_minded_behind_an_optional_parent(RelationMatch match, string expected)
     {

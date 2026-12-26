@@ -295,7 +295,16 @@ public static partial class LinqFilter
         /// What is null where the column has no value: the member, or the optional parent a property that is not nullable hangs on – after
         /// the LEFT JOIN its column is NULL too (deep review 3.84.0 code-write, GD4). Null if there always is one.
         /// </summary>
-        private string? Absent => MayBeNull ? m : optionalGuard;
+        private string? Absent => MayBeNull ? Asked : optionalGuard;
+
+        /// <summary>
+        /// The member as it is asked for null. A value type that is not nullable needs the cast: the compiler calls the question always
+        /// true (CS0472), EF Core asks the column all the same (measured by the code review, 6).
+        /// </summary>
+        private string Asked => property.Nullable || IsReference(property.ClrType) ? m : $"({property.ClrType}?){m}";
+
+        private static bool IsReference(string type) =>
+            type is "string" or "object" or "Uri" or "Version" or "IPAddress" || type.EndsWith("[]", StringComparison.Ordinal) || type.Contains('<', StringComparison.Ordinal);
 
         /// <summary>A date column compared as DateTime/DateTimeOffset: a date without time means the whole day.</summary>
         private bool ByDay => _category is ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone
@@ -306,7 +315,7 @@ public static partial class LinqFilter
         {
             var result = Build(filter);
             var nullable = MayBeNull || property.ClrType is "string" or "byte[]";
-            var guard = nullable ? m : optionalGuard;
+            var guard = nullable ? Asked : optionalGuard;
             return guardNull && guard is not null && result.Code is { } code && filter.Op is not (FilterOperator.IsNull or FilterOperator.IsNotNull or FilterOperator.NotEquals)
                 ? new CSharpValue($"{guard} != null && {code}")
                 : result;
@@ -328,8 +337,8 @@ public static partial class LinqFilter
 
                 return filter.Op switch
                 {
-                    FilterOperator.IsNull => new CSharpValue($"{m} == null"),
-                    FilterOperator.IsNotNull => new CSharpValue($"{m} != null"),
+                    FilterOperator.IsNull => new CSharpValue($"{Asked} == null"),
+                    FilterOperator.IsNotNull => new CSharpValue($"{Asked} != null"),
                     FilterOperator.Contains => Like(filter, "Contains"),
                     FilterOperator.StartsWith => Like(filter, "StartsWith"),
                     FilterOperator.EndsWith => Like(filter, "EndsWith"),

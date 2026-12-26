@@ -305,10 +305,11 @@ public sealed class LinqFilterTests
     /// NOT and "≠"; EF Core dropped it, as it adds no question for NULL to a negated comparison.
     /// </summary>
     [Theory]
-    [InlineData("UMSATZ", FilterOperator.Lt, "5", true, "!(a.Kunde!.Umsatz != null && a.Kunde!.Umsatz < 5m)")]
-    [InlineData("UMSATZ", FilterOperator.Equals, "5", true, "!(a.Kunde!.Umsatz != null && a.Kunde!.Umsatz == 5m)")]
+    [InlineData("UMSATZ", FilterOperator.Lt, "5", true, "!((decimal?)a.Kunde!.Umsatz != null && a.Kunde!.Umsatz < 5m)")]
+    [InlineData("UMSATZ", FilterOperator.Equals, "5", true, "!((decimal?)a.Kunde!.Umsatz != null && a.Kunde!.Umsatz == 5m)")] // without the cast: CS0472
     [InlineData("GEPRUEFT", FilterOperator.NotEquals, "J", false, "a.Kunde!.Geprueft != true")]
     [InlineData("UMSATZ", FilterOperator.Lt, "5", false, "a.Kunde!.Umsatz < 5m")]
+    [InlineData("NAME", FilterOperator.Equals, "x", true, "!(a.Kunde!.Name != null && a.Kunde!.Name == \"x\")")]
     [InlineData("KUNDE_ID", FilterOperator.Lt, "5", true, "!(a.Kunde != null && a.Kunde!.KundeId < 5)")] // NOT NULL: only the parent may be missing
     public async Task Over_an_optional_parent_a_condition_minds_null_in_a_property_that_is_not_nullable(string column, FilterOperator op, string value, bool not, string expected)
     {
@@ -386,9 +387,9 @@ public sealed class LinqFilterTests
         });
         var isNull = new FilterCondition("UMSATZ", FilterOperator.IsNull, []);
 
-        Assert.Equal(".Where(x => x.Umsatz == null)",
+        Assert.Equal(".Where(x => (decimal?)x.Umsatz == null)",
             LinqFilter.Build(TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside), [isNull]).Text);
-        Assert.Equal("a.Kunde!.ErstelltAm == null", Assert.Single(LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(),
+        Assert.Equal("(DateTime?)a.Kunde!.ErstelltAm == null", Assert.Single(LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(),
             [isNull with { Column = "ERSTELLT_AM" }], p => LinqFilter.Member("a.Kunde!", p), "a.Kunde", null).Conditions));
     }
 
