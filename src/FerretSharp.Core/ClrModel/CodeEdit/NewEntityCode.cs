@@ -115,12 +115,7 @@ public static class NewEntityCode
         var enumUsings = new List<string>();
         foreach (var type in EnumsOf(model).Where(t => suggestion.Entity.Contains($"public {t} ", StringComparison.Ordinal) || suggestion.Entity.Contains($"public {t}? ", StringComparison.Ordinal)))
         {
-            // Not in CodeScan.Types, which are the types with members. A nested one (Kunde.Art) is seen where its class is.
-            var declared = scan.Files.SelectMany(f => f.Root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
-                .Where(d => d.Identifier.ValueText == OutermostType(type) && d.Parent is not TypeDeclarationSyntax)
-                .Select(d => string.Join('.', d.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(n => n.Name.ToString())))
-                .Distinct().ToList();
-            if (declared is [var only])
+            if (NamespacesOf(scan, type) is [var only])
             {
                 enumUsings.Add(only);
             }
@@ -349,8 +344,15 @@ public static class NewEntityCode
         AddUsing(scan, edits, file, method, configNamespace);
     }
 
+    /// <summary>The namespaces the clone declares an enum of that name in; for a nested one (<c>Kunde.Art</c>) its class, which is where it is seen.</summary>
+    internal static List<string> NamespacesOf(CodeScan scan, string type) =>
+        [.. scan.Files.SelectMany(f => f.Root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>()) // not CodeScan.Types, which are the types with members
+            .Where(d => d.Identifier.ValueText == OutermostType(type) && d.Parent is not TypeDeclarationSyntax)
+            .Select(d => string.Join('.', d.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(n => n.Name.ToString())))
+            .Distinct()];
+
     /// <summary>A <c>using</c> for <paramref name="ns"/> behind the file's last one, if the file does not see the namespace yet.</summary>
-    private static void AddUsing(CodeScan scan, FileEdits edits, ScannedFile file, SyntaxNode at, string ns)
+    internal static void AddUsing(CodeScan scan, FileEdits edits, ScannedFile file, SyntaxNode at, string ns)
     {
         if (ns.Length == 0 || scan.Sees(file, at, ns))
         {
@@ -386,7 +388,7 @@ public static class NewEntityCode
         model.Entities.SelectMany(e => e.Properties).Where(p => p.Values is not null && p.ClrType != "bool").Select(p => p.ClrType).Distinct(StringComparer.Ordinal);
 
     /// <summary><c>Kunde.Art</c> → <c>Kunde</c>.</summary>
-    private static string OutermostType(string type) => type.Split('.')[0];
+    internal static string OutermostType(string type) => type.Split('.')[0];
 
     private static string NamespaceOf(string clrType) =>
         clrType.LastIndexOf('.') is var dot and > 0 && !clrType[..dot].Contains('+', StringComparison.Ordinal) ? clrType[..dot] : "";

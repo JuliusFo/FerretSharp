@@ -462,13 +462,20 @@ public sealed class EntityCodeChangesTests
     }
 
     /// <summary>
-    /// Deep review 3.84.0 code-write, GD13: a new property in an existing class may have an enum the class did not use yet – its namespace
-    /// is not known here, so the plan says the using may be missing. An enum the class has already needs no word.
+    /// Deep review 3.84.0 code-write, GD13: a new property in an existing class may have an enum the class did not use yet. It gets the
+    /// <c>using</c> if the clone says where the enum is; found nowhere or twice, or with the usings behind an <c>#if</c>, it is only
+    /// named. An enum the class has already needs neither.
     /// </summary>
     [Theory]
-    [InlineData("FARBE", true)]
-    [InlineData("ART", false)]
-    public async Task A_new_property_with_an_enum_new_to_the_class_names_its_using(string column, bool named)
+    [InlineData("FARBE", "Shop.Enums", null, "using Shop.Enums;\n\n")]
+    [InlineData("FARBE", "Shop.Enums", "using System;\n", "using System;\nusing Shop.Enums;\n")]
+    [InlineData("FARBE", "Shop.Enums", "using Shop.Enums;\n", "using Shop.Enums;\n")]
+    [InlineData("FARBE", "Shop.Enums", "#if !X\nusing System;\n#endif\n", null)]
+    [InlineData("FARBE", "Shop.Enums", "#define X\n", null)]
+    [InlineData("FARBE", "Shop", null, "")]
+    [InlineData("FARBE", null, null, null)]
+    [InlineData("ART", null, null, "")]
+    public async Task A_new_property_with_an_enum_new_to_the_class_gets_its_using(string column, string? enumNamespace, string? usings, string? expected)
     {
         PropertyExport Enum(string name, string type, string of) => new(name, type, false, false, of, null, null, "int", false, [new("A", "1", "1")]);
         var mapping = await MappingAsync(extra: [new EntityExport("Shop.Auto", "Shop.Auto", false, null, "AUTO", null, null, null,
@@ -477,11 +484,22 @@ public sealed class EntityCodeChangesTests
         {
             Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, new ColumnInfo(column, "NUMBER", null, false, 2, 0, false, false, null, 13))],
         };
+        var changes = ColumnChanges.Of(Kunden, draft);
+        using var clone = new FerretSharp.Testing.TestFolder();
+        File.WriteAllText(clone.Combine("Kunde.cs"), usings + Entity);
+        if (enumNamespace is not null)
+        {
+            File.WriteAllText(clone.Combine("Farbe.cs"), $"namespace {enumNamespace};\n\npublic enum Farbe {{ A = 1 }}\n");
+        }
 
-        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan());
+        var words = EntityCodeChanges.Words(mapping.Model, mapping.EntityOf(Kunden.Table.Ref)!.Entity, changes);
+        var plan = EntityCodeChanges.Plan(mapping, Kunden.Table.Ref, changes, CodeScan.Read(clone.Path, words, TestContext.Current.CancellationToken));
 
-        Assert.Contains(named ? "public Farbe Farbe { get; set; }" : "public Kundenart Art { get; set; }", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
-        Assert.Equal(named, plan.Notes.Contains("Der Namespace von Farbe ist unbekannt – das using bitte von Hand ergänzen."));
+        var text = TextOf(plan, "Kunde.cs");
+        Assert.True(plan.CanWrite, string.Join("\n", plan.Problems));
+        Assert.StartsWith((expected ?? usings) + "namespace Shop;\n", text, StringComparison.Ordinal);
+        Assert.Contains(column == "FARBE" ? "public Farbe Farbe { get; set; }" : "public Kundenart Art { get; set; }", text, StringComparison.Ordinal);
+        Assert.Equal(expected is null, plan.Notes.Contains("Der Namespace von Farbe ist unbekannt – das using bitte von Hand ergänzen."));
     }
 
     /// <summary>

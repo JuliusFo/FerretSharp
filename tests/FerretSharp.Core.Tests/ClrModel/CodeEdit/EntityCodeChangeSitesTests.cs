@@ -382,6 +382,31 @@ public sealed class EntityCodeChangeSitesTests
         ], plan.Notes);
     }
 
+    /// <summary>
+    /// GW-14: a navigation of another class that leads to the entity names its foreign key as text, or the navigation over it. A single
+    /// navigation with a property of that name in its own class names that one; so does a navigation to another entity.
+    /// </summary>
+    [Fact]
+    public async Task Attributes_of_other_entities_that_name_a_dropped_foreign_key_are_named()
+    {
+        const string entity = "namespace Shop;\n\npublic class Kunde\n{\n    public int KundeId { get; set; }\n    public string Name { get; set; } = \"\";\n    public Firma? Firma { get; set; }\n}\n";
+        const string others = "namespace Shop;\n\npublic class Firma\n{\n    [ForeignKey(\"Name\"), InverseProperty(nameof(Kunde.Firma))]\n    public ICollection<Kunde> Kunden { get; set; } = [];\n"
+                              + "    [ForeignKey(\"Name\")]\n    public List<Auftrag> Auftraege { get; set; } = [];\n}\n\n"
+                              + "public class Akte\n{\n    [ForeignKey(\"Name\")]\n    public Kunde? Kunde { get; set; }\n}\n\n"
+                              + "public class Auftrag\n{\n    public string Name { get; set; } = \"\";\n    [ForeignKey(\"Name\")]\n    public Kunde? Kunde { get; set; }\n}\n";
+
+        var plan = await PlanAsync([("Kunde.cs", entity), ("Firma.cs", others)], WithoutName,
+            kunde: e => e with { ForeignKeys = [new ForeignKeyExport(["Name"], "Shop.Firma", ["Name"], "Firma", "Kunden", false)] });
+
+        Assert.Equal(
+        [
+            "Name steht noch in Firma.cs, Zeile 5: ForeignKey(\"Name\")",
+            "Firma.cs, Zeile 5 nennt die Navigation Firma: InverseProperty(nameof(Kunde.Firma)) – fällt die Navigation weg, muss auch das geändert werden.",
+            "Name steht noch in Firma.cs, Zeile 13: ForeignKey(\"Name\")",
+            "Die Navigation Firma nutzt Name als Fremdschlüssel – bitte von Hand anpassen.",
+        ], plan.Notes);
+    }
+
     /// <summary>GW-16: code switched off by #if is not parsed – a line there stayed without a word.</summary>
     [Fact]
     public async Task Code_switched_off_by_a_directive_that_names_the_property_is_named()

@@ -246,16 +246,18 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
                     return new CodeChangePlan(workClone!, [], [], [Core.Resources.CodeEditText.Problem_NoEntity]);
                 }
 
-                var scan = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, entity), cancellationToken);
-                return EntityCodeChanges.Plan(mapping, table.Before.Table.Ref, table.Changes, scan, [.. table.DraftedKeys, .. Outgoing]);
+                var designed = table.Changes;
+                var scan = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, entity, designed), cancellationToken);
+                return EntityCodeChanges.Plan(mapping, table.Before.Table.Ref, designed, scan, [.. table.DraftedKeys, .. Outgoing]);
             case CodeChangeRequest.ForDrift drifted:
                 if (ModelDrift.Of(mapping, drifted.Table) is not { } drift)
                 {
                     return new CodeChangePlan(workClone!, [], [], [Core.Resources.CodeEditText.Problem_NoEntity]);
                 }
 
-                var words = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, drift.Entity.Entity), cancellationToken);
-                return EntityCodeChanges.Plan(mapping, drifted.Table, drift.Changes(drifted.Choice), words, Outgoing);
+                var differences = drift.Changes(drifted.Choice);
+                var files = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, drift.Entity.Entity, differences), cancellationToken);
+                return EntityCodeChanges.Plan(mapping, drifted.Table, differences, files, Outgoing);
             case CodeChangeRequest.ForNewEntity created:
                 var name = created.Name.Trim().Length > 0 ? created.Name.Trim() : EntityCode.SuggestName(mapping.Model, created.Table.Table.Name);
                 var all = CodeScan.Read(workClone!, NewEntityCode.Words(mapping.Model, name), cancellationToken);
