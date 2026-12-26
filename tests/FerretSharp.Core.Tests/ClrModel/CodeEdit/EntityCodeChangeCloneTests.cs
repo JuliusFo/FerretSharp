@@ -107,6 +107,76 @@ public sealed class EntityCodeChangeCloneTests
         Assert.Contains("b.Property(k => k.Rabatt).HasPrecision(5, 2);", TextOf(plan, "Shop/ShopModel.cs"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Second pass, 3: the linked context calls its own setup through a <c>using static</c>, an alias or from <c>global::</c> – by the name
+    /// alone it seemed to call the other one's, too.
+    /// </summary>
+    [Theory]
+    [InlineData("using static Shop.ShopModel;\n", "Configure(modelBuilder);")]
+    [InlineData("using SM = Shop.ShopModel;\n", "SM.Configure(modelBuilder);")]
+    [InlineData("", "global::Shop.ShopModel.Configure(modelBuilder);")]
+    public async Task A_setup_called_in_another_way_is_the_one_it_names(string usings, string call)
+    {
+        var plan = await PlanAsync(Rabatt, ("Shop/Kunde.cs", Kunde), ("Shop/Ctx.cs", usings + Context(call)), ("Shop/ShopModel.cs", Setup("ShopModel", Lambda)),
+            ("Shop/Archiv/ArchivCtx.cs", Context("ArchivModel.Configure(modelBuilder);", "Shop.Archiv", "ArchivCtx")),
+            ("Shop/Archiv/ArchivModel.cs", Setup("ArchivModel", "modelBuilder.ApplyConfiguration(new KundeConfiguration());", "Shop.Archiv")),
+            ("Shop/Archiv/KundeConfiguration.cs", Configuration(Length)));
+
+        AssertOnlyNamed(plan, "Shop/Archiv/KundeConfiguration.cs");
+        Assert.Contains("b.Property(k => k.Rabatt).HasPrecision(5, 2);", TextOf(plan, "Shop/ShopModel.cs"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Second pass, 4: the linked context has the class through a setup that inherits the method, or through a property named like another
+    /// type of the clone. Its own configuration was only named.
+    /// </summary>
+    [Theory]
+    [InlineData("new ShopSetup().Configure(modelBuilder);", "")]
+    [InlineData("ShopSetup.Configure(modelBuilder);", "")]
+    [InlineData("Setup.Configure(modelBuilder);", "    BaseSetup Setup { get; } = new();\n")]
+    [InlineData("Setup.Configure(modelBuilder);", "    private readonly BaseSetup Setup = new();\n")]
+    public async Task A_setup_reached_through_a_derived_class_or_a_value_is_called(string call, string member)
+    {
+        var context = Context(call);
+        var plan = await PlanAsync(Rabatt, ("Shop/Kunde.cs", Kunde), ("Shop/Ctx.cs", context[..context.LastIndexOf('}')] + member + "}\n"),
+            ("Shop/TestCtx.cs", Context("new BaseSetup().Configure(modelBuilder);", name: "TestCtx")),
+            ("Shop/BaseSetup.cs", "namespace Shop;\n\npublic class BaseSetup\n{\n    public void Configure(ModelBuilder modelBuilder)\n    {\n        modelBuilder.ApplyConfiguration(new KundeConfiguration());\n    }\n}\n"),
+            ("Shop/ShopSetup.cs", "namespace Shop;\n\npublic class ShopSetup : BaseSetup\n{\n    public ModelBuilder? Last { get; set; }\n}\n"),
+            ("Shop/Setup.cs", "namespace Shop;\n\npublic class Setup\n{\n    public ModelBuilder? Last { get; set; }\n}\n"),
+            ("Shop/KundeConfiguration.cs", Configuration(Length, "Shop")));
+
+        Assert.Contains("b.Property(k => k.Rabatt).HasPrecision(5, 2);", TextOf(plan, "Shop/KundeConfiguration.cs"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Second pass, 2: two contexts each take some classes of one assembly. Which has a class that names no table is not known: the
+    /// other one's got the line, beside a lambda of the linked context or as the "second half" of its configuration.
+    /// </summary>
+    [Theory]
+    [InlineData("", true)] // a lambda in the linked context
+    [InlineData("", false)]
+    [InlineData("b.ToTable(\"KUNDEN\");\n        ", false)] // the linked context's class says it
+    public async Task Classes_two_contexts_take_with_a_predicate_are_only_named_without_a_table(string table, bool lambda)
+    {
+        List<(string, string)> files =
+        [
+            ("Shop/Kunde.cs", Kunde), ("Shop/Ctx.cs", Context("modelBuilder.ApplyConfigurationsFromAssembly(typeof(Ctx).Assembly, t => t.Namespace == \"Shop.Data\");" + (lambda ? "\n        " + Lambda : ""))),
+            ("Shop/Archiv/ArchivCtx.cs", Context("modelBuilder.ApplyConfigurationsFromAssembly(typeof(ArchivCtx).Assembly, t => t.Namespace == \"Shop.Archiv\");", "Shop.Archiv", "ArchivCtx")),
+            ("Shop/Archiv/KundeArchivConfiguration.cs", Configuration(Length + "\n        b.Property(k => k.KundeId);").Replace("class Kunde", "class KundeArchiv", StringComparison.Ordinal)),
+        ];
+        if (!lambda)
+        {
+            files.Add(("Shop/Data/KundeConfiguration.cs", Configuration(table + Length, "Shop.Data")));
+        }
+
+        var plan = await PlanAsync(Rabatt, [.. files]);
+
+        Assert.Null(TextOf(plan, "Shop/Archiv/KundeArchivConfiguration.cs"));
+        Assert.Contains(plan.Notes, n => n.StartsWith("Kunde wird auch in ", StringComparison.Ordinal) && n.Contains("KundeArchivConfiguration.cs, Zeile 7", StringComparison.Ordinal));
+        Assert.Equal(lambda, TextOf(plan, "Shop/Ctx.cs")?.Contains("b.Property(k => k.Rabatt)", StringComparison.Ordinal) == true);
+        Assert.Equal(table.Length > 0, TextOf(plan, "Shop/Data/KundeConfiguration.cs")?.Contains("b.Property(k => k.Rabatt)", StringComparison.Ordinal) == true);
+    }
+
     /// <summary>5: an overload only the other overload calls, that one through a delegate: nobody known calls it, no other context either.</summary>
     [Fact]
     public async Task An_overload_nobody_recognizable_calls_may_be_the_linked_contexts()
