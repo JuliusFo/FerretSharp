@@ -398,6 +398,62 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
     }
 
     /// <summary>
+    /// Code review of R27, 1: a look must not read the whole library cache (V$SQL without its index on SQL_ID), on production every
+    /// 30 s. The plans of both statements, for the optimizer of 19c and of 23ai.
+    /// </summary>
+    [Theory]
+    [InlineData("19.1.0", false)]
+    [InlineData("19.1.0", true)]
+    [InlineData("23.1.0", false)]
+    [InlineData("23.1.0", true)]
+    public async Task Texts_and_users_are_read_over_the_index_of_the_library_cache(string optimizer, bool list)
+    {
+        await using var connection = await OpenAsync();
+        var top = await connection.ServerLoad.ReadTopSinceLoadAsync(TopStatementSort.Executions, StatementFilter.None, 50, Ct);
+        var (info, ids) = OracleServerLoadReader.InfoLookup([.. top.Select(r => r.SqlId)]);
+        var tag = $"/* fs{Guid.NewGuid():N} */ ";
+        var sql = (list ? OracleServerLoadReader.TopSinceLoadSql(TopStatementSort.Cpu, filtered: false) : info) + tag;
+        await using var session = new OracleConnection(new OracleConnectionStringBuilder(System()) { Pooling = false }.ConnectionString);
+        await session.OpenAsync(Ct);
+        await using var command = session.CreateCommand();
+        command.CommandText = $"ALTER SESSION SET optimizer_features_enable = '{optimizer}'";
+        await command.ExecuteNonQueryAsync(Ct);
+        command.BindByName = true;
+        command.CommandText = sql;
+        foreach (var (name, value) in list ? [("top", 50)] : ids.Select(p => (p.Name, p.Value!)))
+        {
+            command.Parameters.Add(new OracleParameter(name, value));
+        }
+
+        var plan = new List<string>();
+        await Wait.UntilAsync(async () => // again should Oracle have dropped the plan already
+        {
+            await using (var rows = await command.ExecuteReaderAsync(Ct))
+            {
+                while (await rows.ReadAsync(Ct))
+                {
+                }
+            }
+
+            await using var steps = session.CreateCommand();
+            steps.CommandText = "SELECT operation || ' ' || options || ' ' || object_name FROM v$sql_plan WHERE sql_id = :id ORDER BY child_number, id";
+            steps.Parameters.Add(new OracleParameter("id", Plans.SqlId(sql)));
+            plan.Clear();
+            await using var reader = await steps.ExecuteReaderAsync(Ct);
+            while (await reader.ReadAsync(Ct))
+            {
+                plan.Add(reader.GetString(0));
+            }
+
+            return plan.Count > 0;
+        }, "the plan");
+
+        var cursors = plan.Where(s => s.Contains("X$KGLCURSOR", StringComparison.Ordinal)).ToList();
+        Assert.True(cursors.Count > 0 && cursors.All(s => s.Contains("FIXED INDEX", StringComparison.Ordinal)), string.Join(Environment.NewLine, plan));
+        Assert.True(list || plan.Count(s => s.Contains("X$KKSSQLSTAT", StringComparison.Ordinal)) == 1, string.Join(Environment.NewLine, plan)); // V$SQLSTATS once
+    }
+
+    /// <summary>
     /// Review 3.84.0 app statements, AS5: the same app in two schemas sends the same text, one SQL_ID. The list named only the last
     /// schema and module by name, and a filter on the other found nothing.
     /// </summary>

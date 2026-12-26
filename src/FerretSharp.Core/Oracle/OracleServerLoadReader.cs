@@ -163,14 +163,18 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
     /// with a tab between (<see cref="UsersOf"/>): at most 20 × (128 + 64) bytes, within <c>LISTAGG</c>'s 4000.
     /// </summary>
     private static string UsersSql(string sqlIds) => $"""
-        SELECT sql_id, LISTAGG(parsing_schema_name || CHR(9) || module, CHR(10)) WITHIN GROUP (ORDER BY n) users
+        SELECT sql_id, LISTAGG({UserColumns}, CHR(10)) WITHIN GROUP (ORDER BY n) users
           FROM (SELECT sql_id, parsing_schema_name, module, ROW_NUMBER() OVER (PARTITION BY sql_id ORDER BY parsing_schema_name, module) n
-                  FROM (SELECT DISTINCT sql_id, parsing_schema_name, TRANSLATE(module, CHR(9) || CHR(10), '  ') module
+                  FROM (SELECT DISTINCT sql_id, parsing_schema_name, {ModuleColumn("v$sql")} module
                           FROM v$sql
                          WHERE sql_id IN ({sqlIds})))
          WHERE n <= {StatementInfo.MaxUsers}
          GROUP BY sql_id
         """;
+
+    private const string UserColumns = "parsing_schema_name || CHR(9) || module";
+
+    private static string ModuleColumn(string alias) => $"TRANSLATE({alias}.module, CHR(9) || CHR(10), '  ')";
 
     internal static IReadOnlyList<StatementUser> UsersOf(string? users) =>
         users is null ? [] : [.. users.Split('\n').Select(line => line.Split('\t')).Select(u => new StatementUser(NullIfEmpty(u[0]), NullIfEmpty(u.ElementAtOrDefault(1))))];
@@ -186,15 +190,21 @@ internal sealed class OracleServerLoadReader(OracleSession session) : IServerLoa
 
     /// <summary>
     /// Text (from <c>V$SQLSTATS</c>, which keeps it longest), module and schema (from <c>V$SQL</c>) of up to
-    /// <see cref="ServerLoadMonitor.InfoBatch"/> statements, one bind each.
+    /// <see cref="ServerLoadMonitor.InfoBatch"/> statements, one bind each. <c>V$SQL</c> only by joining it to the rows of
+    /// <c>V$SQLSTATS</c>: with the binds in an IN list of its own Oracle read the whole library cache, at every look (code review of
+    /// R27, 1; the test looks at the plan).
     /// </summary>
     internal static string InfoSql(int count)
     {
         var ids = string.Join(", ", Enumerable.Range(0, count).Select(i => $":id{i}"));
         return $"""
-            SELECT s.sql_id, s.sql_text, u.users
-              FROM (SELECT sql_id, MAX(sql_text) sql_text FROM v$sqlstats WHERE sql_id IN ({ids}) GROUP BY sql_id) s
-              LEFT JOIN ({UsersSql(ids)}) u ON u.sql_id = s.sql_id
+            SELECT sql_id, MAX(sql_text), LISTAGG(CASE WHEN parsing_schema_name IS NOT NULL AND n <= {StatementInfo.MaxUsers} THEN {UserColumns} END, CHR(10)) WITHIN GROUP (ORDER BY n)
+              FROM (SELECT sql_id, sql_text, parsing_schema_name, module, ROW_NUMBER() OVER (PARTITION BY sql_id ORDER BY parsing_schema_name, module) n
+                      FROM (SELECT DISTINCT s.sql_id, s.sql_text, c.parsing_schema_name, {ModuleColumn("c")} module
+                              FROM v$sqlstats s
+                              LEFT JOIN v$sql c ON c.sql_id = s.sql_id
+                             WHERE s.sql_id IN ({ids})))
+             GROUP BY sql_id
             """;
     }
 
