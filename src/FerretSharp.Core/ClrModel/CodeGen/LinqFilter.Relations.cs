@@ -139,7 +139,8 @@ public static partial class LinqFilter
 
             var end = steps[^1];
             var presentation = TablePresentation.Of(end.Details, mapping, end.To, Settings.ClrNameDisplay.Front);
-            var terms = Terms(presentation, relation.Conditions, property => Member(asked, property), optionalGuard: null, parameters: null, negated: negated, joinedLeft: optional);
+            var terms = Terms(presentation, relation.Conditions, property => Member(asked, property), optionalGuard: null, parameters: null, negated: negated, joinedLeft: optional,
+                noneOf: relation.Match == RelationMatch.HasNone && steps.Any(s => s.Collection));
             Notes = terms.Notes;
             if (terms.Skipped.Count > 0)
             {

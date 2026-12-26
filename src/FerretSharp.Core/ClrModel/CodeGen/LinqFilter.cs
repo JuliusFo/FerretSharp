@@ -101,9 +101,10 @@ public static partial class LinqFilter
     /// <param name="relations">For relation filters (WP-80), which start at the entity <see cref="Parameter"/>.</param>
     /// <param name="negated">The caller negates the conditions: each is guarded against NULL like in a NOT group.</param>
     /// <param name="joinedLeft">The members hang on a navigation that may be null: EF takes every column for nullable, whatever its property says.</param>
+    /// <param name="noneOf">They are asked for in a negated <c>Any</c>: a row they miss gives a row too many, not one missing.</param>
     internal static LinqTerms Terms(
         TablePresentation presentation, IReadOnlyList<FilterCondition> filters, Func<PropertyExport, string> memberOf, string? optionalGuard,
-        IReadOnlyList<string?>? parameters, Func<string, string>? unique = null, LinqRelations? relations = null, bool negated = false, bool joinedLeft = false)
+        IReadOnlyList<string?>? parameters, Func<string, string>? unique = null, LinqRelations? relations = null, bool negated = false, bool joinedLeft = false, bool noneOf = false)
     {
         var conditions = new List<string>();
         var skipped = new List<string>();
@@ -119,7 +120,7 @@ public static partial class LinqFilter
                 var own = new List<LinqParameter>();
                 var result = filters[i].Relation is { } relation
                     ? RelationCode(presentation, relation, relations)
-                    : Condition(presentation, filters[i], memberOf, optionalGuard, guarded, parameters?[i], own, unique, joinedLeft || optionalGuard is not null);
+                    : Condition(presentation, filters[i], memberOf, optionalGuard, guarded, parameters?[i], own, unique, joinedLeft || optionalGuard is not null, noneOf);
                 return (Filter: filters[i], Result: result, Parameters: own);
             }).ToList();
             if (results.All(r => r.Result.Code is not null))
@@ -235,7 +236,7 @@ public static partial class LinqFilter
     /// <param name="declared">Receives the parameters the condition uses.</param>
     private static CSharpValue Condition(
         TablePresentation presentation, FilterCondition filter, Func<PropertyExport, string> memberOf, string? optionalGuard, bool inNotGroup,
-        string? parameter, List<LinqParameter> declared, Func<string, string>? unique, bool joinedLeft)
+        string? parameter, List<LinqParameter> declared, Func<string, string>? unique, bool joinedLeft, bool noneOf)
     {
         var index = presentation.Details.IndexOf(filter.Column);
         if (index < 0)
@@ -264,17 +265,18 @@ public static partial class LinqFilter
             return CSharpValue.Fails(TextFormat.Format(ClrModelText.FilterPropertyNeverNull, property.Name));
         }
 
-        var builder = new ConditionBuilder(property, values, column, memberOf(property), optionalGuard, parameter, declared, unique);
+        var builder = new ConditionBuilder(property, values, column, memberOf(property), optionalGuard, joinedLeft, parameter, declared, unique);
         var result = builder.Build(filter, inNotGroup);
         return hidesNull && result.Code is not null && filter.Op == FilterOperator.NotEquals != inNotGroup
-            ? result with { Note = TextFormat.Format(ClrModelText.FilterNullRowsMissing, FilterText.Row(filter), property.Name) }
+            ? result with { Note = TextFormat.Format(noneOf ? ClrModelText.FilterNullRowsTooMany : ClrModelText.FilterNullRowsMissing, FilterText.Row(filter), property.Name) }
             : result;
     }
 
     /// <param name="optionalGuard">The optional navigation the member hangs on; it guards a property that is not nullable itself.</param>
+    /// <param name="joinedLeft">The member hangs on an optional navigation, guarded or not.</param>
     /// <param name="parameter">Writes the value as this parameter instead of a literal (WP-69).</param>
     private sealed class ConditionBuilder(
-        PropertyExport property, ValueTable? values, ColumnInfo column, string m, string? optionalGuard, string? parameter = null, List<LinqParameter>? declared = null,
+        PropertyExport property, ValueTable? values, ColumnInfo column, string m, string? optionalGuard, bool joinedLeft, string? parameter = null, List<LinqParameter>? declared = null,
         Func<string, string>? unique = null)
     {
         private readonly ColumnCategory _category = ColumnCategories.Of(column);
@@ -284,10 +286,16 @@ public static partial class LinqFilter
         private bool IsBool => property.ClrType == "bool";
 
         /// <summary>
+        /// The member may be null: its property says so, or its column does behind an optional parent, where EF asks the column itself
+        /// (review since 3.84.0, B: a parent that is there with NULL in the column was missing from a NOT).
+        /// </summary>
+        private bool MayBeNull => property.Nullable || joinedLeft && column.Nullable;
+
+        /// <summary>
         /// What is null where the column has no value: the member, or the optional parent a property that is not nullable hangs on – after
         /// the LEFT JOIN its column is NULL too (deep review 3.84.0 code-write, GD4). Null if there always is one.
         /// </summary>
-        private string? Absent => property.Nullable ? m : optionalGuard;
+        private string? Absent => MayBeNull ? m : optionalGuard;
 
         /// <summary>A date column compared as DateTime/DateTimeOffset: a date without time means the whole day.</summary>
         private bool ByDay => _category is ColumnCategory.Date or ColumnCategory.Timestamp or ColumnCategory.TimestampWithTimeZone
@@ -297,7 +305,7 @@ public static partial class LinqFilter
         public CSharpValue Build(FilterCondition filter, bool guardNull)
         {
             var result = Build(filter);
-            var nullable = property.Nullable || property.ClrType is "string" or "byte[]";
+            var nullable = MayBeNull || property.ClrType is "string" or "byte[]";
             var guard = nullable ? m : optionalGuard;
             return guardNull && guard is not null && result.Code is { } code && filter.Op is not (FilterOperator.IsNull or FilterOperator.IsNotNull or FilterOperator.NotEquals)
                 ? new CSharpValue($"{guard} != null && {code}")

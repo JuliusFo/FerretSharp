@@ -300,6 +300,27 @@ public sealed class LinqFilterTests
         Assert.Equal(expected, Assert.Single(terms.Conditions));
     }
 
+    /// <summary>
+    /// Review since 3.84.0, B: the parent is there and its column NULL, though the property is not nullable. The grid shows the row for
+    /// NOT and "≠"; EF Core dropped it, as it adds no question for NULL to a negated comparison.
+    /// </summary>
+    [Theory]
+    [InlineData("UMSATZ", FilterOperator.Lt, "5", true, "!(a.Kunde!.Umsatz != null && a.Kunde!.Umsatz < 5m)")]
+    [InlineData("UMSATZ", FilterOperator.Equals, "5", true, "!(a.Kunde!.Umsatz != null && a.Kunde!.Umsatz == 5m)")]
+    [InlineData("GEPRUEFT", FilterOperator.NotEquals, "J", false, "a.Kunde!.Geprueft != true")]
+    [InlineData("UMSATZ", FilterOperator.Lt, "5", false, "a.Kunde!.Umsatz < 5m")]
+    [InlineData("KUNDE_ID", FilterOperator.Lt, "5", true, "!(a.Kunde != null && a.Kunde!.KundeId < 5)")] // NOT NULL: only the parent may be missing
+    public async Task Over_an_optional_parent_a_condition_minds_null_in_a_property_that_is_not_nullable(string column, FilterOperator op, string value, bool not, string expected)
+    {
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with { Properties = [.. e.Properties.Select(p => p with { Nullable = false })] });
+        var terms = LinqFilter.Terms(TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside),
+            [FilterCondition.Of(column, op, value) with { Group = not ? new FilterGroup(1, FilterGroupKind.None) : null }],
+            property => LinqFilter.Member("a.Kunde!", property), "a.Kunde", null);
+
+        Assert.Equal(expected, Assert.Single(terms.Conditions));
+        Assert.Empty(terms.Notes);
+    }
+
     /// <summary>GD4: the same as a parameter.</summary>
     [Fact]
     public async Task Over_an_optional_parent_a_day_as_parameter_keeps_the_row_without_one()

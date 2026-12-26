@@ -471,6 +471,9 @@
   <data name="FilterNullRowsMissing" xml:space="preserve">
     <value>{0}: {1} ist im C#-Modell nicht nullbar – die Zeilen mit NULL, die das Grid zeigt, fehlen.</value>
   </data>
+  <data name="FilterNullRowsTooMany" xml:space="preserve">
+    <value>{0}: {1} ist im C#-Modell nicht nullbar – eine verknüpfte Zeile mit NULL zählt nicht, deshalb erscheinen Zeilen, die das Grid nicht zeigt.</value>
+  </data>
   <data name="NullNotNullable" xml:space="preserve">
     <value>NULL, die Property ist aber nicht nullbar</value>
   </data>
