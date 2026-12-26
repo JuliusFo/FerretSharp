@@ -57,7 +57,7 @@ else
     // head, in view on every tab like the switch (review R1).
     var owner = NewTab?.Table.Owner ?? Details.Table.Owner;
     warnings = [.. DdlDraftMessages.WithOwnerWarning(warnings, steps, owner, Settings.Current, _withoutOwner)];
-    var suggestions = PropertyLines(designer);
+    var suggestions = PropertyLines(designer, draft);
     // WP-41: what the draft comes to in the C# project, for a mapped table.
     var codeChange = CodeChangeOf(designer, draft);
     // The C# tab goes with the last change for the project; the view falls back to the columns.
@@ -1050,14 +1050,15 @@ else
     }
 
     /// <summary>Property lines for the new columns, if the C# model maps this table.</summary>
-    private IReadOnlyList<PropertySuggestion> PropertyLines(TableDesignerDraft designer)
+    private IReadOnlyList<PropertySuggestion> PropertyLines(TableDesignerDraft designer, TableDraft draft)
     {
         if (NewTab is not null || Models.Mapping is not { } mapping || mapping.EntityOf(Details.Table.Ref) is null)
         {
             return [];
         }
 
-        return designer.NewColumns().Where(c => !c.CanStayUnknown).Select(c => PropertyCode.Suggest(mapping.Model, c))
+        var keys = ColumnChanges.ForeignKeysOf(Details.Table.Ref, draft);
+        return designer.NewColumns().Where(c => !c.CanStayUnknown).Select(c => PropertyCode.Suggest(mapping.Model, c, EntityCode.KeyOf(mapping, keys, c.Name)))
             .ToList();
     }
 

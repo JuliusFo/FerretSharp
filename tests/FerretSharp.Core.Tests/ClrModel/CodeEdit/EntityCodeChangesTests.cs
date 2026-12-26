@@ -483,4 +483,25 @@ public sealed class EntityCodeChangesTests
         Assert.Contains(named ? "public Farbe Farbe { get; set; }" : "public Kundenart Art { get; set; }", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
         Assert.Equal(named, plan.Notes.Contains("Der Namespace von Farbe ist unbekannt – das using bitte von Hand ergänzen."));
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 code-write, GD9: the property of a new foreign key column was <c>long</c> for its <c>NUMBER(10)</c> while the key
+    /// is an <c>int</c> – EF Core builds no model with a navigation over the two. A key the draft has not finished says nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "int")]
+    [InlineData(false, "long")]
+    public async Task A_new_foreign_key_column_gets_the_type_of_the_key_it_references(bool complete, string type)
+    {
+        var column = new ColumnInfo("WERBER_ID", "NUMBER", null, false, 10, 0, true, false, null, 13);
+        var draft = TableDraft.Of(Kunden) with
+        {
+            Columns = [.. TableDraft.Of(Kunden).Columns, new ColumnDraft(null, column)],
+            AddedConstraints = [new ConstraintDraft("FK_WERBER", ConstraintType.ForeignKey, ["WERBER_ID"], References: Kunden.Table.Ref, ReferencedColumns: complete ? ["KUNDE_ID"] : [])],
+        };
+
+        var plan = EntityCodeChanges.Plan(await MappingAsync(), Kunden.Table.Ref, ColumnChanges.Of(Kunden, draft), Scan(), ColumnChanges.ForeignKeysOf(Kunden.Table.Ref, draft));
+
+        Assert.Contains($"    public {type}? WerberId {{ get; set; }}\n", TextOf(plan, "Kunde.cs"), StringComparison.Ordinal);
+    }
 }

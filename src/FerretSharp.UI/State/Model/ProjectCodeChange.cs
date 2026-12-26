@@ -16,6 +16,9 @@ public abstract record CodeChangeRequest
     public sealed record ForTable(TableDetails Before, IReadOnlyList<ColumnInfo> After, IReadOnlyDictionary<string, string> Renames, bool Written = false)
         : CodeChangeRequest
     {
+        /// <summary>The foreign keys a draft that has not run adds; those of a table as it is come from the schema (<see cref="ProjectCodeChange.Outgoing"/>).</summary>
+        public IReadOnlyList<ForeignKeyInfo> DraftedKeys { get; init; } = [];
+
         /// <summary>Computed on each call – a record copy (<c>with</c>) must not keep the changes of other columns.</summary>
         public IReadOnlyList<ColumnChange> Changes => ColumnChanges.Of(Before, After, Renames);
 
@@ -27,7 +30,10 @@ public abstract record CodeChangeRequest
         public bool ChangesColumns(IReadOnlyList<ColumnInfo> current) => (this with { After = current }).HasChanges;
 
         /// <summary>The preview of a draft that has not run.</summary>
-        public static ForTable OfDraft(TableDetails before, TableDraft draft) => new(before, ColumnChanges.After(draft), ColumnChanges.RenamesOf(draft));
+        public static ForTable OfDraft(TableDetails before, TableDraft draft) => new(before, ColumnChanges.After(draft), ColumnChanges.RenamesOf(draft))
+        {
+            DraftedKeys = ColumnChanges.ForeignKeysOf(before.Table.Ref, draft),
+        };
 
         /// <summary>
         /// What the tab keeps after a run (also one that stopped halfway): the table before the first run not yet written, the
@@ -136,6 +142,9 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
 
     public event Action? Changed;
 
+    /// <summary>The table's foreign keys as the schema has them: a property for a new column of one gets the type of the key it references.</summary>
+    public IReadOnlyList<ForeignKeyInfo> Outgoing { get; init; } = [];
+
     /// <summary>Tests: called off the caller's thread when the work clone is about to be read (to hold a plan while something else changes).</summary>
     internal Action? Reading { get; init; }
 
@@ -238,7 +247,7 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
                 }
 
                 var scan = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, entity), cancellationToken);
-                return EntityCodeChanges.Plan(mapping, table.Before.Table.Ref, table.Changes, scan);
+                return EntityCodeChanges.Plan(mapping, table.Before.Table.Ref, table.Changes, scan, [.. table.DraftedKeys, .. Outgoing]);
             case CodeChangeRequest.ForDrift drifted:
                 if (ModelDrift.Of(mapping, drifted.Table) is not { } drift)
                 {
@@ -246,7 +255,7 @@ public sealed class ProjectCodeChange(ClrModelMapping mapping, ClrProjectLink? l
                 }
 
                 var words = CodeScan.Read(workClone!, EntityCodeChanges.Words(mapping.Model, drift.Entity.Entity), cancellationToken);
-                return EntityCodeChanges.Plan(mapping, drifted.Table, drift.Changes(drifted.Choice), words);
+                return EntityCodeChanges.Plan(mapping, drifted.Table, drift.Changes(drifted.Choice), words, Outgoing);
             case CodeChangeRequest.ForNewEntity created:
                 var name = created.Name.Trim().Length > 0 ? created.Name.Trim() : EntityCode.SuggestName(mapping.Model, created.Table.Table.Name);
                 var all = CodeScan.Read(workClone!, NewEntityCode.Words(mapping.Model, name), cancellationToken);

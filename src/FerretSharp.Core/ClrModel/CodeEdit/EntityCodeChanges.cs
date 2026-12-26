@@ -30,7 +30,9 @@ public static partial class EntityCodeChanges
         return [ClrModelMapping.ShortName(entity.ClrType), "IEntityTypeConfiguration", "Entity", ConfigurationSites.OnModelCreating, ClrModelMapping.ShortName(model.ContextType)];
     }
 
-    public static CodeChangePlan Plan(ClrModelMapping mapping, TableRef table, IReadOnlyList<ColumnChange> changes, CodeScan scan)
+    /// <param name="outgoing">The table's foreign keys, also those a draft adds: a new column of one gets the type of the key it references.</param>
+    public static CodeChangePlan Plan(
+        ClrModelMapping mapping, TableRef table, IReadOnlyList<ColumnChange> changes, CodeScan scan, IReadOnlyList<ForeignKeyInfo>? outgoing = null)
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(changes);
@@ -90,7 +92,7 @@ public static partial class EntityCodeChanges
                     notes.Add(TextFormat.Format(ClrModelText.EntityInvisibleLeftOut, change.Column));
                     break;
                 case ColumnChangeKind.Added:
-                    Add(context, mapping, change.After!, added);
+                    Add(context, mapping, change.After!, added, outgoing ?? []);
                     break;
                 case ColumnChangeKind.Facets or ColumnChangeKind.TypeChanged:
                     Follow(context, PropertyOf(mapping, entity, table, change.Column), change.Before!, change.After!, change.Kind == ColumnChangeKind.TypeChanged);
@@ -179,7 +181,7 @@ public static partial class EntityCodeChanges
     /// <summary>A name as the model has it: <c>@event</c> is <c>event</c> there (deep review 3.84.0 code-write, GG1).</summary>
     private static string Plain(string property) => property.TrimStart('@');
 
-    private static void Add(Context context, ClrModelMapping mapping, ColumnInfo column, List<string> added)
+    private static void Add(Context context, ClrModelMapping mapping, ColumnInfo column, List<string> added, IReadOnlyList<ForeignKeyInfo> outgoing)
     {
         if (mapping.PropertyOf(context.Entity.Table.Ref, column.Name) is { } property && !context.Leaving.Contains(property.Name))
         {
@@ -193,7 +195,7 @@ public static partial class EntityCodeChanges
             return;
         }
 
-        var suggestion = EntityCode.PropertyFor(mapping, context.Entity, column, added);
+        var suggestion = EntityCode.PropertyFor(mapping, context.Entity, column, added, outgoing);
         if (context.Declarations(suggestion.Name).ToList() is [var (_, existing), ..])
         {
             // In the class, not yet in the model: written before the build (a second "Write" must not add it again). The

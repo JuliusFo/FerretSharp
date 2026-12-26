@@ -52,6 +52,18 @@ public static class ColumnChanges
             .ToDictionary(c => c.Original!, c => c.Column.Name, StringComparer.Ordinal);
 
     /// <summary>
+    /// The foreign keys a draft adds, as far as they are complete: a new column of one gets the type of the key it references (deep
+    /// review 3.84.0 code-write, GD9).
+    /// </summary>
+    public static IReadOnlyList<ForeignKeyInfo> ForeignKeysOf(TableRef table, TableDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        return [.. draft.AddedConstraints
+            .Where(c => c is { Type: ConstraintType.ForeignKey, References: not null, ReferencedColumns: not null } && c.ReferencedColumns.Count == c.Columns.Count)
+            .Select(c => new ForeignKeyInfo(c.Name, table, c.Columns, c.References!, c.ReferencedColumns!, FkSource.Declared))];
+    }
+
+    /// <summary>
     /// The changes between the table as it was and its columns now – after a run that may have stopped halfway, or several
     /// runs (review WP-41): a rename counts if the new name is there, else the column is looked for under its old name.
     /// Columns before in their order, then the new ones in theirs.
