@@ -292,7 +292,6 @@
                 return;
             }
 
-            Request.ReadAt = ChangeTracker.Now;
             var result = await Shell.RunDbAsync(Logger, Active, async () =>
             {
                 var data = await TabData.GetAsync(Tab, Workspaces, Active, token); // a time travel tab: the value then
@@ -311,6 +310,7 @@
             }
 
             _loaded = read.Value;
+            Request.ReadAt = ChangeTracker.Now; // after the read: a write that was running when the editor opened came before it
             // A pending value of this cell is what the user sees; the database value stays the reference.
             var change = Tab.Changes?.Find(key);
             Show(change?.StageOf(Request.Column) == ChangeStage.Pending ? change.ValueOf(Request.Column) : _loaded);

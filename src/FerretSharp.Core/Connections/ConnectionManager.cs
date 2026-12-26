@@ -237,8 +237,9 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         {
             // What a connection was saved with before a rule was there does not keep others from being saved: renaming its group failed
             // for all of them (R26). The dialog and the import refuse it on their own.
-            var known = (template ? _templates : _profiles).FirstOrDefault(p => p.Id == profile.Id) is { } saved ? ConnectionProfileValidator.Validate(saved, template) : null;
-            var errors = ConnectionProfileValidator.Validate(profile, template).Where(e => known?.GetValueOrDefault(e.Key) != e.Value).ToDictionary();
+            var saved = (template ? _templates : _profiles).FirstOrDefault(p => p.Id == profile.Id);
+            var errors = ConnectionProfileValidator.Validate(profile, template)
+                .Where(e => saved is null || !ConnectionProfileValidator.SameField(e.Key, saved, profile)).ToDictionary();
             if (errors.Count > 0)
             {
                 // No parameter name: the message is shown as it is (the import validates first, this is the last guard).

@@ -149,13 +149,60 @@ public sealed class GridEditingTests
         if (committed)
         {
             changes.Clear();
-            _grid.Rows[0] = row with { Values = [1m, 1m, "Peter", "eins"] }; // FerretGrid.OnCommitting
         }
 
-        Assert.Null(await Editing.SetContentAsync(row, null, 3, "alt", "alt", _opened, readAt));
+        var refused = await Editing.SetContentAsync(row, null, 3, "alt", "alt", _opened, readAt);
+        if (committed)
+        {
+            Assert.Equal((GridText.Lob_WrittenMeanwhile, 0), (refused, changes.PendingCount)); // what is there now nobody has seen
+            return;
+        }
 
+        Assert.Null(refused);
         var update = Assert.Single(changes.PendingOperations());
         Assert.Equal(("alt", "eins"), (update.Values[3], update.Expected[3]));
+    }
+
+    /// <summary>
+    /// Code review R26: another row was written while the editor was open. The reference stayed the whole text read – against the grid's
+    /// preview a change behind its 200 characters counted as none, and the text was gone without a word.
+    /// </summary>
+    [Fact]
+    public async Task A_write_of_another_row_changes_nothing_for_an_open_lob_editor()
+    {
+        var text = new string('x', 299);
+        var other = Row(2, "Paul");
+        var row = _grid.Rows[0] = Row(1, "Peter") with { Values = [1m, 1m, "Peter", LobValue.FromContent(text + "1")] };
+        var changes = _grid.Changes!;
+        var readAt = ChangeTracker.Now;
+        changes.SetContent(other, 3, null, "Text");
+        changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey>());
+        changes.Clear();
+
+        Assert.Null(await Editing.SetContentAsync(row, null, 3, text + "1", text + "2", _opened, readAt));
+
+        var update = Assert.Single(changes.PendingOperations());
+        Assert.Equal((text + "2", text + "1"), (update.Values[3], update.Expected[3]));
+    }
+
+    /// <summary>
+    /// Code review R26, 2: right after an undo the grid still holds the rows of the write taken back, with what its trigger had set. "Set
+    /// value" must not take them for the database's; rows read just now it must.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_value_set_compares_with_a_held_row_only_if_it_came_after_the_last_write(bool current)
+    {
+        _grid.Rows[0] = Row(1, "Peter");
+        var changes = _grid.Changes!;
+        changes.SetContent(_grid.Rows[0], 3, null, "Text");
+        _grid.Rows[0] = Row(1, "TRIGGER");
+        _grid.Current = current;
+
+        Editing.FillRows([0], 2, CellFill.Value("TRIGGER"));
+
+        Assert.Equal(current ? [3] : [2, 3], changes.Find(new RowKey.PrimaryKey([1m]))!.PendingColumns.Order());
     }
 
     /// <summary>The key was changed and written while the LOB editor was open: the text went to a row that is gone (review R16, N4).</summary>
@@ -214,6 +261,7 @@ public sealed class GridEditingTests
     {
         var changes = _grid.Changes!;
         var added = changes.AddRow();
+        changes.SetContent(added, 3, "eins"); // its own INSERT is no write of another window (code review R26, 9)
         changes.MarkFlushed(changes.PendingOperations(), new Dictionary<Guid, RowKey> { [added.Id] = new RowKey.PrimaryKey([7m]) });
         changes.Clear(); // committed
 
@@ -223,6 +271,7 @@ public sealed class GridEditingTests
 
         var operation = Assert.Single(changes.PendingOperations());
         Assert.Equal((OperationKind.Update, (RowKey)new RowKey.PrimaryKey([7m]), "Text"), (operation.Kind, operation.Key, operation.Values[3]));
+        Assert.Equal("eins", operation.Expected[3]);
     }
 
     [Fact]
@@ -581,6 +630,10 @@ public sealed class GridEditingTests
         public int ChangesMadeCount { get; private set; }
 
         public int NewRowsSet { get; private set; }
+
+        public bool Current { get; set; } = true;
+
+        public bool IsCurrent(int rowIndex, RowData row) => Current;
 
         public RowData? RowAt(int rowIndex) => Rows.GetValueOrDefault(rowIndex);
 

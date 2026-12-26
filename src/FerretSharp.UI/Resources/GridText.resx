@@ -2455,6 +2455,9 @@
     <value>The tab filters by a SQL condition now – the filter was not added.</value>
     <comment>Notice: switched to a SQL condition while marked values were read</comment>
   </data>
+  <data name="Lob_WrittenMeanwhile" xml:space="preserve">
+    <value>Another window has written, committed or rolled back this value since the editor opened. Copy your text, close the editor and open it again.</value>
+  </data>
   <data name="Lob_OpenWithChanges" xml:space="preserve">
     <value>The value of {0} is open in the editor and changed: apply or discard it first.</value>
     <comment>{0}: column</comment>
