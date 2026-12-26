@@ -298,10 +298,11 @@ public static partial class LinqFilter
         private string? Absent => MayBeNull ? Asked : optionalGuard;
 
         /// <summary>
-        /// The member as it is asked for null. A value type that is not nullable needs the cast: the compiler calls the question always
-        /// true (CS0472), EF Core asks the column all the same (measured by the code review, 6).
+        /// The member as it is asked for null. A value type that is not nullable goes through <c>object</c>: bare or as <c>decimal?</c> the
+        /// compiler calls the question always true (CS0472, CS8073). EF Core 8, 9 and 10 ask the column with the cast (measured by the
+        /// code review, second pass) – not through <c>HasValue</c>, which EF Core 9 drops.
         /// </summary>
-        private string Asked => property.Nullable || IsReference(property.ClrType) ? m : $"({property.ClrType}?){m}";
+        private string Asked => property.Nullable || IsReference(property.ClrType) ? m : $"(object){m}";
 
         private static bool IsReference(string type) =>
             type is "string" or "object" or "Uri" or "Version" or "IPAddress" || type.EndsWith("[]", StringComparison.Ordinal) || type.Contains('<', StringComparison.Ordinal);

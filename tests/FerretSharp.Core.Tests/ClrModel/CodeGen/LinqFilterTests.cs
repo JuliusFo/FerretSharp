@@ -4,6 +4,8 @@ using FerretSharp.Core.Query;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using NSubstitute;
 
 namespace FerretSharp.Core.Tests.ClrModel;
@@ -305,8 +307,8 @@ public sealed class LinqFilterTests
     /// NOT and "≠"; EF Core dropped it, as it adds no question for NULL to a negated comparison.
     /// </summary>
     [Theory]
-    [InlineData("UMSATZ", FilterOperator.Lt, "5", true, "!((decimal?)a.Kunde!.Umsatz != null && a.Kunde!.Umsatz < 5m)")]
-    [InlineData("UMSATZ", FilterOperator.Equals, "5", true, "!((decimal?)a.Kunde!.Umsatz != null && a.Kunde!.Umsatz == 5m)")] // without the cast: CS0472
+    [InlineData("UMSATZ", FilterOperator.Lt, "5", true, "!((object)a.Kunde!.Umsatz != null && a.Kunde!.Umsatz < 5m)")]
+    [InlineData("UMSATZ", FilterOperator.Equals, "5", true, "!((object)a.Kunde!.Umsatz != null && a.Kunde!.Umsatz == 5m)")] // without the cast: CS0472
     [InlineData("GEPRUEFT", FilterOperator.NotEquals, "J", false, "a.Kunde!.Geprueft != true")]
     [InlineData("UMSATZ", FilterOperator.Lt, "5", false, "a.Kunde!.Umsatz < 5m")]
     [InlineData("NAME", FilterOperator.Equals, "x", true, "!(a.Kunde!.Name != null && a.Kunde!.Name == \"x\")")]
@@ -320,6 +322,56 @@ public sealed class LinqFilterTests
 
         Assert.Equal(expected, Assert.Single(terms.Conditions));
         Assert.Empty(terms.Notes);
+    }
+
+    /// <summary>
+    /// Second pass of the code review, 1: a question for null on a value type that is not nullable is a warning (CS0472, CS8073) and with
+    /// TreatWarningsAsErrors an error, bare as well as cast to <c>decimal?</c>. What is written compiles without one.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_question_for_null_compiles_without_a_warning(bool nullableReferences)
+    {
+        const string code = """
+            using System;
+            using System.Linq;
+            using System.Linq.Expressions;
+            public enum Kundenart { Privat = 1, Gewerbe, Behoerde }
+            public class Kunde
+            {
+                public string Name { get; set; } = "";
+                public DateTime ErstelltAm { get; set; }
+                public decimal Umsatz { get; set; }
+                public bool Gesperrt { get; set; }
+                public Kundenart Kundenart { get; set; }
+                public Guid ExternId { get; set; }
+            }
+            public class Auftrag { public Kunde Kunde { get; set; } = null!; }
+            public static class Query { public static readonly Expression<Func<Auftrag, bool>> Where = a => {0}; }
+            """;
+        var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with { Properties = [.. e.Properties.Select(p => p with { Nullable = false })] });
+        var table = CodeGenerationModel.Kunden with { Columns = [.. CodeGenerationModel.Kunden.Columns.Select(c => c with { Nullable = true })] };
+        FilterCondition Not(string column, FilterOperator op, string value) => FilterCondition.Of(column, op, value) with { Group = new FilterGroup(1, FilterGroupKind.None) };
+        FilterCondition[] filters =
+        [
+            Not("UMSATZ", FilterOperator.Lt, "5"), Not("GESPERRT", FilterOperator.Equals, "J"), Not("KUNDENART", FilterOperator.Equals, "1"), Not("NAME", FilterOperator.Equals, "x"),
+            FilterCondition.Of("ERSTELLT_AM", FilterOperator.NotEquals, "01.10.2026"),
+            .. new[] { "UMSATZ", "GESPERRT", "KUNDENART", "NAME", "ERSTELLT_AM", "EXTERN_ID" }.SelectMany(c => new[] { new FilterCondition(c, FilterOperator.IsNull, []), new FilterCondition(c, FilterOperator.IsNotNull, []) }),
+        ];
+        var conditions = filters.Select(f => Assert.Single(LinqFilter.Terms(TablePresentation.Create(table, mapping, ClrNameDisplay.Beside), [f],
+            property => LinqFilter.Member("a.Kunde!", property), "a.Kunde", null).Conditions)).ToList();
+
+        string[] Warnings(string condition) =>
+        [
+            .. CSharpCompilation.Create("Query", [CSharpSyntaxTree.ParseText(code.Replace("{0}", condition, StringComparison.Ordinal), cancellationToken: TestContext.Current.CancellationToken)],
+                    ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)),
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: nullableReferences ? NullableContextOptions.Enable : NullableContextOptions.Disable))
+                .GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity >= DiagnosticSeverity.Warning).Select(d => d.Id),
+        ];
+
+        Assert.Contains("CS0472", Warnings("(decimal?)a.Kunde!.Umsatz != null")); // the compiler is asked, and it does warn
+        FerretSharp.Testing.Findings.AssertNone([.. conditions.SelectMany(c => Warnings(c), (c, id) => $"{id}: {c}")]);
     }
 
     /// <summary>GD4: the same as a parameter.</summary>
@@ -387,9 +439,9 @@ public sealed class LinqFilterTests
         });
         var isNull = new FilterCondition("UMSATZ", FilterOperator.IsNull, []);
 
-        Assert.Equal(".Where(x => (decimal?)x.Umsatz == null)",
+        Assert.Equal(".Where(x => (object)x.Umsatz == null)",
             LinqFilter.Build(TablePresentation.Create(CodeGenerationModel.Kunden, mapping, ClrNameDisplay.Beside), [isNull]).Text);
-        Assert.Equal("(DateTime?)a.Kunde!.ErstelltAm == null", Assert.Single(LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(),
+        Assert.Equal("(object)a.Kunde!.ErstelltAm == null", Assert.Single(LinqFilter.Terms(await CodeGenerationModel.PresentationAsync(),
             [isNull with { Column = "ERSTELLT_AM" }], p => LinqFilter.Member("a.Kunde!", p), "a.Kunde", null).Conditions));
     }
 
