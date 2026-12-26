@@ -20,6 +20,12 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
 {
     public const int DefaultMaxStatements = 20_000;
 
+    /// <summary>
+    /// Lines the looks of the last hour hold together, as a multiple of <c>maxStatements</c>: with literal SQL every look brings
+    /// thousands of new SQL_IDs, a million an hour (review 3.84.0 app statements, AS12). Past it the cheapest (CPU) lines go.
+    /// </summary>
+    internal const int LookFactor = 5;
+
     /// <summary>How far back the load and the windows of the top list reach.</summary>
     public static readonly TimeSpan HistoryLength = TimeSpan.FromHours(1);
 
@@ -152,7 +158,12 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             var seconds = (load.At - before.At).TotalSeconds;
             if (seconds <= 0)
             {
-                return null; // the server's clock went back (daylight saving time ended): no average over a negative time
+                // The server's clock went back (daylight saving time ended): no average over a negative time, and what was seen before
+                // would lie in the future for an hour – "last 5 min" counted all of it (review 3.84.0 app statements, AS14).
+                _looks.Clear();
+                _history.Clear();
+                _version++;
+                return null;
             }
 
             var sample = Sample(before, load, seconds);
@@ -181,7 +192,7 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             }
 
             var to = _load.At;
-            var look = new Look(from, to, []);
+            var look = new Look(from < to ? from : to, to, []);
             var read = Statements(changed);
             foreach (var (key, statement) in read)
             {
@@ -216,6 +227,7 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             _looks.RemoveAll(l => l.From < to - HistoryLength);
             _statementsAt = to;
             Trim();
+            TrimLooks();
             DropUnusedInfo();
             _version++;
         }
@@ -306,6 +318,18 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
         }
     }
 
+    /// <summary>Lines the looks hold together (for tests: they are bounded).</summary>
+    internal int LookLines
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _looks.Sum(l => l.Deltas.Count);
+            }
+        }
+    }
+
     /// <summary>Texts held (for tests: they must go again).</summary>
     internal int InfoCount
     {
@@ -353,7 +377,25 @@ public sealed class ServerLoadTracker(int maxStatements = ServerLoadTracker.Defa
             if (!Known(sqlId))
             {
                 _info.Remove(sqlId);
+                _askAgain.Remove(sqlId);
             }
+        }
+    }
+
+    /// <summary>Past <see cref="LookFactor"/> × <c>maxStatements</c> lines the cheapest (CPU) leave the looks, down to nine tenths.</summary>
+    private void TrimLooks()
+    {
+        var limit = maxStatements * LookFactor;
+        var held = _looks.Sum(l => l.Deltas.Count);
+        if (held <= limit)
+        {
+            return;
+        }
+
+        foreach (var (deltas, sqlId, _) in _looks.SelectMany(l => l.Deltas.Select(d => (l.Deltas, d.Key, d.Value.Figures.CpuTime)))
+                     .OrderBy(d => d.CpuTime).ThenBy(d => d.Key, StringComparer.Ordinal).Take(held - limit * 9 / 10).ToList())
+        {
+            deltas.Remove(sqlId);
         }
     }
 

@@ -143,6 +143,43 @@ public sealed class ServerLoadTrackerTests
         Assert.True(tracker.History[1].AfterGap);
     }
 
+    /// <summary>
+    /// Review 3.84.0 app statements, AS14: daylight saving time ends, the server's clock goes back an hour. "Last 5 min" counted
+    /// the looks from before, which then lay in its future.
+    /// </summary>
+    [Fact]
+    public void After_the_clock_went_back_a_window_does_not_count_the_looks_before()
+    {
+        var tracker = Started(Cursor("before", 0, 0), Cursor("after", 0, 0));
+        Look(tracker, 3000, Cursor("before", 1, 900));
+        Look(tracker, 30, Cursor("before", 2, 1800));
+
+        Look(tracker, 30 - 3600);
+        Assert.Null(tracker.Latest);
+        Look(tracker, 30, Cursor("after", 1, 100));
+        Look(tracker, 600, Cursor("after", 2, 200));
+
+        Assert.Equal(["after"], tracker.Top(TimeSpan.FromHours(1), TopStatementSort.Cpu, StatementFilter.None, 10).Select(r => r.SqlId));
+        Assert.Equal(["before", "after"], tracker.Top(null, TopStatementSort.Cpu, StatementFilter.None, 10).Select(r => r.SqlId)); // since opened stays
+        Assert.All(tracker.History, s => Assert.True(s.To <= tracker.LastLookAt));
+    }
+
+    /// <summary>Review 3.84.0 app statements, AS12: literal SQL makes new SQL_IDs with every look; an hour of them had no limit.</summary>
+    [Fact]
+    public void The_looks_of_an_hour_hold_a_bounded_number_of_lines_and_keep_the_most_expensive()
+    {
+        var tracker = new ServerLoadTracker(maxStatements: 10);
+        tracker.AddLoad(Counters(T0));
+        tracker.Rebase(Counters(T0), []);
+        for (var look = 0; look < 20; look++)
+        {
+            Look(tracker, 30, [Cursor("app", look + 1, (look + 1) * 1000), .. Enumerable.Range(0, 9).Select(i => Cursor($"literal{look}-{i}", 1, 10 + look))]);
+            Assert.InRange(tracker.LookLines, 1, 10 * ServerLoadTracker.LookFactor);
+        }
+
+        Assert.Equal(("app", 20L), tracker.Top(TimeSpan.FromHours(1), TopStatementSort.Cpu, StatementFilter.None, 1).Select(r => (r.SqlId, r.Figures.Executions)).Single());
+    }
+
     [Fact]
     public void Sorted_per_execution_a_statement_not_executed_yet_comes_last_and_ties_go_by_sql_id()
     {
