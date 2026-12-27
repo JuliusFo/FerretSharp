@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The server load's list *Since loaded* says when it was read, and is read again when you come back to the page.
 
 ### Security
+- A column hidden from agents by a synonym of its table was shown again once the table was listed by another synonym. Every synonym in the explorer's lists counts now; for a table of your own schema take its own name.
 - The SQL history of a connection whose environment was marked as production later loses the bind values of its older entries, too, with the next statement.
 - Deleting a connection names files of it that stay in the data folder, such as copies of a broken history; they hold SQL and values.
 - Values between typographic quotes (`’…’`, pasted from a document) stayed readable in the log of a production connection.
@@ -58,6 +59,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- Starting a schema comparison right after canceling one or choosing other sides could leave the page without its result for a moment.
+- Entries of the status bar no longer break into two lines when space is short; the notice of changes since the last visit is shortened and shown in full in its tooltip.
+- While a grant, revoke, dropped synonym or new view was still running, opening the next row took the running one's error with it, and its end closed the row just opened. The other rows wait now. Closing the tab cancels what still runs, as in the table designer, and says how it ended.
+- The *Errors* view, the jump to the source and the marker of a trigger pointed to a line in its header.
+- In a schema that is not your own the explorer lists its triggers, a hidden package body no longer reads "has no body", and an empty list says that you may lack the rights.
+- Before a revoke you are told that others lose the privilege, too, also if the grant option is on another row it takes along.
+- An object reached through several synonyms is found by each of them: in the explorer, quick open, the SQL editor and the C# model.
+- A canceled source search no longer says that nothing contains the text, or shows the hits of the search before.
+- The column search of quick open no longer fails as a whole if one other schema cannot be read; it names it.
+- *Changes since your last visit* no longer counts a materialized view whose table got new rows, no longer starts over when its file was in use for a moment, comes after a failed check once the schema is read, and stays in reach after you looked at it.
+- After you point a connection at another database, the explorer no longer starts with the objects of the old one.
+- After a start with the cached schema, known differences between the C# model and the database are no longer called new.
+- Reloading the schema twice in a row no longer reads everything side by side, and stops comparing open tabs once the connection is lost.
+- *Privileges in the schema* stays quick with many thousands of grants.
+- Quick open finds `OWNER.NAME`. *Dependencies* of PL/SQL name what is behind a database link, and a materialized view no longer uses itself.
 - A record diagram showed only one row of a view without a key and hung the neighbors of all others on it. It names the relationship now and offers to show the rows in a tab.
 - An owned type used twice (delivery and billing address) crashed the record diagram, and the query designer joined over the column of the other address.
 - One relationship that could not be read, or a cancel, kept the whole record diagram from opening, also after a restart. The others are shown now, with a line about what is missing. It also says when some of the rows it started from are gone. Copying rows to another connection names such relationships, too, instead of copying rows over columns of different types.

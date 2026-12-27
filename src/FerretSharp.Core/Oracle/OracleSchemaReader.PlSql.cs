@@ -18,7 +18,9 @@ public sealed partial class OracleSchemaReader
            AND object_name NOT LIKE 'BIN$%'
         """;
 
-    private const string DisabledTriggersSql = "SELECT trigger_name FROM all_triggers WHERE owner = :owner AND status = 'DISABLED'";
+    // Which triggers there are says ALL_TRIGGERS: a user with SELECT only sees those of another schema there, but not in ALL_OBJECTS
+    // (measured in R19 and R29) – the list said the schema had none.
+    private const string TriggersSql = "SELECT trigger_name, status FROM all_triggers WHERE owner = :owner AND trigger_name NOT LIKE 'BIN$%'";
 
     private const string PlSqlInfoSql = """
         SELECT object_type, status, created, last_ddl_time FROM all_objects
@@ -95,23 +97,24 @@ public sealed partial class OracleSchemaReader
         """;
 
     // What the unit uses – for a package, specification and body together, without the body's reference to its own
-    // specification. STANDARD/DBMS_STANDARD are referenced by everything and say nothing.
+    // specification. STANDARD/DBMS_STANDARD are referenced by everything and say nothing. What is behind a database link is named with it
+    // (Oracle records that for PL/SQL only, not for views – measured in R29).
     private const string PlSqlUsesSql = """
-        SELECT DISTINCT d.referenced_owner, d.referenced_name, d.referenced_type, o.status
+        SELECT DISTINCT d.referenced_owner, d.referenced_name, d.referenced_type, o.status, d.referenced_link_name
           FROM all_dependencies d
           LEFT JOIN all_objects o
-            ON o.owner = d.referenced_owner AND o.object_name = d.referenced_name AND o.object_type = d.referenced_type
+            ON d.referenced_link_name IS NULL
+           AND o.owner = d.referenced_owner AND o.object_name = d.referenced_name AND o.object_type = d.referenced_type
          WHERE d.owner = :owner AND d.name = :name AND d.type IN (:object_type, :body_type)
-           AND d.referenced_link_name IS NULL
            AND d.referenced_type <> 'NON-EXISTENT'
            AND NOT (d.referenced_owner = 'SYS' AND d.referenced_name IN ('STANDARD', 'DBMS_STANDARD'))
-           AND NOT (d.referenced_owner = :owner AND d.referenced_name = :name AND d.referenced_type = :object_type)
+           AND NOT (d.referenced_link_name IS NULL AND d.referenced_owner = :owner AND d.referenced_name = :name AND d.referenced_type = :object_type)
          ORDER BY d.referenced_type, d.referenced_owner, d.referenced_name
         """;
 
     // Others reference the specification only; the package's own body is left out.
     private const string PlSqlUsedBySql = """
-        SELECT DISTINCT d.owner, d.name, d.type, o.status
+        SELECT DISTINCT d.owner, d.name, d.type, o.status, NULL
           FROM all_dependencies d
           LEFT JOIN all_objects o ON o.owner = d.owner AND o.object_name = d.name AND o.object_type = d.type
          WHERE d.referenced_owner = :owner AND d.referenced_name = :name AND d.referenced_type = :object_type
@@ -134,9 +137,9 @@ public sealed partial class OracleSchemaReader
     {
         var rows = await session.ReadListAsync(PlSqlObjectsSql, [new("owner", owner)], reader =>
             new PlSqlObjectRow(reader.GetString(0), reader.GetString(1), reader.GetString(2)), cancellationToken, many: true);
-        var disabled = (await session.ReadListAsync(DisabledTriggersSql, [new("owner", owner)], r => r.GetString(0), cancellationToken))
-            .ToHashSet(StringComparer.Ordinal);
-        return PlSqlObjectList.Combine(owner, rows, disabled);
+        var triggers = await session.ReadListAsync(TriggersSql, [new("owner", owner)],
+            r => (Name: r.GetString(0), Enabled: Text(r, 1) != "DISABLED"), cancellationToken, many: true);
+        return PlSqlObjectList.Combine(owner, rows, triggers);
     }
 
     public async Task<PlSqlObjectInfo> GetPlSqlInfoAsync(PlSqlObjectSummary unit, CancellationToken cancellationToken)

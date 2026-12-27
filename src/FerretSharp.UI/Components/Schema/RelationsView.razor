@@ -50,7 +50,8 @@
                 </label>
             }
             <span class="spacer"></span>
-            <button class="btn @(_query.Active ? "primary" : "ghost")" aria-pressed="@(_query.Active ? "true" : "false")" title="@SchemaViewText.Query_BuildTitle"
+            <button class="btn @(_query.Active ? "primary" : "ghost")" aria-pressed="@(_query.Active ? "true" : "false")" disabled="@_query.ViewRun.Busy"
+                    title="@(_query.ViewRun.Busy ? SchemaViewText.Ddl_StillRunning : SchemaViewText.Query_BuildTitle)"
                     @onclick="ToggleQueryAsync">@SchemaViewText.Query_Build</button>
             <DiagramZoomBar Zoom="_state.Zoom" OnChange="() => { }" />
             @if (!pathMode)
@@ -296,6 +297,7 @@
         _paths.SetTarget(Tab.PathTarget);
         _paths.SetAvoided(AvoidedNow);
         _query = new QueryDesignEditor(Tab);
+        _query.ViewRun.Changed += OnViewRunChanged;
         Presentations.Changed += OnPresentationChanged;
         Settings.Changed += OnSettingsChanged;
     }
@@ -793,8 +795,11 @@
         _hover is not { } hover ? new HashSet<TableRef>()
         : diagram.Relations.Where(r => r.From == hover || r.To == hover).SelectMany(r => new[] { r.From, r.To }).ToHashSet();
 
+    private void OnViewRunChanged() => InvokeAsync(StateHasChanged);
+
     public async ValueTask DisposeAsync()
     {
+        _query.ViewRun.Changed -= OnViewRunChanged;
         _disposed = true;
         _paths.Cancel();
         Presentations.Changed -= OnPresentationChanged;

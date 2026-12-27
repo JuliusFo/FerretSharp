@@ -605,7 +605,7 @@ public sealed class ActiveConnectionTests : IDisposable
         var earlier = new SchemaState("APP_USER", DateTimeOffset.Now.AddDays(-1), [new TableSummary("APP_USER", "AUFTRAG", TableKind.Table)], [], [], []);
         if (kept)
         {
-            await new SchemaStateStore(store.Directory).SaveAsync(_profile.Id, earlier, Ct);
+            await new SchemaStateStore(store.Directory).SaveAsync(_profile.Id, earlier, SchemaStateStore.SourceOf(_profile), Ct);
         }
 
         var connections = new ConnectionManager(Substitute.For<IConnectionStore>(), _secrets);
@@ -618,7 +618,7 @@ public sealed class ActiveConnectionTests : IDisposable
         Assert.Equal(fromCache, active.Schema!.IsFromCache);
         Assert.Equal(fromCache ? "AUFTRAG" : "KUNDEN", Assert.Single(active.Schema.Tables).Name);
         await _reader.Received(fromCache ? 0 : 1).GetTablesAsync("APP_USER", Arg.Any<CancellationToken>());
-        var file = await new SchemaStateStore(store.Directory).ReadAsync(_profile.Id, "APP_USER", Ct);
+        var file = await new SchemaStateStore(store.Directory).ReadAsync(_profile.Id, "APP_USER", SchemaStateStore.SourceOf(_profile), Ct);
         Assert.Equal(kept ? "AUFTRAG" : "KUNDEN", Assert.Single(file!.Tables).Name); // read from the database: kept for next time
     }
 

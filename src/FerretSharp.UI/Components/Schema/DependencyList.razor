@@ -54,7 +54,12 @@
     private RenderFragment Row(DependencyInfo d) =>
         @<div class="relation dependency">
             <span class="chip">@d.Type</span>
-            @if (IsTable(d) && Active.Schema?.Find(new TableRef(d.Owner, d.Name)) is not null)
+            @if (d.Link is { } link)
+            {
+                @* In another database: nothing here leads there. *@
+                <span class="mono">@(d.Owner.Length == 0 ? d.Name : $"{d.Owner}.{d.Name}")@@@link</span>
+            }
+            else if (IsTable(d) && Active.Schema?.Find(new TableRef(d.Owner, d.Name)) is not null)
             {
                 <TableLink Target="new TableRef(d.Owner, d.Name)" />
             }

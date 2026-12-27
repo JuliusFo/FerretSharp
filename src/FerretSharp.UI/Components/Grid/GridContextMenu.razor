@@ -409,7 +409,7 @@
         var scripts = Library.For(Active.Profile).SelectMany(scan => scan.Scripts).Where(script => script.Targets.Count > 0);
         _scripts = InDetail ? [] : Usage.Ordered(FerretSharp.Core.Scripts.ScriptTargets.For(
             new FerretSharp.Core.Scripts.ColumnRef(row, Column.Name), scripts,
-            table => FerretSharp.Core.Scripts.ScriptTargets.Resolve(table, schema.Tables, schema.Owner), schema.LinksOf));
+            table => FerretSharp.Core.Scripts.ScriptTargets.Resolve(table, schema), schema.LinksOf));
         _jumps = FkJumpLists.Of(
             FkNavigation.JumpsFor(Details, Request.JumpRows, schema.LinksOf(row), schema.IncomingOf(row), schema.InheritedIncomingOf(row)), InvolvesColumn);
     }

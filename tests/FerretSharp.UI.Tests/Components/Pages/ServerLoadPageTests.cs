@@ -75,7 +75,11 @@ public sealed class ServerLoadPageTests : ComponentTest
 
         var (page, _) = await ShowAsync();
 
-        await page.WaitForAssertionAsync(() => Assert.Contains("zu groß", page.Find(".test-result.error").TextContent, StringComparison.Ordinal));
-        Assert.DoesNotContain("alle 30", page.Markup, StringComparison.Ordinal);
+        // Both in one: the error is set just before "stopped", and a render between them still promised the next look.
+        await page.WaitForAssertionAsync(() =>
+        {
+            Assert.Contains("zu groß", page.Find(".test-result.error").TextContent, StringComparison.Ordinal);
+            Assert.DoesNotContain("alle 30", page.Markup, StringComparison.Ordinal);
+        });
     }
 }

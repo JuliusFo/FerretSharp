@@ -297,3 +297,25 @@ Entry points easily missed (review 3.84.0): the page in a second window (`ShellW
 6. Text from the traced app or the server is shown and exported as text only.
 
 **Angles** (proposal, not confirmed): one agent read all of it (2026-12-26). For more than one: AT recording and places (1–3, 5), AL server load (3–6), AX tests.
+
+## schema-objects (Schemaobjekte: Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten)
+
+**Bounds** (proposal, not confirmed): what the app knows of a schema and shows as objects. *Reading:* from connecting, "Reload schema", DDL and the check of a cached schema through the dictionary statements to the lists, keys, relationships and structures in the schema cache and its file. *Finding and showing:* explorer with its sections, filter, source search and favorites, quick open box with column search and recent objects, object menu and header, the detail views of a table (dependencies, DDL, privileges, synonyms; indexes and constraints belong to table-design) and the views of a PL/SQL unit, "since your last visit". *Changing:* granting and revoking, creating and dropping synonyms, a view from the query designer from its name on – up to the confirmation. Not part: the panel, confirmation and run of DDL (table-design), the designer, the schema comparison and the snapshot's content (schema-compare-audit), relationships as diagrams and the query designer itself (relations), the explorer session's life (connection-sessions), completion and markers of the SQL editor (sql-tools), the C# model.
+
+**Start at:** `SchemaCache`, `SchemaState`, `SchemaStateStore`, `OracleSchemaReader` (all parts but `.Snapshot` and `.Diagnostics`), `InferredRelations`, `BaseTables`, `Grants`, `Synonyms`, `PlSqlObjects`, `PlSqlArguments`; `GrantDdl`, `SynonymDdl`, `ViewDdl`; `ObjectSearch`, `NameRank`, `ColumnQuickSearch`, `TextSearch`, `ColumnSearch`; `SchemaChanges`; in the UI `Explorer`, `ExplorerList`, `QuickPalette`, `QuickPaletteSearch`, `FavoriteService`, `RecentObjects`, `SinceLastVisitService`, `SinceLastVisitStatus`, `SchemaAfterConnect`, `GrantDraft`, `SynonymDraft`, the views of both, `PlSqlTabView` and its views, `DetailViewBase`; of the shared files `WorkspaceLifecycle.Schema` and the opening members of `ShellState.Tabs`.
+
+**Read first:** `docs/architecture.md` 1.2, 1.3, 2; rules `oracle.md`, `plsql-dictionary.md`, `ui-state.md`, `connections.md`; ADRs 0059, 0068; protocols of WP-28, WP-38, WP-47, WP-68, WP-70, WP-71, WP-87, WP-88, WP-91.
+
+**Size:** about 10,700 lines in full plus named members of the shared files (2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. The lists show every object the session can see that belongs there, once, with its right name, kind, synonym and state. What could not be read or is hidden for want of rights never looks like "none".
+2. Relationships and keys in the cache are the database's; other sources only add what no declared key covers. What comes from a file is marked as such, what builds on the schema waits for the check, and a failed read keeps what was known.
+3. Every answer belongs to its connection, schema, object and latest question: a late, cancelled or failed read neither overwrites a newer one nor looks current, and never opens something in another connection or workspace.
+4. What the views say about privileges and synonyms is true, also what a REVOKE or DROP takes along. The statement names owner, object and grantee exactly as the dictionary does and is the one confirmed; nothing is replaced or dropped that was not named.
+5. "Since your last visit" reports every change once and none that is not one; nothing counts as seen before the user could see it.
+6. Searching finds an object by every name shown for it, in one rule everywhere, best hit first; opening leads to exactly the object named.
+7. Foreign text (dictionary names, comments, source, cache files, typed names) reaches SQL only as a bind or quoted and the page only as text; a broken cache file counts as none.
+8. Thousands of objects, grants, public synonyms and source lines neither block the UI nor grow without limit.
+
+**Angles** (proposal, not confirmed): OD data (1, 2, 4, 5, 6), OS state (2, 3, 5), OG guards and load (4, 7, 8), OT tests.

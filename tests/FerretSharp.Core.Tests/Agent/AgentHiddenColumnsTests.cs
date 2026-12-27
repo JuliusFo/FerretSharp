@@ -22,7 +22,22 @@ public sealed class AgentHiddenColumnsTests
     [InlineData("E.MAIL", "EMAIL", false)] // a dot separates, it is no wildcard
     [InlineData("EMAI?", "EMAIL", false)] // only * is special
     public void A_pattern_hides_a_column_by_owner_table_and_name(string pattern, string column, bool hidden) =>
-        Assert.Equal(hidden, AgentHiddenColumns.Parse(pattern).Hides(Kunden, column));
+        Assert.Equal(hidden, AgentHiddenColumns.Parse(pattern).Hides(Kunden, [], column));
+
+    /// <summary>
+    /// Code review of R29: a pattern on the public synonym stopped hiding, without a word, once somebody created a private one – the table is
+    /// shown by that then.
+    /// </summary>
+    [Theory]
+    [InlineData("KUNDEN_ALLE.IBAN")]
+    [InlineData("PUBLIC.KUNDEN_ALLE.IBAN")]
+    [InlineData("KD.IBAN")]
+    public void A_pattern_hides_a_column_by_any_synonym_of_its_table(string pattern)
+    {
+        var shown = Kunden with { Synonym = new SynonymInfo("APP", "KD") };
+
+        Assert.True(AgentHiddenColumns.Parse(pattern).Hides(shown, [new SynonymInfo(SynonymInfo.PublicOwner, "KUNDEN_ALLE")], "IBAN"));
+    }
 
     [Fact]
     public void Lines_semicolons_and_commas_separate_patterns_and_wrong_ones_are_named()
@@ -32,8 +47,8 @@ public sealed class AgentHiddenColumnsTests
         Assert.Equal(2, AgentHiddenColumns.Parse(text).Count);
         Assert.Equal(["A.B.C.D", ".X"], AgentHiddenColumns.Invalid(text));
         Assert.Equal(["KUNDEN.IBAN\u200B", "EMAIL\u3164"], AgentHiddenColumns.Invalid("KUNDEN.IBAN\u200B\nEMAIL\u3164\nNAME")); // looks as if it hid the column
-        Assert.True(AgentHiddenColumns.Parse("KUNDEN.IBAN\u200B").Hides(Kunden, "IBAN")); // saved before that: hides what was meant
-        Assert.True(AgentHiddenColumns.Parse("KUNDEN.IBAN\u200B").Hides(Kunden, "IBAN\u200B")); // the column is really named so
+        Assert.True(AgentHiddenColumns.Parse("KUNDEN.IBAN\u200B").Hides(Kunden, [], "IBAN")); // saved before that: hides what was meant
+        Assert.True(AgentHiddenColumns.Parse("KUNDEN.IBAN\u200B").Hides(Kunden, [], "IBAN\u200B")); // the column is really named so
         Assert.Same(AgentHiddenColumns.None, AgentHiddenColumns.Parse("  \n "));
     }
 

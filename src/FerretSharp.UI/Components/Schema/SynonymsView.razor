@@ -29,7 +29,7 @@
                 </label>
             </div>
         </div>
-        <DdlDraftPanel WorkspaceId="WorkspaceId" Steps="draft.Steps" Problems="draft.Problems" Warnings="draft.Warnings" ConfirmNotes="draft.Warnings"
+        <DdlDraftPanel WorkspaceId="WorkspaceId" State="_run" StopsWhenClosed="true" Steps="draft.Steps" Problems="draft.Problems" Warnings="draft.Warnings" ConfirmNotes="draft.Warnings"
                        FileName="@($"{DateTime.Now:yyyy-MM-dd}_{draft.Synonym?.Name ?? "SYNONYM"}.sql")"
                        OnRan="OnRanAsync" OnFailed="r => OnFailed(r, draft.Synonym, create: true)" OnClose="Close" />
         @PrivilegeHint()
@@ -40,7 +40,7 @@ else if (_drop is { } synonym)
     var warnings = synonym.IsPublic ? new[] { SchemaViewText.Synonyms_PublicWarning } : [];
     <section class="index-draft">
         <h2>@SchemaViewText.Synonyms_DropHeading</h2>
-        <DdlDraftPanel @key="(synonym, _dropRequests)" WorkspaceId="WorkspaceId" Steps="[SynonymDdl.Drop(synonym)]" Warnings="warnings" ConfirmNotes="warnings"
+        <DdlDraftPanel @key="(synonym, _dropRequests)" WorkspaceId="WorkspaceId" State="_run" StopsWhenClosed="true" Steps="[SynonymDdl.Drop(synonym)]" Warnings="warnings" ConfirmNotes="warnings"
                        ConfirmAtOnce="_confirmDrop" FileName="@($"{DateTime.Now:yyyy-MM-dd}_DROP_{synonym.Name}.sql")"
                        OnRan="OnRanAsync" OnFailed="r => OnFailed(r, synonym, create: false)" OnClose="Close" />
         @PrivilegeHint()
@@ -76,7 +76,7 @@ else if (_drop is { } synonym)
                             <td class="mono">@(s.IsPublic ? "" : s.Owner)</td>
                             <td>@(s.IsPublic ? SchemaViewText.Synonyms_Public : SchemaViewText.Synonyms_Private)</td>
                             <td>
-                                <button class="link-btn" title="@TextFormat.Format(SchemaViewText.Synonyms_DropTitle, Qualified(s))"
+                                <button class="link-btn" title="@TextFormat.Format(SchemaViewText.Synonyms_DropTitle, Qualified(s))" disabled="@_run.Busy"
                                         @onclick="() => StartDrop(s, confirm: false)">@SchemaViewText.Synonyms_Drop</button>
                             </td>
                         </tr>
@@ -106,6 +106,16 @@ else if (_drop is { } synonym)
     private bool _disposed;
     private CancellationTokenSource? _check;
 
+    /// <summary>
+    /// How far a schema change of this view is: until its end no other row opens, and it outlives the panel (deep review 3.84.0
+    /// schema-objects, A1: the end of the first run took the draft opened meanwhile away, and its error was told nobody).
+    /// </summary>
+    private readonly DdlRunState _run = new();
+
+    private void OnRunChanged() => InvokeAsync(StateHasChanged);
+
+    protected override void OnInitialized() => _run.Changed += OnRunChanged;
+
     /// <summary>The privilege Oracle missed (ORA-01031) for the last run; null if none.</summary>
     private string? _missingPrivilege;
 
@@ -133,7 +143,14 @@ else if (_drop is { } synonym)
         if (Tab.DropRequested is { } requested)
         {
             Tab.DropRequested = null;
-            StartDrop(requested, confirm: true);
+            if (_run.Busy)
+            {
+                Shell.Notify(SchemaViewText.Ddl_StillRunning, on: Shell.SourceOf(WorkspaceId));
+            }
+            else
+            {
+                StartDrop(requested, confirm: true);
+            }
         }
 
         await base.OnParametersSetAsync();
@@ -224,6 +241,7 @@ else if (_drop is { } synonym)
     public override void Dispose()
     {
         _disposed = true;
+        _run.Changed -= OnRunChanged;
         CancelCheck();
         base.Dispose();
     }

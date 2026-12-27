@@ -80,6 +80,8 @@ public static class GrantSchema
 
                 $"CREATE TABLE {OtherOwner}.T_SHARED (ID NUMBER PRIMARY KEY, NAME VARCHAR2(50))",
                 $"CREATE TABLE {OtherOwner}.T_PLAIN (ID NUMBER PRIMARY KEY)",
+                // hidden in ALL_OBJECTS from the app user, not in ALL_TRIGGERS (deep review 3.84.0 schema-objects, A3)
+                $"CREATE TRIGGER {OtherOwner}.TRG_SHARED BEFORE INSERT ON {OtherOwner}.T_SHARED FOR EACH ROW BEGIN NULL; END;",
                 $"GRANT SELECT ON {OtherOwner}.T_SHARED TO {appUser} WITH GRANT OPTION",
                 $"GRANT SELECT ON {OtherOwner}.T_PLAIN TO {appUser}",
                 $"GRANT INSERT ON {OtherOwner}.T_SHARED TO {Role}",

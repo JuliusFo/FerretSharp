@@ -29,15 +29,14 @@ public static class ScriptTargets
     /// name leads to; null if neither is there (the script is then offered nowhere, without error – it may be for another
     /// product).
     /// </summary>
-    public static TableRef? Resolve(string table, IReadOnlyList<TableSummary> tables, string owner) => Find(table, tables, owner)?.Ref;
+    public static TableRef? Resolve(string table, SchemaCache schema) => Find(table, schema)?.Ref;
 
     /// <summary>The object <see cref="Resolve"/> finds, with its kind and synonym (completion, hover in the editor, WP-89).</summary>
-    public static TableSummary? Find(string table, IReadOnlyList<TableSummary> tables, string owner)
+    public static TableSummary? Find(string table, SchemaCache schema)
     {
         ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(tables);
-        return tables.FirstOrDefault(t => t.Synonym is null && t.Owner == owner && t.Name == table)
-            ?? tables.FirstOrDefault(t => t.Synonym?.Name == table);
+        ArgumentNullException.ThrowIfNull(schema);
+        return schema.Find(new TableRef(schema.Owner, table)) is { Synonym: null } own ? own : schema.FindSynonym(table);
     }
 
     /// <summary>

@@ -89,6 +89,14 @@
                         break;
                 }
             }
+
+            @if (_viewName is not null && Active.Schema is { } schema)
+            {
+                @* Outside the outputs: a look at "LINQ", or columns loading after a change, took the panel away and cancelled its run (code review of R29, 1). *@
+                <div hidden="@(_output != Output.Sql || !Editor.Complete || !Editor.HasColumns || Editor.Problem is not null)">
+                    @ViewPart(schema, _viewName)
+                </div>
+            }
         }
     </div>
 </section>
@@ -356,27 +364,35 @@
             <button class="btn" @onclick="() => OpenInSqlEditor(sql)">@CommonText.OpenInSqlEditor</button>
             <button class="btn" disabled="@(_viewName is not null)" @onclick="StartView">@SchemaViewText.Query_CreateView</button>
         </div>
-        @if (_viewName is not null && Active.Schema is { } schema)
-        {
-            var view = Editor.Sql(DesignSqlMode.View)!;
-            var name = OracleIdentifier.Normalize(_viewName);
-            var problem = _viewName.Trim().Length == 0 ? null : OracleIdentifier.Problem(name) ?? _viewTaken;
-            <section class="query-view">
-                <label>@SchemaViewText.Query_ViewName <input class="field mono" value="@_viewName" @onchange="e => CheckViewNameAsync(e.Value as string ?? string.Empty)" /></label>
-                @if (view.LeftOut.Count > 0)
-                {
-                    @Notes([TextFormat.Format(SchemaViewText.Query_ViewLeftOut, string.Join("; ", view.LeftOut.Select(l => $"{l.Node.Table.Name}: {FilterText.Row(l.Filter.Condition)}")))])
-                }
-                <DdlDraftPanel @key="(name, view.Sql)" WorkspaceId="Tab.WorkspaceId"
-                               Steps="@(problem is null && name.Length > 0 ? [ViewDdl.Create(new TableRef(schema.Owner, name), view.Sql)] : [])"
-                               Problems="@(problem is null ? [] : [problem])"
-                               FileName="@($"{DateTime.Now:yyyy-MM-dd}_{SuggestedFileName.Of(name.Length > 0 ? name : "VIEW")}.sql")"
-                               OnRan="_ => ViewCreated(name)" OnClose="() => _viewName = null" />
-            </section>
-        }
+    };
+
+    /// <summary>
+    /// The view: its name and DDL. One panel until it is closed, whatever is typed meanwhile: its run, and the error of the last one, stay.
+    /// The name is locked while it runs – the view of the message is the one created (code review of R29, 2).
+    /// </summary>
+    private RenderFragment ViewPart(SchemaCache schema, string typed) => __builder =>
+    {
+        var view = Editor.Sql(DesignSqlMode.View);
+        var name = OracleIdentifier.Normalize(typed);
+        var problem = typed.Trim().Length == 0 ? null : OracleIdentifier.Problem(name) ?? _viewTaken;
+        <section class="query-view">
+            <label>@SchemaViewText.Query_ViewName <input class="field mono" value="@typed" disabled="@ViewRun.Busy" @onchange="e => CheckViewNameAsync(e.Value as string ?? string.Empty)" /></label>
+            @if (view is { LeftOut.Count: > 0 })
+            {
+                @Notes([TextFormat.Format(SchemaViewText.Query_ViewLeftOut, string.Join("; ", view.LeftOut.Select(l => $"{l.Node.Table.Name}: {FilterText.Row(l.Filter.Condition)}")))])
+            }
+            <DdlDraftPanel WorkspaceId="Tab.WorkspaceId" State="ViewRun" StopsWhenClosed="true"
+                           Steps="@(problem is null && name.Length > 0 && view is not null ? [ViewDdl.Create(new TableRef(schema.Owner, name), view.Sql)] : [])"
+                           Problems="@(problem is null ? [] : [problem])"
+                           FileName="@($"{DateTime.Now:yyyy-MM-dd}_{SuggestedFileName.Of(name.Length > 0 ? name : "VIEW")}.sql")"
+                           OnRan="_ => ViewCreated(name)" OnClose="() => _viewName = null" />
+        </section>
     };
 
     private void OpenInSqlEditor(DesignSql sql) => Shell.OpenSql(sql.Sql + ";\n", sql.Parameters.Select(SqlBinds.FromParameter).ToList());
+
+    /// <summary>The run of the CREATE VIEW (deep review 3.84.0 schema-objects, A1).</summary>
+    private DdlRunState ViewRun => Editor.ViewRun;
 
     private void StartView()
     {
