@@ -163,7 +163,11 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
             await Wait.UntilAsync(async () =>
             {
                 row = monitor.Tracker.Top(null, TopStatementSort.Executions, StatementFilter.None, 10_000).SingleOrDefault(r => r.SqlId == sqlId);
-                if (row is not null && row.Figures.Executions == await ServerExecutionsAsync(sqlId))
+                if (row is not null && row.Info?.Schema is null)
+                {
+                    await RunAsync(sql, 1); // its cursor left the shared pool before the look asked whose it is (CI 2026-12-27)
+                }
+                else if (row is not null && row.Figures.Executions == await ServerExecutionsAsync(sqlId))
                 {
                     return true;
                 }
@@ -173,7 +177,7 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
                 await monitor.LookAsync(null, Ct);
                 looks.Add(await CursorStateAsync(sqlId, monitor.Tracker, $"look since {since:HH:mm:ss}"));
                 return false;
-            }, "the executions the server counted");
+            }, "the executions the server counted, and whose statement it is");
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -181,7 +185,7 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
             Assert.Fail($"{e.Message} SQL_ID {sqlId}:{Environment.NewLine}{string.Join(Environment.NewLine, looks)}");
         }
 
-        Assert.InRange(row!.Figures.Executions, 1, 12);
+        Assert.InRange(row!.Figures.Executions, 1, 12 + looks.Count);
         Assert.StartsWith(row.Info!.Text!, sql, StringComparison.Ordinal);
         Assert.True(row.Info.Text!.Length < 1000);
         Assert.True(row.Info.MayBeCut);

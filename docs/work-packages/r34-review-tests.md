@@ -13,6 +13,7 @@ Nachgestellt mit der vollen UI-Suite fünfmal zugleich (32 Kerne). **Vorher sche
 | `DetailPaneViewTests.A_followed_row_waits…` | 300 ms Verzögerung in Echtzeit | falsche Uhr (`DetailPaneView.Time`) |
 | `SchemaCompareServiceTests.A_cancelled_comparison…` | **Fehler in der App:** Ein abgebrochener Vergleich, der spät endet, übernahm die Matrix des neuen, der dann kurz ohne dastand | `SchemaCompareService` lässt einen überholten Durchgang nichts mehr rechnen |
 | `SchemaCompareServiceTests.A_run_reads_every_side…` | Zwei Seiten lesen nebeneinander, der Dienst gehört aber einem Thread | Test läuft auf `UiThread` |
+| `ServerLoadTests.A_statement_another_session_runs…` (Integration, rot in der CI von R32) | Die kleine CI-Datenbank verdrängte den Cursor, bevor die Seite nach dem Schema fragte; in der CI gesehen, nicht nachgestellt | noch einmal ausführen, wie der Test es beim Plan schon tut |
 | `ModelHostProcessTests`, `AtomicJsonFileTests` (Core, fünf Suiten zugleich) | 30 s für einen Prozessstart; Warten auf die Schreibvorgänge **aller** Tests | 2 min bzw. 1 min |
 
 `SqlViewScriptFileTests` (der erste rote Lauf) ließ sich in 1.200 Läufen unter Windows und 3.200 unter Linux nicht nachstellen. Das Log zeigt genau ein Neuzeichnen ohne neuen Text; das passt zu einem abgelehnten Lesen ohne Wiederholung, und die gibt es seit R31. Bewiesen ist es nicht.
