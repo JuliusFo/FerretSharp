@@ -58,6 +58,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- A file dragged onto the window was opened by Windows with its program – a script or program would have started. Files are refused now.
+- Ctrl+R, and F5 once *Refresh* has another key, loaded the whole page anew and dropped what was typed without a question. These keys, printing and the browser's own search do nothing now unless you assign them.
+- With monitors of different scales, windows did not come back to the monitor they were on. A window closed while minimized now opens maximized again if it was.
+- Without the WebView2 runtime an empty window came up. FerretSharp now says at the start what is missing and where to get it.
+- A downloaded update that could not be installed was offered again and again. A newer version now replaces it.
 - An export started in a second window that was closed, or whose connection moved, before it ended said its result or error there, where nobody saw it. It now says so in the window the connection is in.
 - Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.
 - A workspace that could not be saved (disk full, file held by a backup) lost its tabs and SQL texts when the connection was reconnected or disconnected, or FerretSharp was closed. Reconnecting keeps them now; before disconnecting or quitting you are asked, with *Try again*. The status bar shows it for connections in the background, too.
