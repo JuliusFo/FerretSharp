@@ -9,9 +9,10 @@
 
 @if (Visits.IsOn && Report is { Dismissed: false, Changes.Count: > 0 } report)
 {
+    var text = TextFormat.Plural(report.Changes.Count, ShellText.Visit_ChangesOne, ShellText.Visit_ChangesOther, Since(report));
     <span class="visit-status @(report.Seen ? "muted" : "")">
-        <button class="status-link" title="@(report.Seen ? ShellText.Visit_SeenTitle : ShellText.Visit_ChipTitle)" @onclick="OpenAsync">
-            @Icons.SchemaCompare @TextFormat.Plural(report.Changes.Count, ShellText.Visit_ChangesOne, ShellText.Visit_ChangesOther, Since(report))
+        <button class="status-link" title="@(text + "\n" + (report.Seen ? ShellText.Visit_SeenTitle : ShellText.Visit_ChipTitle))" @onclick="OpenAsync">
+            @Icons.SchemaCompare @text
         </button>
         <button class="icon-btn ghost" title="@DismissTitle(report)" aria-label="@DismissTitle(report)" @onclick="DismissAsync">@Icons.Close</button>
     </span>

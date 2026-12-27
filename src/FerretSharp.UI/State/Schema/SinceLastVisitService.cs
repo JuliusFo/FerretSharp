@@ -258,7 +258,7 @@ public sealed class SinceLastVisitService(
             if (entry.Models.State is { Phase: not ClrModelPhase.Loading, Mapping: { } mapping })
             {
                 entry.StopWatchingModel();
-                _ = TakeAsync(entry, mapping);
+                ModelTaken = TakeAsync(entry, mapping);
             }
         }
 
@@ -309,9 +309,15 @@ public sealed class SinceLastVisitService(
         Changed?.Invoke();
         if (save)
         {
-            _ = SaveSeenAsync(entry);
+            await SaveSeenAsync(entry);
         }
     }
+
+    /// <summary>
+    /// The entries of the model last taken over, and what was seen of them saved. Tests wait for it: asking the file until it holds them, they
+    /// kept it open just when it was to be replaced.
+    /// </summary>
+    internal Task ModelTaken { get; private set; } = Task.CompletedTask;
 
     /// <summary>
     /// Writes what was seen of the entry's connection. One write at a time, and the state is taken after waiting (review

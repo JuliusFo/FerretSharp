@@ -187,10 +187,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
             await look(service, schema);
         }
 
-        // The model's entries come on a pool thread after the check: they are there once the file holds them.
-        async Task SavedAsync() => await Wait.UntilAsync(async () =>
-            (await Store().ReadSeenAsync(_profile.Id, "APP_USER", SchemaStateStore.SourceOf(_profile), Ct))?.ModelIssues is not null, "the entries seen are saved");
-        await VisitAsync(["WEG"], (_, _) => SavedAsync());
+        await VisitAsync(["WEG"], async (service, _) => await service.ModelTaken);
         if (seenWithoutModelBetween)
         {
             _tables = ["KUNDEN", "NEU"];
@@ -378,6 +375,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         }
         else
         {
+            await Wait.UntilAsync(() => _app.Shell.Notice is not null, "the notice"); // said after the check ended
             Assert.Contains("ORA-00942", _app.Shell.Notice?.Text);
         }
 

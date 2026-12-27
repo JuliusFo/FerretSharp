@@ -573,7 +573,10 @@ public sealed class SchemaRefreshTests
         await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the model is there");
         hold.SetResult();
 
-        Assert.Empty((await refresh).NewModelDrift);
+        var result = await refresh;
+        Assert.Equal((null, null), (result.Error, result.ModelError));
+        Assert.NotEmpty(FerretSharp.Core.ClrModel.ModelDrift.KeysOf(scope.Models.Mapping!)); // there is a difference, only no new one
+        Assert.Empty(result.NewModelDrift);
     }
 
     /// <summary>KUNDEN with only the property Id.</summary>

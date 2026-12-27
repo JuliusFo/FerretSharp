@@ -41,6 +41,8 @@ Ein eigener Reviewer, Durchgang 1 am Stand `b17a67e7`: 0 S, 2 M, 9 K, dazu eine 
 - **Trigger mit Kompilierfehler:** Liste, Sprung und Markierung zeigen auf Zeile 6, die richtige.
 - **Zweites Synonym:** im Explorer, in der Schnellsuche (`PUBLIC.NAME`) und in der Spaltensuche gefunden, der Tooltip nennt es.
 
+**Danach** sind die beiden Korrekturen aus der App und der Umbruch in der Statusleiste gegengelesen: 0 S, 0 M, 7 K. Behoben sind: Abweichungen gelten auch dann nicht als neu, wenn während des Lesens ein anderes Modell verknüpft wurde; der gekürzte Hinweis steht ganz im Tooltip; Einträge der Statusleiste bleiben einzeilig; schärfere Tests. Bekannte Grenze: Ändert sich eine Tabelle genau, während das Modell zum ersten Mal lädt, fehlt der Hinweis; im Modellbericht steht die Abweichung.
+
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **A1:** Schließen des Tabs bricht den Lauf nach dem Statement ab, wie im Designer. Alternative: zu Ende laufen lassen und nur melden.
 - **A3:** Trigger ohne sichtbaren Status stehen ohne Kennzeichen in der Liste. Alternative: „Status unbekannt“ am Eintrag.

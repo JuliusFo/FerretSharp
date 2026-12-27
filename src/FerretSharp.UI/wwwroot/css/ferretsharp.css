@@ -573,7 +573,7 @@ span.env-swatch { cursor: default; }
 /* One line: next to pending changes it broke into two, cut off by the bar (E2E R33). */
 .visit-status { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 2px; min-width: 48px; white-space: nowrap; }
 .visit-status .status-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.visit-status .icon-btn { width: 20px; height: 20px; }
+.visit-status .icon-btn { flex: none; width: 20px; height: 20px; }
 .visit-status.muted { color: var(--faint); }
 .dialog.visit-dialog { width: min(760px, 92vw); }
 .visit-dialog .dialog-body { max-height: 70vh; }
@@ -1467,7 +1467,7 @@ button.badge-btn:hover { filter: brightness(1.08); }
 .form-grid .form-note.template-intro { grid-column: 1 / -1; margin: 0; }
 
 /* C# model (WP-11): status bar entry and model page */
-.statusbar .status-link { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+.statusbar .status-link { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; white-space: nowrap; cursor: pointer; }
 .statusbar .status-link:hover { color: var(--text); text-decoration: underline; }
 .statusbar .status-link.error { color: var(--danger); }
 .statusbar .status-link.warn { color: var(--warn); }
