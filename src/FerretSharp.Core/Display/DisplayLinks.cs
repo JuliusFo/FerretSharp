@@ -45,17 +45,18 @@ public static class DisplayLinks
     /// The links of <paramref name="table"/>: per column the first single-column foreign key (declared ones come first)
     /// whose target has display columns, as far as it can be looked up (<see cref="Resolve"/>). A display column of the
     /// target that is itself such a foreign key shows the name of its own target (WP-65, one level). Target details come
-    /// from the schema cache (loaded once per table). If the details one level deeper cannot be read, the link shows the
-    /// values there – the names of the first level stay (review WP-65); a lost connection still ends the plan.
+    /// from the schema cache (loaded once per table). A target whose details cannot be read costs only its own column – it took the
+    /// names of all of them (deep review 3.84.0 relations, A11) –, one a level deeper shows the values there (review WP-65); a lost
+    /// connection still ends the plan.
     /// </summary>
-    /// <param name="deeperFailed">Told why a level deeper could not be planned (for the log); null to ignore it.</param>
+    /// <param name="failed">Told why a target could not be planned (for the log, and to plan again); null to ignore it.</param>
     /// <param name="only">
     /// Only these columns of <paramref name="table"/> (a query result's, WP-73): targets of other foreign keys are not
     /// loaded – neither for nothing nor to fail the plan; null for all.
     /// </param>
     public static async Task<IReadOnlyList<DisplayLink>> PlanAsync(
         TableDetails table, SchemaCache schema, DisplayColumns columns, CancellationToken cancellationToken,
-        Action<DatabaseException>? deeperFailed = null, IReadOnlySet<int>? only = null)
+        Action<DatabaseException>? failed = null, IReadOnlySet<int>? only = null)
     {
         var links = new List<DisplayLink>();
         if (columns.Count == 0)
@@ -65,22 +66,20 @@ public static class DisplayLinks
 
         // One level deeper per target once: several foreign keys to one table have the same display columns there.
         var deeper = new Dictionary<TableRef, IReadOnlyDictionary<int, DisplayLink>>();
-        foreach (var link in await ResolveAllAsync(table, schema, columns, only is null ? null : [.. only], cancellationToken))
+        var silent = false;
+        void Failed(DatabaseException ex)
+        {
+            silent |= ex.ErrorCode is null;
+            failed?.Invoke(ex);
+        }
+
+        foreach (var link in await ResolveAllAsync(table, schema, columns, only is null ? null : [.. only], Failed, cancellationToken))
         {
             if (!deeper.TryGetValue(link.Target.Table.Ref, out var nested))
             {
-                try
-                {
-                    // Only the display columns are looked at in the target: details of other tables are not loaded for nothing.
-                    var found = await ResolveAllAsync(link.Target, schema, columns, [.. link.DisplayColumns], cancellationToken);
-                    nested = found.ToDictionary(l => l.Column);
-                }
-                catch (DatabaseException ex) when (!ex.IsConnectionLost)
-                {
-                    deeperFailed?.Invoke(ex);
-                    nested = new Dictionary<int, DisplayLink>();
-                }
-
+                // Only the display columns are looked at in the target: details of other tables are not loaded for nothing.
+                var found = silent ? [] : await ResolveAllAsync(link.Target, schema, columns, [.. link.DisplayColumns], Failed, cancellationToken);
+                nested = found.ToDictionary(l => l.Column);
                 deeper[link.Target.Table.Ref] = nested;
             }
 
@@ -97,12 +96,19 @@ public static class DisplayLinks
     /// </summary>
     public static async Task<IReadOnlyList<DisplayLink>> PlanForResultAsync(
         SqlResultSources sources, SchemaCache schema, DisplayColumns columns, CancellationToken cancellationToken,
-        Action<DatabaseException>? deeperFailed = null)
+        Action<DatabaseException>? failed = null)
     {
         var links = new List<DisplayLink>();
         if (columns.Count == 0)
         {
             return links;
+        }
+
+        var silent = false; // no answer in time: the next table would wait as long
+        void Failed(DatabaseException ex)
+        {
+            silent |= ex.ErrorCode is null;
+            failed?.Invoke(ex);
         }
 
         var planned = new Dictionary<TableRef, IReadOnlyList<DisplayLink>>();
@@ -112,7 +118,7 @@ public static class DisplayLinks
             {
                 // Review of WP-73: the whole table loaded the targets of foreign keys the result does not show.
                 var shown = sources.Sources.Where(s => s.Table.Ref == source.Table.Ref).SelectMany(s => s.Columns.Select(c => c.Table)).ToHashSet();
-                planned[source.Table.Ref] = ofTable = await PlanAsync(source.Details, schema, columns, cancellationToken, deeperFailed, shown);
+                planned[source.Table.Ref] = ofTable = silent ? [] : await PlanAsync(source.Details, schema, columns, cancellationToken, Failed, shown);
             }
 
             foreach (var (result, table) in source.Columns)
@@ -129,7 +135,7 @@ public static class DisplayLinks
 
     /// <summary>The links of <paramref name="table"/> without a second level; only over <paramref name="only"/> if given.</summary>
     private static async Task<IReadOnlyList<DisplayLink>> ResolveAllAsync(
-        TableDetails table, SchemaCache schema, DisplayColumns columns, HashSet<int>? only, CancellationToken cancellationToken)
+        TableDetails table, SchemaCache schema, DisplayColumns columns, HashSet<int>? only, Action<DatabaseException> failed, CancellationToken cancellationToken)
     {
         var links = new List<DisplayLink>();
         foreach (var (column, fk) in Candidates(table, schema.LinksOf(table.Table.Ref), columns))
@@ -139,7 +145,22 @@ public static class DisplayLinks
                 continue;
             }
 
-            var target = summary.Ref == table.Table.Ref ? table : await schema.GetDetailsAsync(summary, cancellationToken);
+            TableDetails target;
+            try
+            {
+                target = summary.Ref == table.Table.Ref ? table : await schema.GetDetailsAsync(summary, cancellationToken);
+            }
+            catch (DatabaseException ex) when (!ex.IsConnectionLost)
+            {
+                failed(ex); // the other columns keep their names (deep review 3.84.0 relations, A11)
+                if (ex.ErrorCode is null)
+                {
+                    break; // no answer in time: every further table would wait as long
+                }
+
+                continue;
+            }
+
             if (Resolve(table, column, fk, target, columns) is { } link)
             {
                 links.Add(link);
@@ -192,8 +213,9 @@ public static class DisplayLinks
     /// <summary>
     /// The link of one foreign key, or null if its values cannot be looked up: the target has none of the display columns
     /// (an entry for another database) or none that reads as text, the referenced column is neither the target's primary
-    /// key nor a unique key (no index for sure – a full scan per block; views have neither), the two key columns are of
-    /// different type families (the value would not bind), or the key is NCHAR (bound without padding). Display columns
+    /// key nor a unique key that Oracle enforces (a disabled one has no index – a full scan per block – and may hold a value twice; views have
+    /// neither), the two key columns are of different type families (the value would not bind), or hold more digits of a second than a cell
+    /// reads (TIMESTAMP(8/9): "not found" beside a row that is there). Display columns
     /// the target lacks or that do not read as text are left out of the name (WP-65).
     /// </summary>
     public static DisplayLink? Resolve(TableDetails table, int column, ForeignKeyInfo fk, TableDetails target, DisplayColumns columns)
@@ -212,7 +234,8 @@ public static class DisplayLinks
 
         // An NCHAR key binds as NCHAR (blank-padded) since review 3.31.0, A18; WP-31 left it out while it bound as NVARCHAR2.
         var family = ColumnCategories.Of(table.Columns[column]);
-        if (family != ColumnCategories.Of(target.Columns[key]) || !IsKeyFamily(family))
+        if (family != ColumnCategories.Of(target.Columns[key]) || !IsKeyFamily(family)
+            || ColumnCategories.LosesFractionsWhenRead(table.Columns[column]) || ColumnCategories.LosesFractionsWhenRead(target.Columns[key]))
         {
             return null;
         }
@@ -221,7 +244,7 @@ public static class DisplayLinks
     }
 
     private static bool IsUnique(TableDetails target, string column) =>
-        target.PrimaryKey is [var pk] && pk == column || target.UniqueKeys.Any(u => u is [var unique] && unique == column);
+        target.PrimaryKeyEnforced && target.PrimaryKey is [var pk] && pk == column || target.EnabledUniqueKeys.Any(u => u is [var unique] && unique == column);
 
     /// <summary>Types whose values compare exactly as bind variables (as for FK jumps).</summary>
     private static bool IsKeyFamily(ColumnCategory category) =>

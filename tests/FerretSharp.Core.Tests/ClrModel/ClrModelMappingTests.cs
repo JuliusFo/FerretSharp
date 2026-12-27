@@ -522,4 +522,32 @@ public sealed class ClrModelMappingTests
 
         Assert.Empty(mapping.ForeignKeys);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 relations, A2: an owned type used twice brought two relationships of one name – the record diagram threw, and the
+    /// query designer joined the delivery address over the column of the billing one.
+    /// </summary>
+    [Fact]
+    public async Task Relationships_of_an_owned_type_used_twice_have_names_of_their_own()
+    {
+        _columns["KUNDEN"] = ["ID", "LIEFER_LAND_ID", "RE_LAND_ID"];
+        _columns["LAND"] = ["ID"];
+        var schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table), new TableSummary(Owner, "LAND", TableKind.Table));
+        EntityExport Address(string column) => Entity("Shop.Adresse", "KUNDEN", Prop("LandId", column))
+            with { IsOwned = true, ForeignKeys = [Fk("Shop.Land", ["LandId"], ["Id"], "Land")] };
+
+        var mapping = await ClrModelMapping.BuildAsync(Model(
+            Address("LIEFER_LAND_ID"), Address("RE_LAND_ID"), Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")), Entity("Shop.Land", "LAND", Prop("Id", "ID"))), schema, Ct);
+
+        Assert.Equal(["Adresse.Land (LIEFER_LAND_ID)", "Adresse.Land (RE_LAND_ID)"], mapping.ForeignKeys.Select(f => f.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(2, mapping.ForeignKeys.Select(FerretSharp.Core.Relations.RelationGraph.KeyOf).Distinct().Count());
+
+        // The same column to two tables: the target tells them apart (code review of R30).
+        _columns["REGION"] = ["ID"];
+        schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table), new TableSummary(Owner, "LAND", TableKind.Table), new TableSummary(Owner, "REGION", TableKind.Table));
+        mapping = await ClrModelMapping.BuildAsync(Model(
+            Address("LIEFER_LAND_ID"), Address("LIEFER_LAND_ID") with { ForeignKeys = [Fk("Shop.Region", ["LandId"], ["Id"], "Land")] }, Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")),
+            Entity("Shop.Land", "LAND", Prop("Id", "ID")), Entity("Shop.Region", "REGION", Prop("Id", "ID"))), schema, Ct);
+        Assert.Equal(["Adresse.Land (LIEFER_LAND_ID) (LAND)", "Adresse.Land (LIEFER_LAND_ID) (REGION)"], mapping.ForeignKeys.Select(f => f.Name).Order(StringComparer.Ordinal));
+    }
 }

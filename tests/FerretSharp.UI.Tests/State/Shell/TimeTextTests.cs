@@ -48,4 +48,12 @@ public sealed class TimeTextTests
             CultureInfo.CurrentCulture = culture;
         }
     }
+
+    [Theory]
+    [InlineData(7, "0:07")]
+    [InlineData(3599, "59:59")]
+    [InlineData(3600, "1:00:00")]
+    [InlineData(3723, "1:02:03")]
+    [InlineData(-5, "0:00")]
+    public void The_run_clock_shows_hours_from_the_first_on(int seconds, string text) => Assert.Equal(text, TimeText.Clock(TimeSpan.FromSeconds(seconds)));
 }

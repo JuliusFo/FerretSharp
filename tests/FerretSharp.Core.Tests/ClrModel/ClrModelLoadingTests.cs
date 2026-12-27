@@ -227,7 +227,7 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         await ConnectAsync();
         await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded);
         var schema = _active.Schema!;
-        var searched = await schema.GetSearchColumnsAsync(Ct);
+        var searched = (await schema.GetSearchColumnsAsync(Ct)).Tables;
         Assert.Equal(["KUNDE_ID"], searched.Single().Columns.Select(c => c.Name));
         await _reader.Received(1).GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         var version = schema.ColumnsVersion;
@@ -246,7 +246,7 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
 
         Assert.Contains(_models.Mapping!.Issues, i => i is { Kind: MappingIssueKind.ColumnWithoutProperty, Column: "FAX" });
         Assert.NotEqual(version, schema.ColumnsVersion); // the box sees that what it kept is out of date
-        Assert.Equal(["KUNDE_ID", "FAX"], (await schema.GetSearchColumnsAsync(Ct)).Single().Columns.Select(c => c.Name));
+        Assert.Equal(["KUNDE_ID", "FAX"], (await schema.GetSearchColumnsAsync(Ct)).Tables.Single().Columns.Select(c => c.Name));
         await _reader.Received(2).GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 

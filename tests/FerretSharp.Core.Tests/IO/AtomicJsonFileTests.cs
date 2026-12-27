@@ -93,7 +93,8 @@ public sealed class AtomicJsonFileTests : IDisposable
             }
 
 #pragma warning disable xUnit1031 // the exit blocks this thread, too (App.FinishWrites)
-            Assert.True(Task.Run(AtomicJsonFile.WhenWrittenAsync).Wait(Wait.Limit));
+            // It waits for the saves of the whole process, those of the tests beside this one too: some hold theirs for a while (R34).
+            Assert.True(Task.Run(AtomicJsonFile.WhenWrittenAsync).Wait(TimeSpan.FromMinutes(1)));
 #pragma warning restore xUnit1031
             return Task.FromResult(File.ReadAllText(path));
         });

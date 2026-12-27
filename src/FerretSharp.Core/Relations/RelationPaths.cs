@@ -197,6 +197,7 @@ public sealed class RelationPathSearch
         cancellationToken.ThrowIfCancellationRequested();
         if (_distance is null)
         {
+            KeepOnlyTablesOnAWay(cancellationToken);
             var distance = DistancesToTarget(cancellationToken);
             if (_start == _target || !distance.TryGetValue(_start, out var shortest))
             {
@@ -269,6 +270,82 @@ public sealed class RelationPathSearch
         _visited.Add(_start);
         _way.Clear();
         _stack.Push(new Frame(_start));
+    }
+
+    /// <summary>
+    /// Takes out the tables no way can go through. Behind a table every way has to pass – both ends hang on the customer only – lies the
+    /// rest of the schema: the target is out of reach from there, but by the distances it looked near, and the search went through all of it at
+    /// every length without ever ending (deep review 3.84.0 relations, A13). A table lies on a way that takes each table once exactly if it
+    /// is in the same biconnected component as an edge from the start to the target, added for the question (Tarjan, without recursion).
+    /// </summary>
+    private void KeepOnlyTablesOnAWay(CancellationToken cancellationToken)
+    {
+        if (_start == _target)
+        {
+            return;
+        }
+
+        var neighbours = _steps.ToDictionary(s => s.Key, s => s.Value.Select(p => p.To).ToHashSet());
+        foreach (var (a, b) in new[] { (_start, _target), (_target, _start) })
+        {
+            (neighbours.TryGetValue(a, out var of) ? of : neighbours[a] = []).Add(b);
+        }
+
+        // From the start, its first edge the one to the target: that component is the one closed last, with everything left on the stack.
+        var order = new Dictionary<TableRef, int> { [_start] = 0, [_target] = 1 };
+        var low = new Dictionary<TableRef, int> { [_start] = 0, [_target] = 0 };
+        var members = new Stack<TableRef>([_start, _target]);
+        var walk = new Stack<(TableRef Table, TableRef From, IEnumerator<TableRef> Next)>();
+        walk.Push((_target, _start, neighbours[_target].GetEnumerator()));
+        while (walk.TryPeek(out var at))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (at.Next.MoveNext())
+            {
+                var next = at.Next.Current;
+                if (next == at.From)
+                {
+                    continue;
+                }
+
+                if (order.TryGetValue(next, out var seen))
+                {
+                    low[at.Table] = Math.Min(low[at.Table], seen);
+                    continue;
+                }
+
+                order[next] = low[next] = order.Count;
+                members.Push(next);
+                walk.Push((next, at.Table, neighbours[next].GetEnumerator()));
+                continue;
+            }
+
+            walk.Pop();
+            if (at.Table == _target)
+            {
+                break;
+            }
+
+            low[at.From] = Math.Min(low[at.From], low[at.Table]);
+            if (low[at.Table] >= order[at.From])
+            {
+                // Only over its table before: a component of its own, no way to the target goes in and comes out again.
+                while (members.Pop() != at.Table)
+                {
+                }
+            }
+        }
+
+        var kept = members.ToHashSet();
+        foreach (var table in _steps.Keys.Where(t => !kept.Contains(t)).ToList())
+        {
+            _steps.Remove(table);
+        }
+
+        foreach (var steps in _steps.Values)
+        {
+            steps.RemoveAll(s => !kept.Contains(s.To));
+        }
     }
 
     /// <summary>

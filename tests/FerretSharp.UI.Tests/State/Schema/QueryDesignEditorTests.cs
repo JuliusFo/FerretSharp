@@ -195,4 +195,73 @@ public class QueryDesignEditorTests
         Assert.Equal(["NAME"], editor.Design.Nodes[1].State.Columns.Select(c => c.Column));
         Assert.Empty(editor.Notes);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 relations, A5: the columns were read once per tab. A key that allows NULL since was still joined INNER – orders
+    /// without a customer were missing –, also after F5.
+    /// </summary>
+    [Fact]
+    public void Columns_are_asked_for_again_when_the_view_loads_anew()
+    {
+        var (_, editor) = Open();
+        editor.ToggleEdge(AuftragKunde);
+        editor.ToggleColumn(editor.Design!.Nodes[1], "NAME");
+        LoadAll(editor);
+        Assert.Contains("\n  JOIN ", editor.Sql(DesignSqlMode.Statement)!.Sql, StringComparison.Ordinal);
+        Assert.Empty(editor.ToLoad);
+        var version = editor.Version;
+
+        editor.Load(Graph);
+        Assert.Equal([Auftrag.Table.Ref, Kunde.Table.Ref], editor.ToLoad);
+        Assert.True(editor.Complete); // those known stay until the answer
+        Assert.Equal(version, editor.Version);
+
+        editor.Loaded(Kunde);
+        Assert.Equal(version, editor.Version); // the same query: its preview stays
+        editor.Loaded(Auftrag with { Columns = [.. Auftrag.Columns.Select(c => c.Name == "KUNDE_ID" ? c with { Nullable = true } : c)] });
+
+        Assert.Empty(editor.ToLoad);
+        Assert.Contains("LEFT JOIN", editor.Sql(DesignSqlMode.Statement)!.Sql, StringComparison.Ordinal);
+        Assert.NotEqual(version, editor.Version);
+    }
+
+    [Fact]
+    public void Columns_that_cannot_be_read_again_stay_and_are_not_asked_for_in_a_loop()
+    {
+        var (_, editor) = Open();
+        LoadAll(editor);
+        editor.Load(Graph);
+
+        editor.KeepColumns(Auftrag.Table.Ref);
+
+        Assert.Empty(editor.ToLoad);
+        Assert.Same(Auftrag, editor.DetailsOf(Auftrag.Table.Ref));
+    }
+
+    /// <summary>A10: "Build query" on a way replaced a query of the root alone, with its columns and conditions, without a question.</summary>
+    [Fact]
+    public void A_query_of_the_root_alone_holds_something_once_a_column_is_chosen()
+    {
+        var (_, editor) = Open();
+        Assert.False(editor.HasContent);
+
+        editor.ToggleColumn(editor.Design!.Nodes[0], "NR");
+
+        Assert.True(editor.HasContent);
+    }
+
+    [Fact]
+    public void What_a_join_may_repeat_is_named_once_the_columns_are_there()
+    {
+        var (_, editor) = Open();
+        var model = AuftragKunde with { Name = "Auftrag.Kunde", Source = FkSource.ClrModel, Enforced = false };
+        editor.Load(new([model]));
+        editor.ToggleEdge(model);
+        Assert.Empty(editor.Warnings);
+
+        editor.Loaded(Auftrag);
+        editor.Loaded(Kunde with { PrimaryKey = [] });
+
+        Assert.Single(editor.Warnings);
+    }
 }

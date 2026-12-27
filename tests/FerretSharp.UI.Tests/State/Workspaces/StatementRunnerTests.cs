@@ -79,6 +79,7 @@ public sealed class StatementRunnerTests : IAsyncDisposable
         var b = await _app.OpenAsync(TestApp.Profile("B"));
         _app.ReadSql = (_, _) => Task.FromResult(new SqlPage([], [], IsLastPage: true, TimeSpan.Zero));
         TaskCompletionSource[] started = [new(), new()], go = [new(), new()];
+        Runner.HistoryWait = Wait.Limit; // on a busy machine the entry held here took longer than the second of the app
         var next = 0;
         _app.History.Adding = () =>
         {

@@ -23,6 +23,8 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     private Dictionary<TableRef, TableSummary> _byRef = [];
     private Dictionary<string, TableSummary> _bySynonym = [];
     private Dictionary<PlSqlRef, PlSqlObjectSummary> _plSqlByRef = [];
+    private ILookup<TableRef, SynonymInfo> _otherOfTable = Array.Empty<OtherSynonym>().ToLookup(s => new TableRef(s.Owner, s.Name), s => s.Synonym);
+    private ILookup<PlSqlRef, SynonymInfo> _otherOfUnit = Array.Empty<OtherSynonym>().ToLookup(s => new PlSqlRef(s.Owner, s.Name, default), s => s.Synonym);
     private volatile Relations _relations = Relations.Of([]);
     private Dictionary<TableRef, IReadOnlyList<string>> _primaryKeys = [];
     private IReadOnlyList<KeyNamedColumn> _keyNamed = [];
@@ -96,6 +98,14 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
 
     private TaskCompletionSource _checked = Done();
 
+    private TaskCompletionSource _read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Completes once the schema was read from the database, however late: after a check that failed, "Reload schema" or DDL reads it
+    /// (deep review 3.84.0 schema-objects, A15). Never for a cache that is not read any more.
+    /// </summary>
+    public Task WhenRead => _read.Task;
+
     /// <summary>
     /// Completes when the lists no longer wait for a check against the database: at once, unless they came from
     /// <see cref="Fill"/>; then when the next load ended, read or failed (<see cref="EndCheck"/>). What builds on the
@@ -123,6 +133,11 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         if (_checked.Task.IsCompleted)
         {
             _checked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        if (_read.Task.IsCompleted)
+        {
+            _read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
     }
 
@@ -153,10 +168,11 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         progress?.Report(ConnectionText.Step_ReadingKeyNamedColumns);
         var keyNamed = await KeyNamedColumnsAsync(cancellationToken);
 
-        var state = new SchemaState(Owner, DateTimeOffset.Now, tables, plSql, foreignKeys, primaryKeys, keyNamed);
+        var state = new SchemaState(Owner, DateTimeOffset.Now, tables, plSql, foreignKeys, primaryKeys, keyNamed, Others(synonymTargets, tables, plSql));
         Apply(state);
         CachedAt = null;
         _checked.TrySetResult();
+        _read.TrySetResult();
         if (Loaded is { } loaded)
         {
             await loaded(state, cancellationToken);
@@ -180,7 +196,11 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
 
         Tables = state.Tables;
         _byRef = state.Tables.ToDictionary(t => t.Ref);
-        _bySynonym = SynonymsOf(state.Tables);
+        var others = state.OtherSynonyms ?? [];
+        KnowsOtherSynonyms = state.OtherSynonyms is not null;
+        _otherOfTable = others.Where(s => s.Kind is null).ToLookup(s => new TableRef(s.Owner, s.Name), s => s.Synonym);
+        _otherOfUnit = others.Where(s => s.Kind is not null).ToLookup(s => new PlSqlRef(s.Owner, s.Name, s.Kind!.Value), s => s.Synonym);
+        _bySynonym = SynonymsOf(state.Tables, _otherOfTable);
         PlSqlObjects = state.PlSqlObjects;
         _plSqlByRef = state.PlSqlObjects.ToDictionary(o => o.Ref);
         _primaryKeys = primaryKeys;
@@ -236,15 +256,45 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// </summary>
     public TableSummary? FindSynonym(string name) => _bySynonym.GetValueOrDefault(name);
 
-    private static Dictionary<string, TableSummary> SynonymsOf(IReadOnlyList<TableSummary> tables)
+    /// <summary>Names a new table or view here cannot have: the schema's own tables, views and PL/SQL units and its private synonyms.</summary>
+    /// <remarks>A public synonym takes no name of the schema, and what a synonym leads to has its name elsewhere.</remarks>
+    public IEnumerable<string> NamesInUse => Tables.Where(t => t.Owner == Owner).Select(t => t.Name).Concat(PlSqlObjects.Where(u => u.Owner == Owner).Select(u => u.Name))
+        .Concat(Tables.Select(t => t.Synonym).Concat(PlSqlObjects.Select(u => u.Synonym)).OfType<SynonymInfo>()
+            .Concat(_otherOfTable.SelectMany(s => s)).Concat(_otherOfUnit.SelectMany(s => s)).Where(s => s.Owner == Owner).Select(s => s.Name));
+
+    /// <summary>False for lists from a cache file of before R29: they do not say which further synonyms an object has.</summary>
+    public bool KnowsOtherSynonyms { get; private set; }
+
+    private static Dictionary<string, TableSummary> SynonymsOf(IReadOnlyList<TableSummary> tables, ILookup<TableRef, SynonymInfo> others)
     {
         var synonyms = new Dictionary<string, TableSummary>(StringComparer.Ordinal);
-        foreach (var table in tables.Where(t => t.Synonym is not null).OrderBy(t => t.Synonym!.IsPublic))
+        foreach (var (synonym, table) in tables.Where(t => t.Synonym is not null)
+            .SelectMany(t => others[t.Ref].Prepend(t.Synonym!).Select(s => (Synonym: s, Table: t))).OrderBy(s => s.Synonym.IsPublic))
         {
-            synonyms.TryAdd(table.Synonym!.Name, table);
+            synonyms.TryAdd(synonym.Name, table);
         }
 
         return synonyms;
+    }
+
+    /// <summary>The synonyms of a listed object besides the one it is shown by (<see cref="OtherSynonym"/>); mostly none.</summary>
+    public IEnumerable<SynonymInfo> OtherSynonymsOf(TableRef table) => _otherOfTable[table];
+
+    /// <inheritdoc cref="OtherSynonymsOf(TableRef)"/>
+    public IEnumerable<SynonymInfo> OtherSynonymsOf(PlSqlRef unit) => _otherOfUnit[unit];
+
+    /// <summary>What <see cref="Merge(IReadOnlyList{TableSummary}, IReadOnlyList{TableSummary})"/> leaves out: a second synonym of an object listed by another.</summary>
+    private static IReadOnlyList<OtherSynonym> Others(SynonymTargets targets, IReadOnlyList<TableSummary> tables, IReadOnlyList<PlSqlObjectSummary> plSql)
+    {
+        var shownTables = tables.Where(t => t.Synonym is not null).ToDictionary(t => t.Ref, t => t.Synonym);
+        var shownUnits = plSql.Where(u => u.Synonym is not null).ToDictionary(u => u.Ref, u => u.Synonym);
+        return
+        [
+            .. targets.Tables.Where(t => t.Synonym is not null && shownTables.TryGetValue(t.Ref, out var shown) && shown != t.Synonym)
+                .Select(t => new OtherSynonym(t.Synonym!, t.Owner, t.Name, null)),
+            .. targets.PlSql.Where(u => u.Synonym is not null && shownUnits.TryGetValue(u.Ref, out var shown) && shown != u.Synonym)
+                .Select(u => new OtherSynonym(u.Synonym!, u.Owner, u.Name, u.Kind)),
+        ];
     }
 
     /// <summary>
@@ -489,26 +539,35 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
 
     /// <summary>
     /// The columns of the listed tables and views (own objects and synonym targets), for the column search of the quick open
-    /// box (WP-88): read per owner through <see cref="GetColumnsAsync"/>, one owner after the other on the explorer session.
+    /// box (WP-88): read per owner through <see cref="GetColumnsAsync"/>, one owner after the other on the explorer session, the
+    /// schema's own first. Another schema that cannot be read (one public synonym into a huge one is enough to run into the limit of a
+    /// call) is left out and named – it took the columns of all others with it (deep review 3.84.0 schema-objects, A9).
     /// </summary>
-    public async Task<IReadOnlyList<TableColumns>> GetSearchColumnsAsync(CancellationToken cancellationToken)
+    public async Task<SearchColumns> GetSearchColumnsAsync(CancellationToken cancellationToken)
     {
         var tables = Tables;
         var byOwner = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>(StringComparer.Ordinal);
-        foreach (var owner in SearchOwners(tables))
+        var notRead = new List<string>();
+        foreach (var owner in tables.Select(t => t.Owner).Distinct(StringComparer.Ordinal).OrderBy(o => o != Owner))
         {
-            byOwner[owner] = await GetColumnsAsync(owner, cancellationToken);
+            try
+            {
+                byOwner[owner] = await GetColumnsAsync(owner, cancellationToken);
+            }
+            catch (DatabaseException ex) when (owner != Owner && !ex.IsConnectionLost)
+            {
+                notRead.Add(owner);
+            }
         }
 
-        return
-        [
-            .. tables
-                .Select(t => new TableColumns(t, byOwner[t.Owner].GetValueOrDefault(t.Name) ?? []))
-                .Where(t => t.Columns.Count > 0),
-        ];
+        return new SearchColumns(
+            [
+                .. tables
+                    .Select(t => new TableColumns(t, byOwner.GetValueOrDefault(t.Owner)?.GetValueOrDefault(t.Name) ?? []))
+                    .Where(t => t.Columns.Count > 0),
+            ],
+            notRead);
     }
-
-    private static IEnumerable<string> SearchOwners(IReadOnlyList<TableSummary> tables) => tables.Select(t => t.Owner).Distinct(StringComparer.Ordinal);
 
     /// <summary>Async, so even a reader that throws at once ends up in the task (the Lazy must not cache an exception).</summary>
     /// <remarks>A failed read leaves the cache at once, also with nobody waiting any more (review 3.83.0, A25), as in <see cref="ReadDetailsAsync"/>.</remarks>

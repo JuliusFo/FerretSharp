@@ -255,6 +255,27 @@ Entry points easily missed (review 3.84.0): a file that cannot be reached instea
 
 **Angles** (proposal, not confirmed; the first review had one reader): GF files and order (1, 2, 4, 7), GR restore and state (1, 3), GG guards (5, 6), GT tests.
 
+## relations (Beziehungen: Diagramme, Pfade, Abfrage-Designer, Anzeigenamen)
+
+**Bounds** (proposal, not confirmed): what the app makes of relationships between tables and rows. *Diagrams:* the relationship diagram of a table (expand, groups, kinds of relationship), the ways between two tables, the record diagram with its rows, steps and restored state, their layout and Mermaid text. *Query designer:* from the nodes chosen in the diagram or a way through columns, conditions, order and chosen child to the SELECT, its binds or literals, preview, SQL editor and the text of a view. *Names and jumps:* which columns name a row (file, settings, C# model), planning and looking up the names beside foreign keys in grid, form, results and menus; the jumps from a cell or rows to parents and children with their conditions and counts. Not part: where relationships come from (schema-objects, clr-model), the filter over relationships (read in review 3.84.0 unreleased; here only the shared parts), LINQ from the design (code-write), the copy of a subgraph (copy-export-restore; here only the traversal it shares), the blocks of the grid (read-path), creating the view (schema-objects).
+
+**Start at:** `RelationGraph`, `RelationDiagram`, `DiagramLayout`, `RelationPaths` (`RelationPathSearch`), `PathDiagram`, `RecordDiagram`, `RowTraversal`, `RowGraph`, `KeyGroups`, `RecordKeys`, `RelationMermaid`, `RecordMermaid`, `QueryDesign`, `QueryBuilder.Design`, `FkNavigation`, `FkLink`, all of `Core/Display`; in the UI `RelationsView`, `RelationsDiagramState`, `RelationPathsState`, `RelationPathsPanel`, `RecordDiagramView`, `RecordDiagramState`, `QueryDesignPanel`, `QueryDesignEditor`, `QueryNodeCard`, `QueryNodeEditor`, `DiagramCanvas`, `GridDisplayNames`, `PresentationService`, `FkJumpSection`, `FkJumpItem`, `FkJumpLists`, `FkCounts`.
+
+**Read first:** `docs/architecture.md` 1.2, 1.4; rules `oracle.md`, `ui.md`, `ui-state.md`, `ui-grid.md`, `user-files.md`; ADRs 0022, 0033, 0034, 0040, 0044, 0068; protocols of WP-31, WP-46, WP-60, WP-62, WP-65, WP-69, WP-74, WP-87.
+
+**Size:** about 10,000 lines in full plus named members of the shared files (2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. A diagram shows exactly the relationships and rows that are there for its options; what is hidden, cut off, unreadable or not followed is said, never shown as "none".
+2. The rows behind a jump, a node or a way are exactly the related ones: all columns of a composite key, NULL never matches, CHAR padding, types that differ on both sides, self references in the direction meant. What cannot be compared safely is refused with its reason.
+3. The designer's SELECT returns each row of the root table once, with the columns, conditions, order and child chosen; preview, SQL editor and view mean the same query, and what cannot be expressed is said and never silently left out.
+4. A name beside a value is the one of the row that value points to; "not found", "failed", "still loading" and NULL look different; names follow writes, F5 and changed display columns.
+5. Every answer belongs to its tab, connection, schema and latest question; a late, cancelled or failed read changes nothing else, and a restored diagram or design is what was saved, or says what is missing.
+6. Reading stays on the read path of the workspace's session, cancellable and bounded (rows, keys, depth, ways, nodes), and holds up neither the UI thread nor the workspace for long.
+7. Foreign text (names, values, display column files, workspace files) reaches SQL only as bind, literal or quoted name, and Mermaid, SVG and page only as text; on production no value reaches the log.
+
+**Angles** (proposal, not confirmed): BD data (1–4), BS state (4, 5, 6), BG guards and load (3, 6, 7), BT tests.
+
 ## sql-tools (SQL-Werkzeuge: Skriptdateien, Editor-Hilfe, Formatieren, Explain-Plan)
 
 **Bounds** (proposal, not confirmed): what helps with SQL before and after it runs. *Script files:* the three kinds of folders, listing and watching them, header lines (parameters, targets), opening, saving, saving as and deleting, the conflict with a file changed meanwhile, scripts offered at a cell and the parameter dialog up to the start. *Editor help:* completion, hover, name markers with quick fix, enum hints, header help, and what `MonacoEditor` hands over. *Formatting:* the script cut into statements, the formatter and the check that takes its text back or not. *Results:* which table column a result column comes from. *Plans:* estimated and actual plan, their figures, marks and text. Not part: running statements, binds and variables (sql-run), the guards of agents and `run_script` (outside-input), the filter bar's completion, jumps and names built on the origin of a result (relations), cursors of the server load (app-statements), saving workspaces (saved-state).
@@ -297,3 +318,25 @@ Entry points easily missed (review 3.84.0): the page in a second window (`ShellW
 6. Text from the traced app or the server is shown and exported as text only.
 
 **Angles** (proposal, not confirmed): one agent read all of it (2026-12-26). For more than one: AT recording and places (1–3, 5), AL server load (3–6), AX tests.
+
+## schema-objects (Schemaobjekte: Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten)
+
+**Bounds** (proposal, not confirmed): what the app knows of a schema and shows as objects. *Reading:* from connecting, "Reload schema", DDL and the check of a cached schema through the dictionary statements to the lists, keys, relationships and structures in the schema cache and its file. *Finding and showing:* explorer with its sections, filter, source search and favorites, quick open box with column search and recent objects, object menu and header, the detail views of a table (dependencies, DDL, privileges, synonyms; indexes and constraints belong to table-design) and the views of a PL/SQL unit, "since your last visit". *Changing:* granting and revoking, creating and dropping synonyms, a view from the query designer from its name on – up to the confirmation. Not part: the panel, confirmation and run of DDL (table-design), the designer, the schema comparison and the snapshot's content (schema-compare-audit), relationships as diagrams and the query designer itself (relations), the explorer session's life (connection-sessions), completion and markers of the SQL editor (sql-tools), the C# model.
+
+**Start at:** `SchemaCache`, `SchemaState`, `SchemaStateStore`, `OracleSchemaReader` (all parts but `.Snapshot` and `.Diagnostics`), `InferredRelations`, `BaseTables`, `Grants`, `Synonyms`, `PlSqlObjects`, `PlSqlArguments`; `GrantDdl`, `SynonymDdl`, `ViewDdl`; `ObjectSearch`, `NameRank`, `ColumnQuickSearch`, `TextSearch`, `ColumnSearch`; `SchemaChanges`; in the UI `Explorer`, `ExplorerList`, `QuickPalette`, `QuickPaletteSearch`, `FavoriteService`, `RecentObjects`, `SinceLastVisitService`, `SinceLastVisitStatus`, `SchemaAfterConnect`, `GrantDraft`, `SynonymDraft`, the views of both, `PlSqlTabView` and its views, `DetailViewBase`; of the shared files `WorkspaceLifecycle.Schema` and the opening members of `ShellState.Tabs`.
+
+**Read first:** `docs/architecture.md` 1.2, 1.3, 2; rules `oracle.md`, `plsql-dictionary.md`, `ui-state.md`, `connections.md`; ADRs 0059, 0068; protocols of WP-28, WP-38, WP-47, WP-68, WP-70, WP-71, WP-87, WP-88, WP-91.
+
+**Size:** about 10,700 lines in full plus named members of the shared files (2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. The lists show every object the session can see that belongs there, once, with its right name, kind, synonym and state. What could not be read or is hidden for want of rights never looks like "none".
+2. Relationships and keys in the cache are the database's; other sources only add what no declared key covers. What comes from a file is marked as such, what builds on the schema waits for the check, and a failed read keeps what was known.
+3. Every answer belongs to its connection, schema, object and latest question: a late, cancelled or failed read neither overwrites a newer one nor looks current, and never opens something in another connection or workspace.
+4. What the views say about privileges and synonyms is true, also what a REVOKE or DROP takes along. The statement names owner, object and grantee exactly as the dictionary does and is the one confirmed; nothing is replaced or dropped that was not named.
+5. "Since your last visit" reports every change once and none that is not one; nothing counts as seen before the user could see it.
+6. Searching finds an object by every name shown for it, in one rule everywhere, best hit first; opening leads to exactly the object named.
+7. Foreign text (dictionary names, comments, source, cache files, typed names) reaches SQL only as a bind or quoted and the page only as text; a broken cache file counts as none.
+8. Thousands of objects, grants, public synonyms and source lines neither block the UI nor grow without limit.
+
+**Angles** (proposal, not confirmed): OD data (1, 2, 4, 5, 6), OS state (2, 3, 5), OG guards and load (4, 7, 8), OT tests.

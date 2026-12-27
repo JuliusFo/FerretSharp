@@ -230,7 +230,7 @@ public sealed class RelationPathsStateTests : IDisposable
         Assert.True(query.Active);
         Assert.Equal(Kunde, query.Selected!.Table);
         Assert.Equal(4, query.Design!.Nodes.Count);
-        Assert.True(query.HasSteps);
+        Assert.True(query.HasContent);
 
         query.TakePath(state.Paths[0], replace: false);
         Assert.Equal(6, query.Design!.Nodes.Count);

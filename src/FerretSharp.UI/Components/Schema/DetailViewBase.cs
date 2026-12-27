@@ -92,4 +92,10 @@ public abstract class PlSqlViewBase<T> : LoadingViewBase<T> where T : class
 {
     [Parameter, EditorRequired]
     public PlSqlObjectSummary Unit { get; set; } = null!;
+
+    /// <summary>
+    /// The unit is the login user's own, so all of it is visible. Of any other – also of the schema browsed, if that is not the login
+    /// user's – a missing body may be hidden for want of rights (deep review 3.84.0 schema-objects, A3).
+    /// </summary>
+    protected bool IsLoginUsers => Active.Profile is { } profile && Unit.Owner == ObjectMenuFacts.SessionSchema(profile);
 }

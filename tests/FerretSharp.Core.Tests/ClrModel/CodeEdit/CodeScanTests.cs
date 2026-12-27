@@ -61,10 +61,11 @@ public sealed class CodeScanTests
         using var clone = new TestFolder();
         File.WriteAllBytes(clone.Combine("Kunde.cs"), [.. "class Kunde { } // Gr"u8, 0xF6, 0xDF, 0x65]); // "Größe" in Windows-1252
         File.WriteAllBytes(clone.Combine("Other.cs"), [.. "class Other { } // Gr"u8, 0xF6, 0xDF, 0x65]);
+        File.WriteAllBytes(clone.Combine("End.cs"), [.. "// f"u8, 0xFC, .. "r Kunde"u8]); // the word at the very end (random breaks of R34)
 
         var scan = CodeScan.Read(clone.Path, ["Kunde"], TestContext.Current.CancellationToken);
 
-        Assert.Equal(["Kunde.cs"], scan.Unreadable);
+        Assert.Equal(["End.cs", "Kunde.cs"], scan.Unreadable.Order(StringComparer.Ordinal));
     }
 
     /// <summary>

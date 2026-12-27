@@ -409,6 +409,7 @@ else if (_dockShown == DockPanel.Inspector)
     private string? RecordsUnavailable(GridContextMenuRequest menu) =>
         Tab.TimeTravel is not null ? GridText.TimeTravel_NotHere // the diagram reads its rows as they are now (WP-78)
         : _details is null || _details.Table.Kind != TableKind.Table ? GridText.GridMenu_RecordsView
+        : menu.JumpRows.Count > Core.Relations.RecordDiagram.DefaultMaxRows ? TextFormat.Format(GridText.GridMenu_RecordsTooMany, Core.Relations.RecordDiagram.DefaultMaxRows)
         : menu.JumpRows.All(r => Core.Relations.RecordKeys.ToText(_details, r.Key) is null) ? GridText.GridMenu_RecordsNoKey
         : null;
 

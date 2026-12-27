@@ -25,7 +25,7 @@ public sealed class SqlResultPresentation : IColumnPresentation
     private readonly bool[] _fkInferred;
 
     /// <param name="present">The presentation of a table (<see cref="PresentationService.For"/>).</param>
-    /// <param name="outgoing">The relationships starting at a table (<see cref="SchemaCache.OutgoingOf"/>).</param>
+    /// <param name="outgoing">The relationships to follow from a table's rows (<see cref="SchemaCache.LinksOf"/>), as the menu's jumps.</param>
     public SqlResultPresentation(
         IReadOnlyList<SqlColumn> columns, SqlResultSources sources, Func<TableDetails, TablePresentation> present,
         Func<TableRef, IEnumerable<ForeignKeyInfo>> outgoing)

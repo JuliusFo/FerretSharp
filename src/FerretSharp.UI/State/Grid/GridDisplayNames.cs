@@ -31,19 +31,26 @@ public interface IDisplayNamesGrid
     void Notify(string text, Exception? error = null);
 }
 
+/// <summary>Which columns get names.</summary>
+/// <param name="Complete">False if a table could not be read: its column is missing from <paramref name="Links"/>.</param>
+public sealed record DisplayPlan(IReadOnlyList<DisplayLink> Links, bool Complete = true)
+{
+    public static readonly DisplayPlan None = new([]);
+}
+
 /// <summary>
 /// The names beside the foreign key values of one table grid (WP-31; R5b, review 3.31.0 B1: ~260 lines of
 /// <c>FerretGrid</c> without tests): plans which columns get names, asks for the names the held rows need – one lookup at a
 /// time on the workspace's session –, tries a slow lookup again and switches a column off that keeps failing. A plan
 /// that finishes after a newer one, and a lookup planned before the grid read from its first row again, do nothing.
 /// </summary>
-/// <param name="plan">The links of the table's columns (DisplayLinks.PlanAsync); none if that failed.</param>
+/// <param name="plan">The links of the table's columns (DisplayLinks.PlanAsync); null if that failed.</param>
 /// <param name="lookup">One lookup on the workspace's session, with its time limit (DisplayNames.LookupAsync).</param>
 /// <param name="format">A new formatter for the names of a plan: a value of a target's column as text.</param>
 /// <param name="columnName">The name of a column of the grid's table, for the notice that it shows no names any more.</param>
 public sealed class GridDisplayNames(
     IDisplayNamesGrid grid,
-    Func<Task<IReadOnlyList<DisplayLink>>> plan,
+    Func<Task<DisplayPlan?>> plan,
     Func<DisplayLookup, CancellationToken, Task<DbResult<IReadOnlyList<LookupRow>?>>> lookup,
     Func<Func<TableDetails, int, object?, string?>> format,
     Func<int, string> columnName) : IAsyncDisposable
@@ -52,6 +59,12 @@ public sealed class GridDisplayNames(
     private readonly CancellationTokenSource _cancel = new();
     private int _planSequence;
     private bool _lookingUp;
+
+    /// <summary>A plan is to start over whatever it finds – also when a newer one took its place meanwhile, or it failed.</summary>
+    private bool _force;
+
+    /// <summary>The last plan failed, wholly or for a table: planned again with the next read from the first row.</summary>
+    private bool _planAgain;
     private bool _disposed;
 
     /// <summary>What was looked up for the grid's foreign key columns; replaced when the links change. The form shows them too.</summary>
@@ -63,7 +76,8 @@ public sealed class GridDisplayNames(
     /// <summary>
     /// Finds the foreign key columns whose target has a display column; if that changed (or <paramref name="force"/>),
     /// starts over with new names and looks up the values of the rows the grid holds. Nothing once the grid is gone
-    /// (R5b: a plan after the dispose still asked the database).
+    /// (R5b: a plan after the dispose still asked the database). A plan that failed leaves the names as they are and is made again with the
+    /// next read from the first row: one unreadable moment took them all until the tab was opened again (deep review 3.84.0 relations, A11).
     /// </summary>
     public async Task PlanAsync(bool force = false)
     {
@@ -72,13 +86,21 @@ public sealed class GridDisplayNames(
             return;
         }
 
+        _force |= force;
         var sequence = ++_planSequence;
-        var links = await plan();
-        if (_disposed || !grid.IsAlive || sequence != _planSequence || (!force && SameLinks(links, Names.Links)))
+        var planned = await plan();
+        if (_disposed || !grid.IsAlive || sequence != _planSequence)
         {
             return;
         }
 
+        _planAgain = planned is not { Complete: true };
+        if (planned is not { Links: var links } || (!_force && SameLinks(links, Names.Links)))
+        {
+            return;
+        }
+
+        _force = false;
         Names = links.Count == 0 ? DisplayNames.None : new DisplayNames(links, format());
         Generation++;
         await grid.RelabelAsync();
@@ -91,6 +113,11 @@ public sealed class GridDisplayNames(
     {
         Names.Clear();
         Generation++;
+        if (_planAgain && !_disposed)
+        {
+            _planAgain = false;
+            grid.Fire(() => PlanAsync());
+        }
     }
 
     /// <summary>Asks for the names the rows need and are not known yet; one lookup at a time.</summary>
@@ -170,7 +197,7 @@ public sealed class GridDisplayNames(
                 else
                 {
                     names.Found(asked, rows);
-                    await grid.RedrawAsync(values => names.Touches(asked, values));
+                    await grid.RedrawAsync(names.TouchedBy(asked));
                     Queue([]); // names one level deeper (WP-65): the values just found are looked up there
                 }
             }

@@ -72,6 +72,9 @@ public sealed class RecordDiagramState
     /// <summary>None of the start rows exists (any more): deleted, or their keys no longer fit the table.</summary>
     public bool StartGone => Diagram is { Start.Count: 0 };
 
+    /// <summary>Start rows not found while others were: nothing said so, and a saved diagram looked complete (deep review 3.84.0 relations, A22).</summary>
+    public int StartMissing => Diagram is { Start.Count: > 0 } diagram ? Keys.Count - diagram.Start.Count : 0;
+
     /// <summary>The zoom; only in memory (review 3.54.0, B1: one zoom bar for both diagrams).</summary>
     public DiagramZoom Zoom { get; } = new();
 
@@ -95,11 +98,14 @@ public sealed class RecordDiagramState
 
     /// <summary>
     /// Reads the start rows again and does the steps (the first time, a new diagram expands them on both sides). The
-    /// diagram shown before stays until the new one is complete: a failed or cancelled load leaves it.
+    /// diagram shown before stays until the new one is complete: a failed or cancelled load leaves it. The first time there is none: what was
+    /// read until then is shown – one relationship that could not be read, or a cancel, left an empty tab (deep review 3.84.0 relations, A3).
     /// </summary>
     /// <param name="table">Columns and keys of the start table as they are now.</param>
+    /// <param name="failed">Told of a relationship that could not be read, now or later, for the log.</param>
     public async Task LoadAsync(
-        RowTraversal traversal, RelationGraph relations, TableDetails table, IProgress<TraversalProgress>? progress, CancellationToken cancellationToken)
+        RowTraversal traversal, RelationGraph relations, TableDetails table, IProgress<TraversalProgress>? progress, CancellationToken cancellationToken,
+        Action<Core.Connections.DatabaseException>? failed = null)
     {
         // The steps of the diagram shown (a snapshot, taken now) or those saved; null for a new diagram. Kept if no start row
         // is found (review: the rows may be back after a rollback, and their steps with them).
@@ -108,18 +114,37 @@ public sealed class RecordDiagramState
         // shown, its placement and the marks stay until the new one is complete.
         var reopen = steps is not null && OnlyOpened(steps) && steps.Any(s => s.Depth != Depth);
         var keys = Keys.Select(k => RecordKeys.FromText(table, RowIds, k)).OfType<RowKey>().ToList();
-        var diagram = await RecordDiagram.StartAsync(traversal, relations, table, keys, cancellationToken);
-        if (diagram.Start.Count > 0)
+        var diagram = await RecordDiagram.StartAsync(traversal, relations, table, keys, cancellationToken, failed: failed);
+        var replay = steps is not null && !reopen;
+        try
         {
-            if (steps is not null && !reopen)
+            if (diagram.Start.Count == 0)
             {
-                await diagram.ReplayAsync(steps, progress, cancellationToken);
+                // nothing to expand
+            }
+            else if (replay)
+            {
+                await diagram.ReplayAsync(steps!, progress, cancellationToken);
             }
             else
             {
                 await diagram.OpenAsync(Depth, progress, cancellationToken);
-                _initialSteps = diagram.Steps.Count;
             }
+        }
+        catch when (Diagram is null)
+        {
+            Take(diagram, steps, replay);
+            throw;
+        }
+
+        Take(diagram, steps, replay);
+    }
+
+    private void Take(RecordDiagram diagram, IReadOnlyList<RecordStep>? steps, bool replayed)
+    {
+        if (!replayed && diagram.Start.Count > 0)
+        {
+            _initialSteps = diagram.Steps.Count;
         }
 
         var previous = Diagram is null ? null : Placement;
