@@ -36,11 +36,11 @@ public sealed class ScriptLibraryTests : IDisposable
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
         using var library = new ScriptLibrary(service, Personal, watch: true, time);
         var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        library.AfterRead = root => reads.Enqueue(root.Path);
         int Of(string path) => reads.Count(r => r == path);
         await Wait.UntilAsync(() => library.RootsFor(null).All(r => library.ScanOf(r).Loaded), "the first read");
-        await library.RefreshAsync(Ct); // the watcher stands after a read
-        await Wait.UntilAsync(() => Of(Personal) >= 2 && Of(missing) >= 2, "the poll at the start and this read, whichever came first");
+        library.AfterRead = root => reads.Enqueue(root.Path); // only now: the poll at the start may read before a test can listen
+        await library.RefreshAsync(Ct); // one more read of each, by itself or behind the first: the watcher stands
+        await Wait.UntilAsync(() => Of(Personal) >= 1 && Of(missing) >= 1, "this read");
         var (watched, other) = (Of(Personal), Of(missing));
 
         time.Advance(ScriptLibrary.PollInterval);
