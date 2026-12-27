@@ -27,7 +27,14 @@ Ein eigener Reviewer, Durchgang 1 am Stand `0f1377ce`: 0 S, 2 M, 6 K. Alles beho
 
 **Durchgang 2** am Stand `45ff96ef`: 0 S, 0 M, 5 K, alles behoben. Eine Korrektur aus Durchgang 1 war falsch und ist zurückgenommen: `WindowState.Normal` stellt ein vorher maximiertes Fenster maximiert wieder her (gemessen). Angedockte Fenster gleicher Größe werden an der Lage erkannt; „Jetzt prüfen“ zeigt bei fertigem Download, dass und wie geprüft wurde; Links nimmt nur ein beschreibbares Feld.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Entscheidungen des Nutzers (2026-12-27)
+Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie es gebaut ist; die Alternativen sind verworfen.
+
 - **AH1:** Dateien und Links werden abgewiesen, Links außer in ein Feld. Alternative: ein `.sql` öffnet als SQL-Tab.
 - **AH2:** Ctrl+R, die Neu-laden-Taste, F5 ohne Belegung, Ctrl+(Shift+)P, Ctrl+S, Ctrl+F, F3 und Ctrl+G tun außerhalb der App-Belegung nichts mehr, Zoom bleibt. Alternative: `AreBrowserAcceleratorKeysEnabled = false`, dann entfällt auch der Zoom.
 - **AH5:** Eine neuere Version ersetzt einen fertigen Download, der dann neu zu laden ist. Alternative: den Download behalten und die neuere erst nach dem Neustart anbieten.
+- **Zoom:** Ctrl+Plus/Minus vergrößert weiter die ganze Seite.
+- **Absturzberichte:** abgeschaltet (`IsCustomCrashReportingEnabled` in `HostPage`), für jedes Fenster gleich. In der App geprüft: Der Browser-Prozess läuft mit `--edge-webview-disable-crash-reporting=1`, zwei Seiten in einem Browser-Prozess gehen. Ob WebView2 weiter Abbilder in seinen eigenen Ordner schreibt, sagt Microsofts Doku nicht.
+- **WebView2 mitliefern:** nein. Fehlt die Runtime, genügt die Meldung mit der Adresse (AH4).
+
+**Grenze dazu (gemessen):** Eine Version vor dieser Änderung und eine danach können sich nicht gleichzeitig einen WebView2-Ordner teilen, die zweite bleibt leer (`0x8007139F`). Nach dem Ende der App lebt der Browser-Prozess noch etwa 0,5 s; startet das erste Update schneller, hilft ein zweiter Start.

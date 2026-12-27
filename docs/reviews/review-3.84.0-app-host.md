@@ -42,7 +42,7 @@ Schwere: **S** Datenverlust, Leck oder die App startet nicht mehr · **M** falsc
 | AH9 | K | `HostPage` | WebView2 darf Eingaben fürs Autofill speichern. → Abgeschaltet. | am Code | behoben |
 | AH10 | K | Tests | Fristen des Beendens, Adressregel und Fensterplatz ohne Test. → Als Regeln in `UI/State/Host`. Offen: Pipes, Reihenfolge in `OnExit`. | – | zum Teil, Backlog |
 
-## Offene Fragen an den Nutzer
-- **Zoom per Tastatur (AH2):** Ctrl+Plus/Minus vergrößert weiter die ganze Seite. Soll das bleiben?
-- **Absturzberichte:** WebView2 kann nach einem Absturz Berichte an Microsoft senden, die Speicherinhalt enthalten können. Abschalten (`IsCustomCrashReportingEnabled`)?
-- **WebView2 mitliefern:** `Setup.exe` könnte eine fehlende Runtime selbst installieren (Velopack `--framework webview2`, nicht geprüft).
+## Fragen an den Nutzer, entschieden 2026-12-27
+- **Zoom per Tastatur (AH2):** Ctrl+Plus/Minus vergrößert weiter die ganze Seite. Soll das bleiben? → Ja.
+- **Absturzberichte:** WebView2 kann nach einem Absturz Berichte an Microsoft senden, die Speicherinhalt enthalten können. Abschalten (`IsCustomCrashReportingEnabled`)? → Ja, in R32 abgeschaltet.
+- **WebView2 mitliefern:** `Setup.exe` könnte eine fehlende Runtime selbst installieren (Velopack `--framework webview2`, nicht geprüft). → Nein, die Meldung beim Start genügt.

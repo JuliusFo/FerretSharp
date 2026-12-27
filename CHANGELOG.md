@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The server load's list *Since loaded* says when it was read, and is read again when you come back to the page.
 
 ### Security
+- Crash reports of the WebView2, which may hold what a window showed, are no longer sent to Microsoft.
 - The SQL history of a connection whose environment was marked as production later loses the bind values of its older entries, too, with the next statement.
 - Deleting a connection names files of it that stay in the data folder, such as copies of a broken history; they hold SQL and values.
 - Values between typographic quotes (`’…’`, pasted from a document) stayed readable in the log of a production connection.
