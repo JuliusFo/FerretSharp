@@ -110,6 +110,10 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded);
         Assert.DoesNotContain(_models.Mapping!.Issues, i => i.Kind == MappingIssueKind.PropertyWithoutColumn);
 
+        // While the same file is read again, the page goes on saying where the model is from (random breaks of R34).
+        var whileReading = new List<ModelFileOrigin?>();
+        _models.Changed += () => whileReading.AddRange(_models.State.Phase == ClrModelPhase.Loading ? [_models.State.Origin] : Array.Empty<ModelFileOrigin?>());
+
         var newer = Origin with { Commit = "fffffff" };
         await ModelFile.WriteAsync(_file, Model("KundeId", "Fax"), newer, Ct);
         for (var waited = 0; _models.State.Origin != newer || _models.State.Phase != ClrModelPhase.Loaded; waited += 20)
@@ -120,6 +124,8 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         }
 
         Assert.Contains(_models.Mapping!.Issues, i => i.Kind == MappingIssueKind.PropertyWithoutColumn);
+        Assert.NotEmpty(whileReading);
+        Assert.DoesNotContain(null, whileReading);
     }
 
     /// <summary>Links a built project instead of the file; the model host exports <paramref name="model"/>.</summary>

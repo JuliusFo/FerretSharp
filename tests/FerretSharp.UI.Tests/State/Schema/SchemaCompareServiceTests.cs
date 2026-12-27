@@ -904,13 +904,17 @@ public sealed class SchemaCompareServiceTests : IDisposable
         Opens(_test, [], ["A"]);
         Opens(reader, [], ["A"]);
         var service = await ServiceAsync([reader]);
-        service.SetSides([new CompareSide(_dev.Id, "DEV"), new CompareSide(_test.Id), new CompareSide(reader.Id)], 0);
-        await service.CompareAsync();
-        service.OpenDdl();
-        service.RequestRun(true);
-        service.SetRunning(true);
+        using var ui = new UiThread(); // two sides are read side by side, and the service belongs to one thread
+        await ui.RunAsync(async () =>
+        {
+            service.SetSides([new CompareSide(_dev.Id, "DEV"), new CompareSide(_test.Id), new CompareSide(reader.Id)], 0);
+            await service.CompareAsync();
+            service.OpenDdl();
+            service.RequestRun(true);
+            service.SetRunning(true);
 
-        await service.RanAsync(new DdlRunResult(["CREATE TABLE A"], null, null, null));
+            await service.RanAsync(new DdlRunResult(["CREATE TABLE A"], null, null, null));
+        });
 
         Assert.False(service.Result!.Objects.Single().HasDifferences);
     }
