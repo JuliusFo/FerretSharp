@@ -1038,4 +1038,84 @@ public sealed class SchemaCompareServiceTests : IDisposable
         Assert.All(service.Sides, s => Assert.Null(s.Error));
         Assert.NotNull(service.Result);
     }
+
+    /// <summary>R34: the comparison overtaken ends while the new one builds its matrix – building its own, it made the new one end without.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // other sides chosen instead of cancelled: the old ones still hold their run
+    public async Task A_comparison_overtaken_builds_no_matrix(bool otherSides)
+    {
+        _secrets.SetPassword(_dev.Id, "pw");
+        _secrets.SetPassword(_test.Id, "pw");
+        using ManualResetEventSlim late = new(), compare = new(), overtaken = new();
+        var (computing, thread) = (0, 0);
+        var reader = Substitute.For<ISchemaReader>();
+        reader.ReadSnapshotAsync(default!, default, Ct).ReturnsForAnyArgs(call => Task.FromResult(new SchemaSnapshot(call.Arg<string>(), DateTimeOffset.Now, new HeldList(() =>
+        {
+            var first = Interlocked.CompareExchange(ref thread, Environment.CurrentManagedThreadId, 0);
+            Interlocked.Increment(ref computing);
+            (first == 0 || first == Environment.CurrentManagedThreadId ? compare : overtaken).Wait(Wait.Limit);
+        }))));
+        await ServiceAsync();
+        var service = new SchemaCompareService(new ComparisonStore(StoreFile), new SchemaCompareLoader(_connections, FakeDatabase.Connector(FakeDatabase.Connection(reader))),
+            _connections, new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default), NullLogger<SchemaCompareService>.Instance);
+        await service.EnsureLoadedAsync();
+        using var ui = new UiThread();
+        var (holding, held) = (true, 0);
+        service.Changed += () =>
+        {
+            if (Volatile.Read(ref holding) && !ui.IsCurrent)
+            {
+                Interlocked.Increment(ref held);
+                late.Wait(Wait.Limit);
+            }
+        };
+        var first = ui.RunAsync(() =>
+        {
+            SetSides(service, _dev.Id, _test.Id);
+            return service.CompareAsync();
+        });
+        await Wait.UntilAsync(() => Volatile.Read(ref held) == 2, "both sides of the first");
+        Volatile.Write(ref holding, false);
+        var second = ui.RunAsync(() =>
+        {
+            if (otherSides)
+            {
+                SetSides(service, _test.Id, _dev.Id);
+            }
+            else
+            {
+                service.Cancel();
+            }
+
+            return service.CompareAsync();
+        });
+        await Wait.UntilAsync(() => Volatile.Read(ref computing) > 0, "the matrix of the second");
+
+        late.Set();
+        await Task.WhenAny(first, Task.Delay(1000, Ct)); // overtaken, it ends at once; else it holds in a matrix of its own
+        compare.Set();
+        await second.WaitAsync(Wait.Limit, Ct);
+        var result = service.Result;
+        overtaken.Set();
+        await first.WaitAsync(Wait.Limit, Ct);
+
+        Assert.NotNull(result);
+    }
+
+    /// <summary>The objects of a snapshot; whoever compares them waits.</summary>
+    private sealed class HeldList(Action hold) : IReadOnlyList<ObjectSnapshot>
+    {
+        public int Count => 0;
+
+        public ObjectSnapshot this[int index] => throw new ArgumentOutOfRangeException(nameof(index));
+
+        public IEnumerator<ObjectSnapshot> GetEnumerator()
+        {
+            hold();
+            return Enumerable.Empty<ObjectSnapshot>().GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

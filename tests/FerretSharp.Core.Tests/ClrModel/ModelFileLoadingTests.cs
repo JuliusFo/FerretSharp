@@ -111,8 +111,14 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         Assert.DoesNotContain(_models.Mapping!.Issues, i => i.Kind == MappingIssueKind.PropertyWithoutColumn);
 
         // While the same file is read again, the page goes on saying where the model is from (random breaks of R34).
-        var whileReading = new List<ModelFileOrigin?>();
-        _models.Changed += () => whileReading.AddRange(_models.State.Phase == ClrModelPhase.Loading ? [_models.State.Origin] : Array.Empty<ModelFileOrigin?>());
+        var whileReading = new System.Collections.Concurrent.ConcurrentQueue<ModelFileOrigin?>();
+        _models.Changed += () =>
+        {
+            if (_models.State is { Phase: ClrModelPhase.Loading } reading)
+            {
+                whileReading.Enqueue(reading.Origin);
+            }
+        };
 
         var newer = Origin with { Commit = "fffffff" };
         await ModelFile.WriteAsync(_file, Model("KundeId", "Fax"), newer, Ct);

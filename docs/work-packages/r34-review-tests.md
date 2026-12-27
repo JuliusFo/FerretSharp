@@ -11,8 +11,9 @@ Nachgestellt mit der vollen UI-Suite fünfmal zugleich (32 Kerne). **Vorher sche
 | `ServerLoadPageTests` (rot in der CI) | Assert auf einen Zwischenstand: Der Dienst setzt den Fehler kurz vor „gestoppt“ | beides in derselben Wartebedingung |
 | `StatementRunnerTests.Two_statements_at_once…` | Der Lauf wartet höchstens 1 s auf den Verlauf | Grenze je Instanz, im Test höher |
 | `DetailPaneViewTests.A_followed_row_waits…` | 300 ms Verzögerung in Echtzeit | falsche Uhr (`DetailPaneView.Time`) |
-| `SchemaCompareServiceTests.A_cancelled_comparison…` | **Fehler in der App:** Ein abgebrochener Vergleich, der spät endet, übernahm die Matrix des neuen, der dann kurz ohne dastand | `SchemaCompareService` lässt einen überholten Durchgang nichts mehr rechnen |
+| `SchemaCompareServiceTests.A_cancelled_comparison…` | **Fehler in der App:** Ein abgebrochener oder durch andere Seiten abgelöster Vergleich, der spät endet, übernahm die Matrix des neuen, der dann kurz ohne dastand | `SchemaCompareService` lässt einen überholten Durchgang nichts mehr rechnen |
 | `SchemaCompareServiceTests.A_run_reads_every_side…` | Zwei Seiten lesen nebeneinander, der Dienst gehört aber einem Thread | Test läuft auf `UiThread` |
+| `FerretGridReadTests.The_columns_are_not_relabelled…` (2 Tests), sobald die Klasse allein läuft | Grids entstanden, bevor die Anzeige das C#-Modell kannte; dessen Ankunft zählte als die geprüfte Änderung | `TestApp.OpenWithProjectAsync` wartet auf die Anzeige; ein Neubeschriften, das den Editor offen lässt, zählt nicht |
 | `ServerLoadTests.A_statement_another_session_runs…` (Integration, rot in der CI von R32) | Die kleine CI-Datenbank verdrängte den Cursor, bevor die Seite nach dem Schema fragte; in der CI gesehen, nicht nachgestellt | noch einmal ausführen, wie der Test es beim Plan schon tut |
 | `ModelHostProcessTests`, `AtomicJsonFileTests` (Core, fünf Suiten zugleich) | 30 s für einen Prozessstart; Warten auf die Schreibvorgänge **aller** Tests | 2 min bzw. 1 min |
 
@@ -21,11 +22,20 @@ Nachgestellt mit der vollen UI-Suite fünfmal zugleich (32 Kerne). **Vorher sche
 ## Teil 2: Zufallsstichprobe
 Ein Skript brach 30 zufällige Stellen in `Core` und `UI/State` (ein Operator oder Wahrheitswert je Lauf, ohne Löschen, Prozesse und Geheimnisse) und ließ beide Unit-Suiten laufen. Ein Bruch, den nur ein wackliger Test fing, zählt als unbemerkt.
 
-- **23 von 30 bemerkt**, meist von mehreren Tests.
+- **18 von 30 bemerkt**, meist von mehreren Tests.
 - **Eine** Stelle prüft nur die Integration (`OraclePlans`, tatsächlicher Plan), **eine** hatte keine Wirkung (`SqlConditions`).
-- **Fünf echte Lücken, jetzt mit Test:** Werte aus Prod beim Wiederholen einer Kopie maskieren (`RedoStatementAsync`), Unterstrich in Markdown-Zellen, Rang des letzten Code-Treffers, Bind-Typ unabhängig von Groß/Klein (`SqlStart.WithType`), Herkunft der Modelldatei während des Neulesens. Dazu die Laufzeit bei genau einer Stunde.
+- **Zehn Lücken, acht jetzt mit Test:** Werte aus Prod beim Wiederholen einer Kopie maskieren (`RedoStatementAsync`), Unterstrich in Markdown-Zellen, Rang des letzten Code-Treffers, Bind-Typ unabhängig von Groß/Klein (`SqlStart.WithType`), Herkunft der Modelldatei während des Neulesens, Laufzeit bei genau einer Stunde, aufgefüllter CHAR-Schlüssel in einer Tabelle, die auf sich selbst verweist (`SelfReferenceOrder`), Name am Ende einer nicht lesbaren Quelldatei (`CodeScan`). Ohne Test bleiben zwei ohne spürbare Folgen: der Hinweis bei exakt der Grenzlänge eines Links (`LinkCopy`) und ein gespartes Lesen beim Zeigen auf eine Pseudospalte (`SqlSchemaHover`).
 
-30 Brüche sind eine kleine Stichprobe: Der wahre Anteil unbemerkter Brüche liegt grob zwischen einem Zehntel und einem Drittel.
+Zuerst standen hier 23 bemerkte Brüche: Fünf davon hatte nur ein wackliger Test gefangen; der Code-Review und ein zweiter Lauf zeigten es.
+
+30 Brüche sind eine kleine Stichprobe: Der wahre Anteil unbemerkter Brüche liegt grob zwischen einem Fünftel und der Hälfte.
+
+## Nachtrag: Code-Review
+Ein eigener Reviewer am Stand `75a705d4`: 0 S, 3 M, 6 K. Alles behoben.
+- **M: Der Fix am Schema-Vergleich deckte nur „abbrechen und neu vergleichen“ ab,** nicht das Wählen anderer Seiten.
+- **M: Sein Test war auch ohne den Fix grün.** Der neue hält beide Durchgänge an und ist mit der alten Bedingung jedes Mal rot.
+- **M: `FerretGridReadTests` scheiterte, sobald die Klasse allein lief** (Tabelle oben).
+- **K:** Grenze in `ServerLoadTests`, eine Regel ohne Beleg gestrichen, Vorschläge als solche markiert, Zahlen der Stichprobe, eine Liste ohne Sperre im Test.
 
 ## Offen
 - `TimePointDialogTests.A_time_in_the_future…` war unter Last zweimal rot, allein in 12 Läufen nie (Backlog).
