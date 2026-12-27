@@ -25,6 +25,13 @@ Ein eigener Reviewer, Durchgang 1 am Stand `312acd1f`: 0 S, 2 M, 6 K. Alles beho
 
 **Durchgang 2** am Stand `3ee342d9`: 0 S, 0 M, 4 K, alles behoben. Ein Schritt, der nur eine Kante oder eine Meldung brachte, bleibt erhalten; nach „Abbrechen“ lädt das Diagramm auch beim nächsten Rendern nicht neu; „keine Antwort“ des Explorers beendet eine Erweiterung und das Planen der Namen sofort; F5 während des ersten Ladens der Spalten geht nicht mehr verloren.
 
+## E2E (eigene Testinstanz und Beispiel-DB, Eingabe per CDP)
+Geprüft an einem gemeinsamen Stand von R29, R30 und R31, nicht mit echter Maus.
+- **Datensatz-Diagramm eines Kunden:** Zwei Views ohne Schlüssel stehen über dem Diagramm, Adresse und Auftrag werden gezeigt; „Im Tab zeigen“ öffnet die View gefiltert. Aufklappen und F5 behalten Zeilen und Hinweise.
+- **Beobachtung:** Vermutete Beziehungen führen oft zu solchen Views, dann stehen die Hinweise bei jeder Zeile der Tabelle – ein weiterer Grund für die offene Frage im Review-Dokument.
+- **Abfrage bauen:** Karte, Spalte wählen, SQL, „View anlegen“ mit Bestätigung laufen durch.
+- **Nicht geprüft:** „Session trennen“ und „Abbrechen“ im Diagramm nur in Komponententests; Wegsuche nur in Tests.
+
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **A1:** Zeilen einer View ohne Schlüssel erscheinen nicht im Diagramm. Alternative: die Zeilen durchnummerieren, dann gibt es sie je Lesen neu und mehrfach.
 - **A2:** Der Zusatz „(SPALTE)“. Alternative: der volle Pfad der Navigation (`Kunde.Lieferadresse.Land`), den der Export heute nicht kennt.
