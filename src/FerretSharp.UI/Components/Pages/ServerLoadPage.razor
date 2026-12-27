@@ -182,6 +182,21 @@
         await Load.ShowAsync(Profile);
     }
 
+    private DotNetObjectReference<ServerLoadPage>? _self;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await Dom.InvokeVoidAsync("watchVisibility", _self, nameof(OnVisibility));
+        }
+    }
+
+    /// <summary>The window was minimized or restored (<c>MinimizedPage</c> hides the page then).</summary>
+    [JSInvokable]
+    public Task OnVisibility(bool visible) => Load.SetMinimizedAsync(Profile.Id, this, !visible);
+
     private void OnChanged() => Fire(StateHasChanged);
 
     private void ShowConnection(ChangeEventArgs e)
@@ -573,7 +588,8 @@
     {
         Load.Changed -= OnChanged;
         Trace.Changed -= OnChanged;
-        await Load.HideAsync(Profile.Id);
+        await Load.HideAsync(Profile.Id, this);
+        _self?.Dispose();
         if (_dom is not null)
         {
             await _dom.DisposeAsync();

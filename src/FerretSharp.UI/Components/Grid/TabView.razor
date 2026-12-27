@@ -505,7 +505,7 @@ else if (_dockShown == DockPanel.Inspector)
         Shell.TabCommandRequested += OnTabCommand;
         Tab.LinkChanged += OnLinkChanged;
         Tab.Detail?.Changed += OnDetailChanged;
-        Tab.RowsStale = false; // a new view reads the tab's rows anyway (WP-113)
+        (Tab.RowsStale, Tab.ReloadDue) = (false, false); // a new view reads the tab's rows anyway (WP-113)
         _presentation = new PresentationWatch(Presentations);
         Presentations.Changed += OnPresentationChanged;
         if (Tab is { TimeTravel: not null, PointChecked: false })
@@ -1193,6 +1193,7 @@ else if (_dockShown == DockPanel.Inspector)
             // An open cell menu holds row indexes of the rows before (review 3.44.0, A3): a script of the workspace that
             // reloaded the table made "Delete rows" and "Revert" hit other rows.
             _menu = null;
+            Tab.ReloadDue = false;
         }
 
         Fire(async () =>
@@ -1359,6 +1360,13 @@ else if (_dockShown == DockPanel.Inspector)
     {
         // Not while the wait above runs, nor over a cell whose value was refused: each render of the shell would end the editor again.
         _cellHolds &= Tab.Changes is not { PendingCount: > 0 };
+        if (IsActive && Tab.ReloadDue)
+        {
+            // As the command it missed: the detail pane follows it, too.
+            Tab.ReloadDue = false;
+            Fire(() => Shell.RequestTabCommand(Tab, TabCommand.ReloadAfterTyping));
+        }
+
         if (IsActive && !_follow.IsWaiting && !_cellHolds && (Tab.Link is not null || Tab.RowsStale))
         {
             Tab.FollowLink();

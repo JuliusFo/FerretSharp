@@ -245,9 +245,9 @@ else
     private void OnUsageChanged()
     {
         Fire(StateHasChanged);
-        if (Usage.State.Phase == CodeUsagePhase.NotBuilt)
+        if (Usage.State.Phase == CodeUsagePhase.NotBuilt && (Tab is null || Shell.Shows(Tab)))
         {
-            EnsureUsage();
+            EnsureUsage(); // hidden once it is shown again: each build read the code for every draft left open
         }
     }
 
@@ -888,6 +888,11 @@ else
 
         // Counted again when the tab comes back into view – NULLs may have been filled elsewhere – and with the transaction.
         var shows = Tab is null || Shell.Shows(Tab);
+        if (shows && !_wasShown && Usage.State.Phase == CodeUsagePhase.NotBuilt)
+        {
+            EnsureUsage();
+        }
+
         if (shows && (!_wasShown || _countedIn != TransactionNow) && _counting.Count == 0 && _auditCounting.Count == 0 && _facts.Count + _failed.Count + _auditFacts.Count + _auditFailed.Count > 0)
         {
             Recount();

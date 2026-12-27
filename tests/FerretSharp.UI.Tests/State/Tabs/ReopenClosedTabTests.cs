@@ -29,6 +29,7 @@ public sealed class ReopenClosedTabTests : IAsyncDisposable
         _app.Shell.CloseTab(sql);
         Assert.Empty(_app.WorkspaceOf(scope).Tabs);
 
+        Assert.Null(_app.Shell.ActiveWorkspace!.Closed[^1].Tab); // its state is enough: the tab holds all rows of its results (R35, LM2)
         var reopenedSql = Assert.IsType<SqlTab>(_app.Shell.ReopenClosedTab());
         Assert.Equal(("SELECT 1 FROM DUAL", true), (reopenedSql.Text, reopenedSql.Pinned));
         var reopened = Assert.IsType<TableTab>(_app.Shell.ReopenClosedTab());

@@ -431,7 +431,7 @@ public sealed class ShellWindowTests : IAsyncDisposable
         {
             await _app.Lifecycle.Statements.FinishAsync(tab.WorkspaceId, wrote: false, changedSchema: true);
             Assert.Equal(SqlEditorText.SqlView_SchemaReloaded, other.State.Notice?.Text);
-            Assert.Equal(1, reloaded);
+            Assert.Equal(1, reloaded + (tab.ReloadDue ? 1 : 0)); // or once the new window shows it
         }
         else
         {

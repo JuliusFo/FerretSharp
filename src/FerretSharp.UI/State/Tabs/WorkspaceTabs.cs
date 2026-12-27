@@ -207,7 +207,7 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
             return;
         }
 
-        _closed.Add(new ClosedTab(tab, tab.Save(Tabs), index, (tab as TableTab)?.Origin));
+        _closed.Add(new ClosedTab(tab as TableTab, tab.Save(Tabs), index, (tab as TableTab)?.Origin));
         if (_closed.Count > ClosedLimit)
         {
             _closed.RemoveAt(0);
@@ -231,9 +231,9 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
     /// A reopened tab stands in for the closed one in the chains of FK jumps (review of WP-90): open tabs, the tabs out of
     /// the bar in their chains, and closed ones that came from it lead back to the new tab, not to the old object.
     /// </summary>
-    public void Reopened(WorkspaceTab closed, WorkspaceTab reopened)
+    public void Reopened(TableTab? closed, WorkspaceTab reopened)
     {
-        if (closed is not TableTab old || reopened is not TableTab now)
+        if (closed is not { } old || reopened is not TableTab now)
         {
             return;
         }
@@ -264,10 +264,11 @@ public sealed class WorkspaceTabs(Guid workspaceId, Guid connectionId)
 }
 
 /// <summary>
-/// A closed tab (WP-90): the tab itself (to put the reopened one in its place in the jump chains), its saved state, its place
-/// in the bar, and – for a table tab – the tab it was opened from by an FK jump.
+/// A closed tab (WP-90): its saved state, its place in the bar, and – for a table tab – the tab itself (to put the reopened one in its
+/// place in the jump chains) and the one it was opened from by an FK jump. Not the tab of any other kind: a closed SQL tab was kept
+/// with all rows of its results (deep review 3.84.0 long-run, LM2).
 /// </summary>
-public sealed record ClosedTab(WorkspaceTab Tab, Core.Workspaces.TabState State, int Index, TableTab? Origin);
+public sealed record ClosedTab(TableTab? Tab, Core.Workspaces.TabState State, int Index, TableTab? Origin);
 
 /// <summary><see cref="Reload"/>: fetch the loaded rows again in place (after writing) – unlike <see cref="Refresh"/>, which starts at the top.</summary>
 public enum TabCommand { ApplyFilters, Refresh, FindColumn, Reload, ReloadAfterTyping, RunScript, FocusRow, InsertScript, SaveScript, ToggleCondition, KeepResult, RunFromCell }

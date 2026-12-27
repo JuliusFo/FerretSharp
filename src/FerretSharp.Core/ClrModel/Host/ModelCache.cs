@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -68,6 +69,39 @@ public sealed class ModelCache(string directory, string modelHostPath, CultureIn
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // the cache is only a shortcut
+        }
+    }
+
+    /// <summary>
+    /// Only one export of a link at a time: after a build every connection to the same project started a model host of its own, all for the
+    /// same model (deep review 3.84.0 long-run, LB2). Who waited asks the cache again.
+    /// </summary>
+    /// <param name="waiting">Called if another one is exporting.</param>
+    public async Task<IDisposable> EnterAsync(ClrProjectLink link, Action waiting, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(waiting);
+        var gate = _exports.GetOrAdd(FileOf(link), static _ => new SemaphoreSlim(1, 1));
+        if (!gate.Wait(0, CancellationToken.None))
+        {
+            waiting();
+            await gate.WaitAsync(cancellationToken);
+        }
+
+        return new Exporting(gate);
+    }
+
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _exports = new(StringComparer.Ordinal);
+
+    private sealed class Exporting(SemaphoreSlim gate) : IDisposable
+    {
+        private int _left;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _left, 1) == 0)
+            {
+                gate.Release();
+            }
         }
     }
 

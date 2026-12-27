@@ -40,7 +40,7 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
 
     public async Task<WorkspaceLoadResult> LoadAsync(Guid connectionId, CancellationToken cancellationToken, bool waitForHeld = true)
     {
-        var files = await _gate.ReadAsync(() => ReadAllAsync(cancellationToken), cancellationToken);
+        var files = await _gate.ReadAsync(() => ReadAllAsync(cancellationToken, of: connectionId), cancellationToken);
         if (waitForHeld)
         {
             files = await WithoutHeldAsync(files, cancellationToken);
@@ -202,7 +202,10 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
     /// <param name="IsHeld">It could not be opened; another program may let go of it.</param>
     private sealed record StoredFile(string File, WorkspaceDocument? Document, string? Error, Guid? Owner, bool IsHeld = false);
 
-    private async Task<IReadOnlyList<StoredFile>> ReadAllAsync(CancellationToken cancellationToken)
+    /// <param name="of">
+    /// Leaves out the files known to be another connection's: each connect read those of all connections, twice (deep review 3.84.0 long-run, LB8).
+    /// </param>
+    private async Task<IReadOnlyList<StoredFile>> ReadAllAsync(CancellationToken cancellationToken, Guid? of = null)
     {
         string[] files;
         try
@@ -221,6 +224,11 @@ public sealed partial class WorkspaceStore(string directory) : IWorkspaceStore
         var result = new List<StoredFile>();
         foreach (var file in files)
         {
+            if (of is { } wanted && _owners.TryGetValue(file, out var known) && known != wanted)
+            {
+                continue;
+            }
+
             if (await ReadAsync(file, cancellationToken) is { } read)
             {
                 if (read.Owner is { } owner)

@@ -67,8 +67,16 @@ public sealed class ScriptLibrary : IDisposable
     /// <summary>Of a file only this much is read for its header.</summary>
     internal const int HeaderBytes = 16 * 1024;
 
-    /// <summary>How often the folders are read besides the watchers.</summary>
+    /// <summary>How often the folders without a watcher are read.</summary>
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Every so many polls all folders are read, the watched ones too: a watcher on a share may miss a change. Each poll read all of them, on
+    /// a share over the VPN almost without a pause (deep review 3.84.0 long-run, LB6).
+    /// </summary>
+    internal const int PollsPerFullRead = 30;
+
+    private int _polls;
 
     /// <summary>Changes on disk come in bursts (a pull, a save): read once after this pause.</summary>
     public static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(300);
@@ -96,11 +104,12 @@ public sealed class ScriptLibrary : IDisposable
     {
         _settings = settings;
         DefaultPersonal = defaultPersonal;
+        _rootsRead = ScriptRoots.All(settings.Current, defaultPersonal);
         _watch = watch;
         _quiet = new QuietTimer(Quiet, () => _ = RefreshQuietlyAsync(), time);
         if (watch)
         {
-            _poll = (time ?? TimeProvider.System).CreateTimer(_ => _ = RefreshQuietlyAsync(), null, TimeSpan.Zero, PollInterval);
+            _poll = (time ?? TimeProvider.System).CreateTimer(_ => Poll(), null, TimeSpan.Zero, PollInterval);
         }
 
         _settings.Changed += OnSettingsChanged;
@@ -154,7 +163,10 @@ public sealed class ScriptLibrary : IDisposable
     /// others nor the caller's thread, and a folder being read when asked again is read once more after that read – never
     /// twice at a time, and no request is lost.
     /// </summary>
-    public async Task RefreshAsync(CancellationToken cancellationToken = default)
+    public Task RefreshAsync(CancellationToken cancellationToken = default) => RefreshAsync(null, cancellationToken);
+
+    /// <param name="only">The folders to read; null for all.</param>
+    private async Task RefreshAsync(Func<ScriptRoot, bool>? only, CancellationToken cancellationToken)
     {
         var roots = ScriptRoots.All(_settings.Current, DefaultPersonal);
         var keys = roots.Select(Key).ToHashSet(StringComparer.Ordinal);
@@ -195,7 +207,7 @@ public sealed class ScriptLibrary : IDisposable
         }
 
         // ConfigureAwait: a caller on the UI thread (after a save) is not held by what follows (review WP-77, second pass).
-        await Task.WhenAll(roots.DistinctBy(Key).Select(root => ReadRootAsync(root, cancellationToken))).ConfigureAwait(false);
+        await Task.WhenAll(roots.DistinctBy(Key).Where(r => only?.Invoke(r) != false).Select(root => ReadRootAsync(root, cancellationToken))).ConfigureAwait(false);
     }
 
     /// <summary>Reads one folder on the thread pool – again as long as reads were asked for meanwhile – and watches it.</summary>
@@ -302,11 +314,23 @@ public sealed class ScriptLibrary : IDisposable
         }
     }
 
-    private async Task RefreshQuietlyAsync()
+    private void Poll()
+    {
+        var all = (Interlocked.Increment(ref _polls) - 1) % PollsPerFullRead == 0;
+        _ = RefreshQuietlyAsync(all ? null : root =>
+        {
+            lock (_lock)
+            {
+                return !_watchers.ContainsKey(root.Path);
+            }
+        });
+    }
+
+    private async Task RefreshQuietlyAsync(Func<ScriptRoot, bool>? only = null)
     {
         try
         {
-            await RefreshAsync();
+            await RefreshAsync(only, CancellationToken.None);
         }
         catch (ObjectDisposedException)
         {
@@ -432,7 +456,17 @@ public sealed class ScriptLibrary : IDisposable
         return entry;
     }
 
-    private void OnSettingsChanged() => _ = RefreshQuietlyAsync();
+    /// <summary>The folders of the settings as last read.</summary>
+    private IReadOnlyList<ScriptRoot> _rootsRead;
+
+    private void OnSettingsChanged()
+    {
+        var roots = ScriptRoots.All(_settings.Current, DefaultPersonal);
+        if (!roots.SequenceEqual(Interlocked.Exchange(ref _rootsRead, roots)))
+        {
+            _ = RefreshQuietlyAsync(); // not for every other setting: each width dragged read all folders
+        }
+    }
 
     /// <summary>Watches a folder that exists, with its subfolders, unless it is watched already. On the thread pool.</summary>
     private void WatchRoot(string path)

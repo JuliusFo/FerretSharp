@@ -72,6 +72,12 @@ public sealed class ServerLoadView(Guid profileId)
     /// <summary>The user paused the looks: the page stays as it is.</summary>
     public bool Paused { get; internal set; }
 
+    /// <summary>
+    /// Every page that shows the connection is in a minimized window: no looks, as after leaving it (decision of the user, WP-75) – they
+    /// went on all night, 600 round trips an hour (deep review 3.84.0 long-run, LB5).
+    /// </summary>
+    internal bool Unseen { get; set; }
+
     public ServerLoadMode Mode { get; set; }
 
     /// <summary>The window of the top list; null: since the page was first opened.</summary>
@@ -229,6 +235,38 @@ public sealed class ServerLoadService(
     /// </summary>
     private readonly Dictionary<Guid, int> _shown = [];
 
+    /// <summary>The pages in a minimized window, by connection.</summary>
+    private readonly Dictionary<Guid, HashSet<object>> _minimized = [];
+
+    /// <summary>The window of <paramref name="page"/> was minimized or restored; restored, it looks at once.</summary>
+    public async Task SetMinimizedAsync(Guid profileId, object page, bool minimized)
+    {
+        await _switching.WaitAsync();
+        try
+        {
+            var pages = _minimized.TryGetValue(profileId, out var known) ? known : _minimized[profileId] = [];
+            _ = minimized ? pages.Add(page) : pages.Remove(page);
+            Follow(profileId);
+        }
+        finally
+        {
+            _switching.Release();
+        }
+    }
+
+    private void Follow(Guid profileId)
+    {
+        var view = For(profileId);
+        var unseen = _minimized.TryGetValue(profileId, out var pages) && pages.Count > 0 && pages.Count >= _shown.GetValueOrDefault(profileId);
+        if (view.Unseen && !unseen)
+        {
+            view.Unseen = false;
+            view.Wake.TrySetResult();
+        }
+
+        view.Unseen = unseen;
+    }
+
     private sealed record Running(ServerLoadView View, CancellationTokenSource Stop, Task Loop);
 
     public event Action? Changed;
@@ -270,6 +308,7 @@ public sealed class ServerLoadService(
         {
             var view = For(profile.Id);
             _shown[profile.Id] = _shown.GetValueOrDefault(profile.Id) + 1;
+            Follow(profile.Id);
             if (_running.TryGetValue(profile.Id, out var running) && !running.Loop.IsCompleted)
             {
                 return; // a loop that ended (missing rights) is replaced below
@@ -301,19 +340,27 @@ public sealed class ServerLoadService(
     /// <summary>
     /// A page of <paramref name="profileId"/> was left: with the last one no more looks, the session closes. What was seen stays.
     /// </summary>
-    public async Task HideAsync(Guid profileId)
+    /// <param name="page">The page that goes, if it may have been minimized (<see cref="SetMinimizedAsync"/>).</param>
+    public async Task HideAsync(Guid profileId, object? page = null)
     {
         await _switching.WaitAsync();
         try
         {
             var left = _shown.GetValueOrDefault(profileId) - 1;
+            if (page is not null && _minimized.TryGetValue(profileId, out var pages))
+            {
+                pages.Remove(page);
+            }
+
             if (left > 0)
             {
                 _shown[profileId] = left;
+                Follow(profileId);
                 return;
             }
 
             _shown.Remove(profileId);
+            Follow(profileId);
             await StopAsync(profileId);
 
             // The statement dialog does not open by itself when the page is shown again (review: it came back as a modal).
@@ -571,7 +618,7 @@ public sealed class ServerLoadService(
                 // Paused: no look, and nothing claims one – „As of“ stays at the latest real look (review of WP-75). The wish to
                 // look once is used up every round.
                 var once = view.TakeLookOnce();
-                if (view.Monitor is null || !view.Paused || once)
+                if (!view.Unseen && (view.Monitor is null || !view.Paused || once))
                 {
                     await WithinLimitAsync(view, token => view.Monitor is { } monitor ? LookAsync(view, monitor, token) : OpenAsync(view, profile, token),
                         limit, cancellationToken);

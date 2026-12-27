@@ -7,7 +7,7 @@ namespace FerretSharp.UI.State;
 
 /// <summary>
 /// Looks at what a workspace's session is doing while one of its statements runs (WP-52, ADR 0027): after
-/// <see cref="Delay"/>, one look every <see cref="Interval"/> until the statement ends (<see cref="Dispose"/>). A look goes to
+/// <see cref="Delay"/>, one look every <see cref="Interval"/> – less often the longer it runs (<see cref="PauseAfter"/>) – until the statement ends (<see cref="Dispose"/>). A look goes to
 /// the explorer session – the workspace's own is busy – and the next one starts only after the last answered, so a slow
 /// network never piles them up. Without rights on the V$ views, or after a failed look, it stops for this statement and says
 /// so (<see cref="Unavailable"/>).
@@ -22,6 +22,15 @@ public sealed class SessionWatch(Func<CancellationToken, Task<SessionActivity?>>
 
     /// <summary>Between the end of one look and the start of the next.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The pause before the next look of a statement that has run for <paramref name="running"/>: a run of hours asked every two seconds to its
+    /// end, over the VPN thousands of times (deep review 3.84.0 long-run, LB7). Proposal (not confirmed).
+    /// </summary>
+    public static TimeSpan PauseAfter(TimeSpan running) =>
+        running < TimeSpan.FromMinutes(1) ? Interval
+        : running < TimeSpan.FromMinutes(10) ? TimeSpan.FromSeconds(5)
+        : TimeSpan.FromSeconds(30);
 
     private readonly CancellationTokenSource _stop = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
@@ -79,6 +88,7 @@ public sealed class SessionWatch(Func<CancellationToken, Task<SessionActivity?>>
 
         try
         {
+            var started = _time.GetTimestamp();
             await Task.Delay(Delay, _time, token);
             while (true)
             {
@@ -92,7 +102,7 @@ public sealed class SessionWatch(Func<CancellationToken, Task<SessionActivity?>>
 
                 _latest = activity;
                 changed();
-                await Task.Delay(Interval, _time, token);
+                await Task.Delay(PauseAfter(_time.GetElapsedTime(started)), _time, token);
             }
         }
         catch (OperationCanceledException)

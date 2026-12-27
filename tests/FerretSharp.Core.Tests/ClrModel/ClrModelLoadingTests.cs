@@ -974,6 +974,30 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Deep review 3.84.0 long-run, LB2: after a build every connection to the same project started a model host of its own. The second waits
+    /// for the first and takes its model.
+    /// </summary>
+    [Fact]
+    public async Task A_model_being_read_for_another_connection_is_waited_for_not_read_twice()
+    {
+        _models.Dispose();
+        var cache = new ModelCache(_folder.Combine("cache"), _folder.Combine("host.dll"));
+        _models = new ClrModelManager(_runner, _active, _connections, cache, TimeSpan.FromHours(1));
+        var other = await cache.EnterAsync(_profile.ClrProject!, () => Assert.Fail("nobody reads yet"), Ct);
+
+        await _connections.SaveAsync(_profile, null, Ct);
+        await _active.ConnectAsync(_profile, Ct);
+        await Wait.UntilAsync(() => _models.State.Step == ClrModelText.StepWaitForExport, "it waits");
+        await cache.SaveAsync(_profile.ClrProject!, BuildOutputLocator.Find(_profile.ClrProject!), Model().Model!, Ct);
+        other.Dispose();
+        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the model");
+
+        Assert.NotNull(_models.State.CachedAt);
+        await _runner.DidNotReceiveWithAnyArgs().ReadModelAsync(default!, default!, Ct, default);
+        (await cache.EnterAsync(_profile.ClrProject!, () => Assert.Fail("it kept the project"), Ct)).Dispose();
+    }
+
+    /// <summary>
     /// The cache through the manager: linking a project takes the model exported from the same build, "Reload" always reads the project.
     /// A build that ends during the export leaves no model in the cache that passes as its own (R4a).
     /// </summary>

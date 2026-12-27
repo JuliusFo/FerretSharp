@@ -23,6 +23,38 @@ public sealed class ScriptLibraryTests : IDisposable
         return (library, service);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 long-run, LB6: every ten seconds all folders were read, watched or not, and again after every setting. A folder with a
+    /// watcher is read again only now and then.
+    /// </summary>
+    [Fact]
+    public async Task A_watched_folder_is_not_read_at_every_poll()
+    {
+        Directory.CreateDirectory(Personal);
+        var missing = _folder.Combine("missing");
+        var service = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default with { SqlScriptsGeneralPath = missing });
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        using var library = new ScriptLibrary(service, Personal, watch: true, time);
+        var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        library.AfterRead = root => reads.Enqueue(root.Path);
+        int Of(string path) => reads.Count(r => r == path);
+        await Wait.UntilAsync(() => library.RootsFor(null).All(r => library.ScanOf(r).Loaded), "the first read");
+        await library.RefreshAsync(Ct); // the watcher stands after a read
+        var (watched, other) = (Of(Personal), Of(missing));
+
+        time.Advance(ScriptLibrary.PollInterval);
+        await Wait.UntilAsync(() => Of(missing) > other, "the folder that cannot be watched");
+        await service.UpdateAsync(s => s with { ExplorerWidth = 321 }, Ct);
+        Assert.Equal(watched, Of(Personal));
+
+        for (var i = 1; i < ScriptLibrary.PollsPerFullRead; i++)
+        {
+            time.Advance(ScriptLibrary.PollInterval);
+        }
+
+        await Wait.UntilAsync(() => Of(Personal) > watched, "the full read");
+    }
+
     private void Write(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

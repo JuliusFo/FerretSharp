@@ -401,6 +401,16 @@ public sealed class ClrModelManager : IDisposable
                 cached = await _cache.TryLoadAsync(link, output, cts.Token);
             }
 
+            // "Reload" and "Rebuild" (without the cache) read for themselves and wait for nobody.
+            var waited = false;
+            using var exporting = cached is null && useCache && _cache is not null
+                ? await _cache.EnterAsync(link, () => { waited = true; Report(ClrModelText.StepWaitForExport); }, cts.Token)
+                : null;
+            if (waited)
+            {
+                cached = await _cache!.TryLoadAsync(link, output, cts.Token);
+            }
+
             ModelExport model;
             if (cached is not null)
             {
@@ -425,6 +435,7 @@ public sealed class ClrModelManager : IDisposable
                 }
             }
 
+            exporting?.Dispose(); // the others need the file only, not this connection's columns
             await MapAsync(model);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)

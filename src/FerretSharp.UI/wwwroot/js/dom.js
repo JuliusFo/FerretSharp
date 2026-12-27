@@ -18,6 +18,13 @@ export function flashById(id, className) {
   element.addEventListener('animationend', () => element.classList.remove(className), { once: true });
 }
 
+/** Tells .NET when the page is hidden (its window minimized) or seen again, until .NET let the object go. */
+export function watchVisibility(dotnet, method) {
+  const report = () => dotnet.invokeMethodAsync(method, document.visibilityState !== 'hidden')
+    .catch(() => document.removeEventListener('visibilitychange', report)); // disposed: the page was left
+  document.addEventListener('visibilitychange', report);
+}
+
 /** Scrolls an element by a distance: keeps what was clicked in place while content grows to the left of or above it. */
 export function scrollByPx(id, dx, dy) {
   document.getElementById(id)?.scrollBy(dx, dy);

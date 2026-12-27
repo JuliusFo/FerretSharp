@@ -621,6 +621,23 @@ public sealed class WorkspaceStoreTests : IDisposable
         Assert.Equal(expected.Order(), left.Order());
     }
 
+    /// <summary>Deep review 3.84.0 long-run, LB8: each connect read the files of all connections. One known to be another's is not opened.</summary>
+    [Fact]
+    public async Task A_file_known_to_be_another_connection_s_is_not_read()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Files are not locked elsewhere.");
+        var (mine, other) = (Sample("Mine"), Sample("Other") with { ConnectionId = Guid.NewGuid() });
+        await _store.SaveAsync(mine, Ct);
+        await _store.SaveAsync(other, Ct);
+        await using var held = new FileStream(Path.Combine(_directory, other.Id + ".json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        _store.Pausing = () => Assert.Fail("waited for it");
+
+        var loaded = await _store.LoadAsync(_connectionId, Ct);
+
+        Assert.Equal([mine.Id], loaded.Workspaces.Select(w => w.Id));
+        Assert.Empty(loaded.Errors);
+    }
+
     /// <summary>Code review of R28, 10: held for a moment only, the file goes after all.</summary>
     [Fact]
     public async Task Deleting_for_a_connection_waits_for_a_file_held_for_a_moment()

@@ -11,6 +11,16 @@ namespace FerretSharp.UI.Tests.State;
 /// </summary>
 public sealed class SessionWatchTests
 {
+    /// <summary>Deep review 3.84.0 long-run, LB7: a run of hours was asked about every two seconds to its end.</summary>
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(59, 2)]
+    [InlineData(60, 5)]
+    [InlineData(600, 30)]
+    [InlineData(36_000, 30)]
+    public void The_longer_a_statement_runs_the_less_often_it_is_looked_at(int running, int pause) =>
+        Assert.Equal(TimeSpan.FromSeconds(pause), SessionWatch.PauseAfter(TimeSpan.FromSeconds(running)));
+
     private readonly CountingTimeProvider _time = new();
     private readonly Channel<TaskCompletionSource<SessionActivity?>> _looks = Channel.CreateUnbounded<TaskCompletionSource<SessionActivity?>>();
     private int _changed;

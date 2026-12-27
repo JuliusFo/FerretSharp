@@ -137,6 +137,10 @@
     <value>Checking the cache</value>
     <comment>Progress step while the C# model loads</comment>
   </data>
+  <data name="StepWaitForExport" xml:space="preserve">
+    <value>Waiting for the same model, read for another connection</value>
+    <comment>Progress step while the C# model loads</comment>
+  </data>
   <data name="NoModelReturned" xml:space="preserve">
     <value>No model returned.</value>
   </data>

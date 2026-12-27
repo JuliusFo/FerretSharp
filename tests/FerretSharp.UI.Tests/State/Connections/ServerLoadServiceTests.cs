@@ -92,6 +92,38 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         Assert.NotNull(view.Tracker.LastLookAt); // what was seen stays for the next visit
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 long-run, LB5: minimized the page went on looking, all night. It rests while every window that shows it is minimized, and
+    /// looks at once when one comes back.
+    /// </summary>
+    [Fact]
+    public async Task Minimized_it_does_not_look_until_the_window_is_back()
+    {
+        var (one, two) = (new object(), new object());
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        await _service.ShowAsync(_profile); // the same connection in a second window
+        await _service.SetMinimizedAsync(_profile.Id, one, true);
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(2);
+        Assert.Equal(2, Looks); // the other window still shows it
+
+        await _service.SetMinimizedAsync(_profile.Id, two, true);
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(3);
+        Assert.Equal(2, Looks);
+
+        await _service.SetMinimizedAsync(_profile.Id, two, false);
+        await ParkedAsync(4);
+        Assert.Equal(3, Looks);
+
+        await _service.SetMinimizedAsync(_profile.Id, two, true);
+        await _service.HideAsync(_profile.Id, two); // the minimized one closes, the other is minimized still
+        Assert.True(_service.For(_profile.Id).Unseen);
+        await _service.HideAsync(_profile.Id, one);
+        Assert.False(_service.For(_profile.Id).Unseen); // shown again it looks
+    }
+
     [Fact]
     public async Task Without_rights_the_page_says_what_is_missing_and_tries_again_only_on_refresh()
     {
