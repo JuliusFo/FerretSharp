@@ -51,21 +51,46 @@ public sealed class MemoryLog(Dispatcher dispatcher, ConnectionHub hub, AppWork 
     private async Task WriteAsync(CancellationToken stop)
     {
         var counts = await dispatcher.InvokeAsync(() => AppCounts.Of(hub, work), DispatcherPriority.Background, stop);
-        var below = ProcessTree.Below(Environment.ProcessId, Listed());
+        var below = ProcessTree.Below(Environment.ProcessId, Listed(), StartedAt);
         var page = PrivateMegabytes(below, "msedgewebview2");
         var helpers = PrivateMegabytes(below, "dotnet");
         using var own = Process.GetCurrentProcess();
         logger.LogInformation(
-            "Memory after {Hours:0.0} h: app {Private} MB (heap {Heap} MB, {Live} MB after the last collection, working set {WorkingSet} MB), "
+            "Memory after {Hours:0.0} h: app {Private} MB (heap {Heap} MB, {Live} MB after the last of {Full} full collections, working set {WorkingSet} MB), "
             + "WebView2 {Page} MB in {PageProcesses} processes (largest {Largest} MB), helpers {Helpers} MB in {HelperProcesses}; "
             + "open: {Windows} windows, {Connections} connections, {Models} C# models, {Objects} objects, {Workspaces} workspaces, {Tabs} tabs",
             Stopwatch.GetElapsedTime(_started).TotalHours, Megabytes(own.PrivateMemorySize64), Megabytes(GC.GetTotalMemory(false)),
-            Megabytes(GC.GetGCMemoryInfo(GCKind.Any).HeapSizeBytes), Megabytes(own.WorkingSet64),
+            Megabytes(LiveBytes()), GC.CollectionCount(GC.MaxGeneration), Megabytes(own.WorkingSet64),
             page.Sum(), page.Count, page.DefaultIfEmpty().Max(), helpers.Sum(), helpers.Count,
             counts.Windows, counts.Connections, counts.Models, counts.Objects, counts.Workspaces, counts.Tabs);
     }
 
     private static long Megabytes(long bytes) => bytes / (1024 * 1024);
+
+    /// <summary>
+    /// What the last full collection left, without the gaps between it, as <see cref="GC.GetTotalMemory"/> counts; 0 before the
+    /// first. A smaller collection says nothing about it: what it did not look at still counts, garbage or not.
+    /// </summary>
+    private static long LiveBytes()
+    {
+        var (blocking, background) = (GC.GetGCMemoryInfo(GCKind.FullBlocking), GC.GetGCMemoryInfo(GCKind.Background));
+        var last = blocking.Index > background.Index ? blocking : background;
+        return last.HeapSizeBytes - last.FragmentedBytes;
+    }
+
+    /// <summary>Null for a process that has ended or that this user may not look at.</summary>
+    private static DateTimeOffset? StartedAt(int id)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            return process.StartTime;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
 
     /// <summary>The private memory of the processes with this name; one that has ended meanwhile is left out.</summary>
     private static List<long> PrivateMegabytes(IReadOnlyList<ListedProcess> processes, string name)

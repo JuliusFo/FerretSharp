@@ -36,21 +36,28 @@ public static class ProcessTree
 {
     /// <summary>
     /// Everything below <paramref name="root"/>, without itself. Windows keeps the id of a parent that has ended and gives ids
-    /// out again, so the list may hold circles; each process counts once.
+    /// out again: the list may hold circles (each process counts once), and a process may name one of ours as its parent that
+    /// is younger than itself – with the desktop below it, that was every program the user runs (code review of R35).
     /// </summary>
-    public static IReadOnlyList<ListedProcess> Below(int root, IReadOnlyCollection<ListedProcess> all)
+    /// <param name="startedAt">When a process started; null if that cannot be read – ours always can, so it is not one of them.</param>
+    public static IReadOnlyList<ListedProcess> Below(int root, IReadOnlyCollection<ListedProcess> all, Func<int, DateTimeOffset?> startedAt)
     {
         ArgumentNullException.ThrowIfNull(all);
+        ArgumentNullException.ThrowIfNull(startedAt);
         var children = all.ToLookup(p => p.ParentId);
         var seen = new HashSet<int> { root };
         var found = new List<ListedProcess>();
-        var pending = new Queue<int>([root]);
+        var pending = new Queue<(int Id, DateTimeOffset? Started)>([(root, startedAt(root))]);
         while (pending.TryDequeue(out var parent))
         {
-            foreach (var child in children[parent].Where(c => seen.Add(c.Id)))
+            foreach (var child in children[parent.Id].Where(c => !seen.Contains(c.Id)))
             {
-                found.Add(child);
-                pending.Enqueue(child.Id);
+                if (startedAt(child.Id) is { } started && started >= parent.Started)
+                {
+                    seen.Add(child.Id);
+                    found.Add(child);
+                    pending.Enqueue((child.Id, started));
+                }
             }
         }
 

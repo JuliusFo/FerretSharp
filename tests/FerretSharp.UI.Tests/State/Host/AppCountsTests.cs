@@ -38,7 +38,30 @@ public sealed class AppCountsTests : IAsyncDisposable
             new(13, 10, "dotnet.exe"), new(14, 13, "dotnet.exe"), new(20, 4, "Other.exe"), new(21, 20, "msedgewebview2.exe"),
         ];
 
-        Assert.Equal([11, 12, 13, 14], ProcessTree.Below(10, all).Select(p => p.Id).Order());
+        Assert.Equal([11, 12, 13, 14], ProcessTree.Below(10, all, StartedInOrder).Select(p => p.Id).Order());
+    }
+
+    private static readonly DateTimeOffset Boot = new(2026, 12, 27, 8, 0, 0, TimeSpan.Zero);
+
+    /// <summary>The higher the id, the later it started.</summary>
+    private static DateTimeOffset? StartedInOrder(int id) => Boot.AddMinutes(id);
+
+    /// <summary>
+    /// The desktop names a parent that has long ended, and one of ours got its id: what the user runs is not ours (code review
+    /// of R35). Nor is a process whose start cannot be read, but one started in the same moment as its parent is.
+    /// </summary>
+    [Fact]
+    public void A_process_older_than_its_parent_is_not_below_it()
+    {
+        ListedProcess[] all =
+        [
+            new(10, 4, "FerretSharp.exe"), new(11, 10, "msedgewebview2.exe"), new(5, 11, "explorer.exe"), new(30, 5, "Teams.exe"),
+            new(31, 30, "msedgewebview2.exe"), new(40, 10, "System"), new(41, 11, "msedgewebview2.exe"),
+        ];
+
+        var below = ProcessTree.Below(10, all, id => id == 40 ? null : id == 41 ? StartedInOrder(11) : StartedInOrder(id));
+
+        Assert.Equal([11, 41], below.Select(p => p.Id).Order());
     }
 
     /// <summary>Windows gives the id of an ended parent out again: the app may seem to be below its own child.</summary>
@@ -47,6 +70,6 @@ public sealed class AppCountsTests : IAsyncDisposable
     {
         ListedProcess[] all = [new(10, 12, "FerretSharp.exe"), new(11, 10, "a.exe"), new(12, 11, "b.exe")];
 
-        Assert.Equal([11, 12], ProcessTree.Below(10, all).Select(p => p.Id).Order());
+        Assert.Equal([11, 12], ProcessTree.Below(10, all, _ => Boot).Select(p => p.Id).Order());
     }
 }
