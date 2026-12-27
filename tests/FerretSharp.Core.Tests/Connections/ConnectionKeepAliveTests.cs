@@ -63,6 +63,39 @@ public sealed class ConnectionKeepAliveTests : IDisposable
     }
 
     /// <summary>
+    /// How long a connection was gone is told from its last answer (R35, LB3): a ping answered moves it, one skipped, cancelled
+    /// or lost does not – after a night asleep the loss is noticed in the morning. The next connect has a life of its own.
+    /// </summary>
+    [Fact]
+    public async Task The_last_answer_is_that_of_the_last_ping_answered()
+    {
+        await ConnectAsync();
+        var life = _active.Life!;
+        var connected = _time.GetUtcNow();
+        Assert.Equal(connected, life.AnsweredAt);
+
+        _time.Advance(TimeSpan.FromMinutes(30));
+        await _active.PingIdleSessionsAsync(TimeSpan.Zero, Ct); // both skipped: false
+        Assert.Equal(connected, life.AnsweredAt);
+
+        _explorer.PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
+        await _active.PingIdleSessionsAsync(TimeSpan.Zero, Ct);
+        var answered = _time.GetUtcNow();
+        Assert.Equal(answered, life.AnsweredAt);
+
+        _time.Advance(TimeSpan.FromHours(10));
+        _explorer.PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).ThrowsAsync(new OperationCanceledException());
+        await _active.PingIdleSessionsAsync(TimeSpan.Zero, Ct);
+        _explorer.PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).ThrowsAsync(new DatabaseException("gone", "ORA-03113"));
+        Assert.NotNull(await _active.PingIdleSessionsAsync(TimeSpan.Zero, Ct));
+        Assert.Equal(answered, life.AnsweredAt);
+
+        await _active.ConnectAsync(_profile, Ct);
+        Assert.NotSame(life, _active.Life);
+        Assert.Equal((answered, _time.GetUtcNow()), (life.AnsweredAt, _active.Life!.AnsweredAt));
+    }
+
+    /// <summary>
     /// Review WP-101, 3: while the explorer session given up was not replaced yet (the next schema read opens one), the round
     /// pinged nothing – a workspace's session with an open transaction fell to <c>IDLE_TIME</c> unnoticed.
     /// </summary>

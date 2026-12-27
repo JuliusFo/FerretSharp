@@ -59,4 +59,4 @@ Keep-alive, automatisches Neuverbinden, beobachtete Tabs, Lese-Sessions, Wiederh
 
 ## Fragen an den Nutzer, entschieden 2026-12-27
 - **Messen (LM4 bis LM7):** Lohnt ein Skript, das einen Arbeitstag mit 12 Verbindungen durchspielt? Oder reicht eine Zeile je Stunde im Log mit dem Speicherbedarf aus dem echten Alltag? → Die Zeile im Log, als eigener PR.
-- **Neuverbinden (LB3):** Wie lange gilt „seit deinem letzten Besuch“ als frisch genug, um den Vergleich nach einem VPN-Abriss auszulassen? → Eine Stunde.
+- **Neuverbinden (LB3):** Wie lange gilt „seit deinem letzten Besuch“ als frisch genug, um den Vergleich nach einem VPN-Abriss auszulassen? → Eine Stunde, ab dem Abriss gezählt.

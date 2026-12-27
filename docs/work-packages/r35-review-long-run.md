@@ -36,5 +36,15 @@ Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie
 - **LB6:** Überwachte Skript-Ordner werden jede Minute ganz gelesen. Alternative: seltener, dann fällt ein umbenannter und neu angelegter Ordner entsprechend später auf.
 - **LB5:** 5 min bis zum Schließen der Session. Alternative: sofort.
 - **LB7:** 2 s, nach 1 min 5 s, nach 10 min 30 s. Alternative: andere Stufen.
-- **LB3, danach gebaut:** Der Struktur-Snapshot für „Seit deinem letzten Besuch“ gilt 1 Stunde (`SinceLastVisitService.FreshFor`), je Verbindung im Speicher und nur für dieselbe Datenbank und denselben Login. Wer sich in dieser Zeit neu verbindet, liest ihn nicht noch einmal; Änderungen anderer erscheinen dort bis zu eine Stunde später. Die Schema-Prüfung läuft weiter bei jedem Verbinden. Alternativen: bis zum nächsten Tag, oder wie bisher immer neu. Wie viele Prüfungen zugleich laufen, bleibt im Backlog.
+- **LB3, danach gebaut:** Der Struktur-Snapshot für „Seit deinem letzten Besuch“ wird nicht neu gelesen, wenn die Verbindung weniger als 1 Stunde weg war (`SinceLastVisitService.FreshFor`), je Verbindung im Speicher und nur für dieselbe Datenbank und denselben Login. Die Schema-Prüfung läuft weiter bei jedem Verbinden. Alternativen: bis zum nächsten Tag, oder wie bisher immer neu. Wie viele Prüfungen zugleich laufen, bleibt im Backlog.
 - **Messen (LM4 bis LM7):** eine Zeile je Stunde im Log aus dem echten Alltag, als eigener kleiner PR. Alternative: ein Skript, das einen Arbeitstag durchspielt.
+
+## Nachtrag: Code-Review von LB3 (2026-12-27)
+
+Ein eigener Reviewer hat nur LB3 gelesen; der Nutzer wollte alle Befunde behoben und die Stunde **ab dem Abriss**.
+
+- **Die Stunde zählte ab dem Lesen:** Riss das VPN zwei Stunden nach dem Verbinden ab, las wieder alles neu. Behoben: Sie zählt ab der letzten Antwort der Datenbank (`ActiveConnection.Life`, gesetzt vom Keep-alive), nicht ab dem Bemerken – nach einer Nacht im Ruhezustand fällt der Abriss erst morgens auf, und der Stand von gestern hätte als frisch gegolten.
+- **„Höchstens eine Stunde später“ war falsch:** Geprüft wird nur beim Verbinden. Änderungen anderer erscheinen erst beim ersten Verbinden nach einer längeren Pause; Texte berichtigt.
+- **ADR 0059 und der Hinweis in den Einstellungen** sagten noch „bei jedem Verbinden“: nachgezogen.
+- **Adresse geändert, während die alte Verbindung offen ist:** Gelesen wird mit dem gespeicherten Profil, verglichen und gemerkt wurde das als Stand der offenen Datenbank. Behoben: dann weder vergleichen noch merken.
+- **Grenze:** Ohne Keep-alive (Einstellung) zählt die Stunde ab dem Verbinden. Bleibt eine Verbindung über Tage offen, gilt nach einem kurzen Abriss der Stand vom ersten Tag.

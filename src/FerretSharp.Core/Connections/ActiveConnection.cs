@@ -111,6 +111,9 @@ public sealed class ActiveConnection(
 
     public SchemaCache? Schema { get; private set; }
 
+    /// <summary>The connect <see cref="Schema"/> belongs to, a new one per connect; null before the first. Stays after closing.</summary>
+    public ConnectLife? Life { get; private set; }
+
     /// <summary>
     /// The measured action that holds the explorer session right now (WP-86): a tab whose structure waits behind the C# model
     /// reading the columns says so. Null if none, or the call is not measured.
@@ -297,6 +300,7 @@ public sealed class ActiveConnection(
             AgentReads.Attach(profile, () => LineGoneAsync(explorer));
             WatchReads.Attach(profile, () => LineGoneAsync(explorer));
 
+            Life = new ConnectLife(clock.GetUtcNow());
             Schema = schema;
             ServerVersion = first.ServerVersion;
             _explorer.Limited = true; // connecting has a cancel of its own; a large schema may answer slowly there (review WP-101, 10)
@@ -437,6 +441,7 @@ public sealed class ActiveConnection(
     public async Task<DatabaseException?> PingIdleSessionsAsync(TimeSpan idleFor, CancellationToken cancellationToken)
     {
         ExplorerSession? held;
+        ConnectLife? life;
         bool connected;
         if (!_gate.Wait(0))
         {
@@ -447,6 +452,7 @@ public sealed class ActiveConnection(
         {
             connected = IsConnected;
             held = connected ? _explorer : null;
+            life = Life;
         }
         finally
         {
@@ -467,7 +473,10 @@ public sealed class ActiveConnection(
         {
             try
             {
-                await session.PingIfIdleAsync(idleFor, cancellationToken);
+                if (await session.PingIfIdleAsync(idleFor, cancellationToken))
+                {
+                    life?.Answered((time ?? TimeProvider.System).GetUtcNow());
+                }
             }
             catch (DatabaseException ex) when (ex.IsConnectionLost)
             {
