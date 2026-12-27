@@ -65,6 +65,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The query designer asks for the columns again on F5: a column that allows NULL since was still joined so that rows went missing. It warns if a join may repeat rows or compares CHAR with VARCHAR2, asks before a way replaces a query with columns, and keeps line breaks in values as they are.
 - *Paths* ends quickly also if there are only a few ways through a large schema, and agents get the ways found within five seconds.
 - One table that could not be read took all names beside foreign keys until the tab was opened again. Names over disabled keys or `TIMESTAMP(9)` keys, which could be wrong, are gone.
+- In a query result, the menu, the form and the key icons of an audit table follow the relationships of its base table, too, and lead to its base row. Names beside the values were shown already, but there was no jump to them.
 - A right click on thousands of marked rows, a record diagram with many rows and tooltips of tables referenced by hundreds stay quick and readable.
 - An export started in a second window that was closed, or whose connection moved, before it ended said its result or error there, where nobody saw it. It now says so in the window the connection is in.
 - Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.

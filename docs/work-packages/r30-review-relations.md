@@ -32,9 +32,13 @@ Geprüft an einem gemeinsamen Stand von R29, R30 und R31, nicht mit echter Maus.
 - **Abfrage bauen:** Karte, Spalte wählen, SQL, „View anlegen“ mit Bestätigung laufen durch.
 - **Nicht geprüft:** „Session trennen“ und „Abbrechen“ im Diagramm nur in Komponententests; Wegsuche nur in Tests.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Entscheidungen des Nutzers (2026-12-27)
+Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie es gebaut ist; die Alternativen sind verworfen.
+
 - **A1:** Zeilen einer View ohne Schlüssel erscheinen nicht im Diagramm. Alternative: die Zeilen durchnummerieren, dann gibt es sie je Lesen neu und mehrfach.
 - **A2:** Der Zusatz „(SPALTE)“. Alternative: der volle Pfad der Navigation (`Kunde.Lieferadresse.Land`), den der Export heute nicht kennt.
 - **A6, A18:** Der Designer warnt nur. Alternative: `RTRIM` im Join (kostet den Index) bzw. ein Elternteil ohne Schlüssel als „eine Zeile“ lesen.
 - **A13:** 5 s Suchzeit für Agenten. Alternative: andere Grenze.
 - **A23:** Mehr als 2 000 markierte Zeilen werden abgelehnt. Alternative: die ersten 2 000 öffnen.
+- **Vermutete Beziehungen:** Ein neues Datensatz-Diagramm folgt ihnen weiter gleich beim Öffnen. Alternative: erst auf Klick.
+- **Audit-Tabellen im SQL-Ergebnis:** Zellmenü, Formular und FK-Badge folgen jetzt denselben Beziehungen wie Grid und Namen (`SqlResultSources.JumpsFor` über `SchemaCache.LinksOf`), auch zum Hauptdatensatz. Vorher standen Namen da, zu denen das Menü keinen Sprung anbot.

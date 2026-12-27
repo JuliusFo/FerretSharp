@@ -301,7 +301,7 @@
         var token = _cts.Token;
         var result = await Shell.RunDbAsync(Logger, Active, () => SqlResultSources.LoadAsync(sql, columns, schema, token), token);
         return result.Value is { } sources
-            ? new SqlResultPresentation(columns, sources, Presentations.For, schema.OutgoingOf)
+            ? new SqlResultPresentation(columns, sources, Presentations.For, schema.LinksOf)
             : SqlResultPresentation.Plain(columns);
     }
 

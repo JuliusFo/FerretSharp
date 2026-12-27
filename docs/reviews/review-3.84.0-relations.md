@@ -80,6 +80,6 @@ Orte ab `src/`: `Core` = `FerretSharp.Core`, `UI` = `FerretSharp.UI`.
 | A28 | BG11 | Tooltips mit Hunderten Tabellennamen. → 20 und „… und n weitere“ (`NameList`). | Test | behoben |
 | A29 | BG12 | Die nachgeschlagenen Namen eines Grids wachsen beim Scrollen ohne Grenze, bis neu gelesen wird. | am Code | offen (Backlog) |
 
-## Offene Fragen an den Nutzer
-- **Vermutete Beziehungen beim Öffnen:** Ein neues Datensatz-Diagramm folgt auch ihnen; auf großen Tabellen ohne Index kann das dauern. Erst auf Klick folgen? Heute unverändert.
-- **Audit-Tabellen im SQL-Ergebnis:** Das Zellmenü nimmt nur die eigenen Beziehungen einer Tabelle, die Namen auch die ihrer Basistabelle. Absicht?
+## Fragen an den Nutzer, entschieden 2026-12-27
+- **Vermutete Beziehungen beim Öffnen:** Ein neues Datensatz-Diagramm folgt auch ihnen; auf großen Tabellen ohne Index kann das dauern. Erst auf Klick folgen? → Nein, es bleibt so.
+- **Audit-Tabellen im SQL-Ergebnis:** Das Zellmenü nimmt nur die eigenen Beziehungen einer Tabelle, die Namen auch die ihrer Basistabelle. Absicht? → Nein, das Menü folgt jetzt denselben (R30).
