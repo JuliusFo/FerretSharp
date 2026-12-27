@@ -82,6 +82,8 @@ public sealed class TableDesignerTests : ComponentTest
             .Add(c => c.Tab, tab)
             .Add(c => c.WorkspaceId, scope.Workspaces.Active!.Id));
         await designer.WaitForElementAsync("textarea[aria-label='Default']");
+        // It may show before the audit objects are read (drawn by something else meanwhile): until then there is no script, and "Run" asks nothing.
+        await designer.WaitForAssertionAsync(() => Assert.Empty(designer.FindAll(".designer-summary .spinner")));
         return (designer, tab, scope);
     }
 
