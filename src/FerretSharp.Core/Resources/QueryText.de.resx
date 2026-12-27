@@ -360,6 +360,12 @@
   <data name="DesignColumnNoValue" xml:space="preserve">
     <value>Die Spalte {0} ({1}) hat keinen Wert im Ergebnis – bitte aus den Werten nehmen.</value>
   </data>
+  <data name="DesignRepeatsRows" xml:space="preserve">
+    <value>{0}: {1} ist dort kein Schlüssel, den Oracle durchsetzt – eine Zeile des Ergebnisses kann mehrfach vorkommen.</value>
+  </data>
+  <data name="DesignCharPadding" xml:space="preserve">
+    <value>{0}: {1} ist CHAR und {2} nicht – Oracle vergleicht die Leerzeichen am Ende mit und findet zu einem kürzeren Wert keine Zeile.</value>
+  </data>
   <data name="ConditionEmpty" xml:space="preserve">
     <value>Bitte eine Bedingung schreiben, z. B. STATUS = 'OFFEN'.</value>
   </data>

@@ -96,12 +96,17 @@ public static class FkNavigation
     /// <param name="rows">The selected rows (at least one), in selection order.</param>
     public static IReadOnlyList<FkJump> JumpsFor(
         TableDetails table, IReadOnlyList<RowData> rows, IEnumerable<ForeignKeyInfo> outgoing, IEnumerable<ForeignKeyInfo> incoming,
-        IEnumerable<InheritedReference>? inherited = null) =>
-        outgoing.Select(fk => Outgoing(table, rows, fk)).OrderBy(Key, StringComparer.Ordinal)
-            .Concat(incoming.Select(fk => Incoming(table, rows, fk)).OrderBy(Key, StringComparer.Ordinal))
-            .Concat((inherited ?? []).Select(r => Inherited(table, rows, r)).GroupBy(j => j.Inherited!.Via)
+        IEnumerable<InheritedReference>? inherited = null)
+    {
+        // The rows' keys once per columns: nearly all incoming relationships share the primary key, and a right click on thousands of marked
+        // rows wrote its text for each of them (deep review 3.84.0 relations, A25).
+        var known = new Dictionary<string, KeyFilter>(StringComparer.Ordinal);
+        return outgoing.Select(fk => Outgoing(table, rows, fk, known)).OrderBy(Key, StringComparer.Ordinal)
+            .Concat(incoming.Select(fk => Incoming(table, rows, fk, known)).OrderBy(Key, StringComparer.Ordinal))
+            .Concat((inherited ?? []).Select(r => Inherited(table, rows, r, known)).GroupBy(j => j.Inherited!.Via)
                 .SelectMany(g => g.OrderBy(Key, StringComparer.Ordinal)))
             .ToList();
+    }
 
     /// <summary><paramref name="row"/> belongs to <c>fk.From</c>; opens <c>fk.To</c> where its key equals the row's FK values.</summary>
     public static FkJump Outgoing(TableDetails table, RowData row, ForeignKeyInfo fk) => Outgoing(table, [row], fk);
@@ -109,8 +114,10 @@ public static class FkNavigation
     /// <summary>
     /// <paramref name="rows"/> belong to <c>fk.From</c>; opens <c>fk.To</c> where its key is one of the rows' FK values.
     /// </summary>
-    public static FkJump Outgoing(TableDetails table, IReadOnlyList<RowData> rows, ForeignKeyInfo fk) =>
-        Build(table, rows, fk, JumpDirection.Outgoing, fk.FromColumns, fk.To, fk.ToColumns);
+    public static FkJump Outgoing(TableDetails table, IReadOnlyList<RowData> rows, ForeignKeyInfo fk) => Outgoing(table, rows, fk, []);
+
+    private static FkJump Outgoing(TableDetails table, IReadOnlyList<RowData> rows, ForeignKeyInfo fk, Dictionary<string, KeyFilter> known) =>
+        Build(table, rows, fk, JumpDirection.Outgoing, fk.FromColumns, fk.To, fk.ToColumns, known);
 
     /// <summary><paramref name="row"/> belongs to <c>fk.To</c>; opens <c>fk.From</c> where its FK columns equal the row's key.</summary>
     public static FkJump Incoming(TableDetails table, RowData row, ForeignKeyInfo fk) => Incoming(table, [row], fk);
@@ -118,15 +125,19 @@ public static class FkNavigation
     /// <summary>
     /// <paramref name="rows"/> belong to <c>fk.To</c>; opens <c>fk.From</c> where its FK columns hold one of the rows' keys.
     /// </summary>
-    public static FkJump Incoming(TableDetails table, IReadOnlyList<RowData> rows, ForeignKeyInfo fk) =>
-        Build(table, rows, fk, JumpDirection.Incoming, fk.ToColumns, fk.From, fk.FromColumns);
+    public static FkJump Incoming(TableDetails table, IReadOnlyList<RowData> rows, ForeignKeyInfo fk) => Incoming(table, rows, fk, []);
+
+    private static FkJump Incoming(TableDetails table, IReadOnlyList<RowData> rows, ForeignKeyInfo fk, Dictionary<string, KeyFilter> known) =>
+        Build(table, rows, fk, JumpDirection.Incoming, fk.ToColumns, fk.From, fk.FromColumns, known);
 
     /// <summary>
     /// <paramref name="rows"/> belong to an extension table of <c>reference.Via</c>; opens <c>fk.From</c> where its FK columns
     /// hold one of the rows' keys, taken from the extension table's columns that share the base table's key.
     /// </summary>
-    public static FkJump Inherited(TableDetails table, IReadOnlyList<RowData> rows, InheritedReference reference) =>
-        Build(table, rows, reference.ForeignKey, JumpDirection.Incoming, reference.Columns, reference.ForeignKey.From, reference.ForeignKey.FromColumns)
+    public static FkJump Inherited(TableDetails table, IReadOnlyList<RowData> rows, InheritedReference reference) => Inherited(table, rows, reference, []);
+
+    private static FkJump Inherited(TableDetails table, IReadOnlyList<RowData> rows, InheritedReference reference, Dictionary<string, KeyFilter> known) =>
+        Build(table, rows, reference.ForeignKey, JumpDirection.Incoming, reference.Columns, reference.ForeignKey.From, reference.ForeignKey.FromColumns, known)
             with { Inherited = reference };
 
     /// <summary>
@@ -172,10 +183,16 @@ public static class FkNavigation
     /// </summary>
     private static FkJump Build(
         TableDetails table, IReadOnlyList<RowData> rows, ForeignKeyInfo fk, JumpDirection direction,
-        IReadOnlyList<string> rowColumns, TableRef target, IReadOnlyList<string> targetColumns)
+        IReadOnlyList<string> rowColumns, TableRef target, IReadOnlyList<string> targetColumns, Dictionary<string, KeyFilter> known)
     {
-        var key = KeyFilters(table, rows, rowColumns, targetColumns);
-        return new FkJump(fk, direction, target, key.Filters, key.Unavailable, rows.Count, key.SkippedRows);
+        var columns = string.Join('\0', rowColumns);
+        if (!known.TryGetValue(columns, out var key))
+        {
+            known[columns] = key = KeyFilters(table, rows, rowColumns, rowColumns);
+        }
+
+        // One condition per column of the key, in its order: the same values on the other table's columns.
+        return new FkJump(fk, direction, target, [.. key.Filters.Select((f, i) => f with { Column = targetColumns[i] })], key.Unavailable, rows.Count, key.SkippedRows);
     }
 
     /// <summary>

@@ -94,7 +94,7 @@
             }
         </div>
     }
-    <button class="btn ghost small" @onclick="AddFilter">+ @SchemaViewText.Query_AddCondition</button>
+    <button class="btn ghost small" disabled="@(Details.Columns.Count == 0)" @onclick="AddFilter">+ @SchemaViewText.Query_AddCondition</button>
 
     @if (Node.IsChosenChild)
     {
@@ -118,7 +118,7 @@
                 <button class="icon-btn" title="@GridText.Filter_Remove" @onclick="() => SetSorts([.. Node.State.Sorts.Where((_, j) => j != at)])">@Icons.Close</button>
             </div>
         }
-        <button class="btn ghost small" @onclick="AddSort">+ @SchemaViewText.Query_AddOrder</button>
+        <button class="btn ghost small" disabled="@(!Details.Columns.Any(c => ColumnCategories.IsSortable(ColumnCategories.Of(c))))" @onclick="AddSort">+ @SchemaViewText.Query_AddOrder</button>
         <p class="hint small">@SchemaViewText.Query_OrderTies</p>
     }
 </section>

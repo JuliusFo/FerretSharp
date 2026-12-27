@@ -101,6 +101,18 @@ public sealed class ModelFileTests : IDisposable
         Assert.All(new[] { missing, newer, broken, other }, r => Assert.Null(r.Model));
     }
 
+    /// <summary>A relationship with two columns on one side and one on the other crashed the mapping (deep review 3.84.0 relations, A27).</summary>
+    [Fact]
+    public async Task A_relationship_whose_sides_differ_in_length_makes_the_file_unusable()
+    {
+        var path = _folder.Combine("modell.json");
+        var entity = Model.Entities[0];
+        var broken = Model with { Entities = [entity with { ForeignKeys = [new ForeignKeyExport(["A", "B"], "Shop.Firma", ["Id"], "Firma", null, false)] }] };
+        await ModelFile.WriteAsync(path, broken, Origin, Ct);
+
+        Assert.NotNull((await ModelFile.ReadAsync(path, Ct)).Error);
+    }
+
     [Fact]
     public void The_origin_takes_branch_and_commit_of_the_project_s_working_copy()
     {

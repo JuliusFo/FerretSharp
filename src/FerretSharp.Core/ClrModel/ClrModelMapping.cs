@@ -416,8 +416,14 @@ public sealed class ClrModelMapping
     /// <summary>
     /// Every model foreign key whose properties all map to columns, from each table or view of the dependent entity to
     /// the principal's table (its view if it has no table). Left out: links of a table to itself over the same columns
-    /// (owned types and table splitting share the owner's table and key) and duplicates (derived types sharing a table).
+    /// (owned types and table splitting share the owner's table and key), duplicates (derived types sharing a table), and one whose sides
+    /// have not as many columns (a model file edited by hand).
     /// </summary>
+    /// <remarks>
+    /// Names are unique per table: an owned type used twice (delivery and billing address, both with a <c>Land</c>) gave two relationships
+    /// the same key (<see cref="Relations.RelationGraph.KeyOf"/>) – the record diagram threw, and the query designer joined over the other's
+    /// column (deep review 3.84.0 relations, A2).
+    /// </remarks>
     private static List<ForeignKeyInfo> RelationshipsOf(List<EntityMapping> entities)
     {
         var byName = entities.ToLookup(e => e.Entity.Name, StringComparer.Ordinal);
@@ -431,6 +437,7 @@ public sealed class ClrModelMapping
                 if (principal is null
                     || Columns(dependent, fk.Properties) is not { } from
                     || Columns(principal, fk.PrincipalProperties) is not { } to
+                    || from.Count != to.Count
                     || (dependent.Table.Ref == principal.Table.Ref && from.SequenceEqual(to, StringComparer.Ordinal)))
                 {
                     continue;
@@ -444,7 +451,14 @@ public sealed class ClrModelMapping
             }
         }
 
-        return result;
+        // By their columns, and – over the same columns to another table – by that, too.
+        return Apart(Apart(result, r => string.Join(", ", r.FromColumns)), r => r.To.Name);
+
+        static List<ForeignKeyInfo> Apart(List<ForeignKeyInfo> relations, Func<ForeignKeyInfo, string> by)
+        {
+            var shared = relations.CountBy(r => (r.From, r.Name)).Where(n => n.Value > 1).Select(n => n.Key).ToHashSet();
+            return shared.Count == 0 ? relations : [.. relations.Select(r => shared.Contains((r.From, r.Name)) ? r with { Name = $"{r.Name} ({by(r)})" } : r)];
+        }
     }
 
     /// <summary>The columns of the given properties of an entity, or null if one of them has no column.</summary>

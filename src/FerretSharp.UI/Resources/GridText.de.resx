@@ -1333,6 +1333,9 @@
   <data name="GridMenu_RecordsNoKey" xml:space="preserve">
     <value>Der Schlüssel dieser Zeilen hat keinen genauen Text (ein Typ wie BINARY_DOUBLE) und lässt sich nicht mit dem Tab speichern.</value>
   </data>
+  <data name="GridMenu_RecordsTooMany" xml:space="preserve">
+    <value>Ein Datensatz-Diagramm fasst höchstens {0} Zeilen – bitte weniger markieren.</value>
+  </data>
   <data name="ColumnValues_CopiedDistinctOne" xml:space="preserve">
     <value>{0} Wert von {1} kopiert, jeder einmal.</value>
   </data>

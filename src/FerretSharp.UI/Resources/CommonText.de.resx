@@ -188,6 +188,9 @@ Abbrechen: FerretSharp offen lassen</value>
   <data name="NativeExit_More" xml:space="preserve">
     <value>… und {0} weitere</value>
   </data>
+  <data name="Names_More" xml:space="preserve">
+    <value>… und {0} weitere</value>
+  </data>
   <data name="NativeExit_Unfinished" xml:space="preserve">
     <value>Nicht alles ließ sich committen.
 

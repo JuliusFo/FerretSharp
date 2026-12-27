@@ -79,7 +79,7 @@ public sealed record AgentPathStep(string Text, string Relation, FkSource Source
 /// <param name="OneRowPerStart">Only steps to parents: each row of the start meets at most one row of the target.</param>
 public sealed record AgentPath(int Length, bool OneRowPerStart, IReadOnlyList<AgentPathStep> Steps);
 
-/// <param name="Complete">False if more paths may exist than the limit let through.</param>
+/// <param name="Complete">False if more paths may exist than the limit or the time let through.</param>
 public sealed record AgentPaths(string From, string To, IReadOnlyList<AgentPath> Paths, bool Complete);
 
 /// <param name="Truncated">The text was cut at <see cref="AgentToolbox.MaxText"/> characters.</param>
