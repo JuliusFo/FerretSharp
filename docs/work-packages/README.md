@@ -275,6 +275,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [R27](r27-review-app-statements.md) | Fehler, Tests, Doku nach dem Tiefen-Review von Statements der App und Serverlast | Core `StatementRecording`, `ServerLoadTracker`, `StatementInfo.Users`; UI `ServerLoadService`; AppTrace `EventPipeTraceSource` | – | (0023, 0045) |
 | [Klein](small-index-hints-and-copy-limit.md) | „Kein Index“ in Spalten-Ansicht und Designer, „Index anlegen“; zu viele Zellen ohne Lesen gemeldet | Core `IndexDesign.ForColumn`; UI `CodeUsageIndexes`, `UnindexedColumnsNote`, `CellCopies`, `ExportActions.AllRowsLinks` | – | – |
 | [Klein](small-test-gaps.md) | Testlücken: Rundlauf der Zelleditoren, Agenten-Vorschläge, `ShellState` | `tests/js` (`cellEditors`, `fakePage`); UI.Tests `TableGridStateTests`, `AgentWindowTests`, `ShellStateTabsTests` | – | (0031) |
+| [Klein](small-memory-log.md) | Speicherbedarf je Stunde im Log, zum Messen von LM4 bis LM7 (R35) | App `MemoryLog`; UI `AppCounts`, `ProcessTree` | – | – |
 | [Fixes](fix-csharp-leftovers.md) | Reste zum C#-Modell: „Als C#“, neue FK-Spalten, `using`, Konfiguration, LINQ mit NULL | Core `CSharpRows`, `EntityCodeChanges`, `ConfigurationSites`, `LinqFilter`; `ModelReader`; UI `TableDesignerDraft` | – | (0009, 0050, 0076) |
 | [R26](r26-review-unreleased.md) | Fehler, Tests, Doku nach dem Review aller Änderungen seit 3.84.0 | Core `ChangeTracker.SeeAgain`, `SqlRedaction`; UI `FerretGrid.ReloadAfterTypingAsync`, `GridEditing`, `FilterBar` | – | – |
 
