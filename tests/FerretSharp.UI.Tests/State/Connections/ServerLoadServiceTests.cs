@@ -163,7 +163,8 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
             _service.SetPaused(_profile.Id, false);
         }
 
-        await Wait.UntilAsync(() => Looks == 2, "a look on a new session");
+        // Restored while the loop still closes the session, it looks in that round and once more for the wake: never exactly two.
+        await Wait.UntilAsync(() => Looks >= 2, "a look on a new session");
     }
 
     [Fact]
