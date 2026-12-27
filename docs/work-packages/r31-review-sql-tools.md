@@ -41,7 +41,9 @@ Geprüft an einem gemeinsamen Stand von R29, R30 und R31, nicht mit echter Maus.
 - **Plan:** geschätzt und tatsächlich, mit Zeilen und Buffers.
 - **Nicht geprüft:** Vervollständigung im Feld der SQL-Bedingung (nur Tests); adaptive und parallele Pläne im Dialog.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Entscheidungen des Nutzers (2026-12-27)
+Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie es gebaut ist; die Alternativen sind verworfen.
+
 - **A7:** Eine Datei in Benutzung wird fünfmal im Abstand von 2 s erneut gefragt. Alternative: öfter oder bis sie frei ist.
 - **A9:** Eine Datei mit ungültigen Bytes lässt sich nicht speichern, nur unter anderem Namen. Alternative: nachfragen und ersetzen.
 - **A11:** 2 s Wartezeit auf Spaltentypen beim Speichern. Alternative: gar nicht warten; dann steht ein neuer Parameter evtl. als Text in der Datei.
