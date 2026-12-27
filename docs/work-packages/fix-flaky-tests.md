@@ -25,5 +25,8 @@ Eigener Reviewer-Agent, geprüft bis `3bd7d945`: kein S, 1× M, 8× K, alle beho
 - K: `Kill()` der LINQ-Konsole steht im `finally`. Die Session, die den Listener auffrischt, startet neu, wenn sie endet; die Probe darauf erkannte eine Fehlermeldung als Erfolg. `Growth` misst den kleinen Lauf dreimal, bevor es entscheidet; `FilterRulesTests` nutzt es auch. Doku: Rest im Backlog, Vermerk „nicht bestätigt“.
 - Gelassen: `DataDiffTests.TimeTravel` prüft je nach Reihenfolge den Fall mit oder ohne Rolle (vorher schon so).
 
+## Nachtrag: roter Release-Lauf von 3.85.0 (2026-12-27)
+`FerretMcpServerTests.A_query_ends_with_the_agent_that_asked_for_it` hielt das Release beim ersten Versuch auf. `FerretMcpServer` bricht die Abfrage ab, sobald `MessageLimitStream` das Ende der Leitung sieht, also kurz vor dem SDK; in dieser Lücke geht die letzte Antwort („The session ended.“) manchmal noch hinaus. Der Test verlangte beim Client eine Ausnahme und lässt jetzt auch diesen Fehler als Antwort zu. Nachgestellt mit einer Pause in der Lücke; in rund 4200 Wiederholungen ohne sie kam es nicht vor. Am Verhalten der App ändert sich nichts. Branch `fix/flaky-agent-gone-test`, kein Release (nur Test).
+
 ## Offen
 - `SessionLifetimeTests.A_cancelled_read_that_only_waited…` (im Backlog als wacklig geführt) scheiterte in keinem der Läufe und blieb unverändert.

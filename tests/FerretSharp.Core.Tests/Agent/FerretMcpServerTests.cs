@@ -285,7 +285,8 @@ public sealed class FerretMcpServerTests
         await Wait.UntilAsync(() => token.IsCancellationRequested && _log.Calls.Count == 1, "the query was cancelled and the call logged");
         Assert.StartsWith("Cancelled", Assert.Single(_log.Calls).Error, StringComparison.Ordinal);
         await client.DisposeAsync();
-        await Assert.ThrowsAnyAsync<Exception>(() => call);
+        // Mostly nobody answers any more; the server's last answer may still get out before the SDK sees the end (red release run of 3.85.0).
+        Assert.True(await Record.ExceptionAsync(() => call) is not null || (await call).IsError == true, "the call neither failed nor reported an error");
     }
 
     /// <summary>Review 3.83.0, A22: hidden and reversed text of the database is marked in an error as it is in an answer.</summary>
