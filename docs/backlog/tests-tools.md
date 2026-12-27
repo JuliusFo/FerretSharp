@@ -10,6 +10,8 @@
 - Testlücken (Review 3.83.0, C4): R12 A6 (Workspace beginnt zwischen Prüfung und Übernahme zu schreiben: `WorkspaceLifecycle.PendingImport`), R11 A13 (Session während des Schreibens aufgegeben), `QueryNodeEditor` mit einer Bedingung in einer Gruppe.
 - Testlücken (Review 3.84.0 Schemaobjekte, Teil C): `GrantDraftForm` nach gescheitertem Synonym, F5 in `GrantsView`, Rollen und Synonyme in `GrantListView`; Fehlerliste des PL/SQL-Tabs nach F5, Sprungstelle bei anderem Teil; `SchemaStateStore.Forget` beim Löschen einer Verbindung; Obergrenze der Favoriten. Integration: Synonym auf Materialized View, Prozedur und Funktion, `WITH HIERARCHY OPTION`, DDL einer Materialized View, Kompilierwarnungen, Nested Tables.
 - Flackernder Test (R10, C1): Das Flackern von `AppTraceSourceTests` (Cursor verdrängt) ließ sich einzeln nicht nachstellen; der Test liest den Cursor jetzt, solange die App ihre Session hält – im vollen Lauf beobachten.
+- Unter Last wacklig (R34): `TimePointDialogTests.A_time_in_the_future…`, zweimal rot neben sechs Suiten, allein nicht nachgestellt. Beim nächsten Mal die Meldung aufheben.
+- Zufallsstichprobe (R34) wiederholen, wenn viel dazugekommen ist: 30 Brüche dauerten mit drei Kopien rund 45 Minuten; bisher ohne Komponenten und JavaScript.
 - Unter Last wacklig (Tiefen-Review 3.83.0 Schema-Vergleich, C12, letzter Rest): `SessionLifetimeTests.A_cancelled_read_that_only_waited…`. In 40 Läufen unter Last nicht nachgestellt (`fix-flaky-tests.md`).
 
 ## E2E und echte Maus

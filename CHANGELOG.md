@@ -59,6 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- Starting a schema comparison right after canceling one or choosing other sides could leave the page without its result for a moment.
 - Entries of the status bar no longer break into two lines when space is short; the notice of changes since the last visit is shortened and shown in full in its tooltip.
 - While a grant, revoke, dropped synonym or new view was still running, opening the next row took the running one's error with it, and its end closed the row just opened. The other rows wait now. Closing the tab cancels what still runs, as in the table designer, and says how it ended.
 - The *Errors* view, the jump to the source and the marker of a trigger pointed to a line in its header.

@@ -282,11 +282,15 @@ public sealed class DataRestoreTests
     /// Review 3.83.0 copy-export-restore, A19: staff whose manager was deleted (and set to NULL before) – the update to manager 10
     /// ran before 10 was inserted (ORA-02291), a new manager was deleted before the staff hired since (ORA-02292).
     /// </summary>
-    [Fact]
-    public void Rows_of_a_table_that_references_itself_are_written_after_the_rows_they_point_to()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the key is a CHAR: padded in its own column, without padding in the VARCHAR2 that points to it (random breaks of R34)
+    public void Rows_of_a_table_that_references_itself_are_written_after_the_rows_they_point_to(bool padded)
     {
-        var table = new TableDetails(new TableSummary("APP", "STAFF", TableKind.Table), [Col("ID", "NUMBER"), Col("MANAGER_ID", "NUMBER")], ["ID"], [], false);
-        RowData Staff(decimal id, decimal? manager) => new(new RowKey.PrimaryKey([id]), [id, manager]);
+        var type = padded ? "VARCHAR2" : "NUMBER";
+        var table = new TableDetails(new TableSummary("APP", "STAFF", TableKind.Table), [Col("ID", type), Col("MANAGER_ID", type)], ["ID"], [], false);
+        object Key(int id) => padded ? $"{id}".PadRight(10) : (decimal)id;
+        RowData Staff(int id, int? manager) => new(new RowKey.PrimaryKey([Key(id)]), [Key(id), padded ? manager?.ToString() : (decimal?)manager]);
         var tracker = new ChangeTracker(table);
         tracker.UseSelfReferences([new ForeignKeyInfo("FK_MANAGER", table.Table.Ref, ["MANAGER_ID"], table.Table.Ref, ["ID"], FkSource.Declared)]);
 
@@ -299,7 +303,7 @@ public sealed class DataRestoreTests
         ]);
 
         var order = tracker.PendingOperations()
-            .Select(o => (o.Kind, Id: (decimal)(o.Kind == OperationKind.Insert ? o.Values[0] : ((RowKey.PrimaryKey)o.Key).Values[0])!)).ToList();
+            .Select(o => (o.Kind, Id: Convert.ToInt32(o.Kind == OperationKind.Insert ? o.Values[0] : ((RowKey.PrimaryKey)o.Key).Values[0]))).ToList();
         Assert.Equal(5, order.Count);
         Assert.True(order.IndexOf((OperationKind.Insert, 10)) < order.IndexOf((OperationKind.Update, 1)));
         Assert.True(order.IndexOf((OperationKind.Insert, 10)) < order.IndexOf((OperationKind.Insert, 5)));
