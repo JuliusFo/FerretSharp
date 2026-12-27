@@ -117,6 +117,9 @@ public sealed class ModelCache(string directory, string modelHostPath, CultureIn
         public ModelHostError? FailureOf(string fingerprint) =>
             _waited && _gate.Failure is { } failure && failure.Fingerprint == fingerprint ? failure.Error : null;
 
+        /// <summary>An export begins: the failure of an earlier one no longer counts, even if this one is given up without a word.</summary>
+        public void Started() => _gate.Failure = null;
+
         /// <summary>How the export ended; null if it brought a model.</summary>
         public void Ended(string fingerprint, ModelHostError? error) => _gate.Failure = error is null ? null : (fingerprint, error);
 

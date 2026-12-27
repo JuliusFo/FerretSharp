@@ -130,12 +130,15 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
     }
 
     /// <summary>Code review of R35, 5: at rest for a while, the session goes, and the first look after it opens a new one.</summary>
-    [Fact]
-    public async Task Minimized_for_long_it_closes_its_session()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // paused, the page stays as it is until asked (second code review of R35)
+    public async Task Minimized_for_long_it_closes_its_session(bool paused)
     {
         var page = new object();
         await _service.ShowAsync(_profile, page);
         await ParkedAsync();
+        _service.SetPaused(_profile.Id, paused);
         await _service.SetMinimizedAsync(_profile.Id, page, true);
 
         await Wait.UntilAsync(() =>
@@ -146,6 +149,15 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         Assert.Equal(1, Looks);
 
         await _service.SetMinimizedAsync(_profile.Id, page, false);
+        if (paused)
+        {
+            await ParkedAsync();
+            _time.Advance(ServerLoadService.Interval);
+            await ParkedAsync();
+            Assert.Equal(1, Looks);
+            _service.SetPaused(_profile.Id, false);
+        }
+
         await Wait.UntilAsync(() => Looks == 2, "a look on a new session");
     }
 

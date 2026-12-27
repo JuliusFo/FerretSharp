@@ -88,6 +88,9 @@ public sealed class ScriptLibrary : IDisposable
     private readonly ITimer? _poll;
     private readonly bool _watch;
     private readonly Dictionary<string, (DateTime Written, long Length, ScriptEntry Entry)> _headers = new(StringComparer.Ordinal);
+
+    /// <summary>How often in a row a root was read with files that could not be, by its key.</summary>
+    private readonly Dictionary<string, int> _unreadable = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ScriptScan> _scans = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -297,6 +300,15 @@ public sealed class ScriptLibrary : IDisposable
             _scans[key] = scan;
 
             // Headers of files no longer listed go (a folder renamed in a pull leaves all its files behind).
+            if (scan.Scripts.Any(s => !_headers.ContainsKey(key + "|" + s.Path)))
+            {
+                _unreadable[key] = _unreadable.GetValueOrDefault(key) + 1;
+            }
+            else
+            {
+                _unreadable.Remove(key);
+            }
+
             var listed = scan.Scripts.Select(e => key + "|" + e.Path).ToHashSet(StringComparer.Ordinal);
             foreach (var stale in _headers.Keys.Where(k => k.StartsWith(key + "|", StringComparison.Ordinal) && !listed.Contains(k)).ToList())
             {
@@ -322,10 +334,11 @@ public sealed class ScriptLibrary : IDisposable
         {
             lock (_lock)
             {
-                // Also one that could not be read, or with a file held by a virus scanner: letting go raises no event.
+                // Also one that could not be read, or with a file held by a virus scanner: letting go raises no event. A file nobody may
+                // read stays so: after a few looks the full read is enough.
                 var key = Key(root);
                 return !_watchers.ContainsKey(root.Path) || !_scans.TryGetValue(key, out var scan) || scan.Error is not null
-                       || scan.Scripts.Any(s => !_headers.ContainsKey(key + "|" + s.Path));
+                       || (_unreadable.TryGetValue(key, out var tries) && tries <= PollsPerFullRead);
             }
         });
     }

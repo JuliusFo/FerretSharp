@@ -625,6 +625,7 @@ public sealed class ServerLoadService(
     {
         var baselineTimeouts = 0;
         long? resting = null;
+        var closedAtRest = false;
         while (!cancellationToken.IsCancellationRequested)
         {
             // Before the look: a „Refresh“ during it wakes the wait after it, instead of a wake nobody waits for (second review).
@@ -642,10 +643,12 @@ public sealed class ServerLoadService(
                 if (resting is { } since && view.Connection is not null && _time.GetElapsedTime(since) >= CloseUnseenAfter)
                 {
                     await CloseAsync(view);
+                    closedAtRest = true; // paused, the page stays as it is, also without its session
                 }
 
-                if (!view.Unseen && (view.Monitor is null || !view.Paused || once))
+                if (!view.Unseen && ((view.Monitor is null && !closedAtRest) || !view.Paused || once))
                 {
+                    closedAtRest = false;
                     await WithinLimitAsync(view, token => view.Monitor is { } monitor ? LookAsync(view, monitor, token) : OpenAsync(view, profile, token),
                         limit, cancellationToken);
                     view.Status = ServerLoadStatus.Watching;

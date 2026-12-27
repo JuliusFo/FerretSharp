@@ -426,6 +426,7 @@ public sealed class ClrModelManager : IDisposable
                     return;
                 }
 
+                exporting?.Started(); // whoever waits hears of this export only, not of one before it
                 var result = await _runner.ReadModelAsync(link, output, cts.Token, new SyncProgress<string>(Report));
                 var error = result.Model is null ? result.Error ?? new ModelHostError(ClrModelErrorKind.HostFailed, ClrModelText.NoModelReturned) : null;
                 exporting?.Ended(fingerprint!, error);

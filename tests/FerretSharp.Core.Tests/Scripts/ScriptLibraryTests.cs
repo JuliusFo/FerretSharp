@@ -56,6 +56,31 @@ public sealed class ScriptLibraryTests : IDisposable
         await Wait.UntilAsync(() => Of(Personal) > watched, "the full read");
     }
 
+    /// <summary>
+    /// Code review of R35, 2: a file held for a moment (virus scanner) shows as unreadable, and letting go raises no event – the watched folder
+    /// is read at the next poll, not only with all others.
+    /// </summary>
+    [Fact]
+    public async Task A_watched_folder_with_an_unreadable_file_is_read_at_the_next_poll()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Linux knows no lock that keeps others from reading");
+        Directory.CreateDirectory(Personal);
+        var file = Path.Combine(Personal, "report.sql");
+        await File.WriteAllTextAsync(file, "SELECT 1 FROM dual", Ct);
+        var service = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default);
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        using var library = new ScriptLibrary(service, Personal, watch: true, time);
+        IReadOnlyList<string>? Problems() => library.ScanOf(library.RootsFor(null)[0]).Scripts.SingleOrDefault()?.Problems;
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await library.RefreshAsync(Ct);
+            await Wait.UntilAsync(() => Problems() is { Count: 1 }, "the file that cannot be read");
+        }
+
+        time.Advance(ScriptLibrary.PollInterval);
+        await Wait.UntilAsync(() => Problems() is { Count: 0 }, "the file, readable again");
+    }
+
     private void Write(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

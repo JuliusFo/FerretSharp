@@ -23,6 +23,9 @@ Ein eigener Reviewer, Durchgang 1 am Stand `def337d5`: 0 S, 4 M, 5 K. Alles beho
 - **M: Scheiterte der Modell-Export,** scheiterten die Wartenden einzeln nacheinander. Sie bekommen denselben Fehler.
 - **K:** Session nach 5 min in Ruhe geschlossen; Sichtbarkeit auch nach einem Neuladen im minimierten Fenster; kein doppeltes Lesen; der Sprungpfad nennt keine überholte Zahl; Cache nach dem Warten immer geprüft.
 
+Durchgang 2 am Stand `3220bcd3`: 0 S, 0 M, 5 K, alles behoben.
+- **K:** Ein alter Exportfehler gilt nicht mehr für einen späteren Versuch; eine pausierte Serverlast bleibt nach dem Schließen in Ruhe stehen, bis der Nutzer sie anstößt; eine dauerhaft unlesbare Skriptdatei hebt den Minutentakt nur für einige Blicke auf; zwei Tests nachgezogen; ADR 0046 und `ui-state.md`.
+
 ## Bekannte Grenzen
 - **LB1:** Die Struktur nach DDL lesen verborgene Tabs weiter sofort (LB4).
 - **LB2:** Verborgene Verbindungen lesen nach einem Build ihre Spalten weiter sofort.

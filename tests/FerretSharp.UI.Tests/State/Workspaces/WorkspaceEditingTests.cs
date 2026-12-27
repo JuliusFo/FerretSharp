@@ -1404,11 +1404,13 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.True(_app.Shell.Shows(shown));
         var reloaded = new List<WorkspaceTab>();
         _app.Shell.TabCommandRequested += (t, command) => reloaded.AddRange(command == TabCommand.Reload ? [t] : []);
+        hidden.Loaded.Counted(7);
 
         _app.Shell.ReloadTableTabs(workspace.WorkspaceId);
 
         Assert.Equal((true, true, false), (reloaded.Contains(shown), reloaded.Contains(edited), reloaded.Contains(hidden)));
         Assert.Equal((false, false, true), (shown.ReloadDue, edited.ReloadDue, hidden.ReloadDue));
+        Assert.Null(hidden.Loaded.Total); // the jump trail shows no count from before the write
 
         // The tab another one follows reads though hidden: the other shows the rows of its focused row (code review of R35, 3).
         hidden.ReloadDue = false;
