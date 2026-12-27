@@ -43,10 +43,13 @@ Ein eigener Reviewer, Durchgang 1 am Stand `b17a67e7`: 0 S, 2 M, 9 K, dazu eine 
 
 **Danach** sind die beiden Korrekturen aus der App und der Umbruch in der Statusleiste gegengelesen: 0 S, 0 M, 7 K. Behoben sind: Abweichungen gelten auch dann nicht als neu, wenn während des Lesens ein anderes Modell verknüpft wurde; der gekürzte Hinweis steht ganz im Tooltip; Einträge der Statusleiste bleiben einzeilig; schärfere Tests. Bekannte Grenze: Ändert sich eine Tabelle genau, während das Modell zum ersten Mal lädt, fehlt der Hinweis; im Modellbericht steht die Abweichung.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Entscheidungen des Nutzers (2026-12-27)
+Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie es gebaut ist; die Alternativen sind verworfen.
+
 - **A1:** Schließen des Tabs bricht den Lauf nach dem Statement ab, wie im Designer. Alternative: zu Ende laufen lassen und nur melden.
 - **A3:** Trigger ohne sichtbaren Status stehen ohne Kennzeichen in der Liste. Alternative: „Status unbekannt“ am Eintrag.
 - **A5:** Der Status zählt bei Materialized Views nie. Alternative: nur `COMPILATION_ERROR` aus `ALL_MVIEWS`.
 - **A17:** „N Änderungen seit …“ bleibt nach dem Ansehen gedämpft stehen, bis ✕ sie ausblendet. Alternative: wie bisher verschwinden und dafür einen Eintrag in der Palette.
 - **A22:** Ein anderer Login zählt wie eine andere Datenbank. Alternative: nur die Adresse.
 - **A27:** 300 Objekte je Teil. Alternative: andere Zahl.
+- **Verborgene Spalten:** Kennt eine Cache-Datei von vor R29 die weiteren Synonyme nicht, lehnen die Werkzeuge der Agenten ab, bis das Schema neu gelesen ist. Alternative: trotzdem antworten.
