@@ -69,11 +69,20 @@ public static class SqlEnumHints
         var tables = names.QualifierOf(i) is { } qualifier
             ? names.TableOf(qualifier, context.Schema) is { } qualified ? [qualified] : []
             : names.LocalTables(context.Schema);
+        if (names.QualifierOf(i) is null && names.HasOtherSources)
+        {
+            return null; // the column may be one of the inline view, whatever its name says (A22)
+        }
+
         (TablePresentation, int)? found = null;
         foreach (var table in tables)
         {
-            if (await PresentationAsync(table, context, reads, presentations) is { } presentation
-                && presentation.Details.IndexOf(name) is var index and >= 0)
+            if (await PresentationAsync(table, context, reads, presentations) is not { } presentation)
+            {
+                return null; // not read (yet): it may have the column as well
+            }
+
+            if (presentation.Details.IndexOf(name) is var index and >= 0)
             {
                 if (found is not null)
                 {

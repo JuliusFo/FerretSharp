@@ -127,6 +127,9 @@
   <data name="Explorer_NoPlSql" xml:space="preserve">
     <value>The schema has no packages, procedures, functions or triggers.</value>
   </data>
+  <data name="Explorer_OtherSchemaEmpty" xml:space="preserve">
+    <value>This is not your own schema: only objects you have a privilege on are listed.</value>
+  </data>
   <data name="Explorer_NothingFound" xml:space="preserve">
     <value>Nothing found for “{0}”.</value>
     <comment>{0} = the search text</comment>
@@ -162,6 +165,10 @@
   <data name="Explorer_NoSourceHit" xml:space="preserve">
     <value>No source contains “{0}”.</value>
     <comment>{0} = the search text</comment>
+  </data>
+  <data name="Explorer_SearchCanceled" xml:space="preserve">
+    <value>The search for “{0}” was canceled.</value>
+    <comment>{0} text searched for</comment>
   </data>
   <data name="Explorer_HitsLimited" xml:space="preserve">
     <value>More than {0} lines – showing the first {0}; narrow the search.</value>
@@ -206,6 +213,10 @@
   <data name="Explorer_EntityTooltip" xml:space="preserve">
     <value>Entity {0}</value>
     <comment>Tooltip line of a table. {0} = entity name of the C# model</comment>
+  </data>
+  <data name="Explorer_OtherSynonyms" xml:space="preserve">
+    <value>Also reached as {0}</value>
+    <comment>{0} further synonyms of the object, separated by commas</comment>
   </data>
   <data name="Explorer_KindTable" xml:space="preserve">
     <value>Table</value>
@@ -773,6 +784,10 @@
   <data name="PlSql_NoCompileErrors" xml:space="preserve">
     <value>No compile errors.</value>
   </data>
+  <data name="PlSql_ErrorsHidden" xml:space="preserve">
+    <value>Your user may not see whether this object is valid, nor its errors.</value>
+    <comment>Instead of an empty list, for a trigger of another schema</comment>
+  </data>
   <data name="PlSql_ShowInSource" xml:space="preserve">
     <value>Show in source</value>
   </data>
@@ -1284,6 +1299,14 @@
     <value>None of the rows of {0} the diagram started from exists any more – deleted, or their key changed.</value>
     <comment>{0}: table</comment>
   </data>
+  <data name="Records_StartMissingOne" xml:space="preserve">
+    <value>{0} of the rows the diagram started from is not there (any more) – deleted, or its key changed.</value>
+    <comment>{0}: 1. Above the diagram</comment>
+  </data>
+  <data name="Records_StartMissingOther" xml:space="preserve">
+    <value>{0} of the rows the diagram started from are not there (any more) – deleted, or their key changed.</value>
+    <comment>{0}: number of rows, 2 or more. Above the diagram</comment>
+  </data>
   <data name="Records_ShowParentsOne" xml:space="preserve">
     <value>Load the rows it references (one relationship)</value>
     <comment>Tooltip of the left handle; {0}: relationships</comment>
@@ -1724,6 +1747,9 @@
   </data>
   <data name="Synonyms_PublicWarning" xml:space="preserve">
     <value>A public synonym applies to every user of the database.</value>
+  </data>
+  <data name="Ddl_StillRunning" xml:space="preserve">
+    <value>A schema change of this view is still running – wait until it is done.</value>
   </data>
   <data name="Synonyms_MissingPrivilege" xml:space="preserve">
     <value>This needs the privilege {0}.</value>

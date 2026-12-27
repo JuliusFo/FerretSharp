@@ -124,6 +124,7 @@ public sealed class CachedFileRead<T>(Func<string, FileInfo, FileRead<T>> read, 
         FileRead<T> result;
         try
         {
+            PathInput.RequireFull(path);
             Looking?.Invoke();
             var file = new FileInfo(path);
             if (file.Exists)

@@ -626,9 +626,11 @@ public sealed class SchemaCompareService(
         {
             await LoadAsync(targets, keepMatrix, cts);
             _readings.Remove(reading);
-            if (cts.IsCancellationRequested && _readings.Count > 0)
+            if (cts.IsCancellationRequested && (_readings.Count > 0 || !targets.Exists(t => ReferenceEquals(t.state.Run, cts) && Sides.Contains(t.state))))
             {
-                return; // a newer read builds the matrix when it ends
+                // A newer read builds the matrix when it ends, or is just building it – of these sides or of others chosen since: overtaken, it
+                // ended without one for a moment (R34).
+                return;
             }
 
             await RecomputeAsync(afterRead: true);

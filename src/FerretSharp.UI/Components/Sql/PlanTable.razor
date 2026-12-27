@@ -24,7 +24,7 @@
         {
             var misestimate = Plan.IsMisestimate(step);
             // Adaptive plans keep the branches not taken in the cursor: they never started.
-            var inactive = Plan.Source == PlanSource.Actual && step.Starts == 0;
+            var inactive = Plan.NotRun(step);
             <tr class="@(misestimate ? "misestimate" : "") @(inactive ? "inactive" : "")"
                 title="@(misestimate ? TextFormat.Format(SqlEditorText.Plan_MisestimateTitle, step.EstimatedTotal, step.ActualRows) : inactive ? SqlEditorText.Plan_InactiveTitle : null)">
                 <td class="num muted">@step.Id</td>

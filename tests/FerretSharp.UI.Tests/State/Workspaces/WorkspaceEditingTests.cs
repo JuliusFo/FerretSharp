@@ -1563,6 +1563,30 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Null(await running);
     }
 
+    /// <summary>
+    /// A copy of rows from Prod into Test, taken back and written again: what Oracle says about a value of theirs stays out of the notices, as when
+    /// it was written the first time (deep review 3.83.0 copy-export-restore, A14; no test noticed it for the redo, random breaks of R34).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_from_prod_that_fails_when_redone_names_no_value(bool masks)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, _) = AddTab(scope);
+        var editor = await EditorAsync(scope);
+        Assert.NotNull(await _app.Editing.CopyAsync(workspace, new CopyWrite("KUNDEN", []) { MasksValues = masks }, ct));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        editor.HoldCopy = _ => throw new DatabaseException("ORA-00001: unique constraint violated on 'Muster'", "ORA-00001");
+
+        Assert.Null(await _app.Editing.RedoStatementAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id, ct));
+
+        var noted = _app.Shell.Work.Notices.Entries[0];
+        Assert.Contains("ORA-00001", string.Join(" ", noted.Warnings), StringComparison.Ordinal);
+        Assert.Equal(masks, !string.Join(" ", noted.Warnings).Contains("Muster", StringComparison.Ordinal));
+    }
+
     /// <summary>A9, A13: a commit that fails after its session was given up takes nothing back that the new session wrote.</summary>
     [Fact]
     public async Task A_commit_that_fails_after_its_session_was_given_up_leaves_the_new_writes_alone()

@@ -212,4 +212,101 @@ public class RowTraversalTests
         Assert.Equal(RowTraversal.KeyText([new byte[] { 1, 2 }], trim: false), RowTraversal.KeyText([new byte[] { 1, 2 }], trim: false));
         Assert.NotEqual(RowTraversal.KeyText([1m, 23m], trim: false), RowTraversal.KeyText([12m, 3m], trim: false));
     }
+
+    /// <summary>All rows of a view have the same (no) key: the graph kept the first and hung the others' neighbours on it (deep review 3.84.0 relations, A1).</summary>
+    [Fact]
+    public async Task Rows_of_a_view_without_a_key_are_reported_not_collected()
+    {
+        var view = _db.Add(new TableDetails(new TableSummary("APP", "V_BELEG", TableKind.View), [Col("KUNDE_ID"), Col("NR")], [], [], false),
+            [1m, 1m], [1m, 2m], [2m, 3m]);
+        var relation = new ForeignKeyInfo("Beleg.Kunde", view.Table.Ref, ["KUNDE_ID"], _kunde.Table.Ref, ["ID"], FkSource.ClrModel);
+        var traversal = new RowTraversal(_db.Data, new RelationGraph([relation]), _db.DetailsOf, wholeLobs: false);
+        var graph = await traversal.StartAsync(_kunde, [Key(1m)], Ct);
+
+        Assert.Empty(await traversal.FollowAsync(graph, relation, LinkDirection.Children, graph.Of(_kunde.Table.Ref)!.Rows, Ct));
+
+        var problem = Assert.Single(graph.Problems);
+        Assert.True(problem.InTab);
+        Assert.Equal("Beziehung Beleg.Kunde wird nicht verfolgt: Zeilen von V_BELEG haben keinen Schlüssel, der sie unterscheidet.", problem.Message);
+        Assert.Equal(1, graph.RowCount);
+    }
+
+    /// <summary>Oracle converts and finds a row, the comparison here does not: rows without a link were counted (A4).</summary>
+    [Fact]
+    public async Task Columns_of_different_kinds_are_reported_not_compared()
+    {
+        var beleg = _db.Add(Table("BELEG", ["ID"], Col("ID", nullable: false), Col("KUNDE_NR", "VARCHAR2")), [1m, "0001"]);
+        var relation = new ForeignKeyInfo("Beleg.Kunde", beleg.Table.Ref, ["KUNDE_NR"], _kunde.Table.Ref, ["ID"], FkSource.ClrModel);
+        var traversal = new RowTraversal(_db.Data, new RelationGraph([relation]), _db.DetailsOf, wholeLobs: false);
+        var graph = await traversal.StartAsync(beleg, [Key(1m)], Ct);
+
+        Assert.Empty(await traversal.FollowAsync(graph, relation, LinkDirection.Parents, graph.Of(beleg.Table.Ref)!.Rows, Ct));
+
+        Assert.Contains("lassen sich nicht sicher vergleichen", Assert.Single(graph.Problems).Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(_db.Reads, r => r.Table == _kunde.Table.Ref);
+    }
+
+    [Fact]
+    public async Task A_date_and_a_timestamp_compare()
+    {
+        var at = new DateTime(2026, 3, 1, 8, 0, 0);
+        var tag = _db.Add(Table("TAG", ["TAG"], Col("TAG", "DATE", nullable: false)), [at]);
+        var beleg = _db.Add(Table("BELEG", ["ID"], Col("ID", nullable: false), Col("TAG", "TIMESTAMP(6)")), [1m, at]);
+        var relation = new ForeignKeyInfo("Beleg.Tag", beleg.Table.Ref, ["TAG"], tag.Table.Ref, ["TAG"], FkSource.ClrModel);
+        var traversal = new RowTraversal(_db.Data, new RelationGraph([relation]), _db.DetailsOf, wholeLobs: false);
+        var graph = await traversal.StartAsync(beleg, [Key(1m)], Ct);
+
+        Assert.Single(await traversal.FollowAsync(graph, relation, LinkDirection.Parents, graph.Of(beleg.Table.Ref)!.Rows, Ct));
+        Assert.Single(graph.Links);
+    }
+
+    /// <summary>Only the CHAR part of a key is compared without padding: "A " and "A" in the VARCHAR2 part are two rows (A21).</summary>
+    [Fact]
+    public async Task Only_the_char_part_of_a_key_loses_its_padding()
+    {
+        var parent = _db.Add(Table("ORT", ["LAND", "NAME"], Col("LAND", "CHAR", nullable: false), Col("NAME", "VARCHAR2", nullable: false)), ["DE  ", "A"], ["DE  ", "A "]);
+        var child = _db.Add(Table("FILIALE", ["ID"], Col("ID", nullable: false), Col("LAND", "VARCHAR2"), Col("ORT", "VARCHAR2")), [1m, "DE", "A "]);
+        var relation = new ForeignKeyInfo("Filiale.Ort", child.Table.Ref, ["LAND", "ORT"], parent.Table.Ref, ["LAND", "NAME"], FkSource.ClrModel);
+        var traversal = new RowTraversal(_db.Data, new RelationGraph([relation]), _db.DetailsOf, wholeLobs: false);
+        var graph = await traversal.StartAsync(child, [Key(1m)], Ct);
+
+        var found = Assert.Single(await traversal.FollowAsync(graph, relation, LinkDirection.Parents, graph.Of(child.Table.Ref)!.Rows, Ct));
+
+        Assert.Equal("A ", found.Values[1]);
+    }
+
+    /// <summary>The columns in another order after "Reload schema": the rows of a table stay under the names they were read with (A9).</summary>
+    [Fact]
+    public async Task A_table_keeps_the_columns_the_graph_read_it_with()
+    {
+        var reloaded = false;
+        var other = _kunde with { Columns = [.. _kunde.Columns.Reverse()] };
+        var traversal = new RowTraversal(_db.Data, Relations, (t, ct) => reloaded && t == _kunde.Table.Ref ? Task.FromResult<TableDetails?>(other) : _db.DetailsOf(t, ct), wholeLobs: false);
+        var graph = await traversal.StartAsync(_auftrag, [Key(100m), Key(102m)], Ct);
+        var orders = graph.Of(_auftrag.Table.Ref)!.Rows;
+        await traversal.FollowAsync(graph, _auftragKunde, LinkDirection.Parents, [orders[0]], Ct);
+        reloaded = true;
+
+        await traversal.FollowAsync(graph, _auftragKunde, LinkDirection.Parents, [orders[1]], Ct);
+
+        Assert.Equal(2, graph.Of(_kunde.Table.Ref)!.Rows.Count);
+        Assert.Equal(2, graph.Links.Count);
+    }
+
+    /// <summary>After "Disconnect session" the workspace reads on another one: a diagram asked the closed session for ever (A7).</summary>
+    [Fact]
+    public async Task Each_read_asks_for_the_session_of_now()
+    {
+        var asked = 0;
+        var traversal = new RowTraversal(_ =>
+        {
+            asked++;
+            return Task.FromResult(_db.Data);
+        }, Relations, _db.DetailsOf, wholeLobs: false);
+
+        var graph = await traversal.StartAsync(_auftrag, [Key(100m)], Ct);
+        await traversal.FollowAsync(graph, _auftragKunde, LinkDirection.Parents, graph.Of(_auftrag.Table.Ref)!.Rows, Ct);
+
+        Assert.Equal(2, asked);
+    }
 }

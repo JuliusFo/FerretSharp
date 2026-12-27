@@ -252,4 +252,65 @@ public class RelationPathsTests
         Assert.Equal(3, query.Nodes.Count);
         Assert.Equal("NR", Assert.Single(query.Nodes[1].Columns).Column);
     }
+
+    /// <summary>
+    /// Both ends hang on the customer only; behind it lies a dense schema. The target is out of reach from there, but looked near: every
+    /// length went through all of it, without end (deep review 3.84.0 relations, A13).
+    /// </summary>
+    [Fact]
+    public void The_rest_of_the_schema_behind_a_table_every_way_passes_is_not_searched()
+    {
+        List<TableRef> dense = [.. Enumerable.Range(0, 60).Select(i => new TableRef(Owner, "T" + i))];
+        var relations = new List<ForeignKeyInfo> { AuftragKunde, Fk("FK_LIEFERANT_KUNDE", Lieferant, Kunde), Fk("FK_T0", dense[0], Kunde), Fk("FK_T1", dense[1], Kunde) };
+        relations.AddRange(from a in dense from b in dense where string.CompareOrdinal(a.Name, b.Name) < 0 select Fk($"FK_{a.Name}_{b.Name}", a, b));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+
+        var search = new RelationPathSearch(new RelationGraph(relations), Auftrag, Lieferant);
+        var paths = search.Next(int.MaxValue, limit.Token);
+
+        Assert.Equal(["AUFTRAG ^ KUNDE v LIEFERANT"], paths.Select(Show));
+        Assert.True(search.Done);
+    }
+
+    /// <summary>Against every small graph of a seed: the tables left out are on no way, so the ways are the same as by trying all.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void The_ways_are_those_found_by_trying_all(int seed)
+    {
+        var random = new Random(seed);
+        for (var round = 0; round < 60; round++)
+        {
+            var tables = Enumerable.Range(0, 7).Select(i => new TableRef(Owner, "T" + i)).ToList();
+            var relations = Enumerable.Range(0, random.Next(4, 12)).Select(i => Fk("FK" + i, tables[random.Next(7)], tables[random.Next(7)])).ToList();
+
+            var expected = new List<string>();
+            void Walk(TableRef at, List<TableRef> seen, string way)
+            {
+                if (at == tables[1])
+                {
+                    expected.Add(way);
+                    return;
+                }
+
+                foreach (var r in relations)
+                {
+                    foreach (var (from, to, mark) in new[] { (r.From, r.To, " ^ "), (r.To, r.From, " v ") })
+                    {
+                        if (from == at && !seen.Contains(to))
+                        {
+                            Walk(to, [.. seen, to], way + mark + to.Name);
+                        }
+                    }
+                }
+            }
+
+            Walk(tables[0], [tables[0]], "T0");
+
+            Assert.Equal(expected.Order(StringComparer.Ordinal), All(new RelationGraph(relations), tables[0], tables[1]).Select(Show).Order(StringComparer.Ordinal));
+        }
+    }
 }

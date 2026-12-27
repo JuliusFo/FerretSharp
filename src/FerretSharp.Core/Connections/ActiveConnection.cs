@@ -287,7 +287,7 @@ public sealed class ActiveConnection(
             }
 
             var late = !template.IsCompleted; // asked before: it may answer while the schema loads, after that asked for it
-            await FillOrLoadAsync(schema, profile.Id, cts.Token);
+            await FillOrLoadAsync(schema, profile, cts.Token);
             if (late)
             {
                 _ = template.ContinueWith(_ => schema.RefreshAuditTemplate(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
@@ -363,7 +363,7 @@ public sealed class ActiveConnection(
     /// is the UI's (<see cref="SchemaCache.IsFromCache"/>); otherwise read now, as before. Every state read from the database
     /// is kept for the next connect.
     /// </summary>
-    private async Task FillOrLoadAsync(SchemaCache schema, Guid connection, CancellationToken cancellationToken)
+    private async Task FillOrLoadAsync(SchemaCache schema, ConnectionProfile profile, CancellationToken cancellationToken)
     {
         if (schemaStates is null)
         {
@@ -371,11 +371,12 @@ public sealed class ActiveConnection(
             return;
         }
 
-        schema.Loaded = (state, token) => schemaStates.SaveAsync(connection, state, token);
+        var source = SchemaStateStore.SourceOf(profile);
+        schema.Loaded = (state, token) => schemaStates.SaveAsync(profile.Id, state, source, token);
         if (schemaStates.UseCache)
         {
             StartStep(ConnectionText.Step_ReadingCachedSchema);
-            if (await schemaStates.ReadAsync(connection, schema.Owner, cancellationToken) is { } cached)
+            if (await schemaStates.ReadAsync(profile.Id, schema.Owner, source, cancellationToken) is { } cached)
             {
                 if (TryFill(schema, cached, out var problem))
                 {

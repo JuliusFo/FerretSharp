@@ -9,6 +9,9 @@ namespace FerretSharp.UI.Tests.State;
 /// </summary>
 public sealed class DialogEditorKeysTests
 {
+    /// <summary>No action has a key: the warning is asked for, not a conflict.</summary>
+    private static SettingsMap Unbound => SettingsMap.From(ShortcutMap.Definitions.Select(d => new KeyValuePair<string, string>(d.Action.ToString(), "")));
+
     [Fact]
     public void Every_key_the_settings_call_an_editor_key_stays_with_a_dialog_editor()
     {
@@ -32,5 +35,8 @@ public sealed class DialogEditorKeysTests
                      select combo;
 
         Assert.Equal<string>([], [.. warned.Where(combo => !editorKeys.Contains(combo))]);
+
+        // And the other way round: a key taken from the editors is said before it is taken (deep review 3.84.0 settings-keys, SK5).
+        Assert.Equal<string>([], [.. editorKeys.Where(combo => new ShortcutMap(Unbound).Check(global, KeyChord.Parse(combo)!).Warning is null)]);
     }
 }

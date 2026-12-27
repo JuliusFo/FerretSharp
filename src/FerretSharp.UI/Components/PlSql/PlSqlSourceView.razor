@@ -48,7 +48,7 @@
     public IReadOnlyList<PlSqlError> Errors { get; set; } = [];
 
     private string EmptyText => Part == PlSqlPart.Body
-        ? Unit.Owner == Active.Schema?.Owner
+        ? IsLoginUsers
             ? SchemaViewText.PlSql_PackageHasNoBody
             : SchemaViewText.PlSql_BodyNotVisible
         : SchemaViewText.PlSql_SourceNotVisible;

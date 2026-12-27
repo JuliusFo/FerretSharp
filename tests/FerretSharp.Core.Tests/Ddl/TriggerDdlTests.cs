@@ -131,6 +131,29 @@ public sealed class TriggerDdlTests
         Assert.Null(TriggerDdl.ErrorOffset("CREATE TABLE t (x NUMBER)", 1, 1));
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 schema-objects, A2, measured: ALL_ERRORS says line 2 for an error in line 6 of ALL_SOURCE – the "Errors" view, the
+    /// jump and the marker showed the header.
+    /// </summary>
+    [Fact]
+    public void The_errors_of_a_stored_trigger_get_their_lines_in_its_source()
+    {
+        string[] source = ["trigger trg", "before insert", "on t", "for each row", "begin", "  xx := 1;", "end;"];
+        PlSqlError Error(int line, int column) => new(PlSqlPart.Spec, line, column, "PLS-00201", false);
+
+        var errors = TriggerDdl.SourcePositions([Error(2, 3), Error(1, 1)], source);
+
+        Assert.Equal([(6, 3), (5, 1)], errors.Select(e => (e.Line, e.Column)));
+
+        // the body begins behind the header on the same line: only on that line the column moves
+        string[] oneLine = ["TRIGGER t BEFORE INSERT ON k FOR EACH ROW BEGIN xx := 1;", "  yy := 2;", "END;"];
+        var moved = TriggerDdl.SourcePositions([Error(1, 7), Error(2, 3)], oneLine);
+        Assert.Equal((1, oneLine[0].IndexOf("xx", StringComparison.Ordinal) + 1), (moved[0].Line, moved[0].Column));
+        Assert.Equal((2, 3), (moved[1].Line, moved[1].Column));
+
+        Assert.Equal(Error(2, 3), Assert.Single(TriggerDdl.SourcePositions([Error(2, 3)], []))); // the source is hidden
+    }
+
     [Fact]
     public void The_compile_error_lists_the_first_errors_and_says_the_trigger_stays_off()
     {

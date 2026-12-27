@@ -32,12 +32,13 @@ public static class SqlNameMarkers
     public const int MaxLength = 200_000;
 
     /// <summary>Prefixes and names of Oracle's own objects (dictionary views, <c>DUAL</c>): the cache never lists them.</summary>
-    private static readonly string[] OraclePrefixes = ["ALL_", "USER_", "DBA_", "CDB_", "V$", "GV$", "V_$", "GV_$", "X$", "NLS_", "SESSION_", "ROLE_"];
+    private static readonly string[] OraclePrefixes = ["ALL_", "USER_", "DBA_", "CDB_", "V$", "GV$", "V_$", "GV_$", "X$", "NLS_", "SESSION_", "ROLE_", "ORA$PTT_"];
 
     private static readonly HashSet<string> OracleNames = new(StringComparer.Ordinal)
     {
         "DUAL", "DICT", "DICTIONARY", "TAB", "TABS", "COLS", "CAT", "OBJ", "SYN", "SEQ", "IND", "CLU", "PLAN_TABLE", "GLOBAL_NAME",
-        "PRODUCT_COMPONENT_VERSION",
+        "PRODUCT_COMPONENT_VERSION", "RECYCLEBIN", "DATABASE_PROPERTIES", "SYSTEM_PRIVILEGE_MAP", "TABLE_PRIVILEGE_MAP", "AUDIT_ACTIONS",
+        "RESOURCE_COST", "INDEX_STATS", "INDEX_HISTOGRAM", "STMT_AUDIT_OPTION_MAP",
     };
 
     /// <param name="text">The editor's text.</param>
@@ -86,7 +87,7 @@ public static class SqlNameMarkers
         var schema = context.Schema;
         var reference = use.Reference;
         var i = names.IndexOf(use.Name);
-        if (i < 0 || !names.IsLocalTable(use) || names.IsSymbol(i + 1, "(") || names.IsQuotedLowercase(i)
+        if (i < 0 || !names.IsLocalTable(use) || names.IsSymbol(i + 1, "(") || names.IsSymbol(i + 1, ".") || names.IsQuotedLowercase(i) // f(…), pkg.f(…)
             || (reference.Owner is { } owner && owner != schema.Owner) || IsOracles(reference.Name)
             || SqlCompletion.Resolve(schema, reference) is not null)
         {

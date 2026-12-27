@@ -232,7 +232,7 @@ public static partial class ScriptHeaderHelp
         }
 
         if (ColumnTyped().Match(rest) is { Success: true } column
-            && ScriptTargets.Find(Oracle.OracleIdentifier.Normalize(column.Groups["table"].Value), schema.Tables, schema.Owner) is { } table)
+            && ScriptTargets.Find(Oracle.OracleIdentifier.Normalize(column.Groups["table"].Value), schema) is { } table)
         {
             try
             {
@@ -275,7 +275,7 @@ public static partial class ScriptHeaderHelp
     private static async Task<(ScriptMarkerSeverity Severity, string Message)?> TargetProblemAsync(
         ScriptTarget target, SchemaCache schema, CancellationToken cancellationToken)
     {
-        if (ScriptTargets.Find(target.Table, schema.Tables, schema.Owner) is not { } table)
+        if (ScriptTargets.Find(target.Table, schema) is not { } table)
         {
             // Not a mistake for sure: the script may be for another product's schema (WP-84).
             return (ScriptMarkerSeverity.Info, TextFormat.Format(ScriptText.Target_TableMissing, target.Table));
@@ -297,7 +297,7 @@ public static partial class ScriptHeaderHelp
     /// <summary>What the schema says about a target, as Markdown: found (and on which columns the script shows) or not.</summary>
     private static async Task<string> TargetStatusAsync(ScriptTarget target, SchemaCache schema, CancellationToken cancellationToken)
     {
-        if (ScriptTargets.Find(target.Table, schema.Tables, schema.Owner) is not { } table)
+        if (ScriptTargets.Find(target.Table, schema) is not { } table)
         {
             return TextFormat.Format(ScriptText.Target_TableMissing, MarkdownText.Code(target.Table));
         }

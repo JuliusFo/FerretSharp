@@ -624,6 +624,9 @@
   <data name="Update_UpToDate" xml:space="preserve">
     <value>FerretSharp ist aktuell (geprüft um {0}).</value>
   </data>
+  <data name="Update_LastChecked" xml:space="preserve">
+    <value>Zuletzt geprüft um {0}.</value>
+  </data>
   <data name="Update_Available" xml:space="preserve">
     <value>Version {0} ist verfügbar.</value>
   </data>
@@ -851,6 +854,9 @@
   </data>
   <data name="Palette_ColumnsFailed" xml:space="preserve">
     <value>Die Spalten ließen sich nicht lesen: {0}</value>
+  </data>
+  <data name="Palette_ColumnsNotRead" xml:space="preserve">
+    <value>Nicht durchsucht, weil sich die Spalten nicht lesen ließen: {0}</value>
   </data>
   <data name="Palette_ColumnsCancelled" xml:space="preserve">
     <value>Das Lesen der Spalten wurde abgebrochen – die Box neu öffnen liest sie erneut.</value>
@@ -1563,8 +1569,17 @@
   <data name="Visit_ChipTitle" xml:space="preserve">
     <value>Was sich im Schema dieser Verbindung geändert hat, seit du zuletzt nachgesehen hast: Tabellen, Views, Spalten, Constraints, Indizes, PL/SQL und neue Einträge im C#-Modellbericht. Ein Klick zeigt sie; danach gelten sie als gesehen.</value>
   </data>
+  <data name="Visit_SeenTitle" xml:space="preserve">
+    <value>Die Änderungen, die du schon angesehen hast. Ein Klick zeigt sie noch einmal.</value>
+  </data>
   <data name="Visit_Dismiss" xml:space="preserve">
     <value>Ausblenden: als gesehen zählen, ohne sie anzusehen</value>
+  </data>
+  <data name="Visit_Hide" xml:space="preserve">
+    <value>Ausblenden</value>
+  </data>
+  <data name="Visit_More" xml:space="preserve">
+    <value>… und {0} weitere</value>
   </data>
   <data name="Visit_Title" xml:space="preserve">
     <value>Änderungen seit {0}</value>

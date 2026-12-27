@@ -553,7 +553,7 @@
     <value>Connections</value>
   </data>
   <data name="Shortcuts_ConnectionsHint" xml:space="preserve">
-    <value>A connection gets its shortcut in its dialog (Edit). The key shows the connection from anywhere in FerretSharp, connecting it first if needed.</value>
+    <value>A connection gets its shortcut in its dialog (Edit). The key shows the connection from anywhere in FerretSharp except a tab’s own window, connecting it first if needed.</value>
   </data>
   <data name="Settings_ReportExceptionsFile" xml:space="preserve">
     <value>Report exceptions</value>

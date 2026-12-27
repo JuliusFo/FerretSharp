@@ -157,13 +157,19 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
         // (CI on main after 3.67.0: V$SQLSTATS and V$SQL held 9 for 30 s, the page counted 9). V$SQLSTATS may also bring its
         // figures late (CI after WP-75: 4 right after): the next looks bring the rest.
         StatementRow? row = null;
+        var again = 0;
         var looks = new List<string> { await CursorStateAsync(sqlId, monitor.Tracker, "first look") };
         try
         {
             await Wait.UntilAsync(async () =>
             {
                 row = monitor.Tracker.Top(null, TopStatementSort.Executions, StatementFilter.None, 10_000).SingleOrDefault(r => r.SqlId == sqlId);
-                if (row is not null && row.Figures.Executions == await ServerExecutionsAsync(sqlId))
+                if (row is not null && row.Info?.Schema is null)
+                {
+                    again++;
+                    await RunAsync(sql, 1); // its cursor left the shared pool before the look asked whose it is (CI 2026-12-27)
+                }
+                else if (row is not null && row.Figures.Executions == await ServerExecutionsAsync(sqlId))
                 {
                     return true;
                 }
@@ -173,7 +179,7 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
                 await monitor.LookAsync(null, Ct);
                 looks.Add(await CursorStateAsync(sqlId, monitor.Tracker, $"look since {since:HH:mm:ss}"));
                 return false;
-            }, "the executions the server counted");
+            }, "the executions the server counted, and whose statement it is");
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -181,7 +187,7 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
             Assert.Fail($"{e.Message} SQL_ID {sqlId}:{Environment.NewLine}{string.Join(Environment.NewLine, looks)}");
         }
 
-        Assert.InRange(row!.Figures.Executions, 1, 12);
+        Assert.InRange(row!.Figures.Executions, 1, 12 + again);
         Assert.StartsWith(row.Info!.Text!, sql, StringComparison.Ordinal);
         Assert.True(row.Info.Text!.Length < 1000);
         Assert.True(row.Info.MayBeCut);
@@ -600,9 +606,10 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
             IReadOnlyList<ActiveSession> active = [];
             await Wait.UntilAsync(async () =>
             {
+                // The holder, not any blocker: for a moment Oracle also names one for waits that are no lock (a block another session reads).
                 active = await connection.ServerLoad.ReadActiveSessionsAsync(Ct);
-                return active.Any(s => s.Sid == waiterSid && s.BlockingSid is not null);
-            }, "the session waiting for the lock");
+                return active.Any(s => s.Sid == waiterSid && s.BlockingSid == holderSid);
+            }, "the session waiting for the holder's lock");
             var blockers = await connection.ServerLoad.ReadBlockingSessionsAsync(Ct);
             await transaction.RollbackAsync(Ct);
             await waiting;

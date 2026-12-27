@@ -239,4 +239,17 @@ public sealed class PlanTests(OracleContainerFixture oracle) : IAsyncLifetime
 
         Assert.Contains("SELECT_CATALOG_ROLE", error.Message);
     }
+
+    /// <summary>Deep review 3.84.0 sql-tools, A24: PLAN_TABLE holds both branches of an adaptive plan; shown is what DBMS_XPLAN shows.</summary>
+    [Fact]
+    public async Task An_adaptive_plan_is_estimated_without_the_branch_not_taken()
+    {
+        await using var connection = await OpenAsync("Plan adaptive");
+
+        var plan = await connection.Schema.ExplainAsync(new QuerySpec("SELECT /*+ ADAPTIVE_PLAN */ a.N, b.N FROM PL_T a JOIN PL_T b ON b.ID = a.ID + 1 WHERE a.N LIKE 'x1%'", []), Ct);
+
+        Assert.DoesNotContain(plan.Steps, s => s.Operation == "STATISTICS COLLECTOR");
+        Assert.Equal(Enumerable.Range(0, plan.Steps.Count), plan.Steps.Select(s => s.Id));
+        Assert.Single(plan.Steps, s => s.Operation is "HASH JOIN" or "NESTED LOOPS" && s.Depth == 1);
+    }
 }

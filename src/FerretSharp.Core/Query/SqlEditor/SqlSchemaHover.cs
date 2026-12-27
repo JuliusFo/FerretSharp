@@ -94,7 +94,7 @@ public static class SqlSchemaHover
         var name = names.NameAt(i)!;
         var found = new List<string>();
         var tables = 0;
-        foreach (var table in names.LocalTables(schema))
+        foreach (var table in names.HasOtherSources ? [] : names.LocalTables(schema))
         {
             if (await reads.GetAsync(table) is { } details && details.IndexOf(name) is var column and >= 0)
             {

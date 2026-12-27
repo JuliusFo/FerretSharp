@@ -165,6 +165,8 @@ else
         _satellite?.Changed += OnChanged;
         Work.Satellites.Closed += OnSatelliteClosed;
         Shortcuts.Changed += OnShortcutsChanged;
+        _shownSettings = ShownSettings.Of(Settings.Current);
+        Settings.Changed += OnSettingsChanged;
         Connections.Changed += OnChanged;
         Follow();
     }
@@ -231,6 +233,23 @@ else
         {
             Logger.LogError(ex, "Shortcuts not registered in a satellite");
         }
+
+        if (!_disposed)
+        {
+            StateHasChanged(); // the tooltips name the key
+        }
+    });
+
+    /// <summary>The settings views read while they render (<see cref="ShownSettings"/>), as of the last change.</summary>
+    private ShownSettings? _shownSettings;
+
+    private void OnSettingsChanged() => _ = InvokeAsync(() =>
+    {
+        if (!_disposed && ShownSettings.Of(Settings.Current) is var now && now != _shownSettings)
+        {
+            _shownSettings = now;
+            StateHasChanged();
+        }
     });
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -266,8 +285,7 @@ else
             return;
         }
 
-        string?[] takeEditFirst = [Shortcuts.Map.Chord(ShortcutAction.Flush)?.Text];
-        await _shortcuts.InvokeVoidAsync("register", _selfRef, Shortcuts.Map.GlobalCombos, takeEditFirst.OfType<string>().ToList());
+        await _shortcuts.InvokeVoidAsync("register", _selfRef, Shortcuts.Map.GlobalCombos, Shortcuts.TakeEditFirst);
         await _shortcuts.InvokeVoidAsync("setLocal", Shortcuts.LocalCombos);
     }
 
@@ -357,6 +375,7 @@ else
 
         Work.Satellites.Closed -= OnSatelliteClosed;
         Shortcuts.Changed -= OnShortcutsChanged;
+        Settings.Changed -= OnSettingsChanged;
         Connections.Changed -= OnChanged;
         _followed?.Changed -= OnChanged;
         if (_followedScope is { } scope)

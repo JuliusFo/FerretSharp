@@ -23,6 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Web.WebView2.Core;
 using Serilog;
 using Serilog.Events;
 
@@ -49,7 +50,19 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        try
+        {
+            Prepare();
+        }
+        catch (Exception ex)
+        {
+            // The handler below would take it as an error of a running app: a process without a window that keeps the data folder (AH7).
+            EndFailedStart(ex);
+        }
+    }
 
+    private void Prepare()
+    {
         var paths = _paths;
         var file = new LoggerConfiguration()
             .MinimumLevel.Verbose()
@@ -103,14 +116,36 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            Log.Fatal(ex, "FerretSharp could not start");
-            MessageBox.Show(TextFormat.Format(CommonText.StartFailed, ex.Message, paths.LogsDirectory), "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Error);
-            Shutdown(1);
+            EndFailedStart(ex);
+        }
+    }
+
+    private void EndFailedStart(Exception ex)
+    {
+        Log.Fatal(ex, "FerretSharp could not start");
+        MessageBox.Show(TextFormat.Format(CommonText.StartFailed, ex.Message, _paths.LogsDirectory), "FerretSharp", MessageBoxButton.OK, MessageBoxImage.Error);
+        Shutdown(1);
+    }
+
+    /// <summary>
+    /// The page needs the WebView2 runtime. It belongs to Windows 11, but not to a server or a stripped image: there an empty window came up
+    /// that kept the data folder, and every further start only brought it forward (deep review 3.84.0 app-host, AH4).
+    /// </summary>
+    private static void RequireWebView()
+    {
+        try
+        {
+            Log.Information("WebView2 {Version}", CoreWebView2Environment.GetAvailableBrowserVersionString());
+        }
+        catch (WebView2RuntimeNotFoundException ex)
+        {
+            throw new InvalidOperationException(CommonText.WebViewMissing, ex);
         }
     }
 
     private async Task StartAsync(string[] args, AppPaths paths, AppSettingsService settings, CultureInfo windowsUiCulture)
     {
+        RequireWebView();
         var theme = WindowTheme.Create(args, settings.Current.Theme);
 
         // Without the defaults (review 3.40.0, A33): they read appsettings*.json from the working folder and watched it, took
@@ -319,13 +354,13 @@ public partial class App : Application
                 {
                     try
                     {
-                        await host.StopAsync(TimeSpan.FromSeconds(5));
+                        await host.StopAsync(ExitLimits.StopServices);
                     }
                     finally
                     {
                         host.Dispose();
                     }
-                }).Wait(TimeSpan.FromSeconds(8));
+                }).Wait(ExitLimits.Services);
             }
             catch (AggregateException ex)
             {
@@ -350,7 +385,7 @@ public partial class App : Application
 
         try
         {
-            Task.Run(() => pipe.StopAsync(CancellationToken.None)).Wait(TimeSpan.FromSeconds(1));
+            Task.Run(() => pipe.StopAsync(CancellationToken.None)).Wait(ExitLimits.LinkPipe);
         }
         catch (AggregateException ex)
         {
@@ -372,7 +407,7 @@ public partial class App : Application
 
         try
         {
-            if (!Task.Run(() => hub.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(5)))
+            if (!Task.Run(() => hub.DisposeAsync().AsTask()).Wait(ExitLimits.Connections))
             {
                 _logger?.LogWarning("Closing the connections did not finish within 5 seconds");
             }
@@ -386,7 +421,7 @@ public partial class App : Application
     /// <summary>A setting changed right before quitting is still being written (review 3.84.0 saved-state, GS4).</summary>
     private void FinishWrites()
     {
-        if (!Task.Run(FerretSharp.Core.IO.AtomicJsonFile.WhenWrittenAsync).Wait(TimeSpan.FromSeconds(2)))
+        if (!Task.Run(FerretSharp.Core.IO.AtomicJsonFile.WhenWrittenAsync).Wait(ExitLimits.Files))
         {
             _logger?.LogWarning("Files of the data folder were still being written after 2 seconds");
         }

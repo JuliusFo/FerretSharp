@@ -17,11 +17,14 @@ public sealed class UnfinishedExitTests : IDisposable
     public async Task The_next_start_hears_of_it_once_unless_the_app_ended_in_order(bool byForce)
     {
         var work = new UnfinishedWork(new DateTimeOffset(2026, 12, 22, 8, 0, 0, TimeSpan.Zero), ["Kasse › Workspace 1: 3 geschrieben"]);
-        Assert.True(await new UnfinishedExit(FilePath).NoteAsync(work, Ct));
+        var session = new UnfinishedExit(FilePath);
+        Assert.True(await session.NoteAsync(work, Ct));
         if (!byForce)
         {
-            new UnfinishedExit(FilePath).Forget();
+            session.Forget();
         }
+
+        new UnfinishedExit(FilePath).Forget(); // a start that failed: nobody has read it (deep review 3.84.0 app-host, AH8)
 
         var taken = await new UnfinishedExit(FilePath).TakeAsync(Ct);
 

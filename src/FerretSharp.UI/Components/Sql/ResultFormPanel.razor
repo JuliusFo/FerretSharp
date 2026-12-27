@@ -125,7 +125,7 @@
         }
 
         IReadOnlyList<SqlResultJump> found = Active.Schema is { } schema && presentation.Sources.Sources.Count > 0
-            ? presentation.Sources.JumpsFor([row], schema.OutgoingOf, schema.IncomingOf, schema.InheritedIncomingOf)
+            ? presentation.Sources.JumpsFor([row], schema)
             : [];
         _jumps = (row, presentation, found);
         return found;

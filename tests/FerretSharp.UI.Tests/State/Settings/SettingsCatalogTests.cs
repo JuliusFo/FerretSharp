@@ -25,6 +25,18 @@ public sealed class SettingsCatalogTests
         Assert.All(Enum.GetValues<ShortcutAction>(), action => Assert.Contains(SettingsCatalog.IdOf(action), installed));
     }
 
+    /// <summary>Deep review 3.84.0 settings-keys, SK8: the words on the buttons of a choice found nothing.</summary>
+    [Theory]
+    [InlineData("dunkel", SettingKey.ColorScheme)]
+    [InlineData("stündlich", SettingKey.UpdateCheckInterval)]
+    [InlineData("Visual Studio Code", SettingKey.CodeEditor)]
+    public void The_search_finds_the_words_of_a_choice(string query, SettingKey key)
+    {
+        using var _ = UiCulture.Use("de");
+
+        Assert.True(Filter(query).Shows(key));
+    }
+
     [Fact]
     public void Without_a_query_the_selected_section_shows_with_all_rows()
     {

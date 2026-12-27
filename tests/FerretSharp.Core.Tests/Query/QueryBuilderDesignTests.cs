@@ -190,4 +190,57 @@ public class QueryBuilderDesignTests
         // XMLData: the word boundaries of the C# model's convention (review 3.76.0 structure, B23: was XMLDATA)
         Assert.Equal(["NR", "KUNDE_NAME", "XML_DATA", "KUNDE_NAME_2"], Build(state).Columns.Select(c => c.Name));
     }
+
+    /// <summary>A line break in a value got the indentation of the lines around it: the view looked for another value than the preview (deep review 3.84.0 relations, A26).</summary>
+    [Fact]
+    public void A_line_break_in_a_value_stays_as_it_is_in_a_chosen_child()
+    {
+        var text = Position with { Columns = [.. Position.Columns, Col("TEXT", "VARCHAR2")] };
+        var state = QueryDesignState.Empty.Add([], Down(PositionAuftrag)).Update([Down(PositionAuftrag)], n => Columns(n, "MENGE") with
+        {
+            Filters = [new QueryFilter(FilterCondition.Of("TEXT", FilterOperator.Equals, "erste\nzweite"))],
+        });
+
+        var sql = QueryBuilder.BuildDesign(QueryDesign.Resolve(Auftrag.Table.Ref, state, Graph), t => t == text.Table.Ref ? text : Tables[t], DesignSqlMode.View).Sql;
+
+        Assert.Contains("'erste\nzweite'", sql, StringComparison.Ordinal);
+        Assert.Contains("\n         WHERE", sql, StringComparison.Ordinal);
+    }
+
+    /// <summary>A parent over a relationship of the C# model whose target has no key there: rows of the root came several times, without a word (A6).</summary>
+    [Fact]
+    public void A_parent_without_an_enforced_key_is_warned_about()
+    {
+        IReadOnlyList<string> Warnings(ForeignKeyInfo relation, TableDetails parent) => QueryBuilder.DesignWarnings(
+            QueryDesign.Resolve(Auftrag.Table.Ref, QueryDesignState.Empty.Add([], Up(relation)), new([relation])), t => t == parent.Table.Ref ? parent : Tables[t]);
+        var model = AuftragBearbeiter with { Source = FkSource.ClrModel, Enforced = false };
+
+        Assert.Empty(Warnings(model, Mitarbeiter));
+        Assert.Empty(Warnings(AuftragBearbeiter, Mitarbeiter with { PrimaryKey = [] })); // Oracle enforces the constraint
+        Assert.Empty(Warnings(model, Mitarbeiter with { PrimaryKey = [], UniqueKeys = [["ID"]] }));
+        Assert.Contains("AUFTRAG → MITARBEITER: ID ist dort kein Schlüssel", Assert.Single(Warnings(model, Mitarbeiter with { PrimaryKeyEnforced = false })), StringComparison.Ordinal);
+    }
+
+    /// <summary>Below a chosen child the join stands in the select that takes its first row: nothing is repeated (code review of R30, 5).</summary>
+    [Fact]
+    public void A_parent_of_a_chosen_child_without_a_key_repeats_nothing()
+    {
+        var keyless = Artikel with { PrimaryKey = [] };
+        var state = QueryDesignState.Empty.Add([], Down(PositionAuftrag)).Add([Down(PositionAuftrag)], Up(PositionArtikel));
+
+        Assert.Empty(QueryBuilder.DesignWarnings(QueryDesign.Resolve(Auftrag.Table.Ref, state, Graph), t => t == keyless.Table.Ref ? keyless : Tables[t]));
+    }
+
+    /// <summary>CHAR beside VARCHAR2 is compared with the padding: the join finds nothing where the diagram shows the row (A18).</summary>
+    [Fact]
+    public void A_join_of_char_and_varchar2_is_warned_about()
+    {
+        var land = Table("LAND", new ColumnInfo("ID", "CHAR", 3, true, null, null, false, false, null, 0));
+        var kunde = Table("KUNDE", Col("ID", nullable: false), new ColumnInfo("LAND_ID", "VARCHAR2", 3, true, null, null, true, false, null, 1));
+        var design = QueryDesign.Resolve(kunde.Table.Ref, QueryDesignState.Empty.Add([], Up(KundeLand)), Graph);
+
+        var warning = Assert.Single(QueryBuilder.DesignWarnings(design, t => t == land.Table.Ref ? land : kunde));
+
+        Assert.Contains("ID ist CHAR und LAND_ID nicht", warning, StringComparison.Ordinal);
+    }
 }

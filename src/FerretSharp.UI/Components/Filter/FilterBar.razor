@@ -292,7 +292,7 @@
     /// </summary>
     private async Task OnBarKeyDown(KeyboardEventArgs e)
     {
-        if (InDetail && Shortcuts.Is(ShortcutAction.ApplyFilters, e))
+        if (InDetail && !e.Repeat && Shortcuts.Is(ShortcutAction.ApplyFilters, e)) // held down: one query, not one per repeat
         {
             await OnApply.InvokeAsync();
         }
