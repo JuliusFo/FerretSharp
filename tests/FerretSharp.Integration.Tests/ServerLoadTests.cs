@@ -606,9 +606,10 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
             IReadOnlyList<ActiveSession> active = [];
             await Wait.UntilAsync(async () =>
             {
+                // The holder, not any blocker: for a moment Oracle also names one for waits that are no lock (a block another session reads).
                 active = await connection.ServerLoad.ReadActiveSessionsAsync(Ct);
-                return active.Any(s => s.Sid == waiterSid && s.BlockingSid is not null);
-            }, "the session waiting for the lock");
+                return active.Any(s => s.Sid == waiterSid && s.BlockingSid == holderSid);
+            }, "the session waiting for the holder's lock");
             var blockers = await connection.ServerLoad.ReadBlockingSessionsAsync(Ct);
             await transaction.RollbackAsync(Ct);
             await waiting;
