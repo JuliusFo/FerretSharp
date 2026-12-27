@@ -24,6 +24,13 @@ internal sealed class HostPage
     {
         var page = new HostPage();
         theme.Attach(window);
+        webView.BlazorWebViewInitializing += (_, e) =>
+        {
+            // Crash reports of the WebView2 may hold what the page showed; without this Windows sends them to Microsoft if it is
+            // allowed to (decision of the user, R32). The same in every window: they share one browser process.
+            e.EnvironmentOptions ??= new CoreWebView2EnvironmentOptions();
+            e.EnvironmentOptions.IsCustomCrashReportingEnabled = true;
+        };
         webView.BlazorWebViewInitialized += (_, e) =>
         {
             theme.AttachWebView(window, e.WebView);
