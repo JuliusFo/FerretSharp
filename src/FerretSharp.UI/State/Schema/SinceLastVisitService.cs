@@ -29,7 +29,17 @@ public sealed class SinceLastVisitService(
     /// <summary>How long reading the structure may take; then the check gives up (a hint is not worth a session for longer).</summary>
     public static readonly TimeSpan SnapshotLimit = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// How long the structure read last serves a connection that connects again (decision of the user, deep review 3.84.0
+    /// long-run, LB3): after a dropped VPN every connection read its whole structure again, all at once. Changes of others
+    /// show that much later at most.
+    /// </summary>
+    public static readonly TimeSpan FreshFor = TimeSpan.FromHours(1);
+
     private readonly Lock _lock = new();
+
+    /// <summary>The structure read last per connection, in memory only; older ones than <see cref="FreshFor"/> go with the next check.</summary>
+    private readonly Dictionary<Guid, LastRead> _lastRead = [];
     private readonly Dictionary<Guid, Entry> _entries = [];
     private readonly ConditionalWeakTable<SchemaCache, object> _started = [];
     private readonly SemaphoreSlim _writing = new(1, 1);
@@ -71,8 +81,41 @@ public sealed class SinceLastVisitService(
             return;
         }
 
+        var started = _time.GetTimestamp();
+        var known = FreshOf(profile, schema.Owner);
+        if ((known ?? await ReadAsync(scope, profile, schema, cancellationToken)) is not { } now)
+        {
+            return;
+        }
+
+        var took = (long)_time.GetElapsedTime(started).TotalMilliseconds;
+        await CompareAsync(scope, profile, schema, now, known is null ? $"structure read in {took} ms" : "structure read before", cancellationToken);
+    }
+
+    /// <summary>The structure read last for the same database, login and schema, if it is fresh; forgets all that are not.</summary>
+    private SchemaSnapshot? FreshOf(ConnectionProfile profile, string owner)
+    {
+        var now = _time.GetUtcNow();
+        lock (_lock)
+        {
+            // A clock set back counts as stale, too: how old the structure is would be unknown.
+            foreach (var (id, read) in _lastRead.Where(r => now - r.Value.At is var age && (age < TimeSpan.Zero || age >= FreshFor)).ToList())
+            {
+                _lastRead.Remove(id);
+            }
+
+            return _lastRead.TryGetValue(profile.Id, out var last) && last.Profile.SameDatabase(profile) && string.Equals(last.Snapshot.Owner, owner, StringComparison.Ordinal)
+                ? last.Snapshot
+                : null;
+        }
+    }
+
+    /// <summary>Reads the structure on a session of its own and keeps it for the next connect; null (logged) if it could not be read or is of no use any more.</summary>
+    private async Task<SchemaSnapshot?> ReadAsync(ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, CancellationToken cancellationToken)
+    {
         var owner = schema.Owner;
         var started = _time.GetTimestamp();
+        var at = _time.GetUtcNow(); // before reading: a change made meanwhile may be missing in what is read
         SideResult side;
         using (var limit = new CancellationTokenSource(SnapshotLimit, _time))
         using (var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token))
@@ -104,7 +147,7 @@ public sealed class SinceLastVisitService(
                 logger.LogInformation("Changes since the last visit of {Connection} not checked: {Reason} after {Ms} ms", profile.Name,
                     limit.IsCancellationRequested ? "reading the structure took too long" : "disconnected",
                     (long)_time.GetElapsedTime(started).TotalMilliseconds);
-                return;
+                return null;
             }
             finally
             {
@@ -112,18 +155,30 @@ public sealed class SinceLastVisitService(
             }
         }
 
-        var took = (long)_time.GetElapsedTime(started).TotalMilliseconds;
         if (side.Snapshot is not { } now || !string.Equals(now.Owner, owner, StringComparison.Ordinal))
         {
             logger.LogInformation("Changes since the last visit of {Connection} not checked: {Error}", profile.Name, side.Error?.LogText(profile.MasksValues) ?? "other schema");
-            return;
+            return null;
         }
 
         if (!ReferenceEquals(scope.Active.Schema, schema))
         {
-            return; // connected again meanwhile: that connect checks for itself
+            return null; // connected again meanwhile: that connect checks for itself
         }
 
+        lock (_lock)
+        {
+            _lastRead[profile.Id] = new LastRead(profile, now, at);
+        }
+
+        return now;
+    }
+
+    /// <summary>Compares <paramref name="now"/> with what the user saw last and makes the report.</summary>
+    private async Task CompareAsync(
+        ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, SchemaSnapshot now, string source, CancellationToken cancellationToken)
+    {
+        var owner = schema.Owner;
         var units = SinceLastVisit.OwnUnits(schema.PlSqlObjects, owner);
         var seen = await store.ReadSeenAsync(profile.Id, owner, cancellationToken);
         var firstVisit = seen is null;
@@ -146,7 +201,7 @@ public sealed class SinceLastVisitService(
         }
 
         replaced?.Stop();
-        logger.LogInformation("Changes since the last visit of {Connection} ({Since}): {Count}, structure read in {Ms} ms", profile.Name, seen.SeenAt, changes.Count, took);
+        logger.LogInformation("Changes since the last visit of {Connection} ({Since}): {Count}, {Source}", profile.Name, seen.SeenAt, changes.Count, source);
         Changed?.Invoke();
         WatchModel(entry);
         entry.WatchConnection(() => Forget(entry));
@@ -297,6 +352,8 @@ public sealed class SinceLastVisitService(
             _writing.Release();
         }
     }
+
+    private sealed record LastRead(ConnectionProfile Profile, SchemaSnapshot Snapshot, DateTimeOffset At);
 
     private sealed class Entry(
         Guid connectionId, ConnectionProfile profile, ActiveConnection active, SchemaCache schema, ClrModelManager models, SeenState baseline,

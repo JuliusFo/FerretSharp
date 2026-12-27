@@ -112,7 +112,8 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Changes since your last visit**: after connecting, the status bar says "3 changes since 1 Dec, 09:00" when tables,
   views, columns, keys, indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or
   went, or the C# model report has new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do
-  either they keep counting, also across restarts. Off in *Settings › Connection*.
+  either they keep counting, also across restarts. Connected again within an hour, for example after a dropped VPN, the
+  schema is not compared again. Off in *Settings › Connection*.
 - **Message history**: a bell in the status bar keeps the app's last 50 messages with time and connection – exports,
   connections lost in the background, errors – and counts the warnings and errors you have not seen. Opening the list
   marks them as read. In memory only; on production connections without values.

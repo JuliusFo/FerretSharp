@@ -30,7 +30,11 @@ Durchgang 2 am Stand `3220bcd3`: 0 S, 0 M, 5 K, alles behoben.
 - **LB1:** Die Struktur nach DDL lesen verborgene Tabs weiter sofort (LB4).
 - **LB2:** Verborgene Verbindungen lesen nach einem Build ihre Spalten weiter sofort.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Entscheidungen des Nutzers (2026-12-27)
+Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie es gebaut ist; die Alternativen sind verworfen.
+
 - **LB6:** Überwachte Skript-Ordner werden jede Minute ganz gelesen. Alternative: seltener, dann fällt ein umbenannter und neu angelegter Ordner entsprechend später auf.
 - **LB5:** 5 min bis zum Schließen der Session. Alternative: sofort.
 - **LB7:** 2 s, nach 1 min 5 s, nach 10 min 30 s. Alternative: andere Stufen.
+- **LB3, danach gebaut:** Der Struktur-Snapshot für „Seit deinem letzten Besuch“ gilt 1 Stunde (`SinceLastVisitService.FreshFor`), je Verbindung im Speicher und nur für dieselbe Datenbank und denselben Login. Wer sich in dieser Zeit neu verbindet, liest ihn nicht noch einmal; Änderungen anderer erscheinen dort bis zu eine Stunde später. Die Schema-Prüfung läuft weiter bei jedem Verbinden. Alternativen: bis zum nächsten Tag, oder wie bisher immer neu. Wie viele Prüfungen zugleich laufen, bleibt im Backlog.
+- **Messen (LM4 bis LM7):** eine Zeile je Stunde im Log aus dem echten Alltag, als eigener kleiner PR. Alternative: ein Skript, das einen Arbeitstag durchspielt.

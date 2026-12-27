@@ -29,7 +29,7 @@ Schwere: **S** im Tagesbetrieb unbenutzbar oder Absturz · **M** spürbar: Rucke
 |---|---|---|---|---|
 | LB1 | M | **Nach jedem Schreiben las jeder besuchte Tabellen-Tab des Workspace neu, auch verborgene** – bei 10 Tabs rund 120 Roundtrips je UPDATE, und das nächste Statement wartete dahinter.<br>→ Verborgene ohne eigene Änderungen lesen, wenn sie gezeigt werden; Quellen verknüpfter Tabs weiter sofort. | Test, App | behoben |
 | LB2 | M | **Nach einem Build startete jede Verbindung auf dasselbe Projekt ihren eigenen Hilfsprozess** für dasselbe Modell.<br>→ Einer exportiert, die anderen nehmen sein Ergebnis. | Test | behoben |
-| LB3 | M | **Jedes Neuverbinden wiederholt Schema-Prüfung und Struktur-Snapshot,** alle Verbindungen zugleich.<br>→ Snapshot nicht erneut, wenn er frisch ist; wenige zugleich, die gezeigte zuerst. | am Code | Backlog |
+| LB3 | M | **Jedes Neuverbinden wiederholt Schema-Prüfung und Struktur-Snapshot,** alle Verbindungen zugleich.<br>→ Snapshot nicht erneut, wenn er frisch ist; wenige zugleich, die gezeigte zuerst. | am Code, Test | Snapshot behoben, Rest Backlog |
 | LB4 | M | **Jedes DDL liest die Struktur aller besuchten Tabs der Verbindung nacheinander.**<br>→ Verborgene beim Zeigen, außer mit ausstehenden Änderungen. | am Code | Backlog |
 | LB5 | M | **Die Serverlast schaute minimiert weiter,** rund 600 Roundtrips je Stunde.<br>→ Sie ruht, solange jedes Fenster mit der Seite minimiert ist, und schließt nach 5 min ihre Session. | Test | behoben |
 | LB6 | M bei Freigaben | Alle Skript-Ordner wurden alle 10 s ganz gelesen, auch überwachte, und nach jeder Einstellung. → Überwachte jede Minute. | Test | behoben |
@@ -57,6 +57,6 @@ Schwere: **S** im Tagesbetrieb unbenutzbar oder Absturz · **M** spürbar: Rucke
 ## Was hält
 Keep-alive, automatisches Neuverbinden, beobachtete Tabs, Lese-Sessions, Wiederherstellen (Tabs lesen erst beim Zeigen), Update-Prüfung, Build-Überwachung, App-Mitschnitt; die Verläufe haben Grenzen; `grid.js` räumt alles ab; Abonnements an langlebige Ereignisse haben alle ein Gegenstück.
 
-## Offene Fragen an den Nutzer
-- **Messen (LM4 bis LM7):** Lohnt ein Skript, das einen Arbeitstag mit 12 Verbindungen durchspielt? Oder reicht eine Zeile je Stunde im Log mit dem Speicherbedarf aus dem echten Alltag?
-- **Neuverbinden (LB3):** Wie lange gilt „seit deinem letzten Besuch“ als frisch genug, um den Vergleich nach einem VPN-Abriss auszulassen?
+## Fragen an den Nutzer, entschieden 2026-12-27
+- **Messen (LM4 bis LM7):** Lohnt ein Skript, das einen Arbeitstag mit 12 Verbindungen durchspielt? Oder reicht eine Zeile je Stunde im Log mit dem Speicherbedarf aus dem echten Alltag? → Die Zeile im Log, als eigener PR.
+- **Neuverbinden (LB3):** Wie lange gilt „seit deinem letzten Besuch“ als frisch genug, um den Vergleich nach einem VPN-Abriss auszulassen? → Eine Stunde.

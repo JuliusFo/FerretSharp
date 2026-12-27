@@ -186,6 +186,57 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Null(await Store().ReadSeenAsync(_profile.Id, schema.Owner, Ct));
     }
 
+    /// <summary>
+    /// LB3, decision of the user: connected again within an hour (a dropped VPN), the structure read last counts – no session,
+    /// no reading. The changes not looked at are still there; seen, they do not come back.
+    /// </summary>
+    [Theory]
+    [InlineData(59, false, 1)]
+    [InlineData(59, true, 1)]
+    [InlineData(60, false, 2)]
+    [InlineData(-5, false, 2)] // the clock was set back
+    public async Task Connected_again_within_an_hour_the_structure_is_not_read_again(int minutes, bool seen, int expectedReads)
+    {
+        var scope = await _app.OpenAsync(_profile);
+        await (await ServiceAsync()).CheckAsync(scope, scope.Active.Schema!, Ct); // the visit before
+        _tables = ["KUNDEN", "NEU"];
+        var service = await ServiceAsync();
+        var reads = 0;
+        _onRead = () => reads++;
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        if (seen)
+        {
+            await service.MarkSeenAsync(_profile.Id);
+        }
+
+        var before = scope.Active.Schema;
+        await scope.Active.DisconnectAsync();
+        _time.AdjustTime(_time.GetUtcNow().AddMinutes(minutes));
+        await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
+        Assert.NotSame(before, scope.Active.Schema);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(expectedReads, reads);
+        Assert.Equal(seen ? 0 : 1, service.ReportOf(_profile.Id, scope.Active.Schema)!.Changes.Count);
+    }
+
+    /// <summary>The connection was edited to another database meanwhile: what was read of the first one says nothing about it.</summary>
+    [Fact]
+    public async Task Another_database_is_read_even_if_the_last_reading_is_fresh()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var reads = 0;
+        _onRead = () => reads++;
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        await scope.Active.DisconnectAsync();
+        await scope.Active.ConnectAsync(_profile with { Address = new HostPortAddress("elsewhere", 1521, "OTHER", null) }, Ct, byUser: false);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(2, reads);
+    }
+
     /// <summary>Review WP-47: the report of a connect goes with it (it held the schema and watched the C# model).</summary>
     [Fact]
     public async Task A_disconnect_drops_the_report()

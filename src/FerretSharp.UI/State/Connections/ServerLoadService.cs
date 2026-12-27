@@ -242,7 +242,7 @@ public sealed class ServerLoadService(
     private readonly Dictionary<Guid, HashSet<object>> _pages = [];
 
     /// <summary>At rest this long, the session is closed, as after leaving the page: a firewall drops an idle line without a word, and the first
-    /// look after it hung for minutes (code review of R35, 5). Proposal (not confirmed).</summary>
+    /// look after it hung for minutes (code review of R35, 5). Confirmed by the user.</summary>
     public static readonly TimeSpan CloseUnseenAfter = TimeSpan.FromMinutes(5);
 
     /// <summary>The window of <paramref name="page"/> was minimized or restored; restored, it looks at once.</summary>

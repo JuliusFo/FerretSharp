@@ -25,7 +25,7 @@ public sealed class SessionWatch(Func<CancellationToken, Task<SessionActivity?>>
 
     /// <summary>
     /// The pause before the next look of a statement that has run for <paramref name="running"/>: a run of hours asked every two seconds to its
-    /// end, over the VPN thousands of times (deep review 3.84.0 long-run, LB7). Proposal (not confirmed).
+    /// end, over the VPN thousands of times (deep review 3.84.0 long-run, LB7). Confirmed by the user.
     /// </summary>
     public static TimeSpan PauseAfter(TimeSpan running) =>
         running < TimeSpan.FromMinutes(1) ? Interval

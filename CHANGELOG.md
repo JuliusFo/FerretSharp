@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Changed
 - After a statement, commit or rollback only the table tab you see reads its rows again; the others do when you open them. With many tabs over a VPN the next statement no longer waits behind their reads.
 - After a build of your C# project the model is read once for all connections linked to it, not once per connection.
+- Connected again within an hour, for example after a dropped VPN, FerretSharp no longer reads the whole structure again for *changes since your last visit*.
 - *Server load* pauses while its window is minimized. A statement that runs for minutes is looked at less often.
 - Copying whole columns with more than 100,000 cells says so at once if the number of rows is known, instead of reading up to the limit first, and offers to save all rows as CSV or Excel.
 - The SQL history keeps at most 5 million characters beside its 500 statements; the oldest go first.
