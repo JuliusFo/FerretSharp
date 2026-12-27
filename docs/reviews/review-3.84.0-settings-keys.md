@@ -41,5 +41,5 @@ Schwere: **S** Datenverlust, Leck oder die App startet nicht mehr · **M** falsc
 | SK11 | K | `ShortcutMap` | Zwei Aktionen mit derselben Taste in `settings.json`: gezeigt bei beiden, gewirkt hat eine. → Nur die wirkende behält sie. | Test | behoben |
 | SK12 | K | `KeyChord`, `shortcuts.js` | Tote Tasten (^ und ´) sind nicht zu unterscheiden. → Beim Aufnehmen übergangen. | Test | behoben |
 
-## Offene Fragen an den Nutzer
-- **Zurück und Vor im eigenen Fenster eines Tabs (SK7):** Sollen Alt+← und Alt+→ dort wirken? Heute gehören sie nur dem Fenster der Verbindung.
+## Fragen an den Nutzer, entschieden 2026-12-27
+- **Zurück und Vor im eigenen Fenster eines Tabs (SK7):** Sollen Alt+← und Alt+→ dort wirken? Heute gehören sie nur dem Fenster der Verbindung. → Nein, es bleibt so.

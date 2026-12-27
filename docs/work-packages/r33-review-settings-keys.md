@@ -23,7 +23,10 @@ Ein eigener Reviewer am Stand `2ae19f92`: 0 S, 0 M, 7 K. Alles behoben, ohne wei
 - **Ctrl+Enter gehalten** (acht Wiederholungen) auf einem `INSERT`: eine Zeile.
 - **Nicht geprüft:** echte Tastatur; zwei Fenster nebeneinander.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Entscheidungen des Nutzers (2026-12-27)
+Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie es gebaut ist; die Alternativen sind verworfen.
+
 - **SK1:** Keine globale Taste wiederholt sich beim Halten, auch nicht das Wechseln der Tabs. Alternative: für „Nächster/Voriger Tab“ erlauben.
 - **SK2:** Wird der Wert der Zelle abgelehnt, lädt F5 nicht neu. Alternative: fragen, ob verworfen werden soll.
 - **SK12:** Eine tote Taste wird beim Aufnehmen still übergangen. Alternative: eine Meldung.
+- **SK7:** Alt+← und Alt+→ wirken weiter nicht im eigenen Fenster eines Tabs.
