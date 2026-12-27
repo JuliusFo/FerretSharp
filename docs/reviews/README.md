@@ -6,20 +6,20 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
-| [3.84.0-schema-objects](review-3.84.0-schema-objects.md) | 2026-12-27 | Tiefen-Review Schemaobjekte (Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten), vier Agenten nach Blickwinkel | [R29](../work-packages/r29-review-schema-objects.md) | – |
-| [3.84.0-relations](review-3.84.0-relations.md) | 2026-12-27 | Tiefen-Review Beziehungen (Diagramme, Wege, Abfrage-Designer, Anzeigenamen), drei Agenten nach Blickwinkel | [R30](../work-packages/r30-review-relations.md) | – |
-| [3.84.0-sql-tools](review-3.84.0-sql-tools.md) | 2026-12-27 | Tiefen-Review SQL-Werkzeuge (Skriptdateien, Hilfe im Editor, Formatieren, Pläne), zwei Agenten nach Bereich | [R31](../work-packages/r31-review-sql-tools.md) | – |
-| [3.84.0-app-host](review-3.84.0-app-host.md) | 2026-12-27 | Tiefen-Review App-Host (Start, Fenster, WebView, Updates, Ende), ein Agent | [R32](../work-packages/r32-review-app-host.md) | – |
-| [3.84.0-settings-keys](review-3.84.0-settings-keys.md) | 2026-12-27 | Tiefen-Review Einstellungen und Tastenkürzel, ein Agent | [R33](../work-packages/r33-review-settings-keys.md) | – |
-| [3.84.0-long-run](review-3.84.0-long-run.md) | 2026-12-27 | Tiefen-Review Dauerbetrieb (Speicher und Hintergrundarbeit), zwei Agenten nach Blickwinkel | [R35](../work-packages/r35-review-long-run.md) | – |
-| [3.84.0-saved-state](review-3.84.0-saved-state.md) | 2026-12-26 | Tiefen-Review Gespeicherter Stand (Datenordner, Workspaces, Einstellungen), ein Agent | [R28](../work-packages/r28-review-saved-state.md) | – |
-| [3.84.0-app-statements](review-3.84.0-app-statements.md) | 2026-12-26 | Tiefen-Review Statements der App und Serverlast, ein Agent | [R27](../work-packages/r27-review-app-statements.md) | – |
-| [3.84.0-unreleased](review-3.84.0-unreleased.md) | 2026-12-26 | Alle Änderungen seit 3.84.0 im Zusammenspiel, drei Agenten nach Bereich | [R26](../work-packages/r26-review-unreleased.md) | – |
-| [3.84.0-ui](review-3.84.0-ui.md) | 2026-12-25 | Oberfläche an der laufenden App: Tastatur, Lesbarkeit, Layout, Texte | [R25](../work-packages/r25-review-ui.md) | – |
-| [3.84.0-write-path](review-3.84.0-write-path.md) | 2026-12-25 | Tiefen-Review Schreibweg (zum zweiten Mal), vier Agenten nach Blickwinkel | [R24](../work-packages/r24-review-write-path.md) | – |
-| [3.84.0-outside-input](review-3.84.0-outside-input.md) | 2026-12-25 | Tiefen-Review Eingaben von außen (Agenten, Links, Import), drei Agenten nach Blickwinkel | [R23](../work-packages/r23-review-outside-input.md) | – |
-| [3.84.0-code-write](review-3.84.0-code-write.md) | 2026-12-25 | Tiefen-Review C#-Code erzeugen und ins Projekt schreiben, drei Agenten nach Blickwinkel | [R22](../work-packages/r22-review-code-write.md) | – |
-| [3.84.0-clr-model](review-3.84.0-clr-model.md) | 2026-12-25 | Tiefen-Review C#-Modell und Verwendung im Code, drei Agenten nach Blickwinkel | [R21](../work-packages/r21-review-clr-model.md) | – |
+| [3.84.0-schema-objects](review-3.84.0-schema-objects.md) | 2026-12-27 | Tiefen-Review Schemaobjekte (Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten), vier Agenten nach Blickwinkel | [R29](../work-packages/r29-review-schema-objects.md) | 3.85.0 |
+| [3.84.0-relations](review-3.84.0-relations.md) | 2026-12-27 | Tiefen-Review Beziehungen (Diagramme, Wege, Abfrage-Designer, Anzeigenamen), drei Agenten nach Blickwinkel | [R30](../work-packages/r30-review-relations.md) | 3.85.0 |
+| [3.84.0-sql-tools](review-3.84.0-sql-tools.md) | 2026-12-27 | Tiefen-Review SQL-Werkzeuge (Skriptdateien, Hilfe im Editor, Formatieren, Pläne), zwei Agenten nach Bereich | [R31](../work-packages/r31-review-sql-tools.md) | 3.85.0 |
+| [3.84.0-app-host](review-3.84.0-app-host.md) | 2026-12-27 | Tiefen-Review App-Host (Start, Fenster, WebView, Updates, Ende), ein Agent | [R32](../work-packages/r32-review-app-host.md) | 3.85.0 |
+| [3.84.0-settings-keys](review-3.84.0-settings-keys.md) | 2026-12-27 | Tiefen-Review Einstellungen und Tastenkürzel, ein Agent | [R33](../work-packages/r33-review-settings-keys.md) | 3.85.0 |
+| [3.84.0-long-run](review-3.84.0-long-run.md) | 2026-12-27 | Tiefen-Review Dauerbetrieb (Speicher und Hintergrundarbeit), zwei Agenten nach Blickwinkel | [R35](../work-packages/r35-review-long-run.md) | 3.85.0 |
+| [3.84.0-saved-state](review-3.84.0-saved-state.md) | 2026-12-26 | Tiefen-Review Gespeicherter Stand (Datenordner, Workspaces, Einstellungen), ein Agent | [R28](../work-packages/r28-review-saved-state.md) | 3.85.0 |
+| [3.84.0-app-statements](review-3.84.0-app-statements.md) | 2026-12-26 | Tiefen-Review Statements der App und Serverlast, ein Agent | [R27](../work-packages/r27-review-app-statements.md) | 3.85.0 |
+| [3.84.0-unreleased](review-3.84.0-unreleased.md) | 2026-12-26 | Alle Änderungen seit 3.84.0 im Zusammenspiel, drei Agenten nach Bereich | [R26](../work-packages/r26-review-unreleased.md) | 3.85.0 |
+| [3.84.0-ui](review-3.84.0-ui.md) | 2026-12-25 | Oberfläche an der laufenden App: Tastatur, Lesbarkeit, Layout, Texte | [R25](../work-packages/r25-review-ui.md) | 3.85.0 |
+| [3.84.0-write-path](review-3.84.0-write-path.md) | 2026-12-25 | Tiefen-Review Schreibweg (zum zweiten Mal), vier Agenten nach Blickwinkel | [R24](../work-packages/r24-review-write-path.md) | 3.85.0 |
+| [3.84.0-outside-input](review-3.84.0-outside-input.md) | 2026-12-25 | Tiefen-Review Eingaben von außen (Agenten, Links, Import), drei Agenten nach Blickwinkel | [R23](../work-packages/r23-review-outside-input.md) | 3.85.0 |
+| [3.84.0-code-write](review-3.84.0-code-write.md) | 2026-12-25 | Tiefen-Review C#-Code erzeugen und ins Projekt schreiben, drei Agenten nach Blickwinkel | [R22](../work-packages/r22-review-code-write.md) | 3.85.0 |
+| [3.84.0-clr-model](review-3.84.0-clr-model.md) | 2026-12-25 | Tiefen-Review C#-Modell und Verwendung im Code, drei Agenten nach Blickwinkel | [R21](../work-packages/r21-review-clr-model.md) | 3.85.0 |
 | [3.83.0-copy-export-restore](review-3.83.0-copy-export-restore.md) | 2026-12-24 | Tiefen-Review Kopieren, Export, Datenvergleich und Wiederherstellen, fünf Agenten nach Blickwinkel | [R20](../work-packages/r20-review-copy-export-restore.md) | 3.84.0 |
 | [3.83.0-schema-compare-audit](review-3.83.0-schema-compare-audit.md) | 2026-12-24 | Tiefen-Review Schema-Vergleich und Audit, fünf Agenten nach Blickwinkel | [R19](../work-packages/r19-review-schema-compare-audit.md) | 3.84.0 |
 | [3.83.0-table-design](review-3.83.0-table-design.md) | 2026-12-24 | Tiefen-Review Tabellen-Designer und Rollout, vier Agenten nach Blickwinkel | [R18](../work-packages/r18-review-table-design.md) | 3.84.0 |

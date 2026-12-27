@@ -8,7 +8,7 @@ Gelesen haben zwei Agenten nach Blickwinkel, nur lesend, ohne Tests oder Messung
 
 **Belege:** **Gemessen** = Zahl im Protokoll von R35. **Test** = der Test des Fixes hält die Regel fest. **Am Code** = verfolgt, nicht ausgeführt. **Alle übrigen Größen und Zeiten sind gerechnet**, mit 30 Spalten je Ergebnis, 425 Entities, 3.000 Objekten je Schema und 50 ms je Roundtrip.
 
-**Ergebnis:** 0× S, 14× M, 12× K. Behoben sind 7 M und 4 K, der Rest steht mit Lösung im Backlog: teils erst zu messen, teils eine Entscheidung des Nutzers, teils in Dateien, die R29 gerade ändert. Umgesetzt als R35 (Branch `wp/r35-review-long-run`, Protokoll `docs/work-packages/r35-review-long-run.md`).
+**Ergebnis:** 0× S, 14× M, 12× K. Behoben sind 7 M und 4 K, der Rest steht mit Lösung im Backlog: teils erst zu messen, teils eine Entscheidung des Nutzers, teils in Dateien, die R29 gerade ändert. Umgesetzt als R35 (Branch `wp/r35-review-long-run`, Protokoll `docs/work-packages/r35-review-long-run.md`, Release 3.85.0).
 
 Schwere: **S** im Tagesbetrieb unbenutzbar oder Absturz · **M** spürbar: Ruckeln, viele Roundtrips, zig bis Hunderte MB · **K** Kleinkram.
 

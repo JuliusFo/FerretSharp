@@ -16,7 +16,7 @@ Tests bewertet die Mutations-Stichprobe unten. Gelesen wurde `3bd7d945`, umgeset
 - **Gemessen** = mit einer Probe oder am Export des Hilfsprozesses gesehen.
 - **Am Code** = im Code bestätigt, aber ohne roten Lauf. Meist kompiliert der Test ohne den Fix nicht; wo es gar keinen Test gibt, steht es dabei.
 
-**Ergebnis:** kein S, 22× M, 24× K. Umgesetzt als R21 (Branch `wp/r21-review-clr-model`, Protokoll `docs/work-packages/r21-review-clr-model.md`). **MG-2** kam danach auf Entscheidung des Nutzers (`docs/work-packages/fix-model-export-no-database.md`).
+**Ergebnis:** kein S, 22× M, 24× K. Umgesetzt als R21 (Branch `wp/r21-review-clr-model`, Protokoll `docs/work-packages/r21-review-clr-model.md`, Release 3.85.0). **MG-2** kam danach auf Entscheidung des Nutzers (`docs/work-packages/fix-model-export-no-database.md`).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 

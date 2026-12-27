@@ -1,4 +1,4 @@
-# WP-80 Beziehungsfilter („hat … / hat keine …“)
+# WP-80 Beziehungsfilter („hat … / hat keine …“) → Release 3.85.0
 
 (Braucht WP-87 nicht mehr: Manuelle Beziehungen entfallen, Entscheidung des Nutzers 2026-12-15, siehe WP-87. Die vermuteten Beziehungen aus WP-87 (gebaut, `docs/work-packages/wp-87-inferred-relations.md`) nimmt der Filter als Quelle mit.) Branch `wp/80-relation-filter`. Die geklickte Form desselben Falls wie WP-79 (`IN` auf eine andere Tabelle, verschachtelt; SQL-Bedingung, `docs/work-packages/wp-79-sql-where-filter.md`), aber im Filtermodell – also mit Link, Vorlage und LINQ. Braucht WP-79 nicht. ADR 0076. Den Bauplan hat der Nutzer am 2026-12-24 freigegeben.
 

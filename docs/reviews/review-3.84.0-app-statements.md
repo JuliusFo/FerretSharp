@@ -11,7 +11,7 @@ Ein Agent las den ganzen Ablauf, nur lesend, am Stand `1caeafba` (3.84.0 plus Un
 - **Gemessen** = an der Test-App (`FakeEfApp`) oder gegen Oracle 23 in einem eigenen Container.
 - **Am Code** = im Code bestätigt.
 
-**Ergebnis:** 8× M (davon einer mit unbelegtem Auslöser), 6× K, alle behoben. Kein Geheimnis verlässt den Mitschnitt, und das Anhängen friert die App nicht ein. Die meisten Befunde betreffen Invariante 3: Zahlen waren still falsch oder unvollständig. Umgesetzt als R27 (Branch `wp/r27-review-app-statements`, Protokoll `docs/work-packages/r27-review-app-statements.md`).
+**Ergebnis:** 8× M (davon einer mit unbelegtem Auslöser), 6× K, alle behoben. Kein Geheimnis verlässt den Mitschnitt, und das Anhängen friert die App nicht ein. Die meisten Befunde betreffen Invariante 3: Zahlen waren still falsch oder unvollständig. Umgesetzt als R27 (Branch `wp/r27-review-app-statements`, Protokoll `docs/work-packages/r27-review-app-statements.md`, Release 3.85.0).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Schaden an der App · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 

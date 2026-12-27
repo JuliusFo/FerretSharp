@@ -1,4 +1,4 @@
-# R21 Fehler, Tests und Doku nach dem Tiefen-Review von C#-Modell und Verwendung im Code
+# R21 Fehler, Tests und Doku nach dem Tiefen-Review von C#-Modell und Verwendung im Code → Release 3.85.0
 Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-clr-model.md`) in **einem** Paket. Vierter Teil des Nachtlaufs vom 2026-12-25 (Auftrag: `fix-flaky-tests.md`); der Nutzer hat vorab freigegeben, alle Befunde ohne Rückfragen zu beheben. Branch `wp/r21-review-clr-model`, setzt auf `fix/backlog-core` auf. Die Befunde wurden von drei Agenten in getrennten Arbeitsbäumen umgesetzt (Zuordnung, Zustand, Verwendung) und danach zusammengeführt.
 
 ## Zuordnung und Werte

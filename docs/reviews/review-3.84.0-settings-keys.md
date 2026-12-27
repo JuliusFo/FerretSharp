@@ -8,7 +8,7 @@ Gelesen hat ein Agent, nur lesend, ohne Tests auszuführen (Stand `717c713d`, 3.
 
 **Belege:** **Test** = der Test des Fixes hält die Regel fest. **App** = in der laufenden App geprüft. **Am Code** = im Code verfolgt, nicht ausgeführt.
 
-**Ergebnis:** 0× S, 3× M, 9× K. SK3 ist mit R32 behoben (dort AH2), alle anderen hier. Umgesetzt als R33 (Branch `wp/r33-review-settings-keys`, Protokoll `docs/work-packages/r33-review-settings-keys.md`).
+**Ergebnis:** 0× S, 3× M, 9× K. SK3 ist mit R32 behoben (dort AH2), alle anderen hier. Umgesetzt als R33 (Branch `wp/r33-review-settings-keys`, Protokoll `docs/work-packages/r33-review-settings-keys.md`, Release 3.85.0).
 
 Schwere: **S** Datenverlust, Leck oder die App startet nicht mehr · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 

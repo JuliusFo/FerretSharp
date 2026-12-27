@@ -4,7 +4,7 @@ Das erste Review der Oberfläche als Ganzes, an der laufenden App statt im Code:
 
 **Ablauf:** zwei eigene Testinstanzen nebeneinander (Deutsch, dunkel, 1424×861; Englisch, hell, 1100×760) auf einer eigenen Test-DB, dazu eine Prod-Verbindung. Je Ansicht ein Bild und eine Messung im DOM: Kontrast jedes Textes auf seiner Fläche, abgeschnittener Text ohne Tooltip, Elemente außerhalb des Fensters, Knöpfe und Felder ohne Namen, Klickbares ohne Tastatur. Bedient per CDP; Tabs, Ziehen und Zellmenü zusätzlich mit echter Maus, dazu ein Tab in eigenem Fenster und 125 % Skalierung. Stand: `b23c68d5` (3.84.0 plus Unreleased).
 
-**Ergebnis:** 6× M, 17× K, umgesetzt als R25 (Branch `wp/r25-review-ui`, Protokoll `docs/work-packages/r25-review-ui.md`). Was der Code-Review danach fand, steht im Protokoll.
+**Ergebnis:** 6× M, 17× K, umgesetzt als R25 (Branch `wp/r25-review-ui`, Protokoll `docs/work-packages/r25-review-ui.md`, Release 3.85.0). Was der Code-Review danach fand, steht im Protokoll.
 
 Schwere: **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram. Alle Befunde an der App gesehen oder gemessen.
 

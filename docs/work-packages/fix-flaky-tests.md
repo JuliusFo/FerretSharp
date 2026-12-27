@@ -1,4 +1,4 @@
-# Fixes: Wacklige Tests und rote CI
+# Fixes: Wacklige Tests und rote CI → Release 3.85.0
 
 Branch `fix/ci-flaky-tests`, 2026-12-25. Erster Teil eines Nachtlaufs. Auftrag des Nutzers: „über Nacht möglichst viel Review- und Test- bzw. Fix-Arbeit“; Zuschnitt in sechs PRs als Kette, von ihm bestätigt („Alle sechs PRs“).
 

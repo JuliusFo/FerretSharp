@@ -16,7 +16,7 @@ Tests bewertet die Mutations-Stichprobe unten. Gelesen wurde `3bd7d945` (3.84.0 
 - **Gemessen** = gegen Oracle 23 in einem eigenen Container, am MCP-SDK oder als Aufwand bei n und 8n.
 - **Am Code** = im Code bestätigt; der Test entstand erst mit dem Fix oder prüft nur einen Teil.
 
-**Ergebnis:** 2× S, 12× M, 23× K, alle behoben; OA2 galt zuerst als widerlegt und hat sich beim Code-Review bestätigt. Umgesetzt als R23 (Branch `wp/r23-review-outside-input`, Protokoll `docs/work-packages/r23-review-outside-input.md`). Vier Befunde sind anderswo behoben: OA1 im Kern und OA2 in `fix/backlog-core`, OA9 und OI2 in R21.
+**Ergebnis:** 2× S, 12× M, 23× K, alle behoben; OA2 galt zuerst als widerlegt und hat sich beim Code-Review bestätigt. Umgesetzt als R23 (Branch `wp/r23-review-outside-input`, Protokoll `docs/work-packages/r23-review-outside-input.md`, Release 3.85.0). Vier Befunde sind anderswo behoben: OA1 im Kern und OA2 in `fix/backlog-core`, OA9 und OI2 in R21.
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 

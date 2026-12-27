@@ -1,4 +1,4 @@
-# R22 Fehler, Tests und Doku nach dem Tiefen-Review „C#-Code erzeugen und ins Projekt schreiben“
+# R22 Fehler, Tests und Doku nach dem Tiefen-Review „C#-Code erzeugen und ins Projekt schreiben“ → Release 3.85.0
 Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-code-write.md`) in **einem** Paket. Fünfter Teil des Nachtlaufs vom 2026-12-25 (Auftrag: `fix-flaky-tests.md`); der Nutzer hat vorab freigegeben, alle Befunde ohne Rückfragen zu beheben. Branch `wp/r22-review-code-write`, setzt auf `wp/r21-review-clr-model` auf. Umgesetzt von zwei Agenten in getrennten Arbeitsbäumen (erzeugtes C#, Schreiben ins Projekt), danach zusammengeführt.
 
 > **Bitte im eigenen Projekt nachsehen (GD1):** Konfigurationen, die FerretSharp früher erzeugt hat, können `HasDefaultValueSql` auf Pflicht-Spalten mit `bool`, Zahl, Enum oder `TimeSpan` enthalten. EF Core speichert dort statt `false` oder `0` den Default der Datenbank. Im Projekt nach `HasDefaultValueSql` suchen und nach dem Default entscheiden:

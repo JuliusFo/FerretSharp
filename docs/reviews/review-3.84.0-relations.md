@@ -16,7 +16,7 @@ Drei Agenten nach Blickwinkel, nur lesend, am Stand `717c713d` (3.84.0 plus Unre
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
-**Ergebnis:** 2× S, 13× M, 14× K. Alle S und M behoben, von den K bleibt A29 (Backlog). Umgesetzt als R30 (Branch `wp/r30-review-relations`, Protokoll `docs/work-packages/r30-review-relations.md`).
+**Ergebnis:** 2× S, 13× M, 14× K. Alle S und M behoben, von den K bleibt A29 (Backlog). Umgesetzt als R30 (Branch `wp/r30-review-relations`, Protokoll `docs/work-packages/r30-review-relations.md`, Release 3.85.0).
 
 Kein Weg an der Lesesperre, der Prod-Maskierung oder dem Quoten vorbei.
 

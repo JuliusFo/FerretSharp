@@ -1,4 +1,4 @@
-# Fixes: Eingaben und Auswahl, die falsch enden
+# Fixes: Eingaben und Auswahl, die falsch enden → Release 3.85.0
 
 Branch `fix/backlog-input-selection`, 2026-12-25. Auftrag des Nutzers nach der Durchsicht des Backlogs: das „Fehlerbündel“ – Fälle, in denen Eingaben oder Auswahl falsch enden, plus Kleinkram, ohne Release.
 

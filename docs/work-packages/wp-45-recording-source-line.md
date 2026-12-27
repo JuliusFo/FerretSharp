@@ -1,4 +1,4 @@
-# WP-45 Mitschnitt mit Quellzeile
+# WP-45 Mitschnitt mit Quellzeile → Release 3.85.0
 
 Branch `wp/45-recording-source-line`. Fortsetzung von WP-33 (ADR 0023), braucht WP-40 (released). Die Datenänderungen eines Mitschnitts, bis 2026-12-24 Teil dieses Pakets, sind [WP-122](wp-122-recording-data-changes.md). Ausgewählt mit dem Nutzer am 2026-10-14 aus einer Ideensammlung. Zuschnitt und Inhalt sind Vorschlag, soweit nicht „Entschieden“ dabeisteht; „Offen“ wird beim Start mit dem Nutzer entschieden.
 

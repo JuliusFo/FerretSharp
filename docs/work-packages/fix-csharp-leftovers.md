@@ -1,4 +1,4 @@
-# Fixes: Reste zum C#-Modell und zum Schreiben ins Projekt
+# Fixes: Reste zum C#-Modell und zum Schreiben ins Projekt → Release 3.85.0
 
 Branch `fix/csharp-leftovers`, 2026-12-26. Teil des zweiten Nachtlaufs (Auftrag: `fix-foreign-changes-overwritten.md`). Die Punkte stammen aus den „Resten aus Reviews“ in `docs/backlog/clr-model.md` (R21, R22) und `compare-designer-audit.md`, dazu sechs Befunde aus dem Review seit 3.84.0.
 

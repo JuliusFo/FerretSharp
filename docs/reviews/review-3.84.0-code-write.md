@@ -17,7 +17,7 @@ Tests bewertet die Mutations-Stichprobe unten. Gelesen wurde `3bd7d945`, umgeset
 - **Test** = ein neuer Test deckt den Fall ab; ob er am alten Code rot war, ist nicht festgehalten.
 - **Am Code** = im Code bestätigt; der Test entstand erst mit dem Fix.
 
-**Ergebnis:** 1× S, 17× M, 27× K, dazu zwei Verdachtsfälle, von denen sich einer bestätigte. Umgesetzt als R22 (Branch `wp/r22-review-code-write`, Protokoll `docs/work-packages/r22-review-code-write.md`). Von einigen Befunden bleibt ein Rest, siehe „Verworfen und nicht behoben“.
+**Ergebnis:** 1× S, 17× M, 27× K, dazu zwei Verdachtsfälle, von denen sich einer bestätigte. Umgesetzt als R22 (Branch `wp/r22-review-code-write`, Protokoll `docs/work-packages/r22-review-code-write.md`, Release 3.85.0). Von einigen Befunden bleibt ein Rest, siehe „Verworfen und nicht behoben“.
 
 > **Zu GD1 selbst nachsehen:** Früher erzeugte Konfigurationen können den Fehler enthalten. Im eigenen Projekt nach `HasDefaultValueSql` auf Pflicht-Spalten mit `bool`, Zahl, Enum oder `TimeSpan` suchen. Nur bei einem festen Default (`5`, `'J'`) entfernen: Bei einer Sequence (`….NEXTVAL`) oder einem anderen Ausdruck muss die Zeile bleiben, sonst speichert EF Core `0` (Code-Review R22, Befund 1).
 

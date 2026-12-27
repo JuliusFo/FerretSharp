@@ -1,4 +1,4 @@
-# Fixes: Zwei Reste aus R24
+# Fixes: Zwei Reste aus R24 → Release 3.85.0
 
 Branch `fix/write-path-leftovers`, 2026-12-25. Auftrag des Nutzers: den Grid-Backlog in Gruppen gliedern und danach die beiden Einträge beheben, bei denen Daten verloren gehen. Beide stammen aus dem Tiefen-Review des Schreibwegs (`r24-review-write-path.md`).
 

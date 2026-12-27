@@ -1,4 +1,4 @@
-# R25 Oberfläche: Tastatur, Lesbarkeit, schmale Fenster
+# R25 Oberfläche: Tastatur, Lesbarkeit, schmale Fenster → Release 3.85.0
 
 Die Befunde des Reviews an der laufenden App (`docs/reviews/review-3.84.0-ui.md`). Auftrag des Nutzers (2026-12-25): „Rundgang + Tastatur“, klare Fehler beheben, Geschmacksfragen sammeln, PR öffnen. Branch `wp/r25-review-ui`, Basis `b23c68d5`. Was Claude ohne den Nutzer entschieden hat, steht im Review.
 

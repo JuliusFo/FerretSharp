@@ -1,4 +1,4 @@
-# Fixes: Verbindung in zwei Fenstern bearbeiten
+# Fixes: Verbindung in zwei Fenstern bearbeiten → Release 3.85.0
 
 Branch `fix/connection-edits-two-windows`, 2026-12-25. Siebter Teil des Nachtlaufs (Auftrag: `fix-flaky-tests.md`): Themen, die beim Tiefen-Review der Eingaben von außen (R23) daneben auffielen. Der Nutzer hatte freigestellt, weitere Themen aufzunehmen.
 
