@@ -1,4 +1,4 @@
-# R33 Fehler, Tests und Doku nach dem Tiefen-Review von Einstellungen und Tastenkürzeln
+# R33 Fehler, Tests und Doku nach dem Tiefen-Review von Einstellungen und Tastenkürzeln → Release 3.85.0
 Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-settings-keys.md`) in **einem** Paket, 2026-12-27. Branch `wp/r33-review-settings-keys`. Alle Befunde sind behoben; SK3 (Browser-Tasten) steckt in R32.
 
 ## Was gebaut wurde

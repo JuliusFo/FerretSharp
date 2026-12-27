@@ -17,7 +17,7 @@ Doppelte Befunde sind zusammengeführt. Jeder ist im Code nachgeprüft.
 - **Nachgestellt im Grid** = mit dem echten AG Grid 36.2 und `grid.js` im Browser, alter und neuer Stand.
 - **Gemessen** = gegen Oracle 23 in einem eigenen Container.
 
-**Ergebnis:** 4× S, 11× M, 14× K, alle behoben bis auf die zweite Hälfte von A16 (Backlog). Umgesetzt als R24 (Branch `wp/r24-review-write-path`, Protokoll `docs/work-packages/r24-review-write-path.md`).
+**Ergebnis:** 4× S, 11× M, 14× K, alle behoben bis auf die zweite Hälfte von A16 (Backlog). Umgesetzt als R24 (Branch `wp/r24-review-write-path`, Protokoll `docs/work-packages/r24-review-write-path.md`, Release 3.85.0).
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 

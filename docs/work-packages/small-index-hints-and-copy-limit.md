@@ -1,4 +1,4 @@
-# Klein: „Kein Index“ an weiteren Stellen, „Index anlegen“, zu viele Zellen ohne Lesen
+# Klein: „Kein Index“ an weiteren Stellen, „Index anlegen“, zu viele Zellen ohne Lesen → Release 3.85.0
 
 Branch `feat/index-hints-and-copy-limit`, 2026-12-26. Zwei kleine Themen aus `docs/roadmap.md`, entschieden vom Nutzer am 2026-11-12: Nachtrag zu `small-usage-filter-without-index.md` (WP-40) und zu WP-58.
 

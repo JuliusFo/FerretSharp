@@ -11,7 +11,7 @@ Gelesen hat ein Agent, nur lesend, ohne Tests auszuführen (Stand `717c713d`, 3.
 - **Test** = der Test des Fixes hält die Regel fest.
 - **Am Code** = im Code verfolgt, nicht ausgeführt.
 
-**Ergebnis:** 0× S, 4× M, 5× K, dazu Testlücken. Alle Befunde sind behoben, von den Testlücken und AH4 bleibt ein Rest (Backlog). Umgesetzt als R32 (Branch `wp/r32-review-app-host`, Protokoll `docs/work-packages/r32-review-app-host.md`).
+**Ergebnis:** 0× S, 4× M, 5× K, dazu Testlücken. Alle Befunde sind behoben, von den Testlücken und AH4 bleibt ein Rest (Backlog). Umgesetzt als R32 (Branch `wp/r32-review-app-host`, Protokoll `docs/work-packages/r32-review-app-host.md`, Release 3.85.0).
 
 Schwere: **S** Datenverlust, Leck oder die App startet nicht mehr · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 

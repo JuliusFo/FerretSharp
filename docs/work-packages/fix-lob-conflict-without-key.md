@@ -1,4 +1,4 @@
-# Fix: LOB-Konflikt in Tabellen ohne Primärschlüssel
+# Fix: LOB-Konflikt in Tabellen ohne Primärschlüssel → Release 3.85.0
 
 Branch `fix/lob-conflict-without-key`, 2026-12-25. Befund aus dem Code-Review von `fix-write-path-leftovers.md`; Auftrag des Nutzers: „Behebe den LOB-Fehler nach dem Merge auf eigenem Branch“.
 

@@ -1,4 +1,4 @@
-# R24 Fehler, Tests und Doku nach dem zweiten Tiefen-Review des Schreibwegs
+# R24 Fehler, Tests und Doku nach dem zweiten Tiefen-Review des Schreibwegs → Release 3.85.0
 Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-write-path.md`) in **einem** Paket. Auftrag des Nutzers (2026-12-25): „Review Schreibweg – Auto-Lauf von deep-review: prüfen, beheben, offener PR, kein Merge“. Branch `wp/r24-review-write-path`, Basis `1df5e122`. Was der Nutzer danach bestätigt hat, steht im Review unter „Entscheidungen des Nutzers“; die übrigen technischen Festlegungen unten sind Vorschläge.
 
 ## Welche Zeile gemeint ist (A1, A2, A4, A6, A7, A8, A29)

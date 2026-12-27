@@ -1,4 +1,4 @@
-# R23 Fehler, Tests und Doku nach dem Tiefen-Review der Eingaben von außen
+# R23 Fehler, Tests und Doku nach dem Tiefen-Review der Eingaben von außen → Release 3.85.0
 Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-outside-input.md`) in **einem** Paket. Sechster Teil des Nachtlaufs vom 2026-12-25 (Auftrag: `fix-flaky-tests.md`); der Nutzer hat vorab freigegeben, alle Befunde ohne Rückfragen zu beheben. Branch `wp/r23-review-outside-input`, enthält den Code von R21 und R22. Umgesetzt von drei Agenten in getrennten Arbeitsbäumen (Agenten, Links, Import), danach zusammengeführt.
 
 ## Agenten

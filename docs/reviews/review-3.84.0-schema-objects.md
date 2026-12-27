@@ -18,7 +18,7 @@ Vier Agenten nach Blickwinkel, nur lesend, am Stand `45144b15` (3.84.0 plus Unre
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
-**Ergebnis:** kein S, 9× M, 20× K. Alle M behoben, von den K bleiben A26 und ein Teil von A23 (Backlog). Der Test-Agent fand 29 unbemerkte Brüche (Teil C). Umgesetzt als R29 (Branch `wp/r29-review-schema-objects`, Protokoll `docs/work-packages/r29-review-schema-objects.md`).
+**Ergebnis:** kein S, 9× M, 20× K. Alle M behoben, von den K bleiben A26 und ein Teil von A23 (Backlog). Der Test-Agent fand 29 unbemerkte Brüche (Teil C). Umgesetzt als R29 (Branch `wp/r29-review-schema-objects`, Protokoll `docs/work-packages/r29-review-schema-objects.md`, Release 3.85.0).
 
 Kein Weg an den Sperren, der Prod-Maskierung oder dem Quoten vorbei: Der Sicherheitsdurchgang fand nur A28.
 

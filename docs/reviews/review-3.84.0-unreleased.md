@@ -9,7 +9,7 @@ Drei Agenten nach Bereich, nur lesend, auf `1caeafba`; Umfang `git diff v3.84.0.
 
 „Statements der App“ und Serverlast (WP-45) hat das eigene Tiefen-Review R27, Speichern und Wiederherstellen R28.
 
-**Ergebnis:** kein S, 7× M, 7× K. Ein neuer Fehler vom Kaliber der ersten Nacht wurde nicht gefunden. RC1 ist ein Rückschritt gegenüber 3.84.0, die übrigen sind Lücken: Eine Korrektur deckt einen Weg ab, der Nachbarweg fehlt.
+**Ergebnis:** kein S, 7× M, 7× K. Ein neuer Fehler vom Kaliber der ersten Nacht wurde nicht gefunden. RC1 ist ein Rückschritt gegenüber 3.84.0, die übrigen sind Lücken: Eine Korrektur deckt einen Weg ab, der Nachbarweg fehlt. Umgesetzt als R26 (Branch `wp/r26-review-since-3.84`, Protokoll `docs/work-packages/r26-review-unreleased.md`, Release 3.85.0), Teile in R28 und `fix-csharp-leftovers.md`.
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram. Belege: jeder Befund am Code nachgelesen; die Tests zu RS und RE entstanden mit den Korrekturen, gegen Oracle lief dafür nichts eigens.
 

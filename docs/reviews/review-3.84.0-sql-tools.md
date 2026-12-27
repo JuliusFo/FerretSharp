@@ -15,7 +15,7 @@ Zwei Agenten nach Bereich, nur lesend, am Stand `717c713d` (3.84.0 plus Unreleas
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen · **K** Kleinkram.
 
-**Ergebnis:** 2× S, 11× M, 10× K, ein Verdacht nicht bestätigt (A21). Alle behoben; A20 nur nach Oracles Doku, weil Oracle Free nichts parallel ausführt. Umgesetzt als R31 (Branch `wp/r31-review-sql-tools`, Protokoll `docs/work-packages/r31-review-sql-tools.md`).
+**Ergebnis:** 2× S, 11× M, 10× K, ein Verdacht nicht bestätigt (A21). Alle behoben; A20 nur nach Oracles Doku, weil Oracle Free nichts parallel ausführt. Umgesetzt als R31 (Branch `wp/r31-review-sql-tools`, Protokoll `docs/work-packages/r31-review-sql-tools.md`, Release 3.85.0).
 
 ## Invarianten
 

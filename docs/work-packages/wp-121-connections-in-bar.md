@@ -1,4 +1,4 @@
-# WP-121 Offene Verbindungen nebeneinander in der Workspace-Leiste
+# WP-121 Offene Verbindungen nebeneinander in der Workspace-Leiste → Release 3.85.0
 
 Branch `wp/121-connections-in-bar`. Größe: klein bis mittel (Schätzung von Claude). Baut auf WP-24 (mehrere offene Verbindungen), WP-39 (Workspace-Leiste, ADR 0056) und WP-112 (Fenster, ADR 0065) auf.
 

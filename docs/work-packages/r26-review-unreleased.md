@@ -1,4 +1,4 @@
-# R26 Fehler, Tests und Doku nach dem Review aller Änderungen seit 3.84.0
+# R26 Fehler, Tests und Doku nach dem Review aller Änderungen seit 3.84.0 → Release 3.85.0
 
 Befunde: `docs/reviews/review-3.84.0-unreleased.md`. Branch `wp/r26-review-since-3.84`, setzt auf `fix/foreign-changes-overwritten` auf. Zweiter Teil des Nachtlaufs vom 2026-12-26. Hier stehen RS1 bis RS4 und RE1 bis RE5; RC1 bis RC3 und RE6 hat `fix-csharp-leftovers.md`, RS5 hat R28 (`r28-review-saved-state.md`).
 

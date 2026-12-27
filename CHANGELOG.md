@@ -5,34 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
-### Added
-- *Settings › Appearance › Open connections in the bar* shows every open connection of the window side by side in the workspace bar, each with its environment and its workspaces; one click switches to a workspace of another connection. Ctrl+1 … 9 count over the whole bar, the × of a connection's last workspace disconnects it (asking about uncommitted work first), and a right-click on a connection's name opens its menu. Off by default. (WP-121)
-- A filter over relationships: "customers that have an order with *STATUS = Open*", "customers that have no order". *+ Relationship* in the filter bar follows foreign keys, the relationships of the C# model and those inferred from column names, table by table; the last table gets conditions like any filter, with OR and NOT groups. It works in presets, links, time travel, as SQL condition and as LINQ, and says when a foreign key on the way has no index. A link with such a filter needs this version or newer. The data diff is not available while one applies. (WP-80)
-
-- *App statements* names the places in your code that sent each statement, with how often, file and line – also for `async` queries, lazy loading and `SaveChanges`. Unfold a place for the methods that called it, click it to open the line in your editor. No change in the app and no linked project needed. The server load shows these places for the statements of the attached app before its estimated candidates. Attaching reads the app's compiled methods once: about a second for a very large app. (WP-45)
-
-- Columns your code filters on without an index are marked *no index* in the *Columns* view, too, and the table designer names them. *Create index* next to each in *Usage* opens a draft in the *Indexes* view.
-- *Reload schema* in the command palette, as the ↻ at the top of the explorer does; give it a key under *Settings › Shortcuts*.
-- *App statements* marks statements your app canceled, with the time until then, and says how many are missing in the figures because their text is too long to be recorded (from about 32,000 characters) or the app sent more than could be read.
-
-### Changed
-- After a statement, commit or rollback only the table tab you see reads its rows again; the others do when you open them. With many tabs over a VPN the next statement no longer waits behind their reads.
-- After a build of your C# project the model is read once for all connections linked to it, not once per connection.
-- When a connection was gone for less than an hour, for example after a dropped VPN, FerretSharp no longer reads the whole structure again for *changes since your last visit*. What others changed meanwhile shows with the first connect after a longer break.
-- *Server load* pauses while its window is minimized. A statement that runs for minutes is looked at less often.
-- Copying whole columns with more than 100,000 cells says so at once if the number of rows is known, instead of reading up to the limit first, and offers to save all rows as CSV or Excel.
-- The SQL history keeps at most 5 million characters beside its 500 statements; the oldest go first.
-- Hints, table heads, column types and `NULL` are easier to read: text now has a contrast of at least 4.5:1 on the backgrounds of the app, in the light and the dark theme. The accent of the light theme is a little darker.
-- Tabs, the connections on the start page and the rows of *Usage*, *App statements* and *Server load* can be used with the keyboard: Tab goes to them, the arrow keys move between tabs and connections, Enter opens.
-- The cell menu names the column where two foreign keys lead to the same table.
-- *Escape* closes the question about a refused or conflicting write like *Cancel*; the changes stay pending.
-- *Close tabs* after an error of the tab bar names the pending changes of the tabs that close and drops only those; what is written stays in the transaction. It waits while a write or statement runs.
-- Copying a link says when selected rows are no longer loaded and so not in it, and when it is so long that some browsers may not hand it over; the page behind https links says the latter, too.
-- The question about a link names the foreign key columns of a relation filter, so two relationships to the same table can be told apart.
-- The import preview shows the default schema, app environment and columns hidden from agents it brings, and says that a connection exists as production also when you add a copy.
-- The notice of SQL an agent put into the editor says how many statements it holds and how many of them are more than a query.
-- An agent's message may have at most 8 MB, at most 16 of its calls wait at once, and it gets at most 1,000 characters of a script's description.
-- The server load's list *Since loaded* says when it was read, and is read again when you come back to the page.
+## [3.85.0] - 2026-12-27
 
 ### Security
 - A column hidden from agents by a synonym of its table was shown again once the table was listed by another synonym. Every synonym in the explorer's lists counts now; for a table of your own schema take its own name.
@@ -62,6 +35,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The build configuration of a linked project must be a plain name such as *Debug*. In an imported connection it could lead to a DLL outside the project shown, which then ran on connecting; the import preview shows it next to the project now.
 - Agents get the source paths of a column's uses relative to the solution, no longer with the folders of the computer and the Windows user name.
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
+- An error of a copy from production into another connection no longer keeps row values in the notice history.
+
+### Added
+- *Settings › Appearance › Open connections in the bar* shows every open connection of the window side by side in the workspace bar, each with its environment and its workspaces; one click switches to a workspace of another connection. Ctrl+1 … 9 count over the whole bar, the × of a connection's last workspace disconnects it (asking about uncommitted work first), and a right-click on a connection's name opens its menu. Off by default. (WP-121)
+- A filter over relationships: "customers that have an order with *STATUS = Open*", "customers that have no order". *+ Relationship* in the filter bar follows foreign keys, the relationships of the C# model and those inferred from column names, table by table; the last table gets conditions like any filter, with OR and NOT groups. It works in presets, links, time travel, as SQL condition and as LINQ, and says when a foreign key on the way has no index. A link with such a filter needs this version or newer. The data diff is not available while one applies. (WP-80)
+- *App statements* names the places in your code that sent each statement, with how often, file and line – also for `async` queries, lazy loading and `SaveChanges`. Unfold a place for the methods that called it, click it to open the line in your editor. No change in the app and no linked project needed. The server load shows these places for the statements of the attached app before its estimated candidates. Attaching reads the app's compiled methods once: about a second for a very large app. (WP-45)
+- Columns your code filters on without an index are marked *no index* in the *Columns* view, too, and the table designer names them. *Create index* next to each in *Usage* opens a draft in the *Indexes* view.
+- *Reload schema* in the command palette, as the ↻ at the top of the explorer does; give it a key under *Settings › Shortcuts*.
+- *App statements* marks statements your app canceled, with the time until then, and says how many are missing in the figures because their text is too long to be recorded (from about 32,000 characters) or the app sent more than could be read.
+
+### Changed
+- After a statement, commit or rollback only the table tab you see reads its rows again; the others do when you open them. With many tabs over a VPN the next statement no longer waits behind their reads.
+- After a build of your C# project the model is read once for all connections linked to it, not once per connection.
+- When a connection was gone for less than an hour, for example after a dropped VPN, FerretSharp no longer reads the whole structure again for *changes since your last visit*. What others changed meanwhile shows with the first connect after a longer break.
+- *Server load* pauses while its window is minimized. A statement that runs for minutes is looked at less often.
+- Copying whole columns with more than 100,000 cells says so at once if the number of rows is known, instead of reading up to the limit first, and offers to save all rows as CSV or Excel.
+- The SQL history keeps at most 5 million characters beside its 500 statements; the oldest go first.
+- Hints, table heads, column types and `NULL` are easier to read: text now has a contrast of at least 4.5:1 on the backgrounds of the app, in the light and the dark theme. The accent of the light theme is a little darker.
+- Tabs, the connections on the start page and the rows of *Usage*, *App statements* and *Server load* can be used with the keyboard: Tab goes to them, the arrow keys move between tabs and connections, Enter opens.
+- The cell menu names the column where two foreign keys lead to the same table.
+- *Escape* closes the question about a refused or conflicting write like *Cancel*; the changes stay pending.
+- *Close tabs* after an error of the tab bar names the pending changes of the tabs that close and drops only those; what is written stays in the transaction. It waits while a write or statement runs.
+- Copying a link says when selected rows are no longer loaded and so not in it, and when it is so long that some browsers may not hand it over; the page behind https links says the latter, too.
+- The question about a link names the foreign key columns of a relation filter, so two relationships to the same table can be told apart.
+- The import preview shows the default schema, app environment and columns hidden from agents it brings, and says that a connection exists as production also when you add a copy.
+- The notice of SQL an agent put into the editor says how many statements it holds and how many of them are more than a query.
+- An agent's message may have at most 8 MB, at most 16 of its calls wait at once, and it gets at most 1,000 characters of a script's description.
+- The server load's list *Since loaded* says when it was read, and is read again when you come back to the page.
 
 ### Fixed
 - Starting a schema comparison right after canceling one or choosing other sides could leave the page without its result for a moment.
@@ -175,7 +176,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Texts with emoji are measured and padded as Oracle does; before, some that fit were refused.
 - *Pending changes as SQL* shows the columns the lock really compares.
 - An agent's proposal that sets a column of a new row to NULL writes NULL, as its confirmation shows, not the default.
-- An error of a copy from production into another connection no longer keeps row values in the notice history.
 - A value being typed in a tab with a window of its own was also lost without a word when a statement of the SQL editor or the LINQ console wrote, by DDL and rollouts, by copying rows with their dependents into the workspace, by redo, by the answer to a write problem and by discarding changes in the change overview. These wait now, too, until you finish or discard the value.
 - *Close tabs* after an error of the tab bar, answered with *Discard*, also dropped the changes of tabs that have a window of their own and stay open.
 - Selected rows could turn into other rows: when a row above them was deleted while you had scrolled more than 20,000 rows away, the next row stood there selected after scrolling back – and *Del* took it. The selection is lifted now.

@@ -1,4 +1,4 @@
-# Fixes: Bekannte Fehler der Oberfläche
+# Fixes: Bekannte Fehler der Oberfläche → Release 3.85.0
 
 Branch `fix/backlog-ui`, 2026-12-25. Zweiter Teil des Nachtlaufs (Auftrag: `fix-flaky-tests.md`): die „bekannten Fehler“ der Oberfläche aus dem Backlog nachstellen und beheben. Ein Agent prüfte jeden Eintrag zuerst nur lesend, drei Agenten behoben sie in eigenen Worktrees, jeweils mit einem Test, der vorher scheiterte.
 

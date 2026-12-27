@@ -1,4 +1,4 @@
-# Fixes: Nachprüfung des Nachtlaufs
+# Fixes: Nachprüfung des Nachtlaufs → Release 3.85.0
 
 Branch `fix/night-review-followup`, 2026-12-25, setzt auf `fix/connection-edits-two-windows` auf. Auftrag des Nutzers am Morgen: „Ja, hol das Review und die App-Prüfungen jetzt nach.“ Die sieben PRs des Nachtlaufs (Auftrag: `fix-flaky-tests.md`) endeten je mit Korrekturen, die niemand unabhängig geprüft hatte, und mit einer Liste „nicht in der App geprüft“.
 

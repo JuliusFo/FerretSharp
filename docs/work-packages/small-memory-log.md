@@ -1,4 +1,4 @@
-# Speicherbedarf je Stunde im Log (`feat/memory-log`)
+# Speicherbedarf je Stunde im Log (`feat/memory-log`) → Release 3.85.0
 Auftrag des Nutzers (2026-12-27, Fragen nach dem Review R35, Messen für LM4 bis LM7): Vier vermutete Speicherposten sollen im echten Alltag gemessen werden, nicht mit einem durchgespielten Tag.
 
 ## Gebaut

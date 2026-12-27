@@ -1,4 +1,4 @@
-# Fix: Das Lesen des C#-Modells geht über EF Core nicht mehr an die Datenbank des Projekts
+# Fix: Das Lesen des C#-Modells geht über EF Core nicht mehr an die Datenbank des Projekts → Release 3.85.0
 
 Branch `fix/model-export-no-database`, 2026-12-25. Offener Befund **MG-2** aus dem Tiefen-Review des C#-Modells (`docs/reviews/review-3.84.0-clr-model.md`). Der Nutzer hat ihn freigegeben („du kannst MG-2 bauen“), mit der bekannten Folge: Ein Projekt, das für sein Modell eine Datenbank braucht, lädt nicht mehr und nennt den Grund.
 

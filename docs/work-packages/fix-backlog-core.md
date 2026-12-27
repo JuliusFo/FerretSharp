@@ -1,4 +1,4 @@
-# Fixes: Bekannte Fehler in Core und Oracle
+# Fixes: Bekannte Fehler in Core und Oracle → Release 3.85.0
 
 Branch `fix/backlog-core`, 2026-12-25. Dritter Teil des Nachtlaufs (Auftrag: `fix-flaky-tests.md`), Vorgehen wie in `fix-backlog-ui.md`. Dazu vorgezogen aus dem Tiefen-Review „Eingaben von außen“: die Lücke in der Lesesperre.
 

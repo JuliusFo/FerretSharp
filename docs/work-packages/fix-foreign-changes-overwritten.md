@@ -1,4 +1,4 @@
-# Fixes: Fremde Änderungen, die ohne Frage überschrieben wurden
+# Fixes: Fremde Änderungen, die ohne Frage überschrieben wurden → Release 3.85.0
 
 Branch `fix/foreign-changes-overwritten`, 2026-12-26. Erster Teil des zweiten Nachtlaufs. Auftrag des Nutzers: Fehler und Reviews in vier Blöcken, jeder als eigener PR, kein Merge. Die Punkte stammen aus dem Grid-Backlog (Code-Reviews von `fix-write-path-leftovers.md` und `fix-lob-conflict-without-key.md`).
 

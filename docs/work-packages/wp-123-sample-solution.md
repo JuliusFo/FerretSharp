@@ -1,4 +1,4 @@
-# WP-123 Beispiel-Solution, großes Modell und Setup-Skript
+# WP-123 Beispiel-Solution, großes Modell und Setup-Skript → Release 3.85.0
 
 Branch `wp/123-sample-solution`. Anlass (2026-12-25): Frage des Nutzers, ob sich ein Testprojekt für die C#-Integration lohnt. Das Modell in `samples/` gab es seit WP-11, aber keinen Anwendungscode, keine startbare App und keine eigene Solution. In mindestens zehn Protokollen steht „nicht geprüft“, weil die Testinstanz kein verknüpftes Projekt hatte, und fünfmal entstand eine Solution mit Anwendungscode von Hand im Scratchpad.
 
