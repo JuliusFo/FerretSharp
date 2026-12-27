@@ -19,16 +19,16 @@
                     Value="Settings.Current.HighlightAuditChanges" OnChange="on => UpdateAsync(s => s with { HighlightAuditChanges = on })" />
     <SettingsRow Filter="Filter" Key="SettingKey.AuditTemplate">
         <div class="settings-path">
-            <input class="field mono" spellcheck="false" placeholder="@ShellText.AuditTemplate_BuiltIn" value="@_auditPath"
+            <input class="field mono" spellcheck="false" placeholder="@ShellText.AuditTemplate_BuiltIn" value="@FilePath"
                    @onchange="e => SetAuditTemplateAsync((string?)e.Value)" aria-label="@SettingsViewText.Settings_AuditTemplate" />
             <button class="btn" @onclick="PickAuditTemplateAsync">@CommonText.Choose</button>
-            @if (!string.IsNullOrWhiteSpace(_auditPath))
+            @if (!string.IsNullOrWhiteSpace(FilePath))
             {
                 <button class="btn ghost" title="@SettingsViewText.Settings_AuditTemplateResetTitle" @onclick="() => SetAuditTemplateAsync(null)">@SettingsViewText.Settings_AuditTemplateReset</button>
             }
         </div>
     </SettingsRow>
-    @{ var audit = AuditTemplates.Load(_auditPath); }
+    @{ var audit = AuditTemplates.Load(FilePath); }
     <AuditTemplateCheck Load="audit" Filter="Filter" Key="SettingKey.AuditTemplate" />
     @if (audit.IsDefault)
     {
@@ -96,13 +96,12 @@
 
 @code {
     /// <summary>The template file as the field shows it: saved as typed (also when it has errors, which show below).</summary>
-    private string? _auditPath;
+    private string? FilePath => Settings.Current.AuditTemplatePath;
 
     private DomModule? _dom;
 
     protected override void OnInitialized()
     {
-        _auditPath = Settings.Current.AuditTemplatePath;
         AuditTemplates.Changed += OnTemplateAnswered;
     }
 
@@ -111,13 +110,13 @@
 
     private Task SetAuditTemplateAsync(string? path)
     {
-        _auditPath = PathInput.Normalize(path);
-        return UpdateAsync(s => s with { AuditTemplatePath = _auditPath });
+        var file = PathInput.Normalize(path);
+        return UpdateAsync(s => s with { AuditTemplatePath = file });
     }
 
     private async Task PickAuditTemplateAsync()
     {
-        if (await Files.PickAsync(SettingsViewText.Settings_AuditTemplateFilter, ["sql", "txt"], _auditPath) is { } path)
+        if (await Files.PickAsync(SettingsViewText.Settings_AuditTemplateFilter, ["sql", "txt"], FilePath) is { } path)
         {
             await SetAuditTemplateAsync(path);
         }
@@ -129,7 +128,7 @@
 
     private async Task PickGroupTemplateAsync(string group, string? current)
     {
-        if (await Files.PickAsync(SettingsViewText.Settings_AuditTemplateFilter, ["sql", "txt"], current ?? _auditPath) is { } path)
+        if (await Files.PickAsync(SettingsViewText.Settings_AuditTemplateFilter, ["sql", "txt"], current ?? FilePath) is { } path)
         {
             await SetGroupTemplateAsync(group, path);
         }

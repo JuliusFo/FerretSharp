@@ -14,16 +14,16 @@
     </SettingsChoice>
     <SettingsRow Filter="Filter" Key="SettingKey.DisplayColumnsFile">
         <div class="settings-path">
-            <input class="field mono" spellcheck="false" placeholder="@SettingsViewText.Settings_DisplayColumnsDefault" value="@_displayPath"
+            <input class="field mono" spellcheck="false" placeholder="@SettingsViewText.Settings_DisplayColumnsDefault" value="@FilePath"
                    @onchange="e => SetDisplayColumnsPathAsync((string?)e.Value)" aria-label="@SettingsViewText.Settings_DisplayColumnsFile" />
             <button class="btn" @onclick="PickDisplayColumnsAsync">@CommonText.Choose</button>
-            @if (!string.IsNullOrWhiteSpace(_displayPath))
+            @if (!string.IsNullOrWhiteSpace(FilePath))
             {
                 <button class="btn ghost" title="@SettingsViewText.Settings_DisplayColumnsResetTitle" @onclick="() => SetDisplayColumnsPathAsync(null)">@SettingsViewText.Settings_DisplayColumnsReset</button>
             }
         </div>
     </SettingsRow>
-    @{ var display = DisplaySource.Load(_displayPath); }
+    @{ var display = DisplaySource.Load(FilePath); }
     @if ((display.Error ?? display.ReadOnly) is { } problem)
     {
         <div class="settings-note error @Filter.HideClass(SettingKey.DisplayColumnsFile)">@problem</div>
@@ -40,13 +40,9 @@
 
 @code {
     /// <summary>The display columns file as the field shows it (WP-31); null = the data folder.</summary>
-    private string? _displayPath;
+    private string? FilePath => Settings.Current.DisplayColumnsPath;
 
-    protected override void OnInitialized()
-    {
-        _displayPath = Settings.Current.DisplayColumnsPath;
-        DisplaySource.Changed += OnAnswered;
-    }
+    protected override void OnInitialized() => DisplaySource.Changed += OnAnswered;
 
     /// <summary>A file on a slow share answered late: without this the page went on saying it does not answer.</summary>
     private void OnAnswered() => _ = InvokeAsync(StateHasChanged);
@@ -55,13 +51,13 @@
 
     private Task SetDisplayColumnsPathAsync(string? path)
     {
-        _displayPath = PathInput.Normalize(path);
-        return UpdateAsync(s => s with { DisplayColumnsPath = _displayPath });
+        var file = PathInput.Normalize(path);
+        return UpdateAsync(s => s with { DisplayColumnsPath = file });
     }
 
     private async Task PickDisplayColumnsAsync()
     {
-        if (await Files.PickAsync(SettingsViewText.Settings_DisplayColumnsFilter, ["json"], _displayPath) is { } path)
+        if (await Files.PickAsync(SettingsViewText.Settings_DisplayColumnsFilter, ["json"], FilePath) is { } path)
         {
             await SetDisplayColumnsPathAsync(path);
         }

@@ -354,14 +354,18 @@ public sealed class ShortcutMap
         }
 
         // Two actions with one key (edited by hand, or stored by a version that did not know the other): only one of them ever ran, but
-        // the page, tooltips and menus named the key for both (deep review 3.84.0 settings-keys, SK11). The one that ran keeps it.
-        // A global key is caught before the grid sees it.
-        var taken = new HashSet<KeyChord>();
+        // the page, tooltips and menus named the key for both (deep review 3.84.0 settings-keys, SK11). The first one keeps it.
+        // A global key is caught before the grid sees it; an action of the grid and one of the form do not meet.
+        var keep = new List<ShortcutDefinition>();
         foreach (var definition in _definitions.Except(ownDefaults).OrderBy(d => d.Scope == ShortcutScope.Global ? 0 : 1))
         {
-            if (_chords[definition.Action] is { } chord && !taken.Add(chord))
+            if (keep.Any(k => _chords[k.Action] == _chords[definition.Action] && Meet(k.Scope, definition.Scope)))
             {
                 _chords[definition.Action] = null;
+            }
+            else if (_chords[definition.Action] is not null)
+            {
+                keep.Add(definition);
             }
         }
 
@@ -450,6 +454,11 @@ public sealed class ShortcutMap
     private ShortcutCheck Check(ShortcutAction action, KeyChord chord, bool ignoreConflicts)
     {
         var rules = Rules(chord, Own(action).Scope);
+        if (chord == Own(action).DefaultChord)
+        {
+            rules = rules with { Warning = null }; // its own key again: "Find column" on Ctrl+F opens the editor's search, too
+        }
+
         if (rules.Error is not null || ignoreConflicts)
         {
             return rules;
@@ -517,21 +526,43 @@ public sealed class ShortcutMap
     public SettingsMap With(ShortcutAction action, KeyChord? chord)
     {
         var result = Overrides.ToDictionary();
-        if (chord is not null && _definitions.FirstOrDefault(d => d.Action != action && _chords[d.Action] == chord) is { } other
-            && !YieldsByItself(other))
-        {
-            Store(result, other.Action, null);
-        }
-
+        Release(result, chord, except: action);
         Store(result, action, chord);
         return SettingsMap.From(result);
     }
 
     /// <summary>
+    /// Takes the chord from every action that has it stored or as its default – also from one that does not get it because another has it, too:
+    /// left with its entry, it would have the key as soon as the other lost it (code review of R33, 1).
+    /// </summary>
+    private void Release(Dictionary<string, string> overrides, KeyChord? chord, ShortcutAction? except)
+    {
+        foreach (var other in _definitions.Where(d => chord is not null && d.Action != except && Given(d) == chord && !YieldsByItself(d)))
+        {
+            Store(overrides, other.Action, null);
+        }
+    }
+
+    /// <summary>The key an action has by its entry or its default, whether it gets it or not.</summary>
+    private KeyChord? Given(ShortcutDefinition definition) =>
+        Overrides.TryGetValue(definition.Action.ToString(), out var stored) && (stored.Length == 0 || KeyChord.Parse(stored) is not null)
+            ? KeyChord.Parse(stored)
+            : definition.DefaultChord;
+
+    /// <summary>One key press can reach both.</summary>
+    private static bool Meet(ShortcutScope a, ShortcutScope b) =>
+        a == ShortcutScope.Global || b == ShortcutScope.Global || a == b || a == ShortcutScope.GridAndForm || b == ShortcutScope.GridAndForm;
+
+    /// <summary>
     /// The stored differences after <paramref name="action"/> lost its key to a connection (WP-66). A yielding default the user
     /// has not set keeps no entry: it gives way by itself and gets its key back once the connection lets it go (Review WP-39).
     /// </summary>
-    public SettingsMap Losing(ShortcutAction action) => YieldsByItself(Own(action)) ? Overrides : With(action, null);
+    public SettingsMap Losing(ShortcutAction action)
+    {
+        var result = Overrides.ToDictionary();
+        Release(result, _chords[action], except: null);
+        return SettingsMap.From(result);
+    }
 
     /// <summary>A yielding default without the user's own key: storing "no key" for it would keep it from coming back.</summary>
     private bool YieldsByItself(ShortcutDefinition definition) =>

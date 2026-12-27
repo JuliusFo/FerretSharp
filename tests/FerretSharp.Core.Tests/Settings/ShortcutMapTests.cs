@@ -63,6 +63,31 @@ public sealed class ShortcutMapTests
         Assert.Null(map.Chord(first == ShortcutAction.Refresh ? ShortcutAction.Flush : ShortcutAction.Refresh));
         Assert.Equal((Chord("ctrl+m"), null), (map.Chord(ShortcutAction.CloseTab), map.Chord(ShortcutAction.ToggleForm)));
         Assert.Equal(stored, map.Overrides);
+
+        // Given to a third action or a connection, both lose it – the other one had it again at once (code review of R33, 1).
+        var given = new ShortcutMap(map.With(ShortcutAction.QuickOpen, Chord("ctrl+k")));
+        Assert.Equal((Chord("ctrl+k"), null, null), (given.Chord(ShortcutAction.QuickOpen), given.Chord(ShortcutAction.Refresh), given.Chord(ShortcutAction.Flush)));
+        var toConnection = new ShortcutMap(map.Losing(first.Value), SettingsMap.From([new(Kasse.ToString(), "ctrl+k")]));
+        Assert.Equal(Chord("ctrl+k"), toConnection.ConnectionChord(Kasse));
+    }
+
+    /// <summary>Code review of R33, 2: the grid and the form do not meet – both may have the same key.</summary>
+    [Fact]
+    public void The_grid_and_the_form_may_have_the_same_key()
+    {
+        var map = new ShortcutMap(SettingsMap.From([new("FormNext", "ctrl+m"), new("CopyAsTable", "ctrl+m")]));
+
+        Assert.Equal((Chord("ctrl+m"), Chord("ctrl+m")), (map.Chord(ShortcutAction.FormNext), map.Chord(ShortcutAction.CopyAsTable)));
+    }
+
+    /// <summary>Code review of R33, 7: "Find column" back on Ctrl+F said that the editors lose their search – which it opens.</summary>
+    [Fact]
+    public void An_action_gets_its_own_default_back_without_a_warning()
+    {
+        var map = new ShortcutMap(SettingsMap.From([new("FindColumn", "f9")]));
+
+        Assert.True(map.Check(ShortcutAction.FindColumn, Chord("ctrl+f")).IsFine);
+        Assert.NotNull(map.Check(ShortcutAction.QuickOpen, Chord("ctrl+f")).Warning);
     }
 
     /// <summary>SK12: ^ and ´ of a German keyboard both arrive as "Dead" – with Ctrl one ran the other's action.</summary>

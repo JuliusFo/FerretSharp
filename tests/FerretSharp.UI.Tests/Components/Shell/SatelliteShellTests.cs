@@ -97,12 +97,13 @@ public sealed class SatelliteShellTests : ComponentTest
     public async Task Keys_that_load_the_grid_anew_take_the_open_cell_first()
     {
         await App.Shortcuts.SetAsync(ShortcutAction.ApplyFilters, KeyChord.Parse("f9"));
+        await App.Shortcuts.SetAsync(ShortcutAction.ToggleCondition, KeyChord.Parse("f8"));
         var (_, _, satellite) = await OpenAsync();
 
         Page(satellite);
 
         var first = Assert.IsAssignableFrom<IEnumerable<string>>(_shortcuts.Invocations["register"][^1].Arguments[2]);
-        Assert.Equal(["ctrl+s", "ctrl+shift+enter", "f5", "f9"], first);
+        Assert.Equal(["ctrl+s", "ctrl+shift+enter", "f5", "f9", "f8"], first);
     }
 
     /// <summary>Review 3.83.0 windows, C6.</summary>

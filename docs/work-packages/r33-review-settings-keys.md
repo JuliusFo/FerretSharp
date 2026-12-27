@@ -11,6 +11,18 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-settings-keys.md`) i
 ## Bekannte Grenzen
 - **SK10:** Eine heute gespeicherte relative Pfadangabe wird abgelehnt, bis der Nutzer sie vervollständigt; die Datei bleibt, wo sie ist.
 
+## Nachtrag: Code-Review
+Ein eigener Reviewer am Stand `2ae19f92`: 0 S, 0 M, 7 K. Alles behoben, ohne weiteren Durchgang.
+- Eine doppelt gespeicherte Taste verlieren jetzt alle, die sie haben, sobald sie an eine dritte Aktion oder eine Verbindung geht; sonst lebte der übergangene Eintrag wieder auf. Grid und Formular dürfen dieselbe Taste haben.
+- „SQL-Bedingung umschalten“ übernimmt ebenfalls erst den Wert der offenen Zelle; in der Filterleiste des Detailbereichs startet eine gehaltene Taste nur eine Abfrage.
+- Die drei Dateipfade der Einstellungsseite und die Audit-Vorlage folgen einem anderen Fenster; „Spalte suchen“ bekommt Ctrl+F ohne falsche Warnung zurück.
+- **Ohne eigenen Test:** `Shell` und `SettingsPage` beim Wechsel einer Einstellung (geprüft ist das Tab-Fenster), die Pfadfelder, `JumpTrail`, die Wiederholung im Formular.
+
+## In der App geprüft (eigene Testinstanz, alle Branches zusammen, per CDP)
+- **F5 mit offener Zelle:** Das getippte „X“ steht danach als ausstehende Änderung im Grid.
+- **Ctrl+Enter gehalten** (acht Wiederholungen) auf einem `INSERT`: eine Zeile.
+- **Nicht geprüft:** echte Tastatur; zwei Fenster nebeneinander.
+
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **SK1:** Keine globale Taste wiederholt sich beim Halten, auch nicht das Wechseln der Tabs. Alternative: für „Nächster/Voriger Tab“ erlauben.
 - **SK2:** Wird der Wert der Zelle abgelehnt, lädt F5 nicht neu. Alternative: fragen, ob verworfen werden soll.

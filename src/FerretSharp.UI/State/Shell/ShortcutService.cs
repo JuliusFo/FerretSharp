@@ -53,7 +53,7 @@ public sealed class ShortcutService : IDisposable
     /// after which the grid loads anew – F5 dropped what was typed without a word (deep review 3.84.0 settings-keys, SK2).
     /// </summary>
     public IReadOnlyList<string> TakeEditFirst =>
-        [.. new[] { ShortcutAction.Flush, ShortcutAction.Commit, ShortcutAction.Refresh, ShortcutAction.ApplyFilters }.Select(a => _map.Chord(a)?.Text).OfType<string>()];
+        [.. new[] { ShortcutAction.Flush, ShortcutAction.Commit, ShortcutAction.Refresh, ShortcutAction.ApplyFilters, ShortcutAction.ToggleCondition }.Select(a => _map.Chord(a)?.Text).OfType<string>()];
 
     /// <summary>The key of a connection for tooltips and lists (WP-66); null if it has none.</summary>
     public string? ConnectionKey(Guid profileId) => _map.ConnectionChord(profileId)?.Label;
