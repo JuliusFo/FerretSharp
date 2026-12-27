@@ -9,6 +9,9 @@ const local = new Map();
 
 const modifierKeys = new Set(['control', 'shift', 'alt', 'meta', 'altgraph', 'os']);
 
+// What several keys report alike – ^ and ´ of a German keyboard, an input method –: no key to tell apart (settings-keys, SK12).
+const unclearKeys = new Set(['dead', 'process', 'unidentified']);
+
 // Every dialog renders a .modal-backdrop; those of tabs in the background are mounted but not displayed.
 const modalOpen = () => [...document.querySelectorAll('.modal-backdrop')].some(el => el.getClientRects().length > 0);
 
@@ -31,8 +34,11 @@ export const typing = () => cellEditing()
 const editorKeys = new Set([
   'ctrl+f', 'ctrl+h', 'f3', 'shift+f3', 'ctrl+z', 'ctrl+y', 'ctrl+shift+z', 'ctrl+a', 'ctrl+c', 'ctrl+x', 'ctrl+v',
   'ctrl+space', 'ctrl+d', 'ctrl+g', 'ctrl+shift+k', 'alt+arrowup', 'alt+arrowdown', 'ctrl+enter',
+  'ctrl+arrowleft', 'ctrl+arrowright', 'ctrl+backspace', 'ctrl+delete', 'ctrl+home', 'ctrl+end', 'ctrl+arrowup', 'ctrl+arrowdown',
+  'ctrl+shift+arrowup', 'ctrl+shift+arrowdown',
 ]);
 const inPaneFilter = e => e.target instanceof Element && !!e.target.closest('.detail-pane .filterbar');
+const inDialog = e => e.target instanceof Element && !!e.target.closest('.modal');
 const inDialogEditor = e => e.target instanceof Element && !!e.target.closest('.modal .monaco-editor');
 
 // Ctrl+F in a dialog with a Monaco editor, the focus outside it (small-ddl-search: DDL proposal, view definitions, LOB
@@ -51,9 +57,9 @@ function keyOf(e) {
   return e.key.toLowerCase();
 }
 
-// "ctrl+shift+alt+key" of a key event; null for a modifier pressed alone.
+// "ctrl+shift+alt+key" of a key event; null for a modifier pressed alone and a key that cannot be told apart.
 export function comboOf(e) {
-  if (!e.key || modifierKeys.has(e.key.toLowerCase())) return null;
+  if (!e.key || modifierKeys.has(e.key.toLowerCase()) || unclearKeys.has(e.key.toLowerCase())) return null;
   const parts = [];
   if (e.ctrlKey) parts.push('ctrl');
   if (e.shiftKey) parts.push('shift');
@@ -69,8 +75,8 @@ export function setEditFinisher(finish) {
   finishEditing = finish;
 }
 
-// takeEditFirst: combos that write (Ctrl+S, commit). The value in an open cell editor goes to .NET first – the write
-// reloads the grid, which cancelled the editor and lost the value (R4a).
+// takeEditFirst: combos that write or read the grid anew (Ctrl+S, commit, F5, "apply filters"). The value in an open cell editor
+// goes to .NET first – the grid loads again, which cancelled the editor and lost the value (R4a; settings-keys, SK2).
 export function register(dotnet, combos, takeEditFirst = []) {
   unregister();
   const wanted = new Set(combos);
@@ -81,7 +87,8 @@ export function register(dotnet, combos, takeEditFirst = []) {
     const combo = comboOf(e);
     // In a cell editor Ctrl+Enter belongs to the grid (WP-59): it sets the value for all marked cells, or is an Enter.
     // As "apply filters" it reloaded the grid, and the typed value was lost.
-    if (combo === 'ctrl+enter' && cellEditing()) return;
+    // In a dialog it is the dialog's ("Set value" in a long text; .NET ignores shortcuts behind one).
+    if (combo === 'ctrl+enter' && (cellEditing() || inDialog(e))) return;
     // In the detail pane's filter bar "apply filters" applies the pane's rows (FilterBar.OnBarKeyDown); sent to .NET as a
     // global shortcut it applied the tab's edited rows instead (code review of small-detail-pane-filters).
     if (combo && combo === local.get('applyFilters') && inPaneFilter(e)) return;
@@ -95,11 +102,13 @@ export function register(dotnet, combos, takeEditFirst = []) {
       // Taken also while a dialog is open (.NET then ignores it): F5 would reload the whole WebView otherwise.
       e.preventDefault();
       e.stopPropagation();
+      // One press, one action: held a moment too long, Ctrl+Enter ran the same INSERT again and again (settings-keys, SK1).
+      if (e.repeat) return;
       // The third value only decides whether closing a tab asks first (typed but not taken yet).
       const send = () => dotnet.invokeMethodAsync('OnShortcut', combo, modalOpen(), typing());
       const fail = err => console.error('Shortcut failed', err);
       if (editFirst.has(combo) && finishEditing && !modalOpen() && cellEditing()) {
-        // A refused value keeps its editor open with the reason: nothing is written then.
+        // A refused value keeps its editor open with the reason: nothing is written or read then.
         finishEditing().then(taken => taken ? send() : null).catch(fail);
       } else {
         send().catch(fail);

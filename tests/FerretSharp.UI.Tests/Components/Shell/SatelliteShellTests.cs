@@ -67,6 +67,44 @@ public sealed class SatelliteShellTests : ComponentTest
         Assert.Equal(modalOpen, satellite.IsOpen);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 settings-keys, SK6, SK7: a setting switched in another window showed here only with the next render, a changed
+    /// key never in the tooltips. A setting no view reads while it renders draws nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("ddl", true)]
+    [InlineData("key", true)]
+    [InlineData("rows", false)]
+    public async Task A_tab_window_renders_when_a_setting_it_shows_changes(string changed, bool renders)
+    {
+        var (_, _, satellite) = await OpenAsync();
+        var page = Page(satellite);
+        var before = page.RenderCount;
+
+        await (changed switch
+        {
+            "ddl" => App.Settings.UpdateAsync(s => s with { DdlWithoutOwner = !s.DdlWithoutOwner }, Ct),
+            "key" => App.Shortcuts.SetAsync(ShortcutAction.Refresh, KeyChord.Parse("f9")),
+            _ => App.Settings.UpdateAsync(s => s with { LobWordWrap = !s.LobWordWrap }, Ct),
+        });
+        await page.InvokeAsync(() => { }); // what the change posted has run
+
+        Assert.Equal(renders, page.RenderCount > before);
+    }
+
+    /// <summary>SK2: before the grid loads anew – F5, "apply filters" – an open cell gives its value, in every window, on every key.</summary>
+    [Fact]
+    public async Task Keys_that_load_the_grid_anew_take_the_open_cell_first()
+    {
+        await App.Shortcuts.SetAsync(ShortcutAction.ApplyFilters, KeyChord.Parse("f9"));
+        var (_, _, satellite) = await OpenAsync();
+
+        Page(satellite);
+
+        var first = Assert.IsAssignableFrom<IEnumerable<string>>(_shortcuts.Invocations["register"][^1].Arguments[2]);
+        Assert.Equal(["ctrl+s", "ctrl+shift+enter", "f5", "f9"], first);
+    }
+
     /// <summary>Review 3.83.0 windows, C6.</summary>
     [Fact]
     public async Task A_tab_window_tells_that_a_value_is_being_typed()

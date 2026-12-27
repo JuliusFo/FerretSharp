@@ -265,7 +265,10 @@ public sealed class ShortcutMap
         _ => null,
     };
 
-    /// <summary>What a key does in the editors (Monaco) or the grid, which a global shortcut would take away; null if nothing.</summary>
+    /// <summary>
+    /// What a key does in the editors (Monaco) or the grid, which a global shortcut would take away; null if nothing. Holds at least
+    /// <c>editorKeys</c> of <c>shortcuts.js</c> (a test compares them).
+    /// </summary>
     private static string? TakenFromEditors(string combo) => combo switch
     {
         "ctrl+c" => SettingsText.EditorCopy,
@@ -273,7 +276,12 @@ public sealed class ShortcutMap
         "ctrl+x" => SettingsText.EditorCut,
         "ctrl+a" => SettingsText.EditorSelectAll,
         "ctrl+z" => SettingsText.EditorUndo,
-        "ctrl+y" => SettingsText.EditorRedo,
+        "ctrl+y" or "ctrl+shift+z" => SettingsText.EditorRedo,
+        "ctrl+f" => SettingsText.EditorFind,
+        "f3" or "shift+f3" => SettingsText.EditorFindNext,
+        "ctrl+enter" => SettingsText.EditorLineBelow,
+        "ctrl+arrowleft" or "ctrl+arrowright" => SettingsText.EditorJumpByWord,
+        "ctrl+backspace" or "ctrl+delete" => SettingsText.EditorDeleteWord,
         "ctrl+space" => SettingsText.EditorSuggestions,
         "ctrl+h" => SettingsText.EditorReplace,
         "ctrl+d" => SettingsText.EditorSelectNextMatch,
@@ -342,6 +350,18 @@ public sealed class ShortcutMap
                 {
                     _chords[definition.Action] = chord;
                 }
+            }
+        }
+
+        // Two actions with one key (edited by hand, or stored by a version that did not know the other): only one of them ever ran, but
+        // the page, tooltips and menus named the key for both (deep review 3.84.0 settings-keys, SK11). The one that ran keeps it.
+        // A global key is caught before the grid sees it.
+        var taken = new HashSet<KeyChord>();
+        foreach (var definition in _definitions.Except(ownDefaults).OrderBy(d => d.Scope == ShortcutScope.Global ? 0 : 1))
+        {
+            if (_chords[definition.Action] is { } chord && !taken.Add(chord))
+            {
+                _chords[definition.Action] = null;
             }
         }
 
@@ -480,7 +500,7 @@ public sealed class ShortcutMap
             return new ShortcutCheck(SettingsText.GridCopiesFirst, null, null);
         }
 
-        var warning = scope == ShortcutScope.Global && TakenFromEditors(chord.Text) is { } taken
+        var warning = scope == ShortcutScope.Global && (TakenFromEditors(chord.Text) ?? TakenFromGrid(chord.Text)) is { } taken
             ? TextFormat.Format(SettingsText.TakenFromEditor, chord.Label, taken)
             : inGrid && TakenFromGrid(chord.Text) is { } fromGrid
                 ? TextFormat.Format(SettingsText.TakenFromEditor, chord.Label, fromGrid)

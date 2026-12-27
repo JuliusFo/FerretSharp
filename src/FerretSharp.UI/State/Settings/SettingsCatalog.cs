@@ -221,7 +221,30 @@ public static class SettingsCatalog
         return entries;
     }
 
-    private static SettingsEntry Setting(SettingKey key, SettingsPart part, string label, string hint) => new(IdOf(key), part, label, hint, null, []);
+    private static SettingsEntry Setting(SettingKey key, SettingsPart part, string label, string hint) => new(IdOf(key), part, label, hint, null, ChoicesOf(key));
+
+    /// <summary>The labels on the buttons of a choice: "dark" found nothing, the word stands only there (deep review 3.84.0 settings-keys, SK8).</summary>
+    internal static IReadOnlyList<string> ChoicesOf(SettingKey key) => key switch
+    {
+        SettingKey.Language => Labels(SettingsOptions.Languages),
+        SettingKey.ColorScheme => Labels(SettingsOptions.Themes),
+        SettingKey.TabBar => Labels(SettingsOptions.TabBars),
+        SettingKey.OpenView => Labels(SettingsOptions.OpenViews),
+        SettingKey.LoadRows => Labels(SettingsOptions.LoadRows),
+        SettingKey.LinkOpens => Labels(SettingsOptions.LinkTargets),
+        SettingKey.FilterStart => Labels(SettingsOptions.FilterStarts),
+        SettingKey.FilterSql => Labels(SettingsOptions.FilterSql),
+        SettingKey.SqlFormatKeywordCase => Labels(SettingsOptions.SqlKeywordCases),
+        SettingKey.SqlFormatIndent => Labels(SettingsOptions.SqlIndents),
+        SettingKey.ClrNames => Labels(SettingsOptions.ClrNames),
+        SettingKey.CodeEditor => Labels(SettingsOptions.CodeEditors),
+        SettingKey.LockWait => Labels(SettingsOptions.LockWaits),
+        SettingKey.FkCounts => Labels(SettingsOptions.FkCounts),
+        SettingKey.UpdateCheckInterval => Labels(SettingsOptions.UpdateIntervals),
+        _ => [], // on or off, a file or a button of its own
+    };
+
+    private static IReadOnlyList<string> Labels<T>(IReadOnlyList<(T Value, string Label)> options) => [.. options.Select(o => o.Label)];
 }
 
 /// <summary>

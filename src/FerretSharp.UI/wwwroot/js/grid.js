@@ -1403,6 +1403,7 @@ export function create(elementId, dotnet, columns, options) {
     if (!form || !formKey || comboOf(e) !== formKey || api.getEditingCells().length > 0) return false;
     e.preventDefault();
     e.stopPropagation();
+    if (e.repeat) return true; // held: the form would open and close
     const cell = api.getFocusedCell();
     dotnet.invokeMethodAsync('OnFormKey', cell && !cell.rowPinned ? cell.rowIndex : -1, newIdOf(api, cell), selectedRows()).catch(callFailed);
     return true;

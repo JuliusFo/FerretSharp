@@ -176,6 +176,7 @@
         Shortcuts.Changed += OnCatalogChanged;
         Connections.Changed += OnCatalogChanged; // names and groups of connections with a key (WP-66)
         Shell.Changed += OnShellChanged;
+        Settings.Changed += OnSettingsChanged; // also from the settings page of another window
     }
 
     /// <summary>
@@ -201,6 +202,8 @@
         }
     });
 
+    private void OnSettingsChanged() => InvokeAsync(StateHasChanged);
+
     /// <summary>A shortcut changed: part of what the search finds.</summary>
     private void OnCatalogChanged() => InvokeAsync(() =>
     {
@@ -225,5 +228,6 @@
         Shortcuts.Changed -= OnCatalogChanged;
         Connections.Changed -= OnCatalogChanged;
         Shell.Changed -= OnShellChanged;
+        Settings.Changed -= OnSettingsChanged;
     }
 }

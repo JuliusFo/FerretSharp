@@ -1,6 +1,7 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.IO;
+using FerretSharp.Core.Resources;
 using FerretSharp.Core.Settings;
 using Microsoft.Extensions.Time.Testing;
 
@@ -46,6 +47,18 @@ public sealed class DisplayColumnSourceTests : IDisposable
 
         Assert.NotNull(source.Current().Error);
         await Assert.ThrowsAsync<RefusedException>(() => source.SetAsync("KUNDE", "NAME", Ct));
+    }
+
+    /// <summary>Deep review 3.84.0 settings-keys, SK10: a relative path meant the folder the app happened to start in – read and written there.</summary>
+    [Fact]
+    public async Task A_relative_path_is_refused()
+    {
+        var name = "relativ-" + Guid.NewGuid().ToString("N") + ".json";
+        var (source, _) = Source(name);
+
+        Assert.Contains(CoreText.PathNotFull, source.Current().Error, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<RefusedException>(() => source.SetAsync("KUNDE", "NAME", Ct));
+        Assert.False(File.Exists(name));
     }
 
     [Fact]

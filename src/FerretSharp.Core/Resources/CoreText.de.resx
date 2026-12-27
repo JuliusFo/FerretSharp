@@ -57,4 +57,7 @@
   <data name="FileNotAnswering" xml:space="preserve">
     <value>die Datei antwortet noch nicht (eine Freigabe über ein stilles VPN?)</value>
   </data>
+  <data name="PathNotFull" xml:space="preserve">
+    <value>der Pfad muss vollständig sein, mit Laufwerk oder Freigabe</value>
+  </data>
 </root>

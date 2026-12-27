@@ -3,6 +3,7 @@
 @using FerretSharp.Core.Settings
 @inject FerretSharp.Core.Display.DisplayColumnSource DisplaySource
 @inject IFileOpenService Files
+@implements IDisposable
 @inherits SettingsSection
 
 <section class="settings-section">
@@ -41,7 +42,16 @@
     /// <summary>The display columns file as the field shows it (WP-31); null = the data folder.</summary>
     private string? _displayPath;
 
-    protected override void OnInitialized() => _displayPath = Settings.Current.DisplayColumnsPath;
+    protected override void OnInitialized()
+    {
+        _displayPath = Settings.Current.DisplayColumnsPath;
+        DisplaySource.Changed += OnAnswered;
+    }
+
+    /// <summary>A file on a slow share answered late: without this the page went on saying it does not answer.</summary>
+    private void OnAnswered() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => DisplaySource.Changed -= OnAnswered;
 
     private Task SetDisplayColumnsPathAsync(string? path)
     {
