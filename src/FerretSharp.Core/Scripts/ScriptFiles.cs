@@ -109,6 +109,12 @@ public static class ScriptFiles
                 return new ScriptWrite(ScriptWriteOutcome.ChangedOnDisk, null);
         }
 
+        // Bytes that are no character of the file's encoding show as "�", and saving wrote those: the original was gone (A9).
+        if (mode == ScriptWriteMode.Update && !IsText(existing!))
+        {
+            throw new RefusedException(TextFormat.Format(ScriptText.FileNotText, relative));
+        }
+
         var (encoding, preamble, lineBreak) = existing is null ? (StrictUtf8, Array.Empty<byte>(), NewFileLineBreak) : FormatOf(existing);
         var text = ScriptHeaders.Compose(header, body).Replace("\n", lineBreak, StringComparison.Ordinal);
         byte[] bytes;
@@ -121,6 +127,12 @@ public static class ScriptFiles
             throw new RefusedException(TextFormat.Format(ScriptText.EncodingCannotHold, relative, encoding.WebName), ex);
         }
 
+        // What would not be read again is not written: a script of 1.5 MB could be saved once and never opened after (A5).
+        if (bytes.Length > MaxBytes)
+        {
+            throw new RefusedException(TextFormat.Format(ScriptText.TextTooLarge, relative, MaxBytes / 1024));
+        }
+
         try
         {
             // A temporary file of its own name (review WP-77, S1): a link or a file of the user's called "x.sql.tmp" in a
@@ -129,11 +141,22 @@ public static class ScriptFiles
             Func<Stream, CancellationToken, Task<bool>> content = async (stream, ct) =>
             {
                 await stream.WriteAsync(bytes, ct);
+                await stream.FlushAsync(ct);
+                // Looked at once more right before the move: over the VPN writing takes long enough for a pull (A8).
+                if (mode == ScriptWriteMode.Update && (await ReadBytesAsync(path, relative, ct) is not { } now || HashOf(now) != expectedHash))
+                {
+                    throw new ChangedMeanwhileException();
+                }
+
                 return true;
             };
             await (mode == ScriptWriteMode.New
                 ? AtomicFile.CreateInUserFolderAsync(path, content, cancellationToken)
                 : AtomicFile.WriteInUserFolderAsync(path, content, cancellationToken));
+        }
+        catch (ChangedMeanwhileException)
+        {
+            return new ScriptWrite(ScriptWriteOutcome.ChangedOnDisk, null);
         }
         catch (IOException) when (mode == ScriptWriteMode.New && File.Exists(path))
         {
@@ -145,6 +168,36 @@ public static class ScriptFiles
         }
 
         return new ScriptWrite(ScriptWriteOutcome.Written, HashOf(bytes));
+    }
+
+    /// <summary>The file changed between the check and the move: nothing is replaced.</summary>
+    private sealed class ChangedMeanwhileException : Exception;
+
+    /// <summary>The bytes are text of the encoding they are read with: written again unchanged, they are the same.</summary>
+    private static bool IsText(byte[] bytes)
+    {
+        var (encoding, preamble, _) = FormatOf(bytes);
+        try
+        {
+            return encoding.GetBytes(encoding.GetString(bytes, preamble.Length, bytes.Length - preamble.Length)).AsSpan().SequenceEqual(bytes.AsSpan(preamble.Length));
+        }
+        catch (EncoderFallbackException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The folder is there (off the UI thread: a share may hang).</summary>
+    public static Task<bool> FolderExistsAsync(string root) => Task.Run(() => Directory.Exists(root));
+
+    /// <summary>
+    /// The line breaks of a text as <c>\n</c>: CR LF and CR. Not <see cref="string.ReplaceLineEndings(string)"/>, which also turns form feed, NEL
+    /// and the Unicode separators into line breaks – inside a value that is another value (deep review 3.84.0 sql-tools, A9).
+    /// </summary>
+    public static string LineFeeds(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
     }
 
     /// <summary>Deletes the script's file (not its folder); a file already gone is nothing to do.</summary>
@@ -167,7 +220,7 @@ public static class ScriptFiles
     public static string HashOf(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     /// <summary>The hash of a text with its line breaks as <c>\n</c> – what a tab compares to see whether it was changed.</summary>
-    public static string HashOf(string text) => HashOf(Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n")));
+    public static string HashOf(string text) => HashOf(Encoding.UTF8.GetBytes(LineFeeds(text)));
 
     /// <summary>
     /// The text of the first bytes of a file (the header of a script in the list). <paramref name="cut"/>: more follows, so
@@ -260,18 +313,21 @@ public static class ScriptFiles
     {
         try
         {
-            var file = new FileInfo(path);
-            if (!file.Exists)
-            {
-                return null;
-            }
-
-            if (file.Length > MaxBytes)
+            // Opened, not asked whether it exists: that is "no" for every error, and a share out of reach read as a file that is gone (A8).
+            // Not beside a writer: half a file is a script without its WHERE (code review of R31, 4). It is "in use" then, and asked for again.
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1 << 16, useAsync: true);
+            if (stream.Length > MaxBytes)
             {
                 throw new RefusedException(TextFormat.Format(ScriptText.FileTooLarge, relative, MaxBytes / 1024));
             }
 
-            return await File.ReadAllBytesAsync(path, cancellationToken);
+            using var bytes = new MemoryStream();
+            await stream.CopyToAsync(bytes, cancellationToken);
+            return bytes.ToArray();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

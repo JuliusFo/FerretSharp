@@ -14,6 +14,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-123 |
 | **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R29 beides in einem Release) | R1 … R29 |
 | **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R30 beides in einem Release) | R1 … R30 |
+| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R31 beides in einem Release) | R1 … R31 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
 
@@ -276,6 +277,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [R28](r28-review-saved-state.md) | Fehler, Tests, Doku nach dem Tiefen-Review des gespeicherten Stands | Core `VersionedJsonFile`, `JsonFileWriter`, `StateFile`, `WorkspaceSaver`, `SchemaCache.KnowsRelationsLike`; UI `LostWork`, `WorkspaceLifecycle`, `DataFolderStart` | – | (0073) |
 | [R29](r29-review-schema-objects.md) | Fehler, Tests, Doku nach dem Tiefen-Review der Schemaobjekte | Core `SchemaCache`, `SchemaStateStore`, `TriggerDdl.SourcePositions`, `ObjectSearch`; UI Rechte, Synonyme, `PlSqlTabView`, `Explorer` | – | (0059) |
 | [R30](r30-review-relations.md) | Fehler, Tests, Doku nach dem Tiefen-Review der Beziehungen | Core `RowTraversal`, `RecordDiagram`, `RelationPathSearch`, `QueryBuilder.DesignWarnings`, `DisplayLinks`; UI `RecordDiagramState`, `QueryDesignEditor`, `GridDisplayNames` | – | (0034, 0040) |
+| [R31](r31-review-sql-tools.md) | Fehler, Tests, Doku nach dem Tiefen-Review der SQL-Werkzeuge | Core `ScriptFiles`, `SqlFormat`, `SqlCompletion`, `SqlNames`, `ExecutionPlan`; UI `SqlView.Scripts`, `MonacoEditor`, `ScriptCellLaunch` | – | (0012, 0046, 0070, 0071) |
 | [R27](r27-review-app-statements.md) | Fehler, Tests, Doku nach dem Tiefen-Review von Statements der App und Serverlast | Core `StatementRecording`, `ServerLoadTracker`, `StatementInfo.Users`; UI `ServerLoadService`; AppTrace `EventPipeTraceSource` | – | (0023, 0045) |
 | [Klein](small-index-hints-and-copy-limit.md) | „Kein Index“ in Spalten-Ansicht und Designer, „Index anlegen“; zu viele Zellen ohne Lesen gemeldet | Core `IndexDesign.ForColumn`; UI `CodeUsageIndexes`, `UnindexedColumnsNote`, `CellCopies`, `ExportActions.AllRowsLinks` | – | – |
 | [Klein](small-test-gaps.md) | Testlücken: Rundlauf der Zelleditoren, Agenten-Vorschläge, `ShellState` | `tests/js` (`cellEditors`, `fakePage`); UI.Tests `TableGridStateTests`, `AgentWindowTests`, `ShellStateTabsTests` | – | (0031) |

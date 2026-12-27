@@ -20,6 +20,9 @@ internal static class OraclePlans
          ORDER BY ID
         """;
 
+    /// <summary>Position of <c>OTHER_XML</c> behind the columns of an estimated plan.</summary>
+    private const int OtherXml = 11;
+
     /// <summary>The cursor just run: the most recently active child of the SQL_ID.</summary>
     public const string LatestChild = """
         SELECT CHILD_NUMBER
@@ -61,8 +64,10 @@ internal static class OraclePlans
     public static async Task<IReadOnlyList<PlanStep>> ReadAsync(DbDataReader reader, bool actual, CancellationToken cancellationToken)
     {
         var steps = new List<PlanStep>();
+        string? otherXml = null;
         while (await reader.ReadAsync(cancellationToken))
         {
+            otherXml ??= actual ? null : Text(reader, OtherXml);
             steps.Add(new PlanStep(
                 Int(reader, 0) ?? 0,
                 Int(reader, 1) ?? 0,
@@ -81,6 +86,6 @@ internal static class OraclePlans
                 actual ? Long(reader, 14) : null));
         }
 
-        return steps;
+        return Plans.Shown(steps, otherXml);
     }
 }
