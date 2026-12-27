@@ -58,6 +58,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- A key held down a moment too long ran its action again and again – with Ctrl+Enter the same `INSERT` several times. One press now runs one action.
+- <kbd>F5</kbd> while a cell was being edited dropped the typed value without a word. The value is taken first; if it is refused, the cell stays open.
+- Ctrl+Enter sets the value in *Set value…* for long text, too.
+- *Settings › Shortcuts* warns about more keys that fields, editors or the grid use themselves, and shows a key stored for two actions only at the one it runs.
+- A setting changed in one window shows in the others at once, also in a tab's own window; tooltips there name the changed key.
+- The search in the settings finds the choices of a setting, for example "dark".
+- A relative path for the audit template, display columns or report exceptions is refused with the reason: it meant another folder depending on how FerretSharp was started.
 - An export started in a second window that was closed, or whose connection moved, before it ended said its result or error there, where nobody saw it. It now says so in the window the connection is in.
 - Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.
 - A workspace that could not be saved (disk full, file held by a backup) lost its tabs and SQL texts when the connection was reconnected or disconnected, or FerretSharp was closed. Reconnecting keeps them now; before disconnecting or quitting you are asked, with *Try again*. The status bar shows it for connections in the background, too.
