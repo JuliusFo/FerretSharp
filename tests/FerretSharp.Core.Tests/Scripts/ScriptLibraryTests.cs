@@ -40,6 +40,7 @@ public sealed class ScriptLibraryTests : IDisposable
         int Of(string path) => reads.Count(r => r == path);
         await Wait.UntilAsync(() => library.RootsFor(null).All(r => library.ScanOf(r).Loaded), "the first read");
         await library.RefreshAsync(Ct); // the watcher stands after a read
+        await Wait.UntilAsync(() => Of(Personal) >= 2 && Of(missing) >= 2, "the poll at the start and this read, whichever came first");
         var (watched, other) = (Of(Personal), Of(missing));
 
         time.Advance(ScriptLibrary.PollInterval);
