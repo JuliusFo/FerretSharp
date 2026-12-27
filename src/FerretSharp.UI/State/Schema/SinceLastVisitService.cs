@@ -92,7 +92,7 @@ public sealed class SinceLastVisitService(
     /// from the last answer of the database (<see cref="ConnectLife"/>), not from the reading: that was hours ago when the VPN
     /// drops at noon. What others changed meanwhile shows with the first connect after a longer break.
     /// </summary>
-    public static readonly TimeSpan FreshFor = TimeSpan.FromHours(1);
+    public static readonly TimeSpan FreshFor = ConnectLife.LongestGap;
 
     /// <summary>
     /// The structure read last for the same database, login and schema, if the connection was not gone for too long; from now on

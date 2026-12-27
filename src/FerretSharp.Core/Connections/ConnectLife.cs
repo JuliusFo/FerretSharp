@@ -8,6 +8,12 @@ namespace FerretSharp.Core.Connections;
 /// <param name="connected">When it connected: the first answer.</param>
 public sealed class ConnectLife(DateTimeOffset connected)
 {
+    /// <summary>
+    /// A connection silent for this long was gone (decision of the user, R35, LB3): what was read before does not count any more,
+    /// also when it answers again.
+    /// </summary>
+    public static readonly TimeSpan LongestGap = TimeSpan.FromHours(1);
+
     private long _answered = connected.UtcTicks;
 
     /// <summary>
@@ -16,5 +22,15 @@ public sealed class ConnectLife(DateTimeOffset connected)
     /// </summary>
     public DateTimeOffset AnsweredAt => new(Interlocked.Read(ref _answered), TimeSpan.Zero);
 
-    internal void Answered(DateTimeOffset at) => Interlocked.Exchange(ref _answered, at.UtcTicks);
+    /// <summary>
+    /// Not after a <see cref="LongestGap"/>: a session opened in the morning, in place of one gone silent over night, answers
+    /// before the loss of the others is noticed – yesterday's last answer stays the last.
+    /// </summary>
+    internal void Answered(DateTimeOffset at)
+    {
+        if (at - AnsweredAt < LongestGap)
+        {
+            Interlocked.Exchange(ref _answered, at.UtcTicks);
+        }
+    }
 }

@@ -49,7 +49,7 @@ Fortsetzungen gebauter Pakete, am ehesten nebenbei.
   - DBeaver-Verbindungstypen (eigene Namen und Farben) beim Import als Umgebungen übernehmen (aus WP-103, dort bewusst nicht gebaut).
 - Verbindungsoptionen: TCPS/Wallet, Proxy-User, Kerberos/OS-Auth.
 - Dauerbetrieb (R35, Rest des Reviews; Rechnungen und Orte in `docs/reviews/review-3.84.0-long-run.md`):
-  - **Erst messen:** Explorer-Listen aller Verbindungen in der Seite (LM7, größter gerechneter Posten; nur die gezeigte zeichnen), C#-Modell und Verwendungsindex je Verbindung (LM4; app-weit über Fingerprint und MVID teilen), weit gescrollte Tabs (LM5), LINQ-Hilfsprozess nach vielen Läufen (LM6; Neustart über `LinqConsoleRestart`). Billig für echte Zahlen: eine Zeile je Stunde im Log mit Heap und Working Set.
+  - **Erst messen:** Explorer-Listen aller Verbindungen in der Seite (LM7, größter gerechneter Posten; nur die gezeigte zeichnen), C#-Modell und Verwendungsindex je Verbindung (LM4; app-weit über Fingerprint und MVID teilen), weit gescrollte Tabs (LM5), LINQ-Hilfsprozess nach vielen Läufen (LM6; Neustart über `LinqConsoleRestart`). Echte Zahlen liefert eine Zeile je Stunde im Log (PR 319).
   - **Neuverbinden (LB3):** War die Verbindung unter einer Stunde weg, gilt der letzte Snapshot (gebaut); offen: app-weit höchstens 2 bis 3 Prüfungen zugleich, die gezeigte zuerst. Die Schema-Prüfung selbst nicht weglassen.
   - **DDL (LB4):** Struktur verborgener Tabs erst beim Zeigen vergleichen; Tabs mit ausstehenden Änderungen weiter sofort (Warnung).
   - **„Seit deinem letzten Besuch“ (LM8, vorher R29 A26):** ohne Änderungen `Baseline = seen with { Snapshot = now }`, das halbiert den Normalfall; ganz: den alten Stand nur zum Zurückschreiben aus der Datei lesen.

@@ -47,4 +47,5 @@ Ein eigener Reviewer hat nur LB3 gelesen; der Nutzer wollte alle Befunde behoben
 - **„Höchstens eine Stunde später“ war falsch:** Geprüft wird nur beim Verbinden. Änderungen anderer erscheinen erst beim ersten Verbinden nach einer längeren Pause; Texte berichtigt.
 - **ADR 0059 und der Hinweis in den Einstellungen** sagten noch „bei jedem Verbinden“: nachgezogen.
 - **Adresse geändert, während die alte Verbindung offen ist:** Gelesen wird mit dem gespeicherten Profil, verglichen und gemerkt wurde das als Stand der offenen Datenbank. Behoben: dann weder vergleichen noch merken.
-- **Grenze:** Ohne Keep-alive (Einstellung) zählt die Stunde ab dem Verbinden. Bleibt eine Verbindung über Tage offen, gilt nach einem kurzen Abriss der Stand vom ersten Tag.
+- **Grenze:** Ohne Keep-alive (Einstellung) zählt die Stunde ab dem Verbinden. Antwortet eine Verbindung ohne Pause über Tage, gilt nach einem kurzen Abriss der Stand vom ersten Tag.
+- **Zweiter Durchgang:** Nach einer Nacht im Ruhezustand kann eine neu geöffnete Session antworten, bevor der Verlust der alten auffällt; der Stand von gestern galt damit wieder. Behoben: Nach einer Stille von einer Stunde zählt keine Antwort mehr (`ConnectLife.LongestGap`). Dazu ein ungenauer Satz in `docs/features.md`.

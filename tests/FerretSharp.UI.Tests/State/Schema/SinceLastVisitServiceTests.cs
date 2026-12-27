@@ -271,12 +271,35 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Equal(1, reads);
     }
 
-    /// <summary>The connection answers its keep-alive after this time.</summary>
-    private async Task AnswersAfterAsync(ConnectionScope scope, int minutes)
+    /// <summary>
+    /// The machine slept over night, and a session opened in the morning answers before the loss of the others is noticed (code
+    /// review of R35): the connection was gone all the same.
+    /// </summary>
+    [Fact]
+    public async Task An_answer_after_a_night_does_not_make_yesterdays_structure_fresh()
     {
-        _app.Time.AdjustTime(_app.Time.GetUtcNow().AddMinutes(minutes));
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var reads = 0;
+        _onRead = () => reads++;
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        await AnswersAfterAsync(scope, 14 * 60, every: 14 * 60);
+        await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(2, reads);
+    }
+
+    /// <summary>The connection answers its keep-alive for this long.</summary>
+    private async Task AnswersAfterAsync(ConnectionScope scope, int minutes, int every = 30)
+    {
         scope.Active.Explorer!.Current!.PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
-        Assert.Null(await scope.Active.PingIdleSessionsAsync(TimeSpan.Zero, Ct));
+        for (var passed = 0; passed < minutes; passed += every)
+        {
+            _app.Time.AdjustTime(_app.Time.GetUtcNow().AddMinutes(every));
+            Assert.Null(await scope.Active.PingIdleSessionsAsync(TimeSpan.Zero, Ct));
+        }
     }
 
     /// <summary>The connection was edited to another database meanwhile: what was read of the first one says nothing about it.</summary>
