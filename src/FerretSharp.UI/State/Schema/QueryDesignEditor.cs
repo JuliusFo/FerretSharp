@@ -21,6 +21,12 @@ public sealed class QueryDesignEditor(TableTab tab)
 
     public TableRef Root => tab.Table.Ref;
 
+    /// <summary>
+    /// The CREATE VIEW of the dock: here, because the dock goes with the mode, and leaving the mode while it runs cancelled it with "the tab
+    /// was closed" (code review of R29, second pass, 1).
+    /// </summary>
+    public DdlRunState ViewRun { get; } = new();
+
     public QueryDesignState State => tab.Design ?? QueryDesignState.Empty;
 
     /// <summary>The query as the schema has it now; null before <see cref="Load"/>.</summary>

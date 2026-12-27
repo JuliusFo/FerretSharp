@@ -80,7 +80,23 @@
 </div>
 
 @code {
-    private string NoBodyTitle => Unit.Owner == Active.Schema?.Owner
+    private PlSqlObjectInfo? _told;
+
+    /// <summary>The header was read (again): the tab takes the status from it.</summary>
+    [Parameter]
+    public EventCallback<PlSqlObjectInfo> OnRead { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await base.OnParametersSetAsync();
+        if (Data is { } info && !ReferenceEquals(info, _told))
+        {
+            _told = info;
+            await OnRead.InvokeAsync(info);
+        }
+    }
+
+    private string NoBodyTitle => IsLoginUsers
         ? SchemaViewText.PlSql_PackageHasNoBody
         : SchemaViewText.PlSql_BodyNotVisibleTitle;
 

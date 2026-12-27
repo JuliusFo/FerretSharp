@@ -42,6 +42,15 @@ public class GrantTests(OracleContainerFixture oracle) : IAsyncLifetime
         }
     }
 
+    /// <summary>Deep review 3.84.0 schema-objects, A3: the explorer said another schema had no triggers.</summary>
+    [Fact]
+    public async Task Triggers_of_another_schema_are_listed_though_their_state_is_hidden()
+    {
+        var trigger = Assert.Single(await Reader.GetPlSqlObjectsAsync(Other, Ct), u => u.Name == "TRG_SHARED");
+
+        Assert.Equal((PlSqlKind.Trigger, "N/A", false), (trigger.Kind, trigger.Status, trigger.IsDisabled));
+    }
+
     [Fact]
     public async Task An_own_object_shows_every_grant_with_the_column_grants_of_one_privilege_as_one()
     {

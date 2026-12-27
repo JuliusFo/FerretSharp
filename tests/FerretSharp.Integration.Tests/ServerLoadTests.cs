@@ -284,7 +284,13 @@ public sealed class ServerLoadTests(OracleContainerFixture oracle) : IAsyncLifet
     {
         await using var connection = await OpenAsync();
 
-        var rows = await connection.ServerLoad.ReadTopSinceLoadAsync(sort, new StatementFilter(Owner.ToLowerInvariant()), 5, Ct);
+        var rows = await ReadOwnAsync();
+        for (var again = 0; again < 5 && rows.Any(r => r.Info!.Users.Count == 0); again++)
+        {
+            rows = await ReadOwnAsync(); // a cursor aged out between the filter and its users (CI 2026-12-27): the next list is without it
+        }
+
+        Task<IReadOnlyList<StatementRow>> ReadOwnAsync() => connection.ServerLoad.ReadTopSinceLoadAsync(sort, new StatementFilter(Owner.ToLowerInvariant()), 5, Ct);
         var all = await connection.ServerLoad.ReadTopSinceLoadAsync(sort, StatementFilter.None, 5, Ct); // review: the top first, then V$SQL
 
         Assert.InRange(rows.Count, 1, 5); // this session's own statements at least

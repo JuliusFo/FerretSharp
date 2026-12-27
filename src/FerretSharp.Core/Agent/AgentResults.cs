@@ -34,7 +34,8 @@ public sealed record AgentConnectionInfo(
 /// <param name="Kind">table, view, materializedView, package, procedure, function, trigger.</param>
 /// <param name="Synonym">The synonym the schema reaches it by (OWNER.NAME, PUBLIC.NAME); null if none.</param>
 /// <param name="Entity">The C# entity of a table or view; null without one.</param>
-public sealed record AgentObject(string Name, string Kind, string? Synonym, string? Entity, bool Invalid);
+/// <param name="Invalid">Null if the connection's user may not see the status (a trigger of another schema).</param>
+public sealed record AgentObject(string Name, string Kind, string? Synonym, string? Entity, bool? Invalid);
 
 /// <param name="Found">Hits before the limit.</param>
 public sealed record AgentObjects(IReadOnlyList<AgentObject> Objects, int Found);

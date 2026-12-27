@@ -12,11 +12,11 @@
 
 @if (_draft is { } draft)
 {
-    <GrantDraftForm Draft="draft" WorkspaceId="WorkspaceId" OnRan="OnRanAsync" OnPartlyRan="PartlyRanAsync" OnClose="Close" />
+    <GrantDraftForm Draft="draft" Run="_run" WorkspaceId="WorkspaceId" OnRan="OnRanAsync" OnPartlyRan="PartlyRanAsync" OnClose="Close" />
 }
 else if (_revoke is { } revoke)
 {
-    <GrantRevokeSection Target="Target" Grant="revoke" Grants="Data ?? []" Synonyms="_synonyms ?? []" WorkspaceId="WorkspaceId" OnRan="OnRanAsync" OnClose="Close" />
+    <GrantRevokeSection Target="Target" Grant="revoke" Grants="Data ?? []" Synonyms="_synonyms ?? []" Run="_run" WorkspaceId="WorkspaceId" OnRan="OnRanAsync" OnClose="Close" />
 }
 
 @if (Data is { } grants)
@@ -35,7 +35,7 @@ else if (_revoke is { } revoke)
         }
         else
         {
-            <GrantTable Grants="grants" Selected="_revoke" OnRevoke="StartRevokeAsync" />
+            <GrantTable Grants="grants" Selected="_revoke" Locked="_run.Busy" OnRevoke="StartRevokeAsync" />
         }
         <p class="hint small">@SchemaViewText.Grants_RolesNote</p>
         @if (OtherSchema)
@@ -51,6 +51,16 @@ else if (_revoke is { } revoke)
 
     /// <summary>The tab may close while DDL runs; then nothing more is asked of it.</summary>
     private bool _disposed;
+
+    /// <summary>
+    /// How far a schema change of this view is: until its end no other row opens, and it outlives the panel (deep review 3.84.0
+    /// schema-objects, A1: the end of the first run took the draft opened meanwhile away, and its error was told nobody).
+    /// </summary>
+    private readonly DdlRunState _run = new();
+
+    private void OnRunChanged() => InvokeAsync(StateHasChanged);
+
+    protected override void OnInitialized() => _run.Changed += OnRunChanged;
 
     /// <summary>
     /// The users, read for the first grant after each load (review of WP-71: every click read them again; second pass: once
@@ -102,51 +112,53 @@ else if (_revoke is { } revoke)
 
     /// <summary>
     /// The users for the grantee's suggestions and checks and the synonyms on the object, each read once after a load; what
-    /// cannot be read stays unknown (nothing is checked against it, the next try reads again). False if the action was
-    /// given up meanwhile (<see cref="NextAction"/>, closing the draft or the tab).
+    /// cannot be read stays unknown (nothing is checked against it, the next try reads again). Null if the action was
+    /// given up meanwhile (<see cref="NextAction"/>, closing the draft or the tab). Handed out, not taken from the fields after the wait: F5
+    /// empties them, and then every user counted as a role (deep review 3.84.0 schema-objects, A11).
     /// </summary>
-    private async Task<bool> ReadAsync(bool users, CancellationToken token)
+    private async Task<(IReadOnlyList<string> Users, IReadOnlyList<SynonymInfo> Synonyms)?> ReadAsync(bool users, CancellationToken token)
     {
         if (Active.Schema is not { } schema)
         {
-            return false;
+            return null;
         }
 
+        var (known, synonyms) = (_users, _synonyms);
+
         _actions.StartReading();
-        if (users && _users is null)
+        if (users && known is null)
         {
             var result = await Shell.RunDbAsync(Logger, Active, () => schema.GetUserNamesAsync(token), token);
             if (token.IsCancellationRequested)
             {
-                return false;
+                return null;
             }
 
-            _users = result.Succeeded ? result.Value : null;
+            _users = known = result.Succeeded ? result.Value : null;
         }
 
-        if (_synonyms is null)
+        if (synonyms is null)
         {
             var result = await Shell.RunDbAsync(Logger, Active, () => schema.GetSynonymsAsync(Target, token), token);
             if (token.IsCancellationRequested)
             {
-                return false;
+                return null;
             }
 
-            _synonyms = result.Succeeded ? result.Value : null;
+            _synonyms = synonyms = result.Succeeded ? result.Value : null;
         }
 
         _actions.DoneReading();
-        return true;
+        return (known ?? [], synonyms ?? []);
     }
 
     private async Task StartGrantAsync()
     {
         var token = NextAction();
         (_draft, _revoke) = (null, null);
-        if (await ReadAsync(users: true, token))
+        if (await ReadAsync(users: true, token) is var (users, synonyms))
         {
-            var users = _users ?? [];
-            _draft = new GrantDraft(Target, Kind, Columns, users, GrantDraft.RolesOf(Data ?? [], users), _synonyms ?? []);
+            _draft = new GrantDraft(Target, Kind, Columns, users, GrantDraft.RolesOf(Data ?? [], users), synonyms);
         }
     }
 
@@ -189,6 +201,7 @@ else if (_revoke is { } revoke)
     public override void Dispose()
     {
         _disposed = true;
+        _run.Changed -= OnRunChanged;
         _actions.Dispose();
         base.Dispose();
     }

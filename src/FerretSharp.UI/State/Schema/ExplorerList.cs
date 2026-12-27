@@ -49,8 +49,10 @@ public static class ExplorerList
         [.. Sections(separateViews).Where(s => s != shown).Select(s => (s, count(s))).Where(hit => hit.Item2 > 0)];
 
     /// <summary>The PL/SQL units the query finds: by the name shown and the real name, as the quick open (<see cref="ObjectSearch"/>).</summary>
-    public static IEnumerable<PlSqlObjectSummary> Filter(IEnumerable<PlSqlObjectSummary> units, string query) =>
-        units.Where(u => ObjectSearch.Matches(u, query));
+    /// <param name="synonyms">Further synonyms of a unit (<see cref="SchemaCache.OtherSynonymsOf(PlSqlRef)"/>).</param>
+    public static IEnumerable<PlSqlObjectSummary> Filter(
+        IEnumerable<PlSqlObjectSummary> units, string query, Func<PlSqlRef, IEnumerable<SynonymInfo>>? synonyms = null) =>
+        units.Where(u => ObjectSearch.Matches(u, query, synonyms?.Invoke(u.Ref)));
 
     public static char KeyOf(string name) => name.Length > 0 && name[0] is >= 'A' and <= 'Z' ? name[0] : Other;
 

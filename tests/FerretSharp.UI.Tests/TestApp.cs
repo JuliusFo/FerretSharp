@@ -456,6 +456,12 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>What a DDL statement of any workspace session does before it runs; completes at once unless a test holds it.</summary>
     public Func<Task>? OnDdl { get; set; }
 
+    /// <summary>
+    /// What else the dictionary of a test says (privileges, synonyms, PL/SQL sources …): called for each new connection, after the
+    /// answers above are set. Set before connecting.
+    /// </summary>
+    public Action<ISchemaReader>? Dictionary { get; set; }
+
     private IDatabaseConnection NewConnection()
     {
         var reader = FakeDatabase.Reader(Kunden);
@@ -585,6 +591,7 @@ internal sealed class TestApp : IAsyncDisposable
                 QueryBuilder.BuildDiff(call.Arg<TableDetails>(), call.Arg<IReadOnlyList<FilterCondition>>(), call.Arg<long>(), DataDiff.ReadLimit); // refuses like the session
                 return ReadDiff(call.Arg<TableDetails>(), call.Arg<IReadOnlyList<FilterCondition>>(), call.Arg<long>(), call.Arg<CancellationToken>());
             });
+        Dictionary?.Invoke(reader);
         var connection = FakeDatabase.Connection(reader);
         connection.HeldFor.Returns(_ => ExplorerHeldFor);
         connection.CancelUnansweredSince.Returns(_ => SilentSince);

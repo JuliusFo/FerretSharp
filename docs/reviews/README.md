@@ -6,6 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
+| [3.84.0-schema-objects](review-3.84.0-schema-objects.md) | 2026-12-27 | Tiefen-Review Schemaobjekte (Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten), vier Agenten nach Blickwinkel | [R29](../work-packages/r29-review-schema-objects.md) | – |
 | [3.84.0-saved-state](review-3.84.0-saved-state.md) | 2026-12-26 | Tiefen-Review Gespeicherter Stand (Datenordner, Workspaces, Einstellungen), ein Agent | [R28](../work-packages/r28-review-saved-state.md) | – |
 | [3.84.0-app-statements](review-3.84.0-app-statements.md) | 2026-12-26 | Tiefen-Review Statements der App und Serverlast, ein Agent | [R27](../work-packages/r27-review-app-statements.md) | – |
 | [3.84.0-unreleased](review-3.84.0-unreleased.md) | 2026-12-26 | Alle Änderungen seit 3.84.0 im Zusammenspiel, drei Agenten nach Bereich | [R26](../work-packages/r26-review-unreleased.md) | – |
@@ -50,3 +51,4 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 | `outside-input` – Eingaben von außen: Agenten, Links, Import | 2026-12-25 | [3.84.0-outside-input](review-3.84.0-outside-input.md) |
 | `saved-state` – Gespeicherter Stand: Datenordner, Workspaces, Einstellungen | 2026-12-26 | [3.84.0-saved-state](review-3.84.0-saved-state.md) |
 | `app-statements` – Statements der App und Serverlast | 2026-12-26 | [3.84.0-app-statements](review-3.84.0-app-statements.md) |
+| `schema-objects` – Schemaobjekte: Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten | 2026-12-27 | [3.84.0-schema-objects](review-3.84.0-schema-objects.md) |
