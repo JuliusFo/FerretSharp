@@ -41,5 +41,7 @@ Ein eigener Reviewer am Stand `75a705d4`: 0 S, 3 M, 6 K. Alles behoben.
 - `TimePointDialogTests.A_time_in_the_future…` war unter Last zweimal rot, allein in 12 Läufen nie (Backlog).
 - Komponenten (`.razor`) und JavaScript waren nicht in der Stichprobe.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Entscheidungen des Nutzers (2026-12-27)
+Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie es gebaut ist; die Alternativen sind verworfen.
+
 - 30 s statt 5 s Wartezeit in den Komponententests. Alternative: niedriger, dann wieder rot unter Last.
