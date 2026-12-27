@@ -191,10 +191,12 @@ internal sealed class SqlNames
         {
             found.AddRange(Tables.Where((_, t) => ofTables[t] == scope));
 
-            // A later branch of a set operation: the first one has the number of the statement and stands beside it, not around.
+            // A later branch of a set operation: the first one has the number of the statement and stands beside it, not around. Within a
+            // parenthesis the statement is around it all the same: EXISTS (… UNION ALL … WHERE r.x = k.|).
             if (parents[scope] >= 0 && parents[parents[scope]] < 0 && Array.IndexOf(scopes, scope) is > 0 and var select
                 && (Tokens[select - 1].IsWord("UNION") || Tokens[select - 1].IsWord("ALL") || Tokens[select - 1].IsWord("MINUS")
-                    || Tokens[select - 1].IsWord("INTERSECT") || Tokens[select - 1].IsWord("EXCEPT")))
+                    || Tokens[select - 1].IsWord("INTERSECT") || Tokens[select - 1].IsWord("EXCEPT"))
+                && Tokens.Take(select).Sum(t => t.IsSymbol("(") ? 1 : t.IsSymbol(")") ? -1 : 0) == 0)
             {
                 break;
             }

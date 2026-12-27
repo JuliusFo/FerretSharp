@@ -539,7 +539,7 @@ public static class SqlAnalysis
             {
                 opened.Push(StartsInlineView(tokens, i, fromListDepth.Contains(depth)));
                 valueFrom.Push(i > 0 && (tokens[i - 1].IsWord("EXTRACT") || tokens[i - 1].IsWord("TRIM")));
-                call.Push(i > 0 && tokens[i - 1].Kind == SqlTokenKind.Word && i + 1 < tokens.Count && !tokens[i + 1].IsWord("SELECT") && !tokens[i + 1].IsWord("WITH") && !tokens[i + 1].IsSymbol("("));
+                call.Push(i > 0 && tokens[i - 1].Kind == SqlTokenKind.Word && i + 1 < tokens.Count && !tokens[i + 1].IsWord("SELECT") && !tokens[i + 1].IsWord("WITH"));
                 depth++;
                 continue;
             }

@@ -25,6 +25,9 @@ public sealed class SqlViewScriptFileTests : ComponentTest
     private readonly TestFolder _folder = new();
     private readonly ScriptLibrary _library;
 
+    /// <summary>The editor's module as <see cref="OpenAsync"/> gave it to the view.</summary>
+    private BunitJSModuleInterop? _monaco;
+
     public SqlViewScriptFileTests()
     {
         Directory.CreateDirectory(_folder.Combine("scripts"));
@@ -58,7 +61,8 @@ public sealed class SqlViewScriptFileTests : ComponentTest
         var root = _library.RootsFor(scope.Active.Profile)[0];
         var tab = App.Shell.OpenScriptIn(App.WorkspaceOf(scope).WorkspaceId, root, Path, await ScriptFiles.ReadAsync(root.Path, Path, Ct))!;
         tab.Text = typed;
-        JSInterop.SetupModule("./_content/FerretSharp.UI/js/monaco.js").Setup<string?>("getText", _ => true).SetResult(typed);
+        _monaco = JSInterop.SetupModule("./_content/FerretSharp.UI/js/monaco.js");
+        _monaco.Setup<string?>("getText", _ => true).SetResult(typed);
         var view = Render<SqlView>(p => p
             .Add(v => v.Tab, tab)
             .AddCascadingValue(scope.Workspaces)
@@ -199,5 +203,64 @@ public sealed class SqlViewScriptFileTests : ComponentTest
 
         await view.WaitForAssertionAsync(() => Assert.Single(view.FindComponents<ConfirmDialog>()));
         Assert.Equal(Pulled, await System.IO.File.ReadAllTextAsync(File, Ct));
+    }
+
+    /// <summary>Code review of R31, 6: "Overwrite" and Ctrl+S one after the other – side by side the second met the file the first wrote, and asked again.</summary>
+    [Fact]
+    public async Task Saving_while_the_file_is_overwritten_waits_for_it()
+    {
+        const string typed = "SELECT 42 FROM dual";
+        var (tab, view) = await OpenAsync(typed);
+        await OverwriteAsync();
+        await ClickSaveAsync(view);
+        var text = _monaco!.Setup<string?>("getText", _ => true); // held
+
+        var overwrite = view.InvokeAsync(() => view.FindComponent<ConfirmDialog>().Instance.OnConfirm.InvokeAsync());
+        await ClickSaveAsync(view);
+        Assert.Equal(Pulled, await System.IO.File.ReadAllTextAsync(File, Ct));
+        text.SetResult(typed);
+        await overwrite;
+
+        Assert.Equal(typed, (await System.IO.File.ReadAllTextAsync(File, Ct)).TrimEnd());
+        Assert.False(tab.ScriptChanged);
+        Assert.Empty(view.FindComponents<ConfirmDialog>());
+        Assert.Empty(view.FindAll(".script-notice"));
+    }
+
+    /// <summary>Code review of R31, 7: the changed file is in use only when it is read – tried again, or the tab kept the old text for good.</summary>
+    [Fact]
+    public async Task A_changed_file_in_use_while_it_is_read_is_read_later()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "File locks are advisory on Linux.");
+        var (tab, view) = await OpenAsync(Original);
+        var text = _monaco!.Setup<string?>("getText", _ => true); // held: between the hash and the read
+        await PullAsync();
+        await Wait.UntilAsync(() => text.Invocations.Count > 0, "the tab asks for its text");
+
+        await using (new FileStream(File, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            text.SetResult(Original);
+            await view.WaitForAssertionAsync(() => Assert.NotEmpty(view.FindAll(".script-notice")));
+            Assert.Equal(Original, tab.Text);
+        }
+
+        await Wait.UntilAsync(() => tab.Text.TrimEnd() == Pulled, "the file is read again");
+        await view.WaitForAssertionAsync(() => Assert.Empty(view.FindAll(".script-notice")));
+    }
+
+    /// <summary>Code review of R31, 8: the personal folder is made by the first save – gone, the bar said "folder missing" and saving asked about a change.</summary>
+    [Fact]
+    public async Task Saving_makes_the_personal_folder_again()
+    {
+        var (_, view) = await OpenAsync(Original);
+        System.IO.File.Delete(File);
+        Directory.Delete(_folder.Combine("scripts"));
+        await _library.RefreshAsync(Ct);
+        await view.WaitForAssertionAsync(() => Assert.Contains(TextFormat.Format(ScriptViewText.Notice_Missing, Path), view.Find(".script-notice").TextContent, StringComparison.Ordinal));
+
+        await ClickSaveAsync(view);
+
+        Assert.Empty(view.FindComponents<ConfirmDialog>());
+        Assert.Equal(Original, (await System.IO.File.ReadAllTextAsync(File, Ct)).TrimEnd());
     }
 }

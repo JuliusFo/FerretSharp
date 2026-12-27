@@ -199,6 +199,9 @@ public sealed class SqlCompletionTests
         Assert.Equal(["AUFTRAG_ID", "KUNDE_ID"], branch);
         Assert.Contains("NAME", insert);
         Assert.Contains(await ItemsAsync("DELETE kun|"), i => i.Label == "KUNDEN");
+
+        // In a parenthesis the statement is the query around every branch (second pass, 1).
+        Assert.Contains(await ItemsAsync("SELECT * FROM kunden k WHERE EXISTS (SELECT 1 FROM auftrag a UNION ALL SELECT 1 FROM auftrag r WHERE r.x = k.|)"), i => i.Label == "NAME");
     }
 
     /// <summary>
