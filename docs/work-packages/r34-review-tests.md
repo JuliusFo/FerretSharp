@@ -15,6 +15,8 @@ Nachgestellt mit der vollen UI-Suite fünfmal zugleich (32 Kerne). **Vorher sche
 | `SchemaCompareServiceTests.A_run_reads_every_side…` | Zwei Seiten lesen nebeneinander, der Dienst gehört aber einem Thread | Test läuft auf `UiThread` |
 | `FerretGridReadTests.The_columns_are_not_relabelled…` (2 Tests), sobald die Klasse allein läuft | Grids entstanden, bevor die Anzeige das C#-Modell kannte; dessen Ankunft zählte als die geprüfte Änderung | `TestApp.OpenWithProjectAsync` wartet auf die Anzeige; ein Neubeschriften, das den Editor offen lässt, zählt nicht |
 | `ServerLoadTests.A_statement_another_session_runs…` (Integration, rot in der CI von R32) | Die kleine CI-Datenbank verdrängte den Cursor, bevor die Seite nach dem Schema fragte; in der CI gesehen, nicht nachgestellt | noch einmal ausführen, wie der Test es beim Plan schon tut |
+| `ServerLoadTests.A_lock_wait_names_its_blocker…` (Integration, rot in der CI) | Oracle nannte zuerst einen anderen Blockierer als den Halter der Sperre; in der CI gesehen, nicht nachgestellt | auf den Halter warten |
+| `AppTraceSourceTests.Statements_name_the_lines…` (Integration, rot in der CI) | `Task.Delay(1)` in der Test-App war vor dem `await` vorbei, der Aufrufer stand noch auf dem Stack; nachgestellt | `Task.Yield()` |
 | `ModelHostProcessTests`, `AtomicJsonFileTests` (Core, fünf Suiten zugleich) | 30 s für einen Prozessstart; Warten auf die Schreibvorgänge **aller** Tests | 2 min bzw. 1 min |
 
 `SqlViewScriptFileTests` (der erste rote Lauf) ließ sich in 1.200 Läufen unter Windows und 3.200 unter Linux nicht nachstellen. Das Log zeigt genau ein Neuzeichnen ohne neuen Text; das passt zu einem abgelehnten Lesen ohne Wiederholung, und die gibt es seit R31. Bewiesen ist es nicht.
