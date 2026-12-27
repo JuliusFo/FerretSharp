@@ -197,6 +197,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         Tables = state.Tables;
         _byRef = state.Tables.ToDictionary(t => t.Ref);
         var others = state.OtherSynonyms ?? [];
+        KnowsOtherSynonyms = state.OtherSynonyms is not null;
         _otherOfTable = others.Where(s => s.Kind is null).ToLookup(s => new TableRef(s.Owner, s.Name), s => s.Synonym);
         _otherOfUnit = others.Where(s => s.Kind is not null).ToLookup(s => new PlSqlRef(s.Owner, s.Name, s.Kind!.Value), s => s.Synonym);
         _bySynonym = SynonymsOf(state.Tables, _otherOfTable);
@@ -255,9 +256,14 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// </summary>
     public TableSummary? FindSynonym(string name) => _bySynonym.GetValueOrDefault(name);
 
-    /// <summary>Names a new table or view here cannot have: tables, views, PL/SQL units and every synonym in the lists.</summary>
-    public IEnumerable<string> NamesInUse => Tables.Select(t => t.Synonym?.Name ?? t.Name).Concat(PlSqlObjects.Select(u => u.Name))
-        .Concat(_otherOfTable.SelectMany(s => s).Concat(_otherOfUnit.SelectMany(s => s)).Where(s => !s.IsPublic).Select(s => s.Name));
+    /// <summary>Names a new table or view here cannot have: the schema's own tables, views and PL/SQL units and its private synonyms.</summary>
+    /// <remarks>A public synonym takes no name of the schema, and what a synonym leads to has its name elsewhere.</remarks>
+    public IEnumerable<string> NamesInUse => Tables.Where(t => t.Owner == Owner).Select(t => t.Name).Concat(PlSqlObjects.Where(u => u.Owner == Owner).Select(u => u.Name))
+        .Concat(Tables.Select(t => t.Synonym).Concat(PlSqlObjects.Select(u => u.Synonym)).OfType<SynonymInfo>()
+            .Concat(_otherOfTable.SelectMany(s => s)).Concat(_otherOfUnit.SelectMany(s => s)).Where(s => s.Owner == Owner).Select(s => s.Name));
+
+    /// <summary>False for lists from a cache file of before R29: they do not say which further synonyms an object has.</summary>
+    public bool KnowsOtherSynonyms { get; private set; }
 
     private static Dictionary<string, TableSummary> SynonymsOf(IReadOnlyList<TableSummary> tables, ILookup<TableRef, SynonymInfo> others)
     {

@@ -131,8 +131,8 @@ public sealed partial class AgentToolbox(
         var (details, info, indexes) = await WhileReleasedAsync(c, async ct =>
             (await schema.GetDetailsAsync(summary, ct), await schema.GetObjectInfoAsync(summary, ct), await schema.GetIndexesAsync(summary.Ref, ct)), cancellationToken);
         var entity = c.Mapping?.EntityOf(summary.Ref);
-        var hidden = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
-        var columns = details.Columns.Select(column => Column(c.Mapping, summary.Ref, column) with { HiddenFromAgents = hidden.Hides(summary, schema.OtherSynonymsOf(summary.Ref), column.Name) ? true : null }).ToList();
+        var hides = HidesColumn(c, schema, summary);
+        var columns = details.Columns.Select(column => Column(c.Mapping, summary.Ref, column) with { HiddenFromAgents = hides(column.Name) ? true : null }).ToList();
         return new AgentTable(
             Name(summary.Ref), KindOf(summary.Kind), SynonymOf(summary.Synonym), info.Comment,
             entity is null ? null : ClrModelMapping.ShortName(entity.Entity.ClrType), entity?.Entity.DbSet,
@@ -380,6 +380,21 @@ public sealed partial class AgentToolbox(
     /// <summary>A table or view by OWNER.NAME, NAME (the connection's schema first, then synonyms) or C# entity name.</summary>
     private static TableSummary FindTable(AgentConnection c, SchemaCache schema, string? text) =>
         TryFindTable(c, schema, text) ?? throw NotFound(text);
+
+    /// <summary>
+    /// Whether the connection hides a column of the table from agents – one place for every tool that shows columns or rows. By any synonym
+    /// the schema cache lists; while it cannot say which there are, nothing of the table is handed out (code review of R29, second pass, 3).
+    /// </summary>
+    private static Func<string, bool> HidesColumn(AgentConnection c, SchemaCache schema, TableSummary table)
+    {
+        var hidden = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
+        if (hidden.Count > 0 && !schema.KnowsOtherSynonyms)
+        {
+            throw new AgentException("The schema of this connection is still being read (or could not be): try again in a moment, or ask the user to reload it.");
+        }
+
+        return column => hidden.Hides(table, schema.OtherSynonymsOf(table.Ref), column);
+    }
 
     /// <summary>Every synonym of a table: the one it is shown by, then the others.</summary>
     private static IEnumerable<SynonymInfo> SynonymsOf(SchemaCache schema, TableSummary table) =>

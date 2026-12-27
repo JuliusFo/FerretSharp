@@ -29,7 +29,11 @@ Ein eigener Reviewer, Durchgang 1 am Stand `b17a67e7`: 0 S, 2 M, 9 K, dazu eine 
 - **K: Weitere Synonyme** galten nicht in der Spaltensuche (`alias.spalte`), bei `PUBLIC.NAME`, für Skriptziele, Links, Agenten und beim Prüfen „Name vergeben“ (`SchemaCache.NamesInUse`).
 - **K: Status „N/A“** heißt jetzt „dein User darf es nicht sehen“ statt „Keine Kompilierfehler“; für Agenten ist `invalid` dann leer.
 - **K:** Neuladen des Schemas nacheinander auch über Fenster hinweg; ✕ gilt genau dem gezeigten Bericht, auch wenn das Speichern dauert; CHANGELOG, `architecture.md`, ADR 0059.
-- **Schon vorher da (Sicherheit):** Ein Muster für verborgene Spalten auf einem zweiten Synonym (`KUNDEN_ALLE.IBAN`) verbarg nichts mehr, sobald die Tabelle unter einem anderen Synonym gelistet war. `AgentHiddenColumns.Hides` fragt jetzt alle.
+- **Schon vorher da (Sicherheit):** Ein Muster für verborgene Spalten auf einem zweiten Synonym (`KUNDEN_ALLE.IBAN`) verbarg nichts mehr, sobald die Tabelle unter einem anderen Synonym gelistet war. `AgentHiddenColumns.Hides` fragt jetzt alle Synonyme, die der Explorer kennt.
+
+**Durchgang 2** am Stand `2ac12a76`: 0 S, 1 M, 5 K, alles behoben.
+- **M:** „Abfrage bauen“ auszuschalten nahm das Dock mit dem laufenden CREATE VIEW weg und brach es ab. Der Knopf ist gesperrt, solange es läuft (`QueryDesignEditor.ViewRun`).
+- **K:** Verborgene Spalten: ein Weg für alle Agenten-Werkzeuge (`AgentToolbox.HidesColumn`); kennt eine Cache-Datei von vor R29 die weiteren Synonyme nicht, wird bis zum Lesen des Schemas abgelehnt. Für Tabellen des eigenen Schemas liest die App keine Synonyme, der Dialog verlangt deshalb den eigenen Namen der Tabelle. Vergebene Namen sind nur noch die des eigenen Schemas (`NamesInUse`).
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **A1:** Schließen des Tabs bricht den Lauf nach dem Statement ab, wie im Designer. Alternative: zu Ende laufen lassen und nur melden.

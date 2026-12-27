@@ -118,8 +118,8 @@ public sealed partial class AgentToolbox
             throw new AgentException($"{Name(summary.Ref)} takes no proposed changes: only a table with a primary key does.");
         }
 
-        var hiddenColumns = AgentHiddenColumns.Parse(c.Profile.AgentHiddenColumns);
-        var visible = full.Columns.Where(col => !hiddenColumns.Hides(summary, schema.OtherSynonymsOf(summary.Ref), col.Name)).ToList();
+        var hides = HidesColumn(c, schema, summary);
+        var visible = full.Columns.Where(col => !hides(col.Name)).ToList();
         if (full.PrimaryKey.Any(k => visible.All(v => v.Name != k)))
         {
             throw new AgentException($"{Name(summary.Ref)} takes no proposed changes on this connection: its key is hidden from agents.");

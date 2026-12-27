@@ -53,7 +53,8 @@ public sealed class AgentHiddenColumns
     public static bool Adds(string? text, string? before) =>
         Lines(text ?? "").Except(Lines(before ?? ""), StringComparer.OrdinalIgnoreCase).Any();
 
-    /// <summary>Whether a pattern hides <paramref name="column"/> of <paramref name="table"/>, by its own name or any synonym.</summary>
+    /// <summary>Whether a pattern hides <paramref name="column"/> of <paramref name="table"/>, by its own name or a synonym.</summary>
+    /// <remarks>Of a table of the own schema the lists hold no synonym: the dialog says to take the table's own name.</remarks>
     /// <param name="others">
     /// The further synonyms (<see cref="SchemaCache.OtherSynonymsOf(TableRef)"/>): a pattern on one of them stopped hiding, without a word,
     /// once somebody created another synonym the table is shown by (code review of R29).

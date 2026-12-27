@@ -163,7 +163,6 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Equal(freeAgain ? "NEU" : null, restarted.ReportOf(_profile.Id, schema)?.Changes.Objects.Single().Name);
     }
 
-    /// <summary>A17: looked at, the report stays for the status bar until it is put away.</summary>
     /// <summary>
     /// OT4: entries of the model report seen before do not count again, new ones do – also when the changes were put away while the model was
     /// not there yet (that must not forget the entries seen before).
@@ -205,6 +204,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         });
     }
 
+    /// <summary>A17: looked at, the report stays for the status bar until it is put away.</summary>
     [Fact]
     public async Task A_report_looked_at_stays_until_it_is_dismissed()
     {

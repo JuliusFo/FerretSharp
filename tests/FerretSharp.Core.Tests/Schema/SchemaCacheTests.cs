@@ -109,6 +109,25 @@ public class SchemaCacheTests
         await _reader.Received().GetPrimaryKeysAsync(Arg.Is<IReadOnlyList<string>>(o => o.Contains("ERP")), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Code review of R29: a public synonym and a foreign unit took names that were free, a private synonym of a unit did not take its own.</summary>
+    [Fact]
+    public async Task Names_in_use_are_those_of_the_schema_itself()
+    {
+        _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(new SynonymTargets(
+            [
+                new TableSummary("ERP", "PRODUKT", TableKind.Table, new SynonymInfo(Owner, "PRIVAT_1")),
+                new TableSummary("ERP", "PRODUKT", TableKind.Table, new SynonymInfo(Owner, "PRIVAT_2")),
+                new TableSummary("ERP", "LAND", TableKind.Table, new SynonymInfo(SynonymInfo.PublicOwner, "OEFFENTLICH")),
+            ],
+            [new PlSqlObjectSummary("ERP", "HELFER", PlSqlKind.Package, "VALID", "VALID", new SynonymInfo(Owner, "PKG_X"))]));
+        var cache = new SchemaCache(_reader, Owner);
+
+        await cache.LoadAsync(Ct);
+
+        Assert.Equal(["AUFTRAG", "KUNDEN", "PKG_X", "PRIVAT_1", "PRIVAT_2"], cache.NamesInUse.Order(StringComparer.Ordinal));
+        Assert.True(cache.KnowsOtherSynonyms);
+    }
+
     [Fact]
     public async Task A_synonym_name_finds_the_private_synonym_before_the_public_one()
     {

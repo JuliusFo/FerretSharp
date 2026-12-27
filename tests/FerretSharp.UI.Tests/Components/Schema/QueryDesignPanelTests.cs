@@ -144,4 +144,26 @@ public sealed class QueryDesignPanelTests : ComponentTest
 
         Assert.Contains("insufficient privileges", panel.Find(".query-view").TextContent, StringComparison.Ordinal);
     }
+
+    /// <summary>Second pass, 1: leaving "Build query" took the dock away and cancelled the CREATE VIEW running in it.</summary>
+    [Fact]
+    public async Task The_mode_cannot_be_left_while_a_view_is_being_created()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Dev));
+        var tab = App.Shell.OpenTable(TestApp.Kunden)!;
+        tab.Design = QueryDesignState.Empty with { Active = true };
+        var view = Render<RelationsView>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Models).AddCascadingValue(scope.Presentations)
+            .AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
+            .Add(v => v.Details, App.KundenDetails).Add(v => v.Tab, tab).Add(v => v.Shown, true));
+        var run = view.FindComponent<QueryDesignPanel>().Instance.Editor.ViewRun;
+        AngleSharp.Dom.IElement Mode() => view.FindAll(".relations-head .btn").Single(b => b.TextContent.Trim() == Resources.SchemaViewText.Query_Build);
+        Assert.False(Mode().HasAttribute("disabled"));
+
+        await view.InvokeAsync(run.Begin);
+        await view.WaitForAssertionAsync(() => Assert.True(Mode().HasAttribute("disabled")));
+
+        await view.InvokeAsync(run.End);
+        await view.WaitForAssertionAsync(() => Assert.False(Mode().HasAttribute("disabled")));
+    }
 }
