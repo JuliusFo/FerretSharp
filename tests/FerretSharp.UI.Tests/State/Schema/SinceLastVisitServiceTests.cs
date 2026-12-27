@@ -19,6 +19,10 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly TestApp _app = new();
+
+    /// <summary>One clock for the service and the connection: how long it was gone is told from both.</summary>
+    private CountingTimeProvider _time => _app.Time;
+
     private readonly TestFolder _folder = new();
     private readonly IDatabaseConnector _connector = Substitute.For<IDatabaseConnector>();
     private readonly ConnectionProfile _profile = TestApp.Profile("ERP Test");
@@ -45,7 +49,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     /// When the structure was read: a minute before the clock, so a test sees whether "seen" is the state read or the clock
     /// (review WP-47).
     /// </summary>
-    private DateTimeOffset ReadAt => _app.Time.GetLocalNow().AddMinutes(-1);
+    private DateTimeOffset ReadAt => _time.GetLocalNow().AddMinutes(-1);
 
     private async Task<SchemaSnapshot> ReadAsync(string owner, CancellationToken cancellationToken)
     {
@@ -79,7 +83,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         var appSettings = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), settings ?? AppSettings.Default);
         return new SinceLastVisitService(Store(appSettings), new SchemaCompareLoader(_connections, _connector),
-            new ReportExceptionSource(appSettings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, _app.Time);
+            new ReportExceptionSource(appSettings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, _time);
     }
 
     private SchemaStateStore Store(AppSettingsService? settings = null) => new(_folder.Combine("schema"), settings);
@@ -102,7 +106,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Null(service.ReportOf(_profile.Id, new SchemaCache(Substitute.For<ISchemaReader>(), schema.Owner))); // another connect
 
         _tables = ["KUNDEN", "NEU"];
-        _app.Time.Advance(TimeSpan.FromDays(1));
+        _time.Advance(TimeSpan.FromDays(1));
         await service.CheckAsync(scope, schema, Ct);
 
         var report = service.ReportOf(_profile.Id, schema)!;
@@ -110,7 +114,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Equal(first.Changes.Since, report.Changes.Since);
         Assert.Equal("NEU", Assert.Single(report.Changes.Objects).Name);
 
-        _app.Time.Advance(TimeSpan.FromHours(1)); // the dialog opened an hour later: seen is what was read, not the clock
+        _time.Advance(TimeSpan.FromHours(1)); // the dialog opened an hour later: seen is what was read, not the clock
         await service.MarkSeenAsync(_profile.Id);
 
         Assert.True(service.ReportOf(_profile.Id, schema)!.Seen);
@@ -176,7 +180,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         }
         else
         {
-            await Task.Run(() => _app.Time.Advance(SinceLastVisitService.SnapshotLimit), Ct);
+            await Task.Run(() => _time.Advance(SinceLastVisitService.SnapshotLimit), Ct);
         }
 
         await check.WaitAsync(TimeSpan.FromSeconds(10), Ct);
@@ -214,7 +218,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         await AnswersAfterAsync(scope, open);
         var before = scope.Active.Schema;
-        _app.Time.AdjustTime(_app.Time.GetUtcNow().AddMinutes(gone));
+        _time.AdjustTime(_time.GetUtcNow().AddMinutes(gone));
         await scope.Active.DisconnectAsync(); // noticed only now
         await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
         Assert.NotSame(before, scope.Active.Schema);
@@ -241,7 +245,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         foreach (var checks in new[] { firstChecks, true })
         {
-            _app.Time.AdjustTime(_app.Time.GetUtcNow().AddMinutes(40));
+            _time.AdjustTime(_time.GetUtcNow().AddMinutes(40));
             await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
             if (checks)
             {
@@ -297,7 +301,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         scope.Active.Explorer!.Current!.PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
         for (var passed = 0; passed < minutes; passed += every)
         {
-            _app.Time.AdjustTime(_app.Time.GetUtcNow().AddMinutes(every));
+            _time.AdjustTime(_time.GetUtcNow().AddMinutes(every));
             Assert.Null(await scope.Active.PingIdleSessionsAsync(TimeSpan.Zero, Ct));
         }
     }
@@ -336,10 +340,10 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
 
         Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
-        Assert.Null(await Store().ReadSeenAsync(_profile.Id, scope.Active.Schema!.Owner, Ct));
-        await scope.Active.ConnectAsync(_profile with { Address = Elsewhere }, Ct, byUser: false);
+        await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
         Assert.Equal(2, reads);
+        Assert.True(service.ReportOf(_profile.Id, scope.Active.Schema)!.Seen, "the first visit: nothing was remembered before");
     }
 
     /// <summary>Review WP-47: the report of a connect goes with it (it held the schema and watched the C# model).</summary>
