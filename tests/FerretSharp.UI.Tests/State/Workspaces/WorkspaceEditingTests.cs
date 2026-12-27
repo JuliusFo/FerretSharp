@@ -1409,6 +1409,13 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.Equal((true, true, false), (reloaded.Contains(shown), reloaded.Contains(edited), reloaded.Contains(hidden)));
         Assert.Equal((false, false, true), (shown.ReloadDue, edited.ReloadDue, hidden.ReloadDue));
+
+        // The tab another one follows reads though hidden: the other shows the rows of its focused row (code review of R35, 3).
+        hidden.ReloadDue = false;
+        hidden.Loaded.Counted(12);
+        shown.LinkTo(new TabLink(hidden, new FkLink(new ForeignKeyInfo("FK", hidden.Table.Ref, ["ID"], shown.Table.Ref, ["ID"], FkSource.Declared), JumpDirection.Outgoing), null, []));
+        _app.Shell.ReloadTableTabs(workspace.WorkspaceId);
+        Assert.Equal((true, false, 12L), (reloaded.Contains(hidden), hidden.ReloadDue, hidden.Loaded.Total));
     }
 
     /// <summary>

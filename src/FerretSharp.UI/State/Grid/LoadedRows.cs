@@ -194,4 +194,7 @@ public sealed class LoadedRows
 
     /// <summary>"Count rows" answered.</summary>
     public void Counted(long total) => Total = total;
+
+    /// <summary>Something was written since: the count no longer holds, the rows are read again later (<see cref="TableTab.ReloadDue"/>).</summary>
+    public void ForgetCount() => Total = null;
 }

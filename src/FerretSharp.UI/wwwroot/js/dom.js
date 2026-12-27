@@ -23,6 +23,7 @@ export function watchVisibility(dotnet, method) {
   const report = () => dotnet.invokeMethodAsync(method, document.visibilityState !== 'hidden')
     .catch(() => document.removeEventListener('visibilitychange', report)); // disposed: the page was left
   document.addEventListener('visibilitychange', report);
+  if (document.visibilityState === 'hidden') report(); // loaded anew in a minimized window
 }
 
 /** Scrolls an element by a distance: keeps what was clicked in place while content grows to the left of or above it. */

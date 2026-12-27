@@ -71,10 +71,11 @@ public sealed class ScriptLibrary : IDisposable
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// Every so many polls all folders are read, the watched ones too: a watcher on a share may miss a change. Each poll read all of them, on
-    /// a share over the VPN almost without a pause (deep review 3.84.0 long-run, LB6).
+    /// Every so many polls all folders are read, the watched ones too: a watcher on a share may miss a change, and one on a folder renamed and
+    /// made anew stays with the old one without a word. Each poll read all of them, on a share over the VPN almost without a pause (deep review
+    /// 3.84.0 long-run, LB6).
     /// </summary>
-    internal const int PollsPerFullRead = 30;
+    internal const int PollsPerFullRead = 6;
 
     private int _polls;
 
@@ -321,7 +322,10 @@ public sealed class ScriptLibrary : IDisposable
         {
             lock (_lock)
             {
-                return !_watchers.ContainsKey(root.Path);
+                // Also one that could not be read, or with a file held by a virus scanner: letting go raises no event.
+                var key = Key(root);
+                return !_watchers.ContainsKey(root.Path) || !_scans.TryGetValue(key, out var scan) || scan.Error is not null
+                       || scan.Scripts.Any(s => !_headers.ContainsKey(key + "|" + s.Path));
             }
         });
     }

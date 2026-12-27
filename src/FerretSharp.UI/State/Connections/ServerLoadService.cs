@@ -235,8 +235,15 @@ public sealed class ServerLoadService(
     /// </summary>
     private readonly Dictionary<Guid, int> _shown = [];
 
-    /// <summary>The pages in a minimized window, by connection.</summary>
+    /// <summary>The pages in a minimized window, by connection; only pages that are shown (<see cref="_pages"/>).</summary>
     private readonly Dictionary<Guid, HashSet<object>> _minimized = [];
+
+    /// <summary>The pages that show a connection and say when their window is minimized.</summary>
+    private readonly Dictionary<Guid, HashSet<object>> _pages = [];
+
+    /// <summary>At rest this long, the session is closed, as after leaving the page: a firewall drops an idle line without a word, and the first
+    /// look after it hung for minutes (code review of R35, 5). Proposal (not confirmed).</summary>
+    public static readonly TimeSpan CloseUnseenAfter = TimeSpan.FromMinutes(5);
 
     /// <summary>The window of <paramref name="page"/> was minimized or restored; restored, it looks at once.</summary>
     public async Task SetMinimizedAsync(Guid profileId, object page, bool minimized)
@@ -244,6 +251,11 @@ public sealed class ServerLoadService(
         await _switching.WaitAsync();
         try
         {
+            if (!_pages.TryGetValue(profileId, out var shown) || !shown.Contains(page))
+            {
+                return; // it left meanwhile: counted as minimized for good, the page never looked again (code review of R35, 1)
+            }
+
             var pages = _minimized.TryGetValue(profileId, out var known) ? known : _minimized[profileId] = [];
             _ = minimized ? pages.Add(page) : pages.Remove(page);
             Follow(profileId);
@@ -301,13 +313,19 @@ public sealed class ServerLoadService(
     }
 
     /// <summary>The page shows <paramref name="profile"/>: look at its server from now on.</summary>
-    public async Task ShowAsync(ConnectionProfile profile)
+    /// <param name="page">The page, if it says when its window is minimized (<see cref="SetMinimizedAsync"/>).</param>
+    public async Task ShowAsync(ConnectionProfile profile, object? page = null)
     {
         await _switching.WaitAsync();
         try
         {
             var view = For(profile.Id);
             _shown[profile.Id] = _shown.GetValueOrDefault(profile.Id) + 1;
+            if (page is not null)
+            {
+                _ = (_pages.TryGetValue(profile.Id, out var pages) ? pages : _pages[profile.Id] = []).Add(page);
+            }
+
             Follow(profile.Id);
             if (_running.TryGetValue(profile.Id, out var running) && !running.Loop.IsCompleted)
             {
@@ -347,9 +365,10 @@ public sealed class ServerLoadService(
         try
         {
             var left = _shown.GetValueOrDefault(profileId) - 1;
-            if (page is not null && _minimized.TryGetValue(profileId, out var pages))
+            if (page is not null)
             {
-                pages.Remove(page);
+                _ = _pages.GetValueOrDefault(profileId)?.Remove(page);
+                _ = _minimized.GetValueOrDefault(profileId)?.Remove(page);
             }
 
             if (left > 0)
@@ -605,6 +624,7 @@ public sealed class ServerLoadService(
     private async Task RunAsync(ServerLoadView view, ConnectionProfile profile, CancellationToken cancellationToken)
     {
         var baselineTimeouts = 0;
+        long? resting = null;
         while (!cancellationToken.IsCancellationRequested)
         {
             // Before the look: a „Refresh“ during it wakes the wait after it, instead of a wake nobody waits for (second review).
@@ -618,6 +638,12 @@ public sealed class ServerLoadService(
                 // Paused: no look, and nothing claims one – „As of“ stays at the latest real look (review of WP-75). The wish to
                 // look once is used up every round.
                 var once = view.TakeLookOnce();
+                resting = view.Unseen ? resting ?? _time.GetTimestamp() : null;
+                if (resting is { } since && view.Connection is not null && _time.GetElapsedTime(since) >= CloseUnseenAfter)
+                {
+                    await CloseAsync(view);
+                }
+
                 if (!view.Unseen && (view.Monitor is null || !view.Paused || once))
                 {
                     await WithinLimitAsync(view, token => view.Monitor is { } monitor ? LookAsync(view, monitor, token) : OpenAsync(view, profile, token),

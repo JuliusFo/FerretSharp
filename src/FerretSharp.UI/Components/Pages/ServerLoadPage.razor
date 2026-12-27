@@ -179,7 +179,7 @@
         _moduleFilter = View.Filter.Module;
         Load.Changed += OnChanged;
         Trace.Changed += OnChanged;
-        await Load.ShowAsync(Profile);
+        await Load.ShowAsync(Profile, this);
     }
 
     private DotNetObjectReference<ServerLoadPage>? _self;

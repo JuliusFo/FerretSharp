@@ -100,9 +100,9 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
     public async Task Minimized_it_does_not_look_until_the_window_is_back()
     {
         var (one, two) = (new object(), new object());
-        await _service.ShowAsync(_profile);
+        await _service.ShowAsync(_profile, one);
         await ParkedAsync();
-        await _service.ShowAsync(_profile); // the same connection in a second window
+        await _service.ShowAsync(_profile, two); // the same connection in a second window
         await _service.SetMinimizedAsync(_profile.Id, one, true);
         _time.Advance(ServerLoadService.Interval);
         await ParkedAsync(2);
@@ -122,6 +122,31 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         Assert.True(_service.For(_profile.Id).Unseen);
         await _service.HideAsync(_profile.Id, one);
         Assert.False(_service.For(_profile.Id).Unseen); // shown again it looks
+
+        // The word that the window was minimized comes after the page left (code review of R35, 1): it is no page any more.
+        await _service.SetMinimizedAsync(_profile.Id, one, true);
+        await _service.ShowAsync(_profile, new object());
+        Assert.False(_service.For(_profile.Id).Unseen);
+    }
+
+    /// <summary>Code review of R35, 5: at rest for a while, the session goes, and the first look after it opens a new one.</summary>
+    [Fact]
+    public async Task Minimized_for_long_it_closes_its_session()
+    {
+        var page = new object();
+        await _service.ShowAsync(_profile, page);
+        await ParkedAsync();
+        await _service.SetMinimizedAsync(_profile.Id, page, true);
+
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(ServerLoadService.Interval);
+            return _connection.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync));
+        }, "the session closed");
+        Assert.Equal(1, Looks);
+
+        await _service.SetMinimizedAsync(_profile.Id, page, false);
+        await Wait.UntilAsync(() => Looks == 2, "a look on a new session");
     }
 
     [Fact]

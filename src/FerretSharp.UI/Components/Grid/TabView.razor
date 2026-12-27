@@ -1362,9 +1362,12 @@ else if (_dockShown == DockPanel.Inspector)
         _cellHolds &= Tab.Changes is not { PendingCount: > 0 };
         if (IsActive && Tab.ReloadDue)
         {
-            // As the command it missed: the detail pane follows it, too.
+            // As the command it missed: the detail pane follows it, too. A tab that reads from the top below needs it only for the pane.
             Tab.ReloadDue = false;
-            Fire(() => Shell.RequestTabCommand(Tab, TabCommand.ReloadAfterTyping));
+            if (!Tab.RowsStale || Tab.Detail is { Open: true })
+            {
+                Fire(() => Shell.RequestTabCommand(Tab, TabCommand.ReloadAfterTyping));
+            }
         }
 
         if (IsActive && !_follow.IsWaiting && !_cellHolds && (Tab.Link is not null || Tab.RowsStale))

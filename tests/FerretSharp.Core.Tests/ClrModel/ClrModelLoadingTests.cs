@@ -977,8 +977,10 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
     /// Deep review 3.84.0 long-run, LB2: after a build every connection to the same project started a model host of its own. The second waits
     /// for the first and takes its model.
     /// </summary>
-    [Fact]
-    public async Task A_model_being_read_for_another_connection_is_waited_for_not_read_twice()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // code review of R35, 4: nor does it fail once more for each that waited
+    public async Task A_model_being_read_for_another_connection_is_waited_for_not_read_twice(bool succeeds)
     {
         _models.Dispose();
         var cache = new ModelCache(_folder.Combine("cache"), _folder.Combine("host.dll"));
@@ -988,11 +990,21 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         await _connections.SaveAsync(_profile, null, Ct);
         await _active.ConnectAsync(_profile, Ct);
         await Wait.UntilAsync(() => _models.State.Step == ClrModelText.StepWaitForExport, "it waits");
-        await cache.SaveAsync(_profile.ClrProject!, BuildOutputLocator.Find(_profile.ClrProject!), Model().Model!, Ct);
-        other.Dispose();
-        await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded, "the model");
+        var output = BuildOutputLocator.Find(_profile.ClrProject!);
+        if (succeeds)
+        {
+            await cache.SaveAsync(_profile.ClrProject!, output, Model().Model!, Ct);
+        }
+        else
+        {
+            other.Ended(cache.Fingerprint(_profile.ClrProject!, output), new ModelHostError(ClrModelErrorKind.Timeout, "hangs"));
+        }
 
-        Assert.NotNull(_models.State.CachedAt);
+        other.Dispose();
+        await Wait.UntilAsync(() => _models.State.Phase is ClrModelPhase.Loaded or ClrModelPhase.Failed, "the end");
+
+        Assert.Equal(succeeds ? null : "hangs", _models.State.Error?.Message);
+        Assert.Equal(succeeds, _models.State.CachedAt is not null);
         await _runner.DidNotReceiveWithAnyArgs().ReadModelAsync(default!, default!, Ct, default);
         (await cache.EnterAsync(_profile.ClrProject!, () => Assert.Fail("it kept the project"), Ct)).Dispose();
     }

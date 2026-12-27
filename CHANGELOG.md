@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *App statements* marks statements your app canceled, with the time until then, and says how many are missing in the figures because their text is too long to be recorded (from about 32,000 characters) or the app sent more than could be read.
 
 ### Changed
+- After a statement, commit or rollback only the table tab you see reads its rows again; the others do when you open them. With many tabs over a VPN the next statement no longer waits behind their reads.
+- After a build of your C# project the model is read once for all connections linked to it, not once per connection.
+- *Server load* pauses while its window is minimized. A statement that runs for minutes is looked at less often.
 - Copying whole columns with more than 100,000 cells says so at once if the number of rows is known, instead of reading up to the limit first, and offers to save all rows as CSV or Excel.
 - The SQL history keeps at most 5 million characters beside its 500 statements; the oldest go first.
 - Hints, table heads, column types and `NULL` are easier to read: text now has a contrast of at least 4.5:1 on the backgrounds of the app, in the light and the dark theme. The accent of the light theme is a little darker.
@@ -58,6 +61,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- Closed SQL tabs stayed in memory, with their editor and all rows of their results.
 - An export started in a second window that was closed, or whose connection moved, before it ended said its result or error there, where nobody saw it. It now says so in the window the connection is in.
 - Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.
 - A workspace that could not be saved (disk full, file held by a backup) lost its tabs and SQL texts when the connection was reconnected or disconnected, or FerretSharp was closed. Reconnecting keeps them now; before disconnecting or quitting you are asked, with *Try again*. The status bar shows it for connections in the background, too.
