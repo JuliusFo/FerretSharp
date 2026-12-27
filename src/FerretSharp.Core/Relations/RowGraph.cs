@@ -130,4 +130,5 @@ public sealed class TableRows(TableDetails details)
 public sealed record RowLink(ForeignKeyInfo Relation, RowKey Child, RowKey Parent);
 
 /// <summary>A relationship that was not followed, and why (a full sentence for the preview).</summary>
-public sealed record RelationProblem(ForeignKeyInfo Relation, string Message);
+/// <param name="InTab">The rows exist and can be shown in a table tab, only not told apart here.</param>
+public sealed record RelationProblem(ForeignKeyInfo Relation, string Message, bool InTab = false);

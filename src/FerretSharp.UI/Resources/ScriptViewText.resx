@@ -236,6 +236,10 @@
     <value>{0} no longer exists. Save creates it again.</value>
     <comment>{0}: relative path</comment>
   </data>
+  <data name="Notice_NotSavedChanged" xml:space="preserve">
+    <value>{0} was not saved: the file changed on disk, and its tab was closed.</value>
+    <comment>{0}: relative path of the script</comment>
+  </data>
   <data name="Notice_NoRoot" xml:space="preserve">
     <value>The folder of {0} is not set for this connection: save it elsewhere.</value>
     <comment>{0}: relative path</comment>

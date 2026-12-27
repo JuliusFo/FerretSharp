@@ -11,7 +11,7 @@
 }
 <section class="index-draft">
     <h2>@SchemaViewText.Grants_RevokeHeading <span class="muted mono small">@Target.Owner.@Target.Name</span></h2>
-    <DdlDraftPanel @key="(Target, Grant)" WorkspaceId="WorkspaceId" Steps="[GrantDdl.Revoke(Target, Grant)]" Problems="problems" Warnings="notes" ConfirmNotes="notes"
+    <DdlDraftPanel @key="(Target, Grant)" WorkspaceId="WorkspaceId" State="Run" StopsWhenClosed="true" Steps="[GrantDdl.Revoke(Target, Grant)]" Problems="problems" Warnings="notes" ConfirmNotes="notes"
                    FileName="@($"{DateTime.Now:yyyy-MM-dd}_REVOKE_{Target.Name}.sql")"
                    OnRan="() => OnRan.InvokeAsync()" OnFailed="r => _hint = GrantDraft.ErrorHint(r.Error?.ErrorCode, Grant)" OnClose="OnClose" />
     @if (_hint is { } hint)
@@ -32,6 +32,10 @@
 
     [Parameter, EditorRequired]
     public ObjectGrant Grant { get; set; } = null!;
+
+    /// <summary>The view's run: it outlives the panel and locks the view's rows (<see cref="DdlDraftPanel.State"/>).</summary>
+    [Parameter, EditorRequired]
+    public DdlRunState Run { get; set; } = null!;
 
     /// <summary>All grants on the object: a revoke takes the privilege's other rows along.</summary>
     [Parameter, EditorRequired]

@@ -155,7 +155,9 @@
         {
             var items = await SqlCompletion.ItemsAsync(statement, offset, SqlCompletion.AtLineEnd(text, cursor), schema, Presentations.For,
                 Presentations.EntityNameOf, Settings.Current.CompletionLowercase, CancellationToken.None);
-            return items.Select(i => new MonacoEditor.CompletionItem(i.Label, i.InsertText, i.Kind.ToString(), i.Detail, i.Rank)).ToList();
+            var typed = SqlCompletion.TypedAt(statement, offset);
+            var start = cursor - offset; // of the statement in the text; what is typed stands behind it
+            return items.Select(i => new MonacoEditor.CompletionItem(i.Label, i.InsertText, i.Kind.ToString(), i.Detail, i.Rank, start + typed.Start, start + typed.End)).ToList();
         }
         catch (DatabaseException)
         {

@@ -143,6 +143,9 @@ public sealed record IndexPosition(IndexInfo Index, int Position)
 public sealed record DependencyInfo(string Owner, string Name, string Type, string? Status)
 {
     public bool IsInvalid => Status == "INVALID";
+
+    /// <summary>The database link the object is reached over; null for one of this database. It is not among the objects of the schema.</summary>
+    public string? Link { get; init; }
 }
 
 /// <param name="Uses">Objects this one depends on (e.g. the tables of a view).</param>

@@ -362,4 +362,38 @@ public sealed class RecordDiagramStateTests
         state.Reset();
         Assert.Empty(state.Marked);
     }
+
+    /// <summary>
+    /// Deep review 3.84.0 relations, A3: a new diagram whose opening was cancelled stayed empty, and its saved step read for as long again after
+    /// the restart. Now it shows what was read and keeps what was to do.
+    /// </summary>
+    [Fact]
+    public async Task Cancelled_while_opening_it_shows_what_was_read()
+    {
+        var state = NewState("100");
+        _hold = new TaskCompletionSource();
+        _holdAt = 2; // the start row, then its parents
+        var load = LoadAsync(state);
+        _hold.SetException(new OperationCanceledException());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+
+        Assert.Equal([Node(Auftrag, 100m)], state.Diagram!.Rows.Select(r => r.Node));
+        Assert.Single(state.Drawn);
+        Assert.False(state.Changed);
+
+        await LoadAsync(state); // F5
+        Assert.Equal(4, state.Diagram!.RowCount);
+    }
+
+    /// <summary>A22: start rows not found were not mentioned as long as one was there.</summary>
+    [Fact]
+    public async Task Start_rows_that_are_missing_are_counted()
+    {
+        var state = NewState("100", "101", "999");
+
+        await LoadAsync(state);
+
+        Assert.Equal(1, state.StartMissing);
+    }
 }

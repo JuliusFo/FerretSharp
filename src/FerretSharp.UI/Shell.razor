@@ -39,6 +39,7 @@
 <CascadingValue Value="Lifecycle" IsFixed="true">
 <CascadingValue Value="Reconnect" IsFixed="true">
     <div class="app @(Lifecycle.IsProd ? "is-prod" : "")" style="@(_shownSizes = PanelSizes.Style(Settings.Current))">
+        @{ _shownSettings = ShownSettings.Of(Settings.Current); }
         <header class="topbar">
             <ConnectionScopeView @key='(Shown, "header")' Scope="Shown">
             <div class="brand">Ferret<span>Sharp</span></div>
@@ -497,22 +498,24 @@
             return;
         }
 
-        // Writing takes the value of an open cell editor first (R4a).
-        string?[] takeEditFirst = [Shortcuts.Map.Chord(ShortcutAction.Flush)?.Text, Shortcuts.Map.Chord(ShortcutAction.Commit)?.Text];
-        await _shortcuts.InvokeVoidAsync("register", _selfRef, Shortcuts.Map.GlobalCombos, takeEditFirst.OfType<string>().ToList());
+        await _shortcuts.InvokeVoidAsync("register", _selfRef, Shortcuts.Map.GlobalCombos, Shortcuts.TakeEditFirst);
         await _shortcuts.InvokeVoidAsync("setLocal", Shortcuts.LocalCombos);
     }
 
     /// <summary>The dragged sizes of the settings (<see cref="PanelSizes.Style"/>) at the last render of the app root.</summary>
     private string? _shownSizes;
 
+    /// <summary>The settings views read while they render (<see cref="ShownSettings"/>), as of the last render.</summary>
+    private ShownSettings? _shownSettings;
+
     /// <summary>
-    /// Renders again only if a dragged size changed (the explorer's handle released or double-clicked), not for every other
-    /// setting: the app root carries the width for every connection's explorer, which then needs no render of its own.
+    /// Renders again only if a dragged size changed (the explorer's handle released or double-clicked) or a setting the views read while
+    /// they render – switched in another window, it showed here only with the next render (deep review 3.84.0 settings-keys, SK6) –, not
+    /// for every other setting: the app root carries the width for every connection's explorer, which then needs no render of its own.
     /// </summary>
     private void OnSettingsChanged() => InvokeAsync(() =>
     {
-        if (PanelSizes.Style(Settings.Current) != _shownSizes)
+        if (PanelSizes.Style(Settings.Current) != _shownSizes || ShownSettings.Of(Settings.Current) != _shownSettings)
         {
             StateHasChanged();
         }

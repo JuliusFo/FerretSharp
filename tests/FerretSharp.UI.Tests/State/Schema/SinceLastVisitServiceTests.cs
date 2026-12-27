@@ -6,7 +6,6 @@ using FerretSharp.Core.Settings;
 using FerretSharp.Testing;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace FerretSharp.UI.Tests.State;
@@ -20,10 +19,13 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly TestApp _app = new();
+
+    /// <summary>One clock for the service and the connection: how long it was gone is told from both.</summary>
+    private CountingTimeProvider _time => _app.Time;
+
     private readonly TestFolder _folder = new();
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(1)));
     private readonly IDatabaseConnector _connector = Substitute.For<IDatabaseConnector>();
-    private readonly ConnectionProfile _profile = TestApp.Profile("ERP Test");
+    private ConnectionProfile _profile = TestApp.Profile("ERP Test");
     private ConnectionManager _connections = null!;
 
     /// <summary>The tables the comparison session reads, by name.</summary>
@@ -126,6 +128,120 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Equal(ReadAt.AddHours(-1), after.Changes.Since);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 schema-objects, A10: a file held by another program was taken for the first visit – the state of now replaced it,
+    /// and the changes collected since the last look were gone.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_was_seen_is_not_replaced_while_its_file_cannot_be_read(bool freeAgain)
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await service.CheckAsync(scope, schema, Ct);
+        _tables = ["KUNDEN", "NEU"];
+        var path = Store().SeenPath(_profile.Id);
+        var before = await File.ReadAllTextAsync(path, Ct);
+
+        var restarted = await ServiceAsync();
+        var held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var check = restarted.CheckAsync(scope, schema, Ct);
+        await Wait.UntilAsync(() =>
+        {
+            if (freeAgain)
+            {
+                held.Dispose();
+            }
+
+            _time.Advance(SinceLastVisitService.SeenRetry);
+            return check.IsCompleted;
+        }, "the check ended");
+        await check;
+        await held.DisposeAsync();
+
+        Assert.Equal(before, await File.ReadAllTextAsync(path, Ct));
+        Assert.Equal(freeAgain ? "NEU" : null, restarted.ReportOf(_profile.Id, schema)?.Changes.Objects.Single().Name);
+    }
+
+    /// <summary>
+    /// OT4: entries of the model report seen before do not count again, new ones do – also when the changes were put away while the model was
+    /// not there yet (that must not forget the entries seen before).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task New_entries_of_the_model_report_count_once(bool seenWithoutModelBetween)
+    {
+        var file = _folder.Combine("shop.ferretmodel.json");
+        async Task VisitAsync(string[] missingTables, Func<SinceLastVisitService, SchemaCache, Task> look)
+        {
+            var model = new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null, [.. missingTables.Select(t => new EntityExport("Shop." + t, "Shop." + t, false, null, t, null, null, null,
+                [new PropertyExport("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], null))]);
+            await ModelFile.WriteAsync(file, model, new ModelFileOrigin("Shop.Data", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
+            await using var app = new TestApp();
+            var scope = await app.OpenAsync(_profile with { ClrModelFile = missingTables.Length == 0 ? null : file });
+            await TestApp.SettleModelAsync(scope);
+            var service = await ServiceAsync();
+            var schema = scope.Active.Schema!;
+            await service.CheckAsync(scope, schema, Ct);
+            await look(service, schema);
+        }
+
+        await VisitAsync(["WEG"], async (service, _) => await service.ModelTaken);
+        if (seenWithoutModelBetween)
+        {
+            _tables = ["KUNDEN", "NEU"];
+            await VisitAsync([], async (service, _) => await service.MarkSeenAsync(_profile.Id));
+        }
+
+        await VisitAsync(["WEG", "AUCH_WEG"], async (service, schema) =>
+        {
+            await Wait.UntilAsync(() => service.ReportOf(_profile.Id, schema)!.Changes.ModelIssues.Count > 0, "the new entry is reported");
+            Assert.Contains("AUCH_WEG", Assert.Single(service.ReportOf(_profile.Id, schema)!.Changes.ModelIssues).Key, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    /// <summary>A17: looked at, the report stays for the status bar until it is put away.</summary>
+    [Fact]
+    public async Task A_report_looked_at_stays_until_it_is_dismissed()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await service.CheckAsync(scope, schema, Ct);
+        _tables = ["KUNDEN", "NEU"];
+        await service.CheckAsync(scope, schema, Ct);
+
+        await service.MarkSeenAsync(_profile.Id);
+        Assert.Equal((true, false), (service.ReportOf(_profile.Id, schema)!.Seen, service.ReportOf(_profile.Id, schema)!.Dismissed));
+
+        await service.DismissAsync(_profile.Id);
+        Assert.True(service.ReportOf(_profile.Id, schema)!.Dismissed);
+    }
+
+    /// <summary>A15: the check after connecting failed; once "Reload schema" made up for it, the changes are looked for all the same.</summary>
+    [Fact]
+    public async Task After_a_failed_check_the_changes_follow_the_next_read_of_the_schema()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [], [], [], []));
+        _app.FailSchemaRead = () => new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942");
+        var work = new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)!();
+        await Wait.UntilAsync(() => _app.Shell.Notice is not null, "the check failed");
+        Assert.False(work.IsCompleted);
+        Assert.Null(service.ReportOf(_profile.Id, schema));
+
+        _app.FailSchemaRead = null;
+        await _app.Lifecycle.RefreshSchemaAsync(scope);
+        await work.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.NotNull(service.ReportOf(_profile.Id, schema));
+    }
+
     /// <summary>Not seen yet: the changes keep counting from the visit before, also across a restart.</summary>
     [Fact]
     public async Task Changes_not_looked_at_count_again_on_the_next_connect()
@@ -183,7 +299,165 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         await check.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Assert.Null(service.ReportOf(_profile.Id, schema));
-        Assert.Null(await Store().ReadSeenAsync(_profile.Id, schema.Owner, Ct));
+        Assert.Null(await Store().ReadSeenAsync(_profile.Id, schema.Owner, SchemaStateStore.SourceOf(_profile), Ct));
+    }
+
+    /// <summary>
+    /// LB3, decision of the user: connected again within an hour (a dropped VPN), the structure read last counts – no session,
+    /// no reading. The changes not looked at are still there; seen, they do not come back. The hour runs from the last answer of
+    /// the database: how long ago the structure was read does not matter, nor when the loss was noticed (after a night asleep).
+    /// </summary>
+    /// <param name="open">Minutes the connection answers the keep-alive after the reading.</param>
+    /// <param name="gone">Minutes from its last answer to the next connect.</param>
+    [Theory]
+    [InlineData(0, 59, false, 1)]
+    [InlineData(0, 59, true, 1)]
+    [InlineData(0, 60, false, 2)]
+    [InlineData(300, 59, false, 1)]
+    [InlineData(300, 60, false, 2)]
+    [InlineData(0, -5, false, 2)] // the clock was set back
+    public async Task Connected_again_within_an_hour_the_structure_is_not_read_again(int open, int gone, bool seen, int expectedReads)
+    {
+        var scope = await _app.OpenAsync(_profile);
+        await (await ServiceAsync()).CheckAsync(scope, scope.Active.Schema!, Ct); // the visit before
+        _tables = ["KUNDEN", "NEU"];
+        var service = await ServiceAsync();
+        var reads = 0;
+        _onRead = () => reads++;
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        if (seen)
+        {
+            await service.MarkSeenAsync(_profile.Id);
+        }
+
+        await AnswersAfterAsync(scope, open);
+        var before = scope.Active.Schema;
+        _time.AdjustTime(_time.GetUtcNow().AddMinutes(gone));
+        await scope.Active.DisconnectAsync(); // noticed only now
+        await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
+        Assert.NotSame(before, scope.Active.Schema);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(expectedReads, reads);
+        Assert.Equal(seen ? 0 : 1, service.ReportOf(_profile.Id, scope.Active.Schema)!.Changes.Count);
+    }
+
+    /// <summary>
+    /// Dropped again and again, the hour starts anew each time – but only from a connect that took the structure over: one in
+    /// the morning that was gone before its check does not make yesterday's structure fresh.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task A_second_drop_counts_from_the_connect_that_took_the_structure_over(bool firstChecks, int expectedReads)
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var reads = 0;
+        _onRead = () => reads++;
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        foreach (var checks in new[] { firstChecks, true })
+        {
+            _time.AdjustTime(_time.GetUtcNow().AddMinutes(40));
+            await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
+            if (checks)
+            {
+                await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+            }
+        }
+
+        Assert.Equal(expectedReads, reads);
+    }
+
+    /// <summary>Another connection's check forgets what is too old, not what a connection still open read hours ago.</summary>
+    [Fact]
+    public async Task A_check_of_another_connection_keeps_what_an_open_one_read()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var other = await _app.OpenAsync(TestApp.Profile("Other"));
+        var reads = 0;
+        _onRead = () => reads++;
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await AnswersAfterAsync(scope, 300);
+
+        await service.CheckAsync(other, other.Active.Schema!, Ct); // unknown to the loader: it reads nothing
+        await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(1, reads);
+    }
+
+    /// <summary>
+    /// The machine slept over night, and a session opened in the morning answers before the loss of the others is noticed (code
+    /// review of R35): the connection was gone all the same.
+    /// </summary>
+    [Fact]
+    public async Task An_answer_after_a_night_does_not_make_yesterdays_structure_fresh()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var reads = 0;
+        _onRead = () => reads++;
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        await AnswersAfterAsync(scope, 14 * 60, every: 14 * 60);
+        await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(2, reads);
+    }
+
+    /// <summary>The connection answers its keep-alive for this long.</summary>
+    private async Task AnswersAfterAsync(ConnectionScope scope, int minutes, int every = 30)
+    {
+        scope.Active.Explorer!.Current!.PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(true);
+        for (var passed = 0; passed < minutes; passed += every)
+        {
+            _time.AdjustTime(_time.GetUtcNow().AddMinutes(every));
+            Assert.Null(await scope.Active.PingIdleSessionsAsync(TimeSpan.Zero, Ct));
+        }
+    }
+
+    /// <summary>The connection was edited to another database meanwhile: what was read of the first one says nothing about it.</summary>
+    [Fact]
+    public async Task Another_database_is_read_even_if_the_last_reading_is_fresh()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var reads = 0;
+        _onRead = () => reads++;
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        await scope.Active.DisconnectAsync();
+        await scope.Active.ConnectAsync(_profile with { Address = Elsewhere }, Ct, byUser: false);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(2, reads);
+    }
+
+    private static readonly HostPortAddress Elsewhere = new("elsewhere", 1521, "OTHER", null);
+
+    /// <summary>
+    /// The loader reads with the connection as saved now. Edited to another database while the old one is still open, that is
+    /// not the open one's structure: nothing is compared, and nothing kept for the next connect (code review of R35).
+    /// </summary>
+    [Fact]
+    public async Task What_was_read_of_another_database_is_neither_compared_nor_kept()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile with { Address = Elsewhere }); // open with the address before the edit
+        var reads = 0;
+        _onRead = () => reads++;
+
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
+        await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        Assert.Equal(2, reads);
+        Assert.True(service.ReportOf(_profile.Id, scope.Active.Schema)!.Seen, "the first visit: nothing was remembered before");
     }
 
     /// <summary>Review WP-47: the report of a connect goes with it (it held the schema and watched the C# model).</summary>
@@ -250,7 +524,8 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         schema.Fill(new SchemaState(schema.Owner, DateTimeOffset.Now.AddDays(-1), [cached], [], [], []));
         _app.FailSchemaRead = () => cancelled ? new OperationCanceledException() : new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942");
 
-        await new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)!();
+        _ = new SchemaAfterConnect(_app.Lifecycle, service).Next(scope)!(); // goes on once the schema is read (A15)
+        await Wait.UntilAsync(() => !schema.IsChecking, "the check ended");
 
         Assert.Equal((true, false), (schema.IsFromCache, schema.IsChecking));
         Assert.Equal([cached], schema.Tables);
@@ -260,6 +535,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         }
         else
         {
+            await Wait.UntilAsync(() => _app.Shell.Notice is not null, "the notice"); // said after the check ended
             Assert.Contains("ORA-00942", _app.Shell.Notice?.Text);
         }
 

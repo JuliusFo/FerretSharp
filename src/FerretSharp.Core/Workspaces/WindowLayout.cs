@@ -2,8 +2,20 @@ using FerretSharp.Core.IO;
 
 namespace FerretSharp.Core.Workspaces;
 
+/// <summary>A window's normal bounds as Windows counts them, in physical pixels, and the scale of its monitor (96 = 100 %).</summary>
+public sealed record PixelBounds(int Left, int Top, int Width, int Height, int Dpi)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsUsable => Width is >= 100 and <= 100_000 && Height is >= 100 and <= 100_000 && Dpi is >= 48 and <= 960
+        && Left is >= -100_000 and <= 100_000 && Top is >= -100_000 and <= 100_000;
+}
+
 /// <summary>Where a window was: its normal bounds in device-independent pixels, and whether it was maximized.</summary>
-public sealed record WindowPlace(double Left, double Top, double Width, double Height, bool Maximized = false)
+/// <param name="Pixels">
+/// The same in physical pixels, for monitors with different scales (deep review 3.84.0 app-host, AH3). Added without a new version: an
+/// older FerretSharp ignores it.
+/// </param>
+public sealed record WindowPlace(double Left, double Top, double Width, double Height, bool Maximized = false, PixelBounds? Pixels = null)
 {
     /// <summary>Larger than any desktop of monitors (hand edit, review WP-112): such a place is not used.</summary>
     public const double Limit = 100_000;

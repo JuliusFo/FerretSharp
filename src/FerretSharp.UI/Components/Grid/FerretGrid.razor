@@ -373,21 +373,26 @@
         await UpdateColumnsAsync();
     });
 
-    /// <summary>The foreign key columns whose target has a display column; none if the setting is off or planning failed.</summary>
-    private async Task<IReadOnlyList<DisplayLink>> PlanLinksAsync()
+    /// <summary>The foreign key columns whose target has a display column; none if the setting is off, null if planning failed.</summary>
+    private async Task<DisplayPlan?> PlanLinksAsync()
     {
         var shown = DisplayColumns.Shown;
         if (shown.Count == 0 || Active.Schema is not { } schema)
         {
-            return [];
+            return DisplayPlan.None;
         }
 
         var details = Details;
-        // A level deeper that cannot be planned shows the values there: the log says why (review WP-65).
+        // A table that cannot be read costs its own column, or the names a level deeper: the log says why (review WP-65).
         var connection = Active;
+        var complete = true;
         var planned = await Shell.RunDbAsync(Logger, Active, () => DisplayLinks.PlanAsync(details, schema, shown, CancellationToken.None,
-            ex => QueryErrorLog.Log(Logger, ex, connection.Profile)));
-        return planned.Value ?? [];
+            ex =>
+            {
+                complete = false;
+                QueryErrorLog.Log(Logger, ex, connection.Profile);
+            }));
+        return planned.Value is { } links ? new DisplayPlan(links, complete) : null;
     }
 
     // ---------- audit tables: changes against the version before, inserts and deletes (WP-63) ----------

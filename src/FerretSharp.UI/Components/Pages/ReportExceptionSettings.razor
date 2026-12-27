@@ -10,16 +10,16 @@
 
 <SettingsRow Filter="Filter" Key="SettingKey.ReportExceptionsFile">
     <div class="settings-path">
-        <input class="field mono" spellcheck="false" placeholder="@SettingsViewText.Settings_ReportExceptionsDefault" value="@_path"
+        <input class="field mono" spellcheck="false" placeholder="@SettingsViewText.Settings_ReportExceptionsDefault" value="@FilePath"
                @onchange="e => SetPathAsync((string?)e.Value)" aria-label="@SettingsViewText.Settings_ReportExceptionsFile" />
         <button class="btn" @onclick="PickAsync">@CommonText.Choose</button>
-        @if (!string.IsNullOrWhiteSpace(_path))
+        @if (!string.IsNullOrWhiteSpace(FilePath))
         {
             <button class="btn ghost" title="@SettingsViewText.Settings_ReportExceptionsResetTitle" @onclick="() => SetPathAsync(null)">@SettingsViewText.Settings_DisplayColumnsReset</button>
         }
     </div>
 </SettingsRow>
-@Check(ExceptionSource.Load(_path), SettingKey.ReportExceptionsFile)
+@Check(ExceptionSource.Load(FilePath), SettingKey.ReportExceptionsFile)
 
 <SettingsRow Filter="Filter" Key="SettingKey.ReportExceptionsGroups" />
 @{ var groups = AuditGroupTemplates.Of(Connections.Profiles.Concat(Connections.Templates), Settings.Current.ReportExceptionsGroups, Groups.Order); }
@@ -58,11 +58,10 @@
 
 @code {
     /// <summary>The file as the field shows it; null = the data folder.</summary>
-    private string? _path;
+    private string? FilePath => Settings.Current.ReportExceptionsPath;
 
     protected override void OnInitialized()
     {
-        _path = Settings.Current.ReportExceptionsPath;
         ExceptionSource.Changed += OnFileAnswered;
     }
 
@@ -81,13 +80,13 @@
 
     private Task SetPathAsync(string? path)
     {
-        _path = PathInput.Normalize(path);
-        return UpdateAsync(s => s with { ReportExceptionsPath = _path });
+        var file = PathInput.Normalize(path);
+        return UpdateAsync(s => s with { ReportExceptionsPath = file });
     }
 
     private async Task PickAsync()
     {
-        if (await Files.PickAsync(SettingsViewText.Settings_ReportExceptionsFilter, ["json"], _path) is { } path)
+        if (await Files.PickAsync(SettingsViewText.Settings_ReportExceptionsFilter, ["json"], FilePath) is { } path)
         {
             await SetPathAsync(path);
         }
@@ -98,7 +97,7 @@
 
     private async Task PickGroupAsync(string group, string? current)
     {
-        if (await Files.PickAsync(SettingsViewText.Settings_ReportExceptionsFilter, ["json"], current ?? _path) is { } path)
+        if (await Files.PickAsync(SettingsViewText.Settings_ReportExceptionsFilter, ["json"], current ?? FilePath) is { } path)
         {
             await SetGroupAsync(group, path);
         }

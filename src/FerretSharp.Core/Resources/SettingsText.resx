@@ -256,6 +256,26 @@
     <value>Redo in the editors</value>
     <comment>What a key does in the editors or the grid; shown in TakenFromEditor</comment>
   </data>
+  <data name="EditorFind" xml:space="preserve">
+    <value>Find in the editors</value>
+    <comment>What a key does in the editors or the grid; shown in TakenFromEditor</comment>
+  </data>
+  <data name="EditorFindNext" xml:space="preserve">
+    <value>Find the next or previous match in the editors</value>
+    <comment>What a key does in the editors or the grid; shown in TakenFromEditor</comment>
+  </data>
+  <data name="EditorLineBelow" xml:space="preserve">
+    <value>Insert a line below in the editors</value>
+    <comment>What a key does in the editors or the grid; shown in TakenFromEditor</comment>
+  </data>
+  <data name="EditorJumpByWord" xml:space="preserve">
+    <value>Jump by word in fields and editors</value>
+    <comment>What a key does in the editors or the grid; shown in TakenFromEditor</comment>
+  </data>
+  <data name="EditorDeleteWord" xml:space="preserve">
+    <value>Delete to the start or end of the word in fields and editors</value>
+    <comment>What a key does in the editors or the grid; shown in TakenFromEditor</comment>
+  </data>
   <data name="EditorSuggestions" xml:space="preserve">
     <value>Suggestions in the editors</value>
     <comment>What a key does in the editors or the grid; shown in TakenFromEditor</comment>

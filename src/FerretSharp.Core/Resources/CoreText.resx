@@ -71,4 +71,8 @@
     <value>the file does not answer yet (a share over a silent VPN?)</value>
     <comment>Ends a sentence like "The file … cannot be read: …"</comment>
   </data>
+  <data name="PathNotFull" xml:space="preserve">
+    <value>the path must be complete, with drive or share</value>
+    <comment>Ends a sentence like "The file … cannot be read: …"</comment>
+  </data>
 </root>

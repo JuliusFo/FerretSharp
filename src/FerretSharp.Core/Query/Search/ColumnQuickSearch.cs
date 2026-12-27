@@ -24,13 +24,16 @@ public static class ColumnQuickSearch
 
     /// <summary>
     /// The objects whose name (<paramref name="name"/>: the shown one, a synonym's) contains the whole query, dot included,
-    /// case ignored, in list order – the rare quoted name with a dot, which the column search would hide (review WP-88).
+    /// case ignored, in list order – the rare quoted name with a dot, which the column search would hide (review WP-88). Also those
+    /// one of whose <c>OWNER.NAME</c> (<paramref name="qualified"/>: its own and those of its synonyms) begins with it: the app shows and
+    /// copies names so (deep review 3.84.0 schema-objects, A21).
     /// </summary>
-    public static IReadOnlyList<T> ObjectsNamed<T>(IEnumerable<T> objects, Func<T, string> name, string? query)
+    public static IReadOnlyList<T> ObjectsNamed<T>(IEnumerable<T> objects, Func<T, string> name, Func<T, IEnumerable<string>> qualified, string? query)
     {
         var text = (query ?? "").Trim();
-        return text.Contains(Separator, StringComparison.Ordinal)
-            ? [.. objects.Where(o => name(o).Contains(text, StringComparison.OrdinalIgnoreCase))]
+        return Split(text) is var (owner, rest) && owner.Length + rest.Length > 0
+            ? [.. objects.Where(o => name(o).Contains(text, StringComparison.OrdinalIgnoreCase)
+                || owner.Length > 0 && rest.Length > 0 && qualified(o).Any(q => q.StartsWith(text, StringComparison.OrdinalIgnoreCase)))]
             : [];
     }
 
@@ -45,8 +48,10 @@ public static class ColumnQuickSearch
     /// <summary>The matching columns, best first; none without a dot or with nothing typed on either side of it.</summary>
     /// <param name="entityName">The C# entity name of a table; null if it has none.</param>
     /// <param name="propertyName">The C# property name of a column of a table; null if it has none.</param>
+    /// <param name="synonyms">Further synonyms of a table (<see cref="SchemaCache.OtherSynonymsOf(TableRef)"/>).</param>
     public static IReadOnlyList<ColumnHit> Find(
-        IEnumerable<TableColumns> tables, string? query, Func<TableRef, string?>? entityName = null, Func<TableRef, string, string?>? propertyName = null)
+        IEnumerable<TableColumns> tables, string? query, Func<TableRef, string?>? entityName = null, Func<TableRef, string, string?>? propertyName = null,
+        Func<TableRef, IEnumerable<SynonymInfo>>? synonyms = null)
     {
         if (Split(query) is not var (tablePart, columnPart) || tablePart.Length == 0 && columnPart.Length == 0)
         {
@@ -58,7 +63,7 @@ public static class ColumnQuickSearch
         var order = 0;
         foreach (var (table, columns) in tables)
         {
-            var tableRank = tablePart.Length == 0 ? NameMatch.Contains : ObjectSearch.Rank(table, tablePart, entityName?.Invoke(table.Ref));
+            var tableRank = tablePart.Length == 0 ? NameMatch.Contains : ObjectSearch.Rank(table, tablePart, entityName?.Invoke(table.Ref), synonyms?.Invoke(table.Ref));
             if (tableRank is not { } tableMatch)
             {
                 order += columns.Count;

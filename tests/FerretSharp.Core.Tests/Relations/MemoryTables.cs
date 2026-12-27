@@ -22,6 +22,9 @@ internal sealed class MemoryTables
 
     public IDataAccess Data { get; }
 
+    /// <summary>Tables whose read fails (an invalid view, a missing right), with what the database says.</summary>
+    public Dictionary<TableRef, Exception> Failing { get; } = [];
+
     /// <summary>Each read: table and number of keys.</summary>
     public List<(TableRef Table, int Keys)> Reads { get; } = [];
 
@@ -68,12 +71,18 @@ internal sealed class MemoryTables
     public static RowKey KeyOf(TableDetails table, object?[] values) =>
         table.PrimaryKey.Count > 0
             ? new RowKey.PrimaryKey([.. table.PrimaryKey.Select(c => values[table.IndexOf(c)])])
+            : QueryBuilder.RowKeyOf(table) == RowKeyKind.None ? new RowKey.None()
             : new RowKey.RowId("ROWID-" + string.Join("-", values));
 
     private IReadOnlyList<RowData> Read(TableDetails table, IReadOnlyList<int>? columns, IReadOnlyList<IReadOnlyList<object>> keys, int? maxRows)
     {
         Assert.InRange(keys.Count, 1, QueryBuilder.MaxLookupKeys * 10);
         Reads.Add((table.Table.Ref, keys.Count));
+        if (Failing.TryGetValue(table.Table.Ref, out var failure))
+        {
+            throw failure;
+        }
+
         var (details, rows) = _tables[table.Table.Ref];
         return [.. rows
             .Where(row => keys.Any(key => columns is null

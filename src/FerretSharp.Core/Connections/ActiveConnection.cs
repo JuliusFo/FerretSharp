@@ -111,6 +111,9 @@ public sealed class ActiveConnection(
 
     public SchemaCache? Schema { get; private set; }
 
+    /// <summary>The connect <see cref="Schema"/> belongs to, a new one per connect; null before the first. Stays after closing.</summary>
+    public ConnectLife? Life { get; private set; }
+
     /// <summary>
     /// The measured action that holds the explorer session right now (WP-86): a tab whose structure waits behind the C# model
     /// reading the columns says so. Null if none, or the call is not measured.
@@ -284,7 +287,7 @@ public sealed class ActiveConnection(
             }
 
             var late = !template.IsCompleted; // asked before: it may answer while the schema loads, after that asked for it
-            await FillOrLoadAsync(schema, profile.Id, cts.Token);
+            await FillOrLoadAsync(schema, profile, cts.Token);
             if (late)
             {
                 _ = template.ContinueWith(_ => schema.RefreshAuditTemplate(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
@@ -297,6 +300,7 @@ public sealed class ActiveConnection(
             AgentReads.Attach(profile, () => LineGoneAsync(explorer));
             WatchReads.Attach(profile, () => LineGoneAsync(explorer));
 
+            Life = new ConnectLife(clock.GetUtcNow());
             Schema = schema;
             ServerVersion = first.ServerVersion;
             _explorer.Limited = true; // connecting has a cancel of its own; a large schema may answer slowly there (review WP-101, 10)
@@ -359,7 +363,7 @@ public sealed class ActiveConnection(
     /// is the UI's (<see cref="SchemaCache.IsFromCache"/>); otherwise read now, as before. Every state read from the database
     /// is kept for the next connect.
     /// </summary>
-    private async Task FillOrLoadAsync(SchemaCache schema, Guid connection, CancellationToken cancellationToken)
+    private async Task FillOrLoadAsync(SchemaCache schema, ConnectionProfile profile, CancellationToken cancellationToken)
     {
         if (schemaStates is null)
         {
@@ -367,11 +371,12 @@ public sealed class ActiveConnection(
             return;
         }
 
-        schema.Loaded = (state, token) => schemaStates.SaveAsync(connection, state, token);
+        var source = SchemaStateStore.SourceOf(profile);
+        schema.Loaded = (state, token) => schemaStates.SaveAsync(profile.Id, state, source, token);
         if (schemaStates.UseCache)
         {
             StartStep(ConnectionText.Step_ReadingCachedSchema);
-            if (await schemaStates.ReadAsync(connection, schema.Owner, cancellationToken) is { } cached)
+            if (await schemaStates.ReadAsync(profile.Id, schema.Owner, source, cancellationToken) is { } cached)
             {
                 if (TryFill(schema, cached, out var problem))
                 {
@@ -437,6 +442,7 @@ public sealed class ActiveConnection(
     public async Task<DatabaseException?> PingIdleSessionsAsync(TimeSpan idleFor, CancellationToken cancellationToken)
     {
         ExplorerSession? held;
+        ConnectLife? life;
         bool connected;
         if (!_gate.Wait(0))
         {
@@ -447,6 +453,7 @@ public sealed class ActiveConnection(
         {
             connected = IsConnected;
             held = connected ? _explorer : null;
+            life = Life;
         }
         finally
         {
@@ -467,7 +474,10 @@ public sealed class ActiveConnection(
         {
             try
             {
-                await session.PingIfIdleAsync(idleFor, cancellationToken);
+                if (await session.PingIfIdleAsync(idleFor, cancellationToken))
+                {
+                    life?.Answered((time ?? TimeProvider.System).GetUtcNow());
+                }
             }
             catch (DatabaseException ex) when (ex.IsConnectionLost)
             {

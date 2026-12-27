@@ -84,10 +84,13 @@
 
     private string TrailTitle(TableTab link, int step) => step switch
     {
-        -1 => TextFormat.Format(SchemaViewText.Tab_BackTo, NavLabel(link), Shortcuts.Hint(ShortcutAction.Back)),
-        1 => TextFormat.Format(SchemaViewText.Tab_ForwardTo, NavLabel(link), Shortcuts.Hint(ShortcutAction.Forward)),
+        -1 => TextFormat.Format(SchemaViewText.Tab_BackTo, NavLabel(link), KeyHint(ShortcutAction.Back)),
+        1 => TextFormat.Format(SchemaViewText.Tab_ForwardTo, NavLabel(link), KeyHint(ShortcutAction.Forward)),
         _ => TextFormat.Format(GridText.Trail_GoTo, NavLabel(link)),
     };
+
+    /// <summary>In a window of its own the tab has no back and forward keys (<see cref="SatelliteActions"/>).</summary>
+    private string KeyHint(ShortcutAction action) => Tab.InBar ? Shortcuts.Hint(action) : "";
 
     private string NavLabel(TableTab tab) =>
         tab.FilterSummary(maxLength: 80, tab.Details is { } details ? Presentations.For(details) : null, Presentations.For) is { } filters

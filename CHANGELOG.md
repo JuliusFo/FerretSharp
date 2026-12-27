@@ -16,6 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *App statements* marks statements your app canceled, with the time until then, and says how many are missing in the figures because their text is too long to be recorded (from about 32,000 characters) or the app sent more than could be read.
 
 ### Changed
+- After a statement, commit or rollback only the table tab you see reads its rows again; the others do when you open them. With many tabs over a VPN the next statement no longer waits behind their reads.
+- After a build of your C# project the model is read once for all connections linked to it, not once per connection.
+- When a connection was gone for less than an hour, for example after a dropped VPN, FerretSharp no longer reads the whole structure again for *changes since your last visit*. What others changed meanwhile shows with the first connect after a longer break.
+- *Server load* pauses while its window is minimized. A statement that runs for minutes is looked at less often.
 - Copying whole columns with more than 100,000 cells says so at once if the number of rows is known, instead of reading up to the limit first, and offers to save all rows as CSV or Excel.
 - The SQL history keeps at most 5 million characters beside its 500 statements; the oldest go first.
 - Hints, table heads, column types and `NULL` are easier to read: text now has a contrast of at least 4.5:1 on the backgrounds of the app, in the light and the dark theme. The accent of the light theme is a little darker.
@@ -31,6 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The server load's list *Since loaded* says when it was read, and is read again when you come back to the page.
 
 ### Security
+- A column hidden from agents by a synonym of its table was shown again once the table was listed by another synonym. Every synonym in the explorer's lists counts now; for a table of your own schema take its own name.
+- Crash reports of the WebView2, which may hold what a window showed, are no longer sent to Microsoft.
 - The SQL history of a connection whose environment was marked as production later loses the bind values of its older entries, too, with the next statement.
 - Deleting a connection names files of it that stay in the data folder, such as copies of a broken history; they hold SQL and values.
 - Values between typographic quotes (`’…’`, pasted from a document) stayed readable in the log of a production connection.
@@ -58,6 +64,50 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- Starting a schema comparison right after canceling one or choosing other sides could leave the page without its result for a moment.
+- Entries of the status bar no longer break into two lines when space is short; the notice of changes since the last visit is shortened and shown in full in its tooltip.
+- While a grant, revoke, dropped synonym or new view was still running, opening the next row took the running one's error with it, and its end closed the row just opened. The other rows wait now. Closing the tab cancels what still runs, as in the table designer, and says how it ended.
+- The *Errors* view, the jump to the source and the marker of a trigger pointed to a line in its header.
+- In a schema that is not your own the explorer lists its triggers, a hidden package body no longer reads "has no body", and an empty list says that you may lack the rights.
+- Before a revoke you are told that others lose the privilege, too, also if the grant option is on another row it takes along.
+- An object reached through several synonyms is found by each of them: in the explorer, quick open, the SQL editor and the C# model.
+- A canceled source search no longer says that nothing contains the text, or shows the hits of the search before.
+- The column search of quick open no longer fails as a whole if one other schema cannot be read; it names it.
+- *Changes since your last visit* no longer counts a materialized view whose table got new rows, no longer starts over when its file was in use for a moment, comes after a failed check once the schema is read, and stays in reach after you looked at it.
+- After you point a connection at another database, the explorer no longer starts with the objects of the old one.
+- After a start with the cached schema, known differences between the C# model and the database are no longer called new.
+- Reloading the schema twice in a row no longer reads everything side by side, and stops comparing open tabs once the connection is lost.
+- *Privileges in the schema* stays quick with many thousands of grants.
+- Quick open finds `OWNER.NAME`. *Dependencies* of PL/SQL name what is behind a database link, and a materialized view no longer uses itself.
+- A record diagram showed only one row of a view without a key and hung the neighbors of all others on it. It names the relationship now and offers to show the rows in a tab.
+- An owned type used twice (delivery and billing address) crashed the record diagram, and the query designer joined over the column of the other address.
+- One relationship that could not be read, or a cancel, kept the whole record diagram from opening, also after a restart. The others are shown now, with a line about what is missing. It also says when some of the rows it started from are gone. Copying rows to another connection names such relationships, too, instead of copying rows over columns of different types.
+- After *Disconnect session* an open record diagram reads again; in a locked workspace F5 shows the rows as they are now; relationships of the C# model that come while it reads are no longer missing.
+- The query designer asks for the columns again on F5: a column that allows NULL since was still joined so that rows went missing. It warns if a join may repeat rows or compares CHAR with VARCHAR2, asks before a way replaces a query with columns, and keeps line breaks in values as they are.
+- *Paths* ends quickly also if there are only a few ways through a large schema, and agents get the ways found within five seconds.
+- One table that could not be read took all names beside foreign keys until the tab was opened again. Names over disabled keys or `TIMESTAMP(9)` keys, which could be wrong, are gone.
+- In a query result, the menu, the form and the key icons of an audit table follow the relationships of its base table, too, and lead to its base row. Names beside the values were shown already, but there was no jump to them.
+- A right click on thousands of marked rows, a record diagram with many rows and tooltips of tables referenced by hundreds stay quick and readable.
+- A script tab restored at the start could put its old text over a `git pull` with the next save, without asking. So could a tab whose bar said "no longer exists" although the file was there.
+- Saving a script is refused if it could not be opened again (over 1 MB) or if the file holds bytes that are no text; form feeds and Unicode separators in values stay. A file in use for a moment is looked at again, and an error after the tab was closed is said.
+- Started from cells of a view without a key, a script gets the values of all marked rows; the value of a CHAR cell is found again.
+- Formatting keeps the case of names inside JSON functions and of passwords without quotes, where Oracle reads it.
+- Completion replaces the whole name in quotes and behind `$` or `#`, offers the columns of the query the cursor is in, and no longer stays empty because one table cannot be read.
+- Fewer wrong marks "not in the schema cache": expressions after `SEARCH` and `CYCLE`, `NTH_VALUE … FROM FIRST`, `TRANSLATE … USING`, `RECYCLEBIN` and others. Enum hints no longer guess the table of a column from a subquery, and long `IN` lists do not hold up typing.
+- The actual plan keeps your hints also without a blank and as `--+`; steps that never ran are no misestimate; the estimated plan of an adaptive join shows one branch, as DBMS_XPLAN does.
+- A file dragged onto the window was opened by Windows with its program – a script or program would have started. Files are refused now.
+- Ctrl+R, and F5 once *Refresh* has another key, loaded the whole page anew and dropped what was typed without a question. These keys, printing and the browser's own search do nothing now unless you assign them.
+- With monitors of different scales, windows did not come back to the monitor they were on. A window closed while minimized now opens maximized again if it was.
+- Without the WebView2 runtime an empty window came up. FerretSharp now says at the start what is missing and where to get it.
+- A downloaded update that could not be installed was offered again and again. A newer version now replaces it.
+- A key held down a moment too long ran its action again and again – with Ctrl+Enter the same `INSERT` several times. One press now runs one action.
+- <kbd>F5</kbd> while a cell was being edited dropped the typed value without a word. The value is taken first; if it is refused, the cell stays open.
+- Ctrl+Enter sets the value in *Set value…* for long text, too.
+- *Settings › Shortcuts* warns about more keys that fields, editors or the grid use themselves, and shows a key stored for two actions only at the one it runs.
+- A setting changed in one window shows in the others at once, also in a tab's own window; tooltips there name the changed key.
+- The search in the settings finds the choices of a setting, for example "dark".
+- A relative path for the audit template, display columns or report exceptions is refused with the reason: it meant another folder depending on how FerretSharp was started.
+- Closed SQL tabs stayed in memory, with their editor and all rows of their results.
 - An export started in a second window that was closed, or whose connection moved, before it ended said its result or error there, where nobody saw it. It now says so in the window the connection is in.
 - Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.
 - A workspace that could not be saved (disk full, file held by a backup) lost its tabs and SQL texts when the connection was reconnected or disconnected, or FerretSharp was closed. Reconnecting keeps them now; before disconnecting or quitting you are asked, with *Try again*. The status bar shows it for connections in the background, too.

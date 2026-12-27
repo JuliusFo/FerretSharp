@@ -46,6 +46,8 @@ public sealed class DesignerRequestTests : ComponentTest
         await view.WaitForAssertionAsync(() => Assert.True(view.HasComponent<ColumnsView>()));
         await view.InvokeAsync(() => view.FindAll("button").First(b => b.TextContent.Trim() == FerretSharp.UI.Resources.SchemaViewText.Designer_Edit).ClickAsync());
         await view.WaitForElementAsync("textarea[aria-label='Kommentar']");
+        // It may show before the audit objects are read (drawn by something else meanwhile): until then there is no script, and "Run" asks nothing.
+        await view.WaitForAssertionAsync(() => Assert.Empty(view.FindAll(".designer-summary .spinner")));
         await view.InvokeAsync(() => view.Find("textarea[aria-label='Kommentar']").InputAsync("neu"));
         var (ddl, schema) = (new TaskCompletionSource(), new TaskCompletionSource());
         App.OnDdl = () => ddl.Task;

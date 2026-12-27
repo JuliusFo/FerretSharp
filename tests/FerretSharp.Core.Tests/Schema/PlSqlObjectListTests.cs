@@ -20,7 +20,7 @@ public class PlSqlObjectListTests
             new("AUFRAEUMEN", "PROCEDURE", "INVALID"),
         ];
 
-        var list = PlSqlObjectList.Combine("APP", rows, new HashSet<string> { "TRG_ALT" });
+        var list = PlSqlObjectList.Combine("APP", rows, [("TRG_ALT", false)]);
 
         Assert.Equal(["AUFRAEUMEN", "BERECHNE_RABATT", "PKG_NUR_SPEC", "PKG_RECHNUNG", "TRG_ALT", "TRG_KUNDEN_HIST"], list.Select(o => o.Name));
         var package = list.Single(o => o.Name == "PKG_RECHNUNG");
@@ -35,7 +35,7 @@ public class PlSqlObjectListTests
     [Fact]
     public void A_body_without_visible_specification_is_left_out()
     {
-        var list = PlSqlObjectList.Combine("APP", [new PlSqlObjectRow("PKG", "PACKAGE BODY", "VALID")], new HashSet<string>());
+        var list = PlSqlObjectList.Combine("APP", [new PlSqlObjectRow("PKG", "PACKAGE BODY", "VALID")], []);
 
         Assert.Empty(list);
     }

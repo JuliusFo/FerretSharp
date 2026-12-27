@@ -108,6 +108,9 @@
   <data name="StepCheckCache" xml:space="preserve">
     <value>Prüfe den Cache</value>
   </data>
+  <data name="StepWaitForExport" xml:space="preserve">
+    <value>Warte auf dasselbe Modell, das für eine andere Verbindung gelesen wird</value>
+  </data>
   <data name="NoModelReturned" xml:space="preserve">
     <value>Kein Modell geliefert.</value>
   </data>

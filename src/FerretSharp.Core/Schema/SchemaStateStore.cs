@@ -1,6 +1,8 @@
 using System.Text.Json;
 using FerretSharp.Core.Compare;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.IO;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Settings;
 
 namespace FerretSharp.Core.Schema;
@@ -37,10 +39,11 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
 
     /// <summary>
     /// The version of <see cref="SeenFile"/>: 2 since the structure holds INVISIBLE columns (WP-119), 3 since it holds NOT NULL
-    /// rules the column does not show and leaves out materialized view logs (review 3.83.0 schema-compare-audit). An older one
+    /// rules the column does not show and leaves out materialized view logs (review 3.83.0 schema-compare-audit), 4 since it names its
+    /// database and login and lists the triggers of another schema a user without rights on it sees (review 3.84.0 schema-objects). An older one
     /// counts as nothing seen – all of these would be reported as changes.
     /// </summary>
-    public const int CurrentSeenVersion = 3;
+    public const int CurrentSeenVersion = 4;
 
     public string Directory { get; } = directory;
 
@@ -54,12 +57,24 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
 
     public string SeenPath(Guid connection) => Path.Combine(Directory, $"{connection:N}.seen.json");
 
+    /// <summary>
+    /// What a file of the profile is about: its database and login. After the connection was pointed at another one, the explorer showed the
+    /// objects of the old, and "since your last visit" compared two databases (deep review 3.84.0 schema-objects, A22).
+    /// </summary>
+    public static string SourceOf(ConnectionProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return $"{OracleIdentifier.Normalize(profile.User)}@{profile.Address.Display}";
+    }
+
     /// <summary>The schema of <paramref name="owner"/> as read last for the connection; null if there is none to use.</summary>
-    public async Task<SchemaState?> ReadAsync(Guid connection, string owner, CancellationToken cancellationToken)
+    /// <param name="source">The database and login it must be of (<see cref="SourceOf"/>); a file that names none is taken.</param>
+    public async Task<SchemaState?> ReadAsync(Guid connection, string owner, string source, CancellationToken cancellationToken)
     {
         var read = await VersionedJsonFile.ReadAsync<StateFile>(StatePath(connection), CurrentVersion, JsonFiles.Compact, cancellationToken,
             complete: f => f.State is { } state && IsComplete(state));
-        return read is { State: JsonFileState.Ok, Document.State: { } state } && string.Equals(state.Owner, owner, StringComparison.Ordinal)
+        return read is { State: JsonFileState.Ok, Document: { State: { } state } file } && string.Equals(state.Owner, owner, StringComparison.Ordinal)
+            && (file.Source is null || file.Source == source)
             ? state
             : null;
     }
@@ -71,7 +86,9 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     /// </summary>
     internal static bool IsComplete(SchemaState state)
     {
-        static bool Named(string? owner, string? name) => !string.IsNullOrEmpty(owner) && !string.IsNullOrEmpty(name);
+        // Not a name Oracle has (a quote, NUL): quoting it throws where the object is shown.
+        static bool Named(string? owner, string? name) => !string.IsNullOrEmpty(owner) && !string.IsNullOrEmpty(name)
+            && OracleIdentifier.Problem(owner) is null && OracleIdentifier.Problem(name) is null;
         static bool Columns(IReadOnlyList<string>? columns) => columns is not null && columns.All(c => !string.IsNullOrEmpty(c));
 
         if (state.Owner is null || state.Tables is null || state.PlSqlObjects is null || state.ForeignKeys is null || state.PrimaryKeys is null)
@@ -87,7 +104,9 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
                 && Named(f.To.Owner, f.To.Name) && Columns(f.FromColumns) && Columns(f.ToColumns) && f.FromColumns.Count == f.ToColumns.Count)
             && state.PrimaryKeys.All(k => k is not null && k.Table is not null && Named(k.Table.Owner, k.Table.Name) && Columns(k.Columns))
             && (state.KeyNamedColumns is null // a file from before WP-87: no inferred relationships until the next read
-                || state.KeyNamedColumns.All(c => c is not null && c.Table is not null && Named(c.Table.Owner, c.Table.Name) && !string.IsNullOrEmpty(c.Column)));
+                || state.KeyNamedColumns.All(c => c is not null && c.Table is not null && Named(c.Table.Owner, c.Table.Name) && !string.IsNullOrEmpty(c.Column)))
+            && (state.OtherSynonyms is null // a file from before R29
+                || state.OtherSynonyms.All(s => s is not null && s.Synonym is not null && Named(s.Synonym.Owner, s.Synonym.Name) && Named(s.Owner, s.Name)));
     }
 
     /// <summary>The same for what the comparison needs of a seen state: every object with its name and lists, no null entry.</summary>
@@ -101,29 +120,39 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
         return snapshot.Objects.All(o => o is not null && o.Name is not null
                 && o.Columns is not null && o.Columns.All(c => c is not null && c.Name is not null && c.DataType is not null)
                 && o.Constraints is not null && o.Constraints.All(c => c is not null && c.Name is not null && c.Columns is not null && c.ReferencedColumns is not null)
-                && o.Indexes is not null && o.Indexes.All(i => i is not null && i.Name is not null && i.Columns is not null && i.IndexType is not null && i.Status is not null))
+                && o.Indexes is not null && o.Indexes.All(i => i is not null && i.Name is not null && i.Columns is not null && i.Columns.All(c => c is not null && c.Name is not null) && i.IndexType is not null && i.Status is not null))
             && snapshot.Objects.Select(o => o.Name).Distinct(StringComparer.Ordinal).Count() == snapshot.Objects.Count
             && seen.PlSqlObjects.All(o => o is not null && o.Owner is not null && o.Name is not null && o.Status is not null)
             && (seen.ModelIssues is null || seen.ModelIssues.All(k => k is not null));
     }
 
     /// <summary>Keeps <paramref name="state"/> for the next connect (only while <see cref="UseCache"/>); false if the file could not be written.</summary>
-    public Task<bool> SaveAsync(Guid connection, SchemaState state, CancellationToken cancellationToken) =>
-        UseCache ? WriteAsync(StatePath(connection), new StateFile(CurrentVersion, state), cancellationToken) : Task.FromResult(true);
+    public Task<bool> SaveAsync(Guid connection, SchemaState state, string source, CancellationToken cancellationToken) =>
+        UseCache ? WriteAsync(StatePath(connection), new StateFile(CurrentVersion, state, source), cancellationToken) : Task.FromResult(true);
 
     /// <summary>What the user saw last of <paramref name="owner"/> on the connection; null if nothing (or the file cannot be used).</summary>
-    public async Task<SeenState?> ReadSeenAsync(Guid connection, string owner, CancellationToken cancellationToken)
+    /// <param name="source">The database and login it must be of (<see cref="SourceOf"/>).</param>
+    /// <exception cref="IOException">
+    /// The file is there but cannot be read now (a virus scanner, a backup): taken for "nothing seen", the state of now replaced it and the
+    /// changes collected until then were gone (deep review 3.84.0 schema-objects, A10).
+    /// </exception>
+    public async Task<SeenState?> ReadSeenAsync(Guid connection, string owner, string source, CancellationToken cancellationToken)
     {
         var read = await VersionedJsonFile.ReadAsync<SeenFile>(SeenPath(connection), CurrentSeenVersion, JsonFiles.Compact, cancellationToken,
             complete: f => f.Version >= CurrentSeenVersion && f.Seen is { } seen && IsComplete(seen));
-        return read is { State: JsonFileState.Ok, Document.Seen: { } seen } && string.Equals(seen.Owner, owner, StringComparison.Ordinal)
+        if (read.State == JsonFileState.Unreadable)
+        {
+            throw new IOException(read.Error?.Message, read.Error);
+        }
+
+        return read is { State: JsonFileState.Ok, Document: { Seen: { } seen } file } && string.Equals(seen.Owner, owner, StringComparison.Ordinal) && file.Source == source
             ? seen
             : null;
     }
 
     /// <summary>Keeps what the user saw; false if the file could not be written.</summary>
-    public Task<bool> SaveSeenAsync(Guid connection, SeenState seen, CancellationToken cancellationToken) =>
-        WriteAsync(SeenPath(connection), new SeenFile(CurrentSeenVersion, seen), cancellationToken);
+    public Task<bool> SaveSeenAsync(Guid connection, SeenState seen, string source, CancellationToken cancellationToken) =>
+        WriteAsync(SeenPath(connection), new SeenFile(CurrentSeenVersion, seen, source), cancellationToken);
 
     /// <summary>Removes both files of a connection (it was deleted); a file that cannot be removed stays.</summary>
     public void Forget(Guid connection)
@@ -154,7 +183,7 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
         }
     }
 
-    private sealed record StateFile(int Version, SchemaState? State);
+    private sealed record StateFile(int Version, SchemaState? State, string? Source = null);
 
-    private sealed record SeenFile(int Version, SeenState? Seen);
+    private sealed record SeenFile(int Version, SeenState? Seen, string? Source = null);
 }

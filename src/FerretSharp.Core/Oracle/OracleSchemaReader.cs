@@ -252,7 +252,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
             };
             var name = reader.GetString(0);
             return new TableSummary(owner, name, kind) { IsInvalid = kind != TableKind.Table && invalid.Contains(name) };
-        }, cancellationToken);
+        }, cancellationToken, many: true);
 
         tables.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return tables;
@@ -275,7 +275,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
                 _ => null, // only a package body is visible
             };
             return target;
-        }, cancellationToken);
+        }, cancellationToken, many: true);
 
         return new SynonymTargets(rows.OfType<TableSummary>().ToList(), rows.OfType<PlSqlObjectSummary>().ToList());
     }

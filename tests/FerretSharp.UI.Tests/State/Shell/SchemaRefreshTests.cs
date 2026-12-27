@@ -6,6 +6,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
+using NSubstitute;
 
 namespace FerretSharp.UI.Tests.State;
 
@@ -52,6 +53,73 @@ public sealed class SchemaRefreshTests
         Assert.Equal(
             ["„KUNDEN“ behält die alte Struktur, solange der Tab nicht committete Änderungen hat oder darin ein Wert eingegeben wird – danach zeigt er die neue."],
             changed.Warnings);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 schema-objects, A13: "Reload schema" during the check after connecting, or two schema changes in a row, read
+    /// everything side by side. Now one after the other, and who comes while one waits shares it.
+    /// </summary>
+    [Fact]
+    public async Task Refreshes_run_one_after_the_other_and_those_waiting_share_one()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var (reads, first) = (0, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        app.HoldTables = () => Interlocked.Increment(ref reads) == 1 ? first.Task : Task.CompletedTask;
+
+        var running = app.Lifecycle.RefreshSchemaAsync(scope);
+        await Wait.UntilAsync(() => Volatile.Read(ref reads) == 1, "the first one reads");
+        app.Tables = [TestApp.Kunden, new TableSummary("APP_USER", "NEU", TableKind.Table)]; // DDL ran meanwhile: its refresh has to see it
+        var afterDdl = app.Lifecycle.RefreshSchemaAsync(scope);
+        var another = app.Lifecycle.RefreshSchemaAsync(scope);
+        Assert.Equal(1, Volatile.Read(ref reads));
+
+        first.SetResult();
+        await Task.WhenAll(running, afterDdl, another);
+
+        Assert.Equal(2, Volatile.Read(ref reads));
+        Assert.Contains(scope.Active.Schema!.Tables, t => t.Name == "NEU");
+        await app.Lifecycle.RefreshSchemaAsync(scope); // nothing left waiting: it reads again
+        Assert.Equal(3, Volatile.Read(ref reads));
+    }
+
+    /// <summary>A failed refresh fails for its caller only; the one that waited for it reads.</summary>
+    [Fact]
+    public async Task A_refresh_waiting_for_one_that_fails_reads_all_the_same()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var fails = 1;
+        app.FailSchemaRead = () => Interlocked.Decrement(ref fails) == 0 ? new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942") : null;
+
+        var results = await Task.WhenAll(app.Lifecycle.RefreshSchemaAsync(scope), app.Lifecycle.RefreshSchemaAsync(scope));
+
+        Assert.Equal(["ORA-00942", null], results.Select(r => r.Error?.ErrorCode));
+    }
+
+    /// <summary>A14: the connection went after the lists were read – each further tab waited for a session of its own.</summary>
+    [Fact]
+    public async Task A_connection_lost_while_the_tabs_are_compared_ends_the_comparison()
+    {
+        await using var app = new TestApp();
+        app.Tables = [TestApp.Kunden, new TableSummary("APP_USER", "AUFTRAG", TableKind.Table)];
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        var workspace = app.WorkspaceOf(scope);
+        foreach (var table in app.Tables)
+        {
+            workspace.Add(new TableTab(workspace.WorkspaceId, table) { Details = await scope.Active.Schema!.GetDetailsAsync(table, Ct) });
+        }
+
+        var asked = 0;
+        app.FailDetails = _ =>
+        {
+            Interlocked.Increment(ref asked);
+            return new DatabaseException("ORA-03113: end-of-file on communication channel", "ORA-03113") { IsConnectionLost = true };
+        };
+
+        await app.Lifecycle.RefreshSchemaAsync(scope);
+
+        Assert.Equal(1, asked);
     }
 
     /// <summary>
@@ -476,6 +544,39 @@ public sealed class SchemaRefreshTests
 
         Assert.Equal(["KUNDEN"], added.NewModelDrift.Select(t => t.Name));
         Assert.Empty(added.Links);
+    }
+
+    /// <summary>E2E of R29: with the schema from the cache the model comes while the check reads it – each start called every known difference new.</summary>
+    [Fact]
+    public async Task Differences_of_a_model_that_came_during_the_read_are_not_new()
+    {
+        await using var app = new TestApp();
+        app.KundenDetails = app.KundenDetails with
+        {
+            Columns = [.. app.KundenDetails.Columns, new ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2)],
+        };
+        var (model, read, reading) = (new TaskCompletionSource(), (Task)Task.CompletedTask, false);
+        app.OnColumns = () => model.Task;
+        app.Dictionary = reader => reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            Volatile.Write(ref reading, true);
+            await read;
+            return (IReadOnlyList<PrimaryKeyInfo>)[];
+        });
+        var scope = await app.OpenWithProjectAsync(KundeModel, mapped: false);
+        var hold = new TaskCompletionSource();
+        (read, reading) = (hold.Task, false);
+
+        var refresh = app.Lifecycle.RefreshSchemaAsync(scope, app.WorkspaceOf(scope).WorkspaceId);
+        await Wait.UntilAsync(() => Volatile.Read(ref reading), "the schema is being read");
+        model.SetResult();
+        await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the model is there");
+        hold.SetResult();
+
+        var result = await refresh;
+        Assert.Equal((null, null), (result.Error, result.ModelError));
+        Assert.NotEmpty(FerretSharp.Core.ClrModel.ModelDrift.KeysOf(scope.Models.Mapping!)); // there is a difference, only no new one
+        Assert.Empty(result.NewModelDrift);
     }
 
     /// <summary>KUNDEN with only the property Id.</summary>

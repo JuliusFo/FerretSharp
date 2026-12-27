@@ -255,6 +255,112 @@ Entry points easily missed (review 3.84.0): a file that cannot be reached instea
 
 **Angles** (proposal, not confirmed; the first review had one reader): GF files and order (1, 2, 4, 7), GR restore and state (1, 3), GG guards (5, 6), GT tests.
 
+## relations (Beziehungen: Diagramme, Pfade, Abfrage-Designer, Anzeigenamen)
+
+**Bounds** (proposal, not confirmed): what the app makes of relationships between tables and rows. *Diagrams:* the relationship diagram of a table (expand, groups, kinds of relationship), the ways between two tables, the record diagram with its rows, steps and restored state, their layout and Mermaid text. *Query designer:* from the nodes chosen in the diagram or a way through columns, conditions, order and chosen child to the SELECT, its binds or literals, preview, SQL editor and the text of a view. *Names and jumps:* which columns name a row (file, settings, C# model), planning and looking up the names beside foreign keys in grid, form, results and menus; the jumps from a cell or rows to parents and children with their conditions and counts. Not part: where relationships come from (schema-objects, clr-model), the filter over relationships (read in review 3.84.0 unreleased; here only the shared parts), LINQ from the design (code-write), the copy of a subgraph (copy-export-restore; here only the traversal it shares), the blocks of the grid (read-path), creating the view (schema-objects).
+
+**Start at:** `RelationGraph`, `RelationDiagram`, `DiagramLayout`, `RelationPaths` (`RelationPathSearch`), `PathDiagram`, `RecordDiagram`, `RowTraversal`, `RowGraph`, `KeyGroups`, `RecordKeys`, `RelationMermaid`, `RecordMermaid`, `QueryDesign`, `QueryBuilder.Design`, `FkNavigation`, `FkLink`, all of `Core/Display`; in the UI `RelationsView`, `RelationsDiagramState`, `RelationPathsState`, `RelationPathsPanel`, `RecordDiagramView`, `RecordDiagramState`, `QueryDesignPanel`, `QueryDesignEditor`, `QueryNodeCard`, `QueryNodeEditor`, `DiagramCanvas`, `GridDisplayNames`, `PresentationService`, `FkJumpSection`, `FkJumpItem`, `FkJumpLists`, `FkCounts`.
+
+**Read first:** `docs/architecture.md` 1.2, 1.4; rules `oracle.md`, `ui.md`, `ui-state.md`, `ui-grid.md`, `user-files.md`; ADRs 0022, 0033, 0034, 0040, 0044, 0068; protocols of WP-31, WP-46, WP-60, WP-62, WP-65, WP-69, WP-74, WP-87.
+
+**Size:** about 10,000 lines in full plus named members of the shared files (2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. A diagram shows exactly the relationships and rows that are there for its options; what is hidden, cut off, unreadable or not followed is said, never shown as "none".
+2. The rows behind a jump, a node or a way are exactly the related ones: all columns of a composite key, NULL never matches, CHAR padding, types that differ on both sides, self references in the direction meant. What cannot be compared safely is refused with its reason.
+3. The designer's SELECT returns each row of the root table once, with the columns, conditions, order and child chosen; preview, SQL editor and view mean the same query, and what cannot be expressed is said and never silently left out.
+4. A name beside a value is the one of the row that value points to; "not found", "failed", "still loading" and NULL look different; names follow writes, F5 and changed display columns.
+5. Every answer belongs to its tab, connection, schema and latest question; a late, cancelled or failed read changes nothing else, and a restored diagram or design is what was saved, or says what is missing.
+6. Reading stays on the read path of the workspace's session, cancellable and bounded (rows, keys, depth, ways, nodes), and holds up neither the UI thread nor the workspace for long.
+7. Foreign text (names, values, display column files, workspace files) reaches SQL only as bind, literal or quoted name, and Mermaid, SVG and page only as text; on production no value reaches the log.
+
+**Angles** (proposal, not confirmed): BD data (1–4), BS state (4, 5, 6), BG guards and load (3, 6, 7), BT tests.
+
+## sql-tools (SQL-Werkzeuge: Skriptdateien, Editor-Hilfe, Formatieren, Explain-Plan)
+
+**Bounds** (proposal, not confirmed): what helps with SQL before and after it runs. *Script files:* the three kinds of folders, listing and watching them, header lines (parameters, targets), opening, saving, saving as and deleting, the conflict with a file changed meanwhile, scripts offered at a cell and the parameter dialog up to the start. *Editor help:* completion, hover, name markers with quick fix, enum hints, header help, and what `MonacoEditor` hands over. *Formatting:* the script cut into statements, the formatter and the check that takes its text back or not. *Results:* which table column a result column comes from. *Plans:* estimated and actual plan, their figures, marks and text. Not part: running statements, binds and variables (sql-run), the guards of agents and `run_script` (outside-input), the filter bar's completion, jumps and names built on the origin of a result (relations), cursors of the server load (app-statements), saving workspaces (saved-state).
+
+**Start at:** all of `Core/Scripts`; `SqlView.Scripts`, `ScriptSaveDialog`, `ScriptSaveDraft`, `ScriptExplorer`, `ScriptTree`, `SqlScriptsPanel`, `ScriptSettings`, `ScriptCellLaunch`, `ScriptTargetSection`, `ScriptParamsDialog`; `SqlCompletion`, `SqlNames`, `SqlNameMarkers`, `SqlSchemaHover`, `SqlEnumHints`, `SqlDetailReads`, `MonacoEditor`, `monaco.js`; `SqlFormat`, `SqlFormatting`, `sqlFormat.js`, `SqlCode`, `SqlViewer`; `SqlResultOrigins`, `SqlResultSources`; `ExecutionPlan`, `OraclePlans`, `OracleSession.Explain`, `PlanDialog`, `PlanTable`, `CursorDetails`; the shared base `SqlTokenizer`, `SqlSplitter`, `SqlAnalysis` as far as these use them.
+
+**Read first:** `docs/sql-scripts.md`, `docs/architecture.md` 1.8 and 3; rules `ui-monaco.md`, `user-files.md`, `oracle.md`; ADRs 0012, 0014, 0046, 0051, 0070, 0071; protocols of WP-14, WP-17, WP-48, WP-77, WP-84, WP-89, WP-108, WP-111.
+
+**Size:** about 8,500 lines in full plus named members of the shared files (2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. A script file holds what the user saved, whole or not at all, in its encoding and line breaks; a change by someone else is never overwritten or deleted without asking, and lines the app does not know stay.
+2. Nothing is read, written or deleted outside the script folders, never through a link; what a folder of others holds is shown and started only as text the user sees.
+3. The tab, its link to the file and "changed" are true after opening, saving, saving as, failing, closing and restarting; no text of the user is lost on the way.
+4. Formatting never changes what a statement does: same tokens, same cuts between statements, comments, hints and literals untouched; otherwise the text stays and that is said.
+5. Completion, hover, markers and hints name what Oracle would resolve or say nothing: no warning on a right name, no insert that means something else, right quoting and case.
+6. A result column names a table column only if it is certain, and a plan shows the plan and figures of exactly that statement and run.
+7. Help while typing never blocks typing, reads the dictionary only within its limit and never shows an answer to an older text at a wrong place; watching folders over a share stays bounded.
+
+**Angles** (proposal, not confirmed): TF files, state and guards (1, 2, 3, 7), TE editor help, formatting, origins, plans (4–7), TT tests.
+
+## app-host (App-Host: Start, Fenster, WebView, Updates, Ende)
+
+**Bounds** (proposal, not confirmed): everything the WPF host does around the shell. From the process start (Velopack hooks, arguments, instance lock, second start, link, `--mcp` relay, restart) over the native windows and their WebView2 (settings, navigation, crash, theme, place on the monitors) and the host's services (dialogs, clipboard, editor, Explorer, credential store, protocol registration, pipes, watches) to updates and the end of the process, also by Windows. Not part: which window a connection belongs to and what the exit question asks (connection-windows), closing the sessions (connection-sessions), the content of links and the agents' tools (outside-input), the files of the data folder (saved-state), the release workflow except as the source of updates.
+
+**Start at:** `Program`, `App.xaml.cs`, `WindowHost`, `HostPage`, `ShellHostWindow`, `SatelliteHostWindow`, `WebViewCrashGuard`, `SessionEnd`, `VelopackUpdater`, `LinkPipe`, `McpPipe`, `RunningInstance`, `ProtocolRegistration`, `WindowTheme`, `ChildJob`; `UI/State/Host/`; `UpdateState`, `ReleaseNotes`; `ExitGuard`, `CrashedPages`, `NativeExit`; `InstanceLock`, `CommandLine`, `WindowLayout`, `UnfinishedExit`.
+
+**Size:** about 5,700 lines in full (2026-12-27).
+
+**Read first:** rules `app-host.md`, `ui-windows.md`, `build-release.md`; `docs/release.md`; ADRs 0024, 0026, 0043, 0054, 0065, 0066, 0073; the source of the WebView fork for what it does with navigation, new windows and errors.
+
+**Invariants** (proposal, not confirmed):
+1. A start shows a window, hands over to the running instance, or says why not – also with a link, an unreachable data folder, a missing WebView2 runtime, or an instance that is just ending.
+2. The end loses nothing and leaves nothing behind: no process, pipe, lock or half-written file; every wait has a limit, and together they stay below what a second start and the updater wait.
+3. A dead page is noticed and loaded anew or reported; loading anew costs only what the page alone held, and never happens by accident.
+4. Updates come only from the project's own releases, install only on the user's click and after the question about open work, and a failed one can be overcome from within the app.
+5. A window appears visibly, on the monitor and in the size it was remembered with – also with different scales or a monitor that is gone.
+6. Nothing from outside gets in unchecked (arguments, pipes, dropped files), only checked addresses leave the app, and no program starts from outside data.
+7. Secrets stand only in the Credential Manager; the log and every file of the host, the WebView2 folder included, hold no values.
+
+**Angles:** one agent for all; with several: AS start and end, AW WebView and windows, AG guards (arguments, pipes, navigation, drop, processes, update source), AT tests.
+
+## settings-keys (Einstellungen und Tastenkürzel)
+
+**Bounds** (proposal, not confirmed): *Settings:* from the settings page, a switch elsewhere or a hand edit of `settings.json` to every place that reads the value – in every window, open tab and background service, now and after a restart – with search, texts, defaults and ranges. *Keys:* from the key event to the one action it runs: recording, conflicts, global keys, those of the grid, the form, Monaco and the browser, keys of connections, the window of a tab, and every place that shows a key. Not part: how the file is written and kept (saved-state), what an action does once it runs, updates and release notes, command-line arguments, what agents may read (outside-input).
+
+**Start at:** `AppSettings`, `AppSettingsService`, `SettingsStore` (`Normalized`, `WithoutUnreadable`), `SettingsMap`, `KeyChord`, `ShortcutMap`; `SettingsCatalog`, `SettingsFilter`, `SettingsOptions`, `SettingsSaving`, `SettingsPage` and all `*Settings` sections; `ShortcutService`, `ShellActions`, `SatelliteActions`, `ShellController.RunAction`, `Shell.OnShortcut`, `SatelliteShell.OnShortcut`, `ConnectionShortcutField`, `Kbd`; `shortcuts.js`, `keyboard.js`, the key handlers of `grid.js`, `monaco.js`, `dom.js`, `cellTyping.js`; every `@onkeydown`; in the App `HostPage` (WebView2 settings).
+
+**Read first:** `docs/architecture.md` 1.7 and 3; rules `ui-settings.md`, `ui.md`, `ui-monaco.md`, `ui-windows.md`; ADRs 0056, 0066; protocols of WP-25, WP-34, WP-39, WP-59, WP-66, WP-115.
+
+Entry points easily missed (review 3.84.0): a key held down; a key while a cell editor is open; keys the browser takes when no action has them; a dialog's own key that is a global one as well; a setting switched outside the settings page; a second window and the window of a tab.
+
+**Size:** about 5,000 lines in full plus named members of the shared files (estimate, 2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. A setting takes effect as soon as it is set, everywhere – other windows, open tabs, background services – and after a restart; one that needs a restart says so.
+2. Every setting can be reached on the page, found by the search with the words the page shows, and is described correctly in English and German.
+3. A default stands in one place. A value out of range or unreadable costs only itself, is named, and never throws where it is used.
+4. One press of a key runs exactly one action, once, where the focus is, and loses nothing typed; the browser's own keys never act.
+5. No shortcut fires while typing or with AltGr, in cells, fields, editors and dialogs.
+6. A conflict – action, connection, editor, grid, browser, Windows – is said before a key is taken; an update never takes a key the user gave.
+7. The key shown is the key that works there, and no setting that protects (agents, production) is loosened silently.
+
+**Angles** (proposal, not confirmed; the first review had one reader): KS settings and their effect (1, 2, 3), KK keys and typing (4, 5, 6, 7), KG guards (3, 7; outside sources: `settings.json` by hand, shared files, paths), KT tests.
+
+## long-run (Dauerbetrieb: Speicher, Prozesse und Hintergrundarbeit über Tage)
+
+**Bounds** (proposal, not confirmed): what the app holds, starts and repeats while it runs for days – 12 and more connections with thousands of objects each, dozens of tabs, several windows, a linked project with 425 entities, schema and model read again and again, connections closed and opened anew. *Memory:* every collection, cache, history and subscription of the app's singletons and of a connection's scope, what a tab keeps while hidden and after it closed, what the page holds (grids, editors, DOM), the helper processes. *Time:* timers, polls, watchers and loops, renders and reads for what nobody sees, sleep and wake-up, files that grow. Not part: whether a single action is right (its own flow), opening and closing sessions as such (connection-sessions), the memory inside ODP.NET, WebView2 and AG Grid beyond what the app asks them to keep.
+
+**Start at:** the registrations in `App.xaml.cs`; `ConnectionScope`, `ConnectionHub`, `ShellController`, `AppWork`, `WorkspaceTabs`, `ResultShelf`, `RowBlocks`, `GridDisplayNames`, `NoticeHistory`; `SchemaCache`, `SchemaAfterConnect`, `SinceLastVisitService`, `SchemaCompareService`; `ClrModelManager`, `ModelCache`, `PresentationService`, `CodeUsageService`, `LinqConsoleService`, in the ModelHost `LinqConsole`; `ServerLoadService`, `AppTraceService`, `SessionWatch`, `ConnectionKeepAlive`, `ScriptLibrary`, `WorkspaceSaver`; `ShellState.ReloadTableTabs`, `WorkspaceLifecycle.Schema`; `create`/`destroy` in `grid.js` and `monaco.js`; everything found by searching for `event`, `+=`, `static`, `CreateTimer`, `PeriodicTimer`, `FileSystemWatcher`, `CancellationTokenSource`.
+
+**Size:** no closed set of files: the lists above in full, the rest by search (2026-12-27).
+
+**Read first:** `docs/architecture.md` 1.1, 1.2, 1.7; rules `ui-state.md`, `ui-grid.md`, `ui-monaco.md`, `connections.md`, `clr-model.md`, `server-load.md`; ADRs 0009, 0011, 0016, 0045, 0054, 0062. For Monaco and AG Grid the delivered source under `wwwroot/lib` says what `dispose` really releases – not the documentation.
+
+**Invariants** (proposal, not confirmed):
+1. Nothing grows without a limit with time or with the number of actions: every collection that lives longer than a tab has a stated limit or an owner that empties it.
+2. What is closed is let go: a tab, result, workspace, window or connection leaves no reference in a singleton, an event, a closure of a notice or a map in JavaScript.
+3. What is the same is held and computed once: schema, C# model and code index of several connections or tabs share their work, and a comparison keeps a fingerprint, not a copy.
+4. What nobody looks at costs little: hidden tabs, connections in the background, minimized windows and pages left neither read nor compute until they are seen.
+5. Every timer, poll, watcher, loop and process has an owner that ends it, runs once however often its page is built, and survives sleep and a silent VPN without piling up.
+6. Files the app writes by itself have a limit in number, size or age, and are written no more often than they change.
+
+**Angles** (proposal, not confirmed): LM memory (1–3, 6), LB background work and renders (3–5). What the code cannot answer is measured: a scripted day against the test instance, heap of app and page before and after.
+
 ## app-statements (Statements der App und Serverlast)
 
 **Bounds** (proposal, not confirmed): *App statements:* from the list of processes through attaching, the EventPipe session and the listing of the methods to the recording, its places in the code, the look-up in the database and what agents get of it; detaching, the end of the app and of FerretSharp. *Server load:* from the page through its own session and the looks to the tiles, chart, lists, statement dialog, Excel file and the agents' `server_load` and `lock_waits`. Including the measured places in "Origin in code". Not part: the estimated candidates and the code index (clr-model), opening sessions (connection-sessions), the protocol of the agents (outside-input), SQL opened in the editor (sql-run).
@@ -276,3 +382,25 @@ Entry points easily missed (review 3.84.0): the page in a second window (`ShellW
 6. Text from the traced app or the server is shown and exported as text only.
 
 **Angles** (proposal, not confirmed): one agent read all of it (2026-12-26). For more than one: AT recording and places (1–3, 5), AL server load (3–6), AX tests.
+
+## schema-objects (Schemaobjekte: Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten)
+
+**Bounds** (proposal, not confirmed): what the app knows of a schema and shows as objects. *Reading:* from connecting, "Reload schema", DDL and the check of a cached schema through the dictionary statements to the lists, keys, relationships and structures in the schema cache and its file. *Finding and showing:* explorer with its sections, filter, source search and favorites, quick open box with column search and recent objects, object menu and header, the detail views of a table (dependencies, DDL, privileges, synonyms; indexes and constraints belong to table-design) and the views of a PL/SQL unit, "since your last visit". *Changing:* granting and revoking, creating and dropping synonyms, a view from the query designer from its name on – up to the confirmation. Not part: the panel, confirmation and run of DDL (table-design), the designer, the schema comparison and the snapshot's content (schema-compare-audit), relationships as diagrams and the query designer itself (relations), the explorer session's life (connection-sessions), completion and markers of the SQL editor (sql-tools), the C# model.
+
+**Start at:** `SchemaCache`, `SchemaState`, `SchemaStateStore`, `OracleSchemaReader` (all parts but `.Snapshot` and `.Diagnostics`), `InferredRelations`, `BaseTables`, `Grants`, `Synonyms`, `PlSqlObjects`, `PlSqlArguments`; `GrantDdl`, `SynonymDdl`, `ViewDdl`; `ObjectSearch`, `NameRank`, `ColumnQuickSearch`, `TextSearch`, `ColumnSearch`; `SchemaChanges`; in the UI `Explorer`, `ExplorerList`, `QuickPalette`, `QuickPaletteSearch`, `FavoriteService`, `RecentObjects`, `SinceLastVisitService`, `SinceLastVisitStatus`, `SchemaAfterConnect`, `GrantDraft`, `SynonymDraft`, the views of both, `PlSqlTabView` and its views, `DetailViewBase`; of the shared files `WorkspaceLifecycle.Schema` and the opening members of `ShellState.Tabs`.
+
+**Read first:** `docs/architecture.md` 1.2, 1.3, 2; rules `oracle.md`, `plsql-dictionary.md`, `ui-state.md`, `connections.md`; ADRs 0059, 0068; protocols of WP-28, WP-38, WP-47, WP-68, WP-70, WP-71, WP-87, WP-88, WP-91.
+
+**Size:** about 10,700 lines in full plus named members of the shared files (2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. The lists show every object the session can see that belongs there, once, with its right name, kind, synonym and state. What could not be read or is hidden for want of rights never looks like "none".
+2. Relationships and keys in the cache are the database's; other sources only add what no declared key covers. What comes from a file is marked as such, what builds on the schema waits for the check, and a failed read keeps what was known.
+3. Every answer belongs to its connection, schema, object and latest question: a late, cancelled or failed read neither overwrites a newer one nor looks current, and never opens something in another connection or workspace.
+4. What the views say about privileges and synonyms is true, also what a REVOKE or DROP takes along. The statement names owner, object and grantee exactly as the dictionary does and is the one confirmed; nothing is replaced or dropped that was not named.
+5. "Since your last visit" reports every change once and none that is not one; nothing counts as seen before the user could see it.
+6. Searching finds an object by every name shown for it, in one rule everywhere, best hit first; opening leads to exactly the object named.
+7. Foreign text (dictionary names, comments, source, cache files, typed names) reaches SQL only as a bind or quoted and the page only as text; a broken cache file counts as none.
+8. Thousands of objects, grants, public synonyms and source lines neither block the UI nor grow without limit.
+
+**Angles** (proposal, not confirmed): OD data (1, 2, 4, 5, 6), OS state (2, 3, 5), OG guards and load (4, 7, 8), OT tests.

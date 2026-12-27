@@ -553,7 +553,7 @@
     <value>Connections</value>
   </data>
   <data name="Shortcuts_ConnectionsHint" xml:space="preserve">
-    <value>A connection gets its shortcut in its dialog (Edit). The key shows the connection from anywhere in FerretSharp, connecting it first if needed.</value>
+    <value>A connection gets its shortcut in its dialog (Edit). The key shows the connection from anywhere in FerretSharp except a tab’s own window, connecting it first if needed.</value>
   </data>
   <data name="Settings_ReportExceptionsFile" xml:space="preserve">
     <value>Report exceptions</value>
@@ -726,7 +726,7 @@
     <comment>Setting label (WP-47).</comment>
   </data>
   <data name="Settings_SinceLastVisitHint" xml:space="preserve">
-    <value>After connecting, the structure of the schema (tables, views, columns, constraints, indexes, PL/SQL) is read in the background on a session of its own and compared with what you saw last. If something changed, the status bar shows how many changes there are; they count until you look at them. With a C# model, new entries of the model report count too.</value>
+    <value>After connecting, the structure of the schema (tables, views, columns, constraints, indexes, PL/SQL) is read in the background on a session of its own and compared with what you saw last. If something changed, the status bar shows how many changes there are; they count until you look at them. With a C# model, new entries of the model report count too. A connection that was gone for less than an hour is not read again.</value>
   </data>
   <data name="Settings_LinkOpens" xml:space="preserve">
     <value>Open linked in</value>

@@ -442,7 +442,7 @@ public static class SqlAnalysis
             while (CteAt(tokens, next) is { } cte)
             {
                 names.Add(cte.Name);
-                next = CloseOf(tokens, cte.Body) + 1;
+                next = AfterSearchAndCycle(tokens, CloseOf(tokens, cte.Body) + 1);
                 if (next >= tokens.Count || !tokens[next].IsSymbol(","))
                 {
                     break;
@@ -453,6 +453,29 @@ public static class SqlAnalysis
         }
 
         return names;
+    }
+
+    /// <summary>
+    /// Behind <c>SEARCH … SET x</c> and <c>CYCLE … SET x TO … DEFAULT …</c> of a recursive expression: the comma of the next one, not of their
+    /// column lists. Without it every later expression counted as an unknown table (deep review 3.84.0 sql-tools, A18).
+    /// </summary>
+    private static int AfterSearchAndCycle(List<SqlToken> tokens, int next)
+    {
+        while (next < tokens.Count && (tokens[next].IsWord("SEARCH") || tokens[next].IsWord("CYCLE")))
+        {
+            while (next < tokens.Count && !tokens[next].IsWord("SET") && !tokens[next].IsWord("SELECT"))
+            {
+                next++;
+            }
+
+            next += next < tokens.Count && tokens[next].IsWord("SET") ? 2 : 0; // SET name
+            if (next + 3 < tokens.Count && tokens[next].IsWord("TO") && tokens[next + 2].IsWord("DEFAULT"))
+            {
+                next += 4;
+            }
+        }
+
+        return next;
     }
 
     /// <summary><c>name [(columns)] AS (</c> at <paramref name="i"/>: the name and the index of the body's parenthesis.</summary>
@@ -495,7 +518,8 @@ public static class SqlAnalysis
     /// Tables after FROM (and the commas of its list), JOIN, INTO, USING and an UPDATE or DELETE that starts a statement – also one of a
     /// block, there also behind <c>FORALL i IN …</c> –, with their aliases. Subqueries
     /// in FROM are skipped as tables; their own FROM counts at a deeper level, their alias is an inline view. The FROM of
-    /// <c>EXTRACT(YEAR FROM d)</c> and <c>TRIM(LEADING '0' FROM n)</c> names a value, not a table (review WP-108, 1).
+    /// <c>EXTRACT(YEAR FROM d)</c>, <c>TRIM(LEADING '0' FROM n)</c> and <c>NTH_VALUE(n, 2) FROM FIRST</c> names a value, not a table, nor
+    /// does the USING within the arguments of a function (review WP-108, 1; deep review 3.84.0 sql-tools, A18).
     /// </summary>
     private static (List<SqlTableReference> Tables, List<string> InlineViews, List<SqlTableUse> Uses) TablesOf(List<SqlToken> tokens)
     {
@@ -506,6 +530,7 @@ public static class SqlAnalysis
         var fromListDepth = new HashSet<int>();
         var opened = new Stack<bool>(); // per open parenthesis: a subquery standing as a row source
         var valueFrom = new Stack<bool>(); // per open parenthesis: EXTRACT or TRIM, whose FROM takes a value
+        var call = new Stack<bool>(); // per open parenthesis: the arguments of a function, whose USING names a character set or a column
         var forAll = false; // behind the bounds of a FORALL, up to its statement: noted here, a look back for each UPDATE would not be one pass
         for (var i = 0; i < tokens.Count; i++)
         {
@@ -514,6 +539,7 @@ public static class SqlAnalysis
             {
                 opened.Push(StartsInlineView(tokens, i, fromListDepth.Contains(depth)));
                 valueFrom.Push(i > 0 && (tokens[i - 1].IsWord("EXTRACT") || tokens[i - 1].IsWord("TRIM")));
+                call.Push(i > 0 && tokens[i - 1].Kind == SqlTokenKind.Word && i + 1 < tokens.Count && !tokens[i + 1].IsWord("SELECT") && !tokens[i + 1].IsWord("WITH"));
                 depth++;
                 continue;
             }
@@ -523,6 +549,7 @@ public static class SqlAnalysis
                 fromListDepth.Remove(depth);
                 depth = Math.Max(0, depth - 1);
                 valueFrom.TryPop(out _);
+                call.TryPop(out _);
                 if (opened.TryPop(out var inlineView) && inlineView && AliasAt(tokens, i + 1) is { } alias)
                 {
                     inlineViews.Add(alias);
@@ -536,7 +563,10 @@ public static class SqlAnalysis
                 fromListDepth.Remove(depth);
             }
 
-            if (token.IsWord("FROM") && valueFrom.TryPeek(out var ofValue) && ofValue)
+            // TRANSLATE(n USING NCHAR_CS), CHR(8364 USING NCHAR_CS), PREDICTION(m USING a); NTH_VALUE(n, 2) FROM FIRST OVER (…).
+            if (token.IsWord("FROM") && valueFrom.TryPeek(out var ofValue) && ofValue || token.IsWord("USING") && call.TryPeek(out var ofCall) && ofCall
+                || token.IsWord("FROM") && i > 0 && tokens[i - 1].IsSymbol(")") && i + 2 < tokens.Count && (tokens[i + 1].IsWord("FIRST") || tokens[i + 1].IsWord("LAST"))
+                && (tokens[i + 2].IsWord("OVER") || tokens[i + 2].IsWord("RESPECT") || tokens[i + 2].IsWord("IGNORE")))
             {
                 continue;
             }
@@ -617,6 +647,13 @@ public static class SqlAnalysis
         }
 
         return (scopes, parents);
+    }
+
+    /// <summary>Per token the number of its query, per query the one around it, per table the query that names it.</summary>
+    internal static (int[] OfTokens, List<int> Parents, List<int> OfTables) ScopesOf(List<SqlToken> tokens, List<SqlTableUse> uses)
+    {
+        var (scopes, parents) = ScopesOf(tokens);
+        return (scopes, parents, ScopesAt(tokens, scopes, uses));
     }
 
     /// <summary>The query of each table; the uses stand in the order of the tokens.</summary>

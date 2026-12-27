@@ -79,7 +79,7 @@ internal static class ModelFileCheck
 
         foreach (var key in entity.ForeignKeys)
         {
-            problem ??= key is not { Properties: not null, PrincipalEntity: not null, PrincipalProperties: not null }
+            problem ??= key is not { Properties: not null, PrincipalEntity: not null, PrincipalProperties: not null } || key.Properties.Count != key.PrincipalProperties.Count
                 ? ClrModelText.ModelFileIncomplete
                 : key.Properties.Concat(key.PrincipalProperties).Select(p => Identifier(p ?? "", at)).FirstOrDefault(p => p is not null)
                   ?? Text(key.PrincipalEntity, at) ?? Identifier(key.Navigation, at) ?? Identifier(key.InverseNavigation, at);

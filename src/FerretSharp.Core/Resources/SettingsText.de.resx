@@ -213,6 +213,21 @@
   <data name="EditorRedo" xml:space="preserve">
     <value>Wiederholen in den Editoren</value>
   </data>
+  <data name="EditorFind" xml:space="preserve">
+    <value>Suchen in den Editoren</value>
+  </data>
+  <data name="EditorFindNext" xml:space="preserve">
+    <value>Nächsten oder vorigen Treffer suchen in den Editoren</value>
+  </data>
+  <data name="EditorLineBelow" xml:space="preserve">
+    <value>Zeile darunter einfügen in den Editoren</value>
+  </data>
+  <data name="EditorJumpByWord" xml:space="preserve">
+    <value>Wortweise springen in Feldern und Editoren</value>
+  </data>
+  <data name="EditorDeleteWord" xml:space="preserve">
+    <value>Bis Wortanfang oder -ende löschen in Feldern und Editoren</value>
+  </data>
   <data name="EditorSuggestions" xml:space="preserve">
     <value>Vorschläge in den Editoren</value>
   </data>

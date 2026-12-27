@@ -509,7 +509,7 @@ public sealed class FerretGridReadTests : ComponentTest
         tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId));
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var form = Form(grid, tab);
-        await NameField(form).InputAsync("getippt");
+        await form.InvokeAsync(() => NameField(form).InputAsync("getippt"));
 
         await view.InvokeAsync(grid.ReloadAsync);
         await view.InvokeAsync(() => grid.GetRows(0, 500, [])); // 1 is gone
@@ -532,7 +532,7 @@ public sealed class FerretGridReadTests : ComponentTest
         var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var form = Form(grid, tab);
-        await NameField(form).InputAsync(text);
+        await form.InvokeAsync(() => NameField(form).InputAsync(text));
 
         var refused = await form.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId));
 
@@ -583,7 +583,7 @@ public sealed class FerretGridReadTests : ComponentTest
 
         for (var i = 0; i < 2; i++)
         {
-            await NameField(form).BlurAsync(new());
+            await form.InvokeAsync(() => NameField(form).BlurAsync(new()));
             Assert.Contains(GridText.Form_ChangedMeanwhile, await form.InvokeAsync(() => App.Shell.PrepareWrite(App.Shell.ActiveWorkspace!.WorkspaceId)));
         }
 
@@ -623,7 +623,7 @@ public sealed class FerretGridReadTests : ComponentTest
         var panel = Form(grid, tab);
         if (form)
         {
-            await NameField(panel).InputAsync("getippt");
+            await panel.InvokeAsync(() => NameField(panel).InputAsync("getippt"));
         }
 
         await view.InvokeAsync(grid.ReloadAsync);
@@ -645,11 +645,11 @@ public sealed class FerretGridReadTests : ComponentTest
         var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var form = Form(grid, tab);
-        await NameField(form).InputAsync(number ? "1,50" : "Lang");
+        await form.InvokeAsync(() => NameField(form).InputAsync(number ? "1,50" : "Lang"));
         var workspace = App.Shell.FindWorkspace(tab.WorkspaceId)!;
         Assert.True(await form.InvokeAsync(() => number ? App.Editing.FlushAsync(workspace) : App.Editing.CommitAsync(workspace)));
 
-        await NameField(form).InputAsync(number ? "2" : "Langer");
+        await form.InvokeAsync(() => NameField(form).InputAsync(number ? "2" : "Langer"));
         await view.InvokeAsync(grid.ReloadAsync);
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
 
@@ -692,7 +692,7 @@ public sealed class FerretGridReadTests : ComponentTest
         await view.InvokeAsync(() => App.Lifecycle.RefreshSchemaAsync(scope));
         Assert.True(tab.StructureHeld);
         await Wait.UntilAsync(() => Relabelled(1).Count > 0, "the other grid relabelled");
-        Assert.Empty(Relabelled(0));
+        Assert.DoesNotContain(Relabelled(0), EndsTheEditor);
         var reloads = js.Invocations["reload"].Count(c => Equals(c.Arguments[0], elements[0]));
 
         tab.Changes!.AddRow(); // the value became a pending change: the tab stays, and its columns read as they do now
@@ -741,17 +741,20 @@ public sealed class FerretGridReadTests : ComponentTest
         App.KundenDetails = App.KundenDetails with { Columns = [App.KundenDetails.Columns[0]] }; // NAME loses its property
         await view.InvokeAsync(() => App.Lifecycle.RefreshSchemaAsync(scope));
         await Wait.UntilAsync(() => js.Invocations["isEditing"].Count > 0, "the grid asked");
-        Assert.Empty(js.Invocations["updateColumns"]);
+        Assert.DoesNotContain(js.Invocations["updateColumns"], EndsTheEditor);
 
         editing.SetResult(false);
         await Wait.UntilAsync(
             () =>
             {
                 App.Time.Advance(WorkspaceLifecycle.TypingRecheck);
-                return js.Invocations["updateColumns"].Count == 1;
+                return js.Invocations["updateColumns"].Count > 0;
             },
             "the columns relabelled");
     }
+
+    /// <summary>A relabel with "keep editing" may come at any moment, with the names beside foreign keys: grid.js leaves the open editor alone.</summary>
+    private static bool EndsTheEditor(JSRuntimeInvocation updateColumns) => updateColumns.Arguments.Count < 4 || updateColumns.Arguments[3] is not true;
 
     /// <summary>
     /// R26: right after a changed key was written, and until the rows are read again, the grid holds the row under the key of before. A value

@@ -570,8 +570,11 @@ span.env-swatch { cursor: default; }
 .schema-cached { display: flex; align-items: center; gap: 6px; margin: 0 12px 8px; padding: 4px 8px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font-size: 12px; }
 .schema-cached svg { width: 12px; height: 12px; }
 /* Changes since the last visit (WP-47): chip in the status bar, dialog with the changes. */
-.visit-status { display: inline-flex; align-items: center; gap: 2px; }
-.visit-status .icon-btn { width: 20px; height: 20px; }
+/* One line: next to pending changes it broke into two, cut off by the bar (E2E R33). */
+.visit-status { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 2px; min-width: 48px; white-space: nowrap; }
+.visit-status .status-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.visit-status .icon-btn { flex: none; width: 20px; height: 20px; }
+.visit-status.muted { color: var(--faint); }
 .dialog.visit-dialog { width: min(760px, 92vw); }
 .visit-dialog .dialog-body { max-height: 70vh; }
 .visit-dialog h4 { margin: 14px 0 6px; font-size: 13px; }
@@ -673,6 +676,11 @@ span.env-swatch { cursor: default; }
 /* clip, not hidden: hidden makes the table a scroll container of its own, and the sticky head would stick to it
    instead of to .structure, which scrolls. The head sticks at the top edge of .structure, not below its padding. */
 table.columns { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: clip; }
+/* Rows drawn by Virtualize: it scrolls with the nearest element whose overflow is not visible, and took the table itself for it – scrolled down,
+   no row came (E2E of R29). The corners are those of the header then. */
+table.columns.virtual { overflow: visible; }
+table.columns.virtual th:first-child { border-top-left-radius: 7px; }
+table.columns.virtual th:last-child { border-top-right-radius: 7px; }
 table.columns th { position: sticky; top: calc(-1 * var(--structure-top, 0px)); z-index: 1; text-align: left; font-size: 11px; font-weight: 600; color: var(--faint); padding: 7px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
 /* A header that sorts the list (SortHeader): the button fills the cell, so the whole header is the click target. */
 table.columns th.sort-header { padding: 0; }
@@ -1459,7 +1467,7 @@ button.badge-btn:hover { filter: brightness(1.08); }
 .form-grid .form-note.template-intro { grid-column: 1 / -1; margin: 0; }
 
 /* C# model (WP-11): status bar entry and model page */
-.statusbar .status-link { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+.statusbar .status-link { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; white-space: nowrap; cursor: pointer; }
 .statusbar .status-link:hover { color: var(--text); text-decoration: underline; }
 .statusbar .status-link.error { color: var(--danger); }
 .statusbar .status-link.warn { color: var(--warn); }
@@ -2631,6 +2639,7 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .records-problems {
   flex: none; display: flex; flex-direction: column; gap: 6px; margin: 0 28px 10px 0; padding: 8px 12px; list-style: none;
   border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); font-size: 12.5px;
+  max-height: 30%; overflow-y: auto; /* many relationships of one table left no room for the diagram */
 }
 .records-problems li { display: flex; align-items: center; gap: 10px; }
 .records-problems .btn { height: 24px; padding: 0 10px; font-size: 12px; }

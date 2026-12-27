@@ -227,7 +227,7 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
         await ConnectAsync();
         await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded);
         var schema = _active.Schema!;
-        var searched = await schema.GetSearchColumnsAsync(Ct);
+        var searched = (await schema.GetSearchColumnsAsync(Ct)).Tables;
         Assert.Equal(["KUNDE_ID"], searched.Single().Columns.Select(c => c.Name));
         await _reader.Received(1).GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         var version = schema.ColumnsVersion;
@@ -246,7 +246,7 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
 
         Assert.Contains(_models.Mapping!.Issues, i => i is { Kind: MappingIssueKind.ColumnWithoutProperty, Column: "FAX" });
         Assert.NotEqual(version, schema.ColumnsVersion); // the box sees that what it kept is out of date
-        Assert.Equal(["KUNDE_ID", "FAX"], (await schema.GetSearchColumnsAsync(Ct)).Single().Columns.Select(c => c.Name));
+        Assert.Equal(["KUNDE_ID", "FAX"], (await schema.GetSearchColumnsAsync(Ct)).Tables.Single().Columns.Select(c => c.Name));
         await _reader.Received(2).GetColumnsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
@@ -971,6 +971,42 @@ public sealed class ClrModelLoadingTests : IAsyncDisposable
 
         Assert.True(ReportsFax);
         Assert.Contains(_models.Mapping!.NewColumns, c => c.Column == "FAX"); // as after a remap: a rename pair with it is preselected
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 long-run, LB2: after a build every connection to the same project started a model host of its own. The second waits
+    /// for the first and takes its model.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // code review of R35, 4: nor does it fail once more for each that waited
+    public async Task A_model_being_read_for_another_connection_is_waited_for_not_read_twice(bool succeeds)
+    {
+        _models.Dispose();
+        var cache = new ModelCache(_folder.Combine("cache"), _folder.Combine("host.dll"));
+        _models = new ClrModelManager(_runner, _active, _connections, cache, TimeSpan.FromHours(1));
+        var other = await cache.EnterAsync(_profile.ClrProject!, () => Assert.Fail("nobody reads yet"), Ct);
+
+        await _connections.SaveAsync(_profile, null, Ct);
+        await _active.ConnectAsync(_profile, Ct);
+        await Wait.UntilAsync(() => _models.State.Step == ClrModelText.StepWaitForExport, "it waits");
+        var output = BuildOutputLocator.Find(_profile.ClrProject!);
+        if (succeeds)
+        {
+            await cache.SaveAsync(_profile.ClrProject!, output, Model().Model!, Ct);
+        }
+        else
+        {
+            other.Ended(cache.Fingerprint(_profile.ClrProject!, output), new ModelHostError(ClrModelErrorKind.Timeout, "hangs"));
+        }
+
+        other.Dispose();
+        await Wait.UntilAsync(() => _models.State.Phase is ClrModelPhase.Loaded or ClrModelPhase.Failed, "the end");
+
+        Assert.Equal(succeeds ? null : "hangs", _models.State.Error?.Message);
+        Assert.Equal(succeeds, _models.State.CachedAt is not null);
+        await _runner.DidNotReceiveWithAnyArgs().ReadModelAsync(default!, default!, Ct, default);
+        (await cache.EnterAsync(_profile.ClrProject!, () => Assert.Fail("it kept the project"), Ct)).Dispose();
     }
 
     /// <summary>

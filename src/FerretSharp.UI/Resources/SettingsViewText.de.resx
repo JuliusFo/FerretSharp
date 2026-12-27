@@ -476,7 +476,7 @@
     <value>Verbindungen</value>
   </data>
   <data name="Shortcuts_ConnectionsHint" xml:space="preserve">
-    <value>Eine Verbindung bekommt ihr Tastenkürzel in ihrem Dialog (Bearbeiten). Die Taste zeigt die Verbindung von überall in FerretSharp und verbindet vorher, wenn nötig.</value>
+    <value>Eine Verbindung bekommt ihr Tastenkürzel in ihrem Dialog (Bearbeiten). Die Taste zeigt die Verbindung von überall in FerretSharp, außer aus dem eigenen Fenster eines Tabs, und verbindet vorher, wenn nötig.</value>
   </data>
   <data name="Settings_ReportExceptionsFile" xml:space="preserve">
     <value>Ausnahmen des Berichts</value>
@@ -620,7 +620,7 @@
     <value>Änderungen seit dem letzten Besuch</value>
   </data>
   <data name="Settings_SinceLastVisitHint" xml:space="preserve">
-    <value>Nach dem Verbinden wird die Struktur des Schemas (Tabellen, Views, Spalten, Constraints, Indizes, PL/SQL) im Hintergrund über eine eigene Session gelesen und mit dem verglichen, was du zuletzt gesehen hast. Hat sich etwas geändert, zeigt die Statusleiste, wie viele Änderungen es sind; sie zählen, bis du sie ansiehst. Mit C#-Modell zählen auch neue Einträge im Modellbericht.</value>
+    <value>Nach dem Verbinden wird die Struktur des Schemas (Tabellen, Views, Spalten, Constraints, Indizes, PL/SQL) im Hintergrund über eine eigene Session gelesen und mit dem verglichen, was du zuletzt gesehen hast. Hat sich etwas geändert, zeigt die Statusleiste, wie viele Änderungen es sind; sie zählen, bis du sie ansiehst. Mit C#-Modell zählen auch neue Einträge im Modellbericht. War die Verbindung weniger als eine Stunde weg, wird nicht neu gelesen.</value>
   </data>
   <data name="Settings_LinkOpens" xml:space="preserve">
     <value>Verknüpft öffnen in</value>

@@ -401,6 +401,15 @@ public sealed class ClrModelManager : IDisposable
                 cached = await _cache.TryLoadAsync(link, output, cts.Token);
             }
 
+            // "Reload" and "Rebuild" (without the cache) read for themselves and wait for nobody.
+            using var exporting = cached is null && useCache && _cache is not null
+                ? await _cache.EnterAsync(link, () => Report(ClrModelText.StepWaitForExport), cts.Token)
+                : null;
+            if (exporting is not null)
+            {
+                cached = await _cache!.TryLoadAsync(link, output, cts.Token); // the one before may just have ended
+            }
+
             ModelExport model;
             if (cached is not null)
             {
@@ -411,10 +420,19 @@ public sealed class ClrModelManager : IDisposable
             {
                 // Before the export: a build finishing during it must not get the old model as its own (R4a).
                 var fingerprint = _cache?.Fingerprint(link, output);
+                if (fingerprint is not null && exporting?.FailureOf(fingerprint) is { } failed)
+                {
+                    Finish(ClrModelPhase.Failed, previous, failed, loadedAt);
+                    return;
+                }
+
+                exporting?.Started(); // whoever waits hears of this export only, not of one before it
                 var result = await _runner.ReadModelAsync(link, output, cts.Token, new SyncProgress<string>(Report));
+                var error = result.Model is null ? result.Error ?? new ModelHostError(ClrModelErrorKind.HostFailed, ClrModelText.NoModelReturned) : null;
+                exporting?.Ended(fingerprint!, error);
                 if (result.Model is not { } exported)
                 {
-                    Finish(ClrModelPhase.Failed, previous, result.Error ?? new ModelHostError(ClrModelErrorKind.HostFailed, ClrModelText.NoModelReturned), loadedAt);
+                    Finish(ClrModelPhase.Failed, previous, error, loadedAt);
                     return;
                 }
 
@@ -425,6 +443,7 @@ public sealed class ClrModelManager : IDisposable
                 }
             }
 
+            exporting?.Dispose(); // the others need the file only, not this connection's columns
             await MapAsync(model);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)

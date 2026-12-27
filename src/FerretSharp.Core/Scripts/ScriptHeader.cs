@@ -104,7 +104,7 @@ public sealed record ScriptSave(ScriptHeader Header, string Body, string Text, I
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(saved);
-        return Text != saved && current.ReplaceLineEndings("\n") == saved.ReplaceLineEndings("\n") ? Text : null;
+        return Text != saved && ScriptFiles.LineFeeds(current) == ScriptFiles.LineFeeds(saved) ? Text : null;
     }
 }
 
@@ -166,18 +166,18 @@ public static partial class ScriptHeaders
     public static ParsedScript Parse(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var lines = DirectiveLines.Read(text);
+        var (spans, lines) = DirectiveLines.Split(text);
         var read = ReadLines(lines);
         if (read.End == 0)
         {
-            return new ParsedScript(ScriptHeader.Empty, text.ReplaceLineEndings("\n"), []);
+            return new ParsedScript(ScriptHeader.Empty, ScriptFiles.LineFeeds(text), []);
         }
 
         var other = read.Other.Select(o => o.Text).ToList();
         var errors = read.Errors.ToList();
         var targets = Checked(read.Targets, read.Parameters, lines, other, errors, ScriptText.TargetUnknownParameter);
         return new ParsedScript(
-            new ScriptHeader(read.Description, read.Parameters, other) { Targets = targets }, string.Join('\n', lines[read.End..]), Reported(errors));
+            new ScriptHeader(read.Description, read.Parameters, other) { Targets = targets }, BodyOf(text, spans, read.End), Reported(errors));
     }
 
     /// <summary>
@@ -198,9 +198,9 @@ public static partial class ScriptHeaders
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(variables);
-        var lines = DirectiveLines.Read(text);
+        var (spans, lines) = DirectiveLines.Split(text);
         var read = ReadLines(lines);
-        var body = string.Join('\n', lines[read.End..]);
+        var body = BodyOf(text, spans, read.End);
         var other = read.Other.Select(o => o.Text).ToList();
         var errors = read.Errors.ToList();
         var taken = new HashSet<int>(read.Taken);
@@ -280,6 +280,13 @@ public static partial class ScriptHeaders
             return kept.Count == 0 ? body : string.Join('\n', kept) + "\n\n" + body;
         }
     }
+
+    /// <summary>
+    /// The SQL from line <paramref name="first"/> on as it stands. Not the lines joined again: they also end at a form feed and the Unicode
+    /// separators, and inside a value a line break is another value (deep review 3.84.0 sql-tools, A9).
+    /// </summary>
+    private static string BodyOf(string text, (int Start, int Length)[] lines, int first) =>
+        first >= lines.Length ? "" : ScriptFiles.LineFeeds(text[lines[first].Start..]);
 
     private static bool IsParameterLine(string line) =>
         DirectiveLines.Directive().Match(OneLine(line)) is { Success: true } match && match.Groups["name"].Value.Equals("param", StringComparison.OrdinalIgnoreCase);
@@ -453,7 +460,7 @@ public static partial class ScriptHeaders
     {
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(body);
-        body = body.ReplaceLineEndings("\n");
+        body = ScriptFiles.LineFeeds(body);
         var other = KeptLines(header.Other).ToList();
         if (string.IsNullOrWhiteSpace(header.Description) && header.Parameters.Count == 0 && header.Targets.Count == 0 && other.Count == 0)
         {

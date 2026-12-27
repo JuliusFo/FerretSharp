@@ -1,4 +1,6 @@
 using FerretSharp.Core.Audit;
+using FerretSharp.Core.Data;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using NSubstitute;
 
@@ -108,6 +110,24 @@ public sealed class SchemaCacheAuditTests
         Assert.Empty(cache.IncomingOf(AuditAuftrag));
         Assert.Empty(cache.OutgoingOf(AuditAuftrag)); // the database's view: the copies are no constraints
         Assert.DoesNotContain(cache.ForeignKeys, f => f.From == AuditAuftrag || f.To == AuditAuftrag);
+    }
+
+    /// <summary>
+    /// Decision of the user (R30): a cell of an audit table in a query result leads where the names beside it come from; the
+    /// result's menu took only the table's own relationships.
+    /// </summary>
+    [Fact]
+    public async Task A_result_row_of_an_audit_table_jumps_where_its_base_table_does()
+    {
+        var cache = await LoadAsync(AuditTemplates.Default);
+        ColumnInfo Column(string name) => new(name, "NUMBER", null, true, null, null, false, false, null, 1);
+        var details = new TableDetails(new TableSummary(Owner, "AUDIT_AUFTRAG", TableKind.Table), [Column("AUFTRAG_ID"), Column("KUNDE_ID"), Column("VORG_ID")], [], [], false);
+        var sources = new SqlResultSources([new SqlResultSource(details, [(0, 0), (1, 1)])]); // without VORG_ID
+
+        var jumps = sources.JumpsFor([new RowData(RowKey.None.Instance, [7m, 3m])], cache);
+
+        Assert.Equal(["AUFTRAG", "KUNDEN"], jumps.Select(j => j.Jump.ForeignKey.To.Name).Order(StringComparer.Ordinal));
+        Assert.All(jumps, j => Assert.Equal(JumpDirection.Outgoing, j.Jump.Direction));
     }
 
     [Fact]

@@ -628,9 +628,10 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.True(await _app.Editing.RollbackAsync(workspace));
 
-        Assert.Equal(1, reloaded.Count(t => t == untracked));
+        Assert.True(ReadsAgain(untracked, reloaded));
         Assert.Equal(1, reloaded.Count(t => t == edited)); // not a second time for its tracker
         Assert.DoesNotContain(travel, reloaded);
+        Assert.False(travel.ReloadDue);
     }
 
     /// <summary>Discarding pending edits without a transaction reloads only their tabs: nothing in the database changed.</summary>
@@ -1361,8 +1362,8 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.Equal(!commitFails, await (commitFails ? _app.Editing.CommitAsync(workspace) : _app.Editing.UndoLastAsync(workspace)));
 
-        Assert.Contains(shown, reloaded);
-        Assert.Equal(commitFails, reloaded.Contains(other)); // an undo of a grid write changes only its table
+        Assert.True(ReadsAgain(shown, reloaded));
+        Assert.Equal(commitFails, ReadsAgain(other, reloaded)); // an undo of a grid write changes only its table
     }
 
     /// <summary>A14: another tab of the table shows what was written, not only what is gone again.</summary>
@@ -1381,7 +1382,42 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
 
         Assert.True(await _app.Editing.FlushAsync(workspace));
 
-        Assert.Equal([tab, same], reloaded.Distinct().OrderBy(t => t == same));
+        Assert.Equal((true, true, false), (ReadsAgain(tab, reloaded), ReadsAgain(same, reloaded), ReadsAgain(other, reloaded)));
+    }
+
+    /// <summary>At once, or – hidden, without changes of its own – once it is shown (deep review 3.84.0 long-run, LB1).</summary>
+    private static bool ReadsAgain(TableTab tab, List<WorkspaceTab> reloaded) => tab.ReloadDue != reloaded.Contains(tab);
+
+    /// <summary>
+    /// LB1: a statement read all rows held of every tab visited again. Only the tab seen reads at once, and one with changes of its own: they are
+    /// laid over its rows.
+    /// </summary>
+    [Fact]
+    public async Task A_statement_reads_hidden_tabs_again_only_once_they_are_shown()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, edited) = AddTab(scope);
+        edited.Changes!.SetValue(Row(1, "Meier"), 1, "Müller");
+        var hidden = new TableTab(workspace.WorkspaceId, TestApp.Kunden);
+        workspace.Add(hidden);
+        var shown = _app.Shell.OpenTableIn(workspace.WorkspaceId, new TableSummary("APP_USER", "AUFTRAG", TableKind.Table))!;
+        Assert.True(_app.Shell.Shows(shown));
+        var reloaded = new List<WorkspaceTab>();
+        _app.Shell.TabCommandRequested += (t, command) => reloaded.AddRange(command == TabCommand.Reload ? [t] : []);
+        hidden.Loaded.Counted(7);
+
+        _app.Shell.ReloadTableTabs(workspace.WorkspaceId);
+
+        Assert.Equal((true, true, false), (reloaded.Contains(shown), reloaded.Contains(edited), reloaded.Contains(hidden)));
+        Assert.Equal((false, false, true), (shown.ReloadDue, edited.ReloadDue, hidden.ReloadDue));
+        Assert.Null(hidden.Loaded.Total); // the jump trail shows no count from before the write
+
+        // The tab another one follows reads though hidden: the other shows the rows of its focused row (code review of R35, 3).
+        hidden.ReloadDue = false;
+        hidden.Loaded.Counted(12);
+        shown.LinkTo(new TabLink(hidden, new FkLink(new ForeignKeyInfo("FK", hidden.Table.Ref, ["ID"], shown.Table.Ref, ["ID"], FkSource.Declared), JumpDirection.Outgoing), null, []));
+        _app.Shell.ReloadTableTabs(workspace.WorkspaceId);
+        Assert.Equal((true, false, 12L), (reloaded.Contains(hidden), hidden.ReloadDue, hidden.Loaded.Total));
     }
 
     /// <summary>
@@ -1527,6 +1563,30 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         Assert.Null(await running);
     }
 
+    /// <summary>
+    /// A copy of rows from Prod into Test, taken back and written again: what Oracle says about a value of theirs stays out of the notices, as when
+    /// it was written the first time (deep review 3.83.0 copy-export-restore, A14; no test noticed it for the redo, random breaks of R34).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_from_prod_that_fails_when_redone_names_no_value(bool masks)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, _) = AddTab(scope);
+        var editor = await EditorAsync(scope);
+        Assert.NotNull(await _app.Editing.CopyAsync(workspace, new CopyWrite("KUNDEN", []) { MasksValues = masks }, ct));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        editor.HoldCopy = _ => throw new DatabaseException("ORA-00001: unique constraint violated on 'Muster'", "ORA-00001");
+
+        Assert.Null(await _app.Editing.RedoStatementAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id, ct));
+
+        var noted = _app.Shell.Work.Notices.Entries[0];
+        Assert.Contains("ORA-00001", string.Join(" ", noted.Warnings), StringComparison.Ordinal);
+        Assert.Equal(masks, !string.Join(" ", noted.Warnings).Contains("Muster", StringComparison.Ordinal));
+    }
+
     /// <summary>A9, A13: a commit that fails after its session was given up takes nothing back that the new session wrote.</summary>
     [Fact]
     public async Task A_commit_that_fails_after_its_session_was_given_up_leaves_the_new_writes_alone()
@@ -1596,7 +1656,7 @@ public sealed class WorkspaceEditingTests : IAsyncDisposable
         await _app.Lifecycle.RequestResetSession(workspace.WorkspaceId);
 
         Assert.Equal((beforeDdl ? 2 : 0, 0), (tab.Changes.PendingCount, tab.Changes.FlushedCount));
-        Assert.Contains(untracked, reloaded);
+        Assert.True(ReadsAgain(untracked, reloaded));
         held.SetResult();
         Assert.False(await hanging);
         Assert.Equal(beforeDdl ? 2 : 0, tab.Changes.PendingCount);

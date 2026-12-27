@@ -131,6 +131,16 @@ public sealed class SqlResultSources
     }
 
     /// <summary>
+    /// The jumps of the result's menu and form: they follow what a table's grid follows (<see cref="SchemaCache.LinksOf"/>), so
+    /// an audit table leads where its base table does and to its base row (decision of the user, R30).
+    /// </summary>
+    public IReadOnlyList<SqlResultJump> JumpsFor(IReadOnlyList<RowData> rows, SchemaCache schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        return JumpsFor(rows, schema.LinksOf, schema.IncomingOf, schema.InheritedIncomingOf);
+    }
+
+    /// <summary>
     /// FK jumps from <paramref name="rows"/> (result rows, at least one): outgoing ones of all row sources first, then incoming
     /// ones (also through base tables, <paramref name="inherited"/>); the same jump reached through two sources (a column read
     /// twice, or a base table and its extension both in the result) once, with both sources – as a direct jump if one source

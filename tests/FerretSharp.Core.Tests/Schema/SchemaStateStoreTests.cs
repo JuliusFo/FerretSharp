@@ -1,4 +1,5 @@
 using FerretSharp.Core.Compare;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Tests.Compare;
@@ -11,6 +12,7 @@ namespace FerretSharp.Core.Tests.Schema;
 public sealed class SchemaStateStoreTests : IDisposable
 {
     private const string Owner = "APP";
+    private const string Source = "APP@db:1521/X";
     private static readonly Guid Connection = Guid.Parse("6f1c1f0e-5d0c-4c47-9a39-3a9a3d1c2b10");
 
     private readonly TestFolder _folder = new();
@@ -46,8 +48,8 @@ public sealed class SchemaStateStoreTests : IDisposable
         var store = Store();
         var state = State();
 
-        Assert.True(await store.SaveAsync(Connection, state, Ct));
-        var read = await store.ReadAsync(Connection, Owner, Ct);
+        Assert.True(await store.SaveAsync(Connection, state, Source, Ct));
+        var read = await store.ReadAsync(Connection, Owner, Source, Ct);
 
         Assert.NotNull(read);
         Assert.Equal(state.ReadAt, read.ReadAt);
@@ -61,10 +63,10 @@ public sealed class SchemaStateStoreTests : IDisposable
     public async Task Another_schema_or_another_connection_reads_nothing()
     {
         var store = Store();
-        await store.SaveAsync(Connection, State(), Ct);
+        await store.SaveAsync(Connection, State(), Source, Ct);
 
-        Assert.Null(await store.ReadAsync(Connection, "OTHER", Ct));
-        Assert.Null(await store.ReadAsync(Guid.NewGuid(), Owner, Ct));
+        Assert.Null(await store.ReadAsync(Connection, "OTHER", Source, Ct));
+        Assert.Null(await store.ReadAsync(Guid.NewGuid(), Owner, Source, Ct));
     }
 
     public static TheoryData<string> UnusableFiles => new()
@@ -94,7 +96,7 @@ public sealed class SchemaStateStoreTests : IDisposable
         Directory.CreateDirectory(store.Directory);
         await File.WriteAllTextAsync(store.StatePath(Connection), content, Ct);
 
-        Assert.Null(await store.ReadAsync(Connection, Owner, Ct));
+        Assert.Null(await store.ReadAsync(Connection, Owner, Source, Ct));
     }
 
     /// <summary>The store reads both switches at each use; without settings (tests) both are on.</summary>
@@ -105,7 +107,7 @@ public sealed class SchemaStateStoreTests : IDisposable
 
         Assert.False(store.UseCache);
         Assert.False(store.UseSinceLastVisit);
-        Assert.True(await store.SaveAsync(Connection, State(), Ct));
+        Assert.True(await store.SaveAsync(Connection, State(), Source, Ct));
         Assert.False(File.Exists(store.StatePath(Connection)));
         Assert.True(Store().UseCache && Store().UseSinceLastVisit);
     }
@@ -118,14 +120,14 @@ public sealed class SchemaStateStoreTests : IDisposable
     public async Task A_seen_state_of_an_older_structure_counts_as_nothing_seen()
     {
         var store = Store();
-        Assert.True(await store.SaveSeenAsync(Connection, Seen([]), Ct));
+        Assert.True(await store.SaveSeenAsync(Connection, Seen([]), Source, Ct));
         var path = store.SeenPath(Connection);
         var text = await File.ReadAllTextAsync(path, Ct);
-        Assert.Contains("\"version\":3", text, StringComparison.Ordinal);
+        Assert.Contains("\"version\":4", text, StringComparison.Ordinal);
 
-        await File.WriteAllTextAsync(path, text.Replace("\"version\":3", "\"version\":2", StringComparison.Ordinal), Ct);
+        await File.WriteAllTextAsync(path, text.Replace("\"version\":4", "\"version\":3", StringComparison.Ordinal), Ct);
 
-        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Ct));
+        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Source, Ct));
     }
 
     /// <summary>What was seen compares with itself read back without a difference: nothing counts as changed after a restart.</summary>
@@ -135,8 +137,8 @@ public sealed class SchemaStateStoreTests : IDisposable
         var store = Store();
         var seen = Seen(["table|APP.KUNDEN"]);
 
-        Assert.True(await store.SaveSeenAsync(Connection, seen, Ct));
-        var read = await store.ReadSeenAsync(Connection, Owner, Ct);
+        Assert.True(await store.SaveSeenAsync(Connection, seen, Source, Ct));
+        var read = await store.ReadSeenAsync(Connection, Owner, Source, Ct);
 
         Assert.NotNull(read);
         Assert.Equal(seen.SeenAt, read.SeenAt);
@@ -149,32 +151,92 @@ public sealed class SchemaStateStoreTests : IDisposable
     public async Task A_seen_state_without_a_model_keeps_null()
     {
         var store = Store();
-        await store.SaveSeenAsync(Connection, Seen(), Ct);
+        await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
 
-        Assert.Null((await store.ReadSeenAsync(Connection, Owner, Ct))!.ModelIssues);
-        Assert.Null(await store.ReadSeenAsync(Connection, "OTHER", Ct));
+        Assert.Null((await store.ReadSeenAsync(Connection, Owner, Source, Ct))!.ModelIssues);
+        Assert.Null(await store.ReadSeenAsync(Connection, "OTHER", Source, Ct));
     }
 
     [Theory]
-    [InlineData("""{"Version":2,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":null,"PlSqlObjects":[],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":2,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":null,"Constraints":[],"Indexes":[]}]},"PlSqlObjects":[],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":2,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[null],"ModelIssues":null}}""")]
-    [InlineData("""{"Version":2,"Seen":{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[],"ModelIssues":[null]}}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":null,"PlSqlObjects":[],"ModelIssues":null}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":null,"Constraints":[],"Indexes":[]}]},"PlSqlObjects":[],"ModelIssues":null}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[{"Name":"A","Kind":0,"Columns":[],"Constraints":[],"Indexes":[{"Owner":"APP","Name":"I","IndexType":"NORMAL","Unique":false,"Status":"VALID","Columns":[null]}]}]},"PlSqlObjects":[],"ModelIssues":null}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[null],"ModelIssues":null}""")]
+    [InlineData("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[],"ModelIssues":[null]}""")]
     public async Task An_unusable_seen_file_reads_as_none(string content)
     {
         var store = Store();
         Directory.CreateDirectory(store.Directory);
-        await File.WriteAllTextAsync(store.SeenPath(Connection), content, Ct);
+        Task WriteAsync(string seen) => File.WriteAllTextAsync(store.SeenPath(Connection),
+            $$"""{"Version":{{SchemaStateStore.CurrentSeenVersion}},"Seen":{{seen}},"Source":{{System.Text.Json.JsonSerializer.Serialize(Source)}}}""", Ct);
 
-        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Ct));
+        // The frame is right (a new version left all cases at their version, and none looked at its content any more; R29, OT6).
+        await WriteAsync("""{"Owner":"APP","SeenAt":"2026-11-30T08:00:00+01:00","Snapshot":{"Owner":"APP","ReadAt":"2026-11-30T08:00:00+01:00","Objects":[]},"PlSqlObjects":[],"ModelIssues":null}""");
+        Assert.NotNull(await store.ReadSeenAsync(Connection, Owner, Source, Ct));
+
+        await WriteAsync(content);
+        Assert.Null(await store.ReadSeenAsync(Connection, Owner, Source, Ct));
+    }
+
+    /// <summary>A22: pointed at another database or login, the connection starts without what the files hold of the old one.</summary>
+    [Fact]
+    public async Task Files_of_another_database_count_as_none()
+    {
+        var store = Store();
+        await store.SaveAsync(Connection, State(), Source, Ct);
+        await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
+
+        Assert.Null(await store.ReadAsync(Connection, Owner, "APP@db:1521/Y", Ct));
+        Assert.Null(await store.ReadSeenAsync(Connection, Owner, "APP@db:1521/Y", Ct));
+        Assert.NotNull(await store.ReadAsync(Connection, Owner, Source, Ct));
+
+        // a file from before says nothing about its database: still shown until the schema is read
+        var path = store.StatePath(Connection);
+        await File.WriteAllTextAsync(path, (await File.ReadAllTextAsync(path, Ct)).Replace(",\"source\":" + System.Text.Json.JsonSerializer.Serialize(Source), "", StringComparison.Ordinal), Ct);
+        Assert.DoesNotContain("db:1521", await File.ReadAllTextAsync(path, Ct), StringComparison.Ordinal);
+        Assert.NotNull(await store.ReadAsync(Connection, Owner, "APP@db:1521/Y", Ct));
+    }
+
+    [Fact]
+    public void The_source_names_database_and_login()
+    {
+        var profile = new ConnectionProfile(Connection, "ERP", ConnectionKind.Test, new HostPortAddress("db", 1521, "X", null), "app", null, false);
+
+        Assert.Equal(Source, SchemaStateStore.SourceOf(profile));
+        Assert.NotEqual(Source, SchemaStateStore.SourceOf(profile with { User = "app_read" }));
+        Assert.NotEqual(Source, SchemaStateStore.SourceOf(profile with { Address = new HostPortAddress("db", 1521, "Y", null) }));
+    }
+
+    /// <summary>A10: a file held by another program is not "nothing seen" – the caller must not replace it.</summary>
+    [Fact]
+    public async Task A_seen_file_that_cannot_be_read_now_is_not_taken_for_none()
+    {
+        var store = Store();
+        await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
+
+        await using (File.Open(store.SeenPath(Connection), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.ThrowsAsync<IOException>(() => store.ReadSeenAsync(Connection, Owner, Source, Ct));
+        }
+
+        Assert.NotNull(await store.ReadSeenAsync(Connection, Owner, Source, Ct));
+    }
+
+    /// <summary>A28: quoting such a name throws where the explorer shows the object.</summary>
+    [Fact]
+    public void A_name_Oracle_cannot_have_makes_the_state_unusable()
+    {
+        Assert.True(SchemaStateStore.IsComplete(State()));
+        Assert.False(SchemaStateStore.IsComplete(State() with { Tables = [new TableSummary(Owner, "A\"B", TableKind.Table)] }));
+        Assert.False(SchemaStateStore.IsComplete(State() with { OtherSynonyms = [new OtherSynonym(new SynonymInfo(Owner, ""), "ERP", "PRODUKT", null)] }));
     }
 
     [Fact]
     public async Task Forgetting_a_connection_removes_both_files()
     {
         var store = Store();
-        await store.SaveAsync(Connection, State(), Ct);
-        await store.SaveSeenAsync(Connection, Seen(), Ct);
+        await store.SaveAsync(Connection, State(), Source, Ct);
+        await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
 
         store.Forget(Connection);
         store.Forget(Connection); // nothing left: no error

@@ -23,6 +23,65 @@ public sealed class ScriptLibraryTests : IDisposable
         return (library, service);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 long-run, LB6: every ten seconds all folders were read, watched or not, and again after every setting. A folder with a
+    /// watcher is read again only now and then.
+    /// </summary>
+    [Fact]
+    public async Task A_watched_folder_is_not_read_at_every_poll()
+    {
+        Directory.CreateDirectory(Personal);
+        var missing = _folder.Combine("missing");
+        var service = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default with { SqlScriptsGeneralPath = missing });
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        using var library = new ScriptLibrary(service, Personal, watch: true, time);
+        var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        int Of(string path) => reads.Count(r => r == path);
+        await Wait.UntilAsync(() => library.RootsFor(null).All(r => library.ScanOf(r).Loaded), "the first read");
+        library.AfterRead = root => reads.Enqueue(root.Path); // only now: the poll at the start may read before a test can listen
+        await library.RefreshAsync(Ct); // one more read of each, by itself or behind the first: the watcher stands
+        await Wait.UntilAsync(() => Of(Personal) >= 1 && Of(missing) >= 1, "this read");
+        var (watched, other) = (Of(Personal), Of(missing));
+
+        time.Advance(ScriptLibrary.PollInterval);
+        await Wait.UntilAsync(() => Of(missing) > other, "the folder that cannot be watched");
+        await service.UpdateAsync(s => s with { ExplorerWidth = 321 }, Ct);
+        Assert.Equal(watched, Of(Personal));
+
+        for (var i = 1; i < ScriptLibrary.PollsPerFullRead; i++)
+        {
+            time.Advance(ScriptLibrary.PollInterval);
+        }
+
+        await Wait.UntilAsync(() => Of(Personal) > watched, "the full read");
+    }
+
+    /// <summary>
+    /// Code review of R35, 2: a file held for a moment (virus scanner) shows as unreadable, and letting go raises no event – the watched folder
+    /// is read at the next poll, not only with all others.
+    /// </summary>
+    [Fact]
+    public async Task A_watched_folder_with_an_unreadable_file_is_read_at_the_next_poll()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Linux knows no lock that keeps others from reading");
+        Directory.CreateDirectory(Personal);
+        var file = Path.Combine(Personal, "report.sql");
+        await File.WriteAllTextAsync(file, "SELECT 1 FROM dual", Ct);
+        var service = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default);
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var locked = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None); // before the first read, which would keep what it found
+        using var library = new ScriptLibrary(service, Personal, watch: true, time);
+        IReadOnlyList<string>? Problems() => library.ScanOf(library.RootsFor(null)[0]).Scripts.SingleOrDefault()?.Problems;
+        await using (locked)
+        {
+            await library.RefreshAsync(Ct);
+            await Wait.UntilAsync(() => Problems() is { Count: 1 }, "the file that cannot be read");
+        }
+
+        time.Advance(ScriptLibrary.PollInterval);
+        await Wait.UntilAsync(() => Problems() is { Count: 0 }, "the file, readable again");
+    }
+
     private void Write(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

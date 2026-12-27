@@ -10,7 +10,7 @@ globalThis.Element ??= class {};
 globalThis.document = {
   querySelectorAll: s => found[s] ?? [],
   getElementById: id => found['#' + id] ?? null,
-  addEventListener: (_, l) => { listener = l; },
+  addEventListener: (type, l) => { if (type === 'keydown') listener = l; },
   removeEventListener: () => {},
 };
 const { register, typing } = await import('../../src/FerretSharp.UI/wwwroot/js/shortcuts.js');

@@ -330,6 +330,7 @@ public sealed class DisplayColumnSource : IDisposable
     /// <exception cref="IOException">Also for a file larger than <see cref="CachedFileRead{T}.MaxBytes"/>.</exception>
     private static DisplayColumnDocument? ReadDocument(string path)
     {
+        PathInput.RequireFull(path);
         string text;
         try
         {

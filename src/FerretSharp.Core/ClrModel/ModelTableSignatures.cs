@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using FerretSharp.Core.Schema;
 
@@ -5,7 +6,8 @@ namespace FerretSharp.Core.ClrModel;
 
 /// <summary>
 /// What a loaded model says about each table – its entities with properties, value mappings and relationships, and which
-/// columns they map – as text to compare. After a build the whole model is loaded again, but usually only a few tables
+/// columns they map – as a hash to compare: the text itself was a second copy of the model per connection, larger than the model
+/// (deep review 3.84.0 long-run, LM3). After a build the whole model is loaded again, but usually only a few tables
 /// read differently; only their views need to follow (ADR 0016).
 /// </summary>
 public sealed class ModelTableSignatures
@@ -30,9 +32,9 @@ public sealed class ModelTableSignatures
 
         var tables = mapping.Entities
             .GroupBy(e => e.Table.Ref)
-            .ToDictionary(g => g.Key, g => JsonSerializer.Serialize(
+            .ToDictionary(g => g.Key, g => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
                 g.Select(e => new { e.Entity, Columns = e.Properties.Keys.Order(StringComparer.Ordinal).ToList() }).ToList(),
-                ModelHostResult.JsonOptions));
+                ModelHostResult.JsonOptions))));
         var names = tables.Keys.ToDictionary(t => t, t => ClrModelMapping.ShortName(mapping.EntityOf(t)!.Entity.ClrType));
         return new ModelTableSignatures(tables, names);
     }

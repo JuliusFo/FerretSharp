@@ -205,4 +205,19 @@ public sealed class QuickPaletteTests : ComponentTest
             _folder.Dispose();
         }
     }
+
+    /// <summary>OT7: searched, the table created, searched again – the hits of the schema before stood there.</summary>
+    [Fact]
+    public async Task The_same_search_finds_what_a_reload_of_the_schema_brought()
+    {
+        var box = await RenderBoxAsync();
+        await TypeAsync(box, "neu");
+        Assert.DoesNotContain("NEUE_TABELLE", box.Markup, StringComparison.Ordinal);
+        App.Tables = [TestApp.Kunden, new TableSummary("APP_USER", "NEUE_TABELLE", TableKind.Table)];
+
+        await _scope!.Active.Schema!.RefreshAsync(Ct);
+        box.Render();
+
+        await box.WaitForAssertionAsync(() => Assert.Contains("NEUE_TABELLE", box.Markup, StringComparison.Ordinal));
+    }
 }

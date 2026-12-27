@@ -15,6 +15,9 @@ public sealed record KeyChord(bool Ctrl, bool Shift, bool Alt, string Key)
 {
     private static readonly HashSet<string> ModifierKeys = ["control", "shift", "alt", "meta", "altgraph", "os"];
 
+    /// <summary>What several keys report alike (^ and ´ of a German keyboard, an input method); keep in step with <c>shortcuts.js</c>.</summary>
+    private static readonly HashSet<string> UnclearKeys = ["dead", "process", "unidentified"];
+
     /// <summary>A key alone, without Ctrl or Alt, would get in the way of typing – except the function keys.</summary>
     public bool IsFunctionKey => Key.Length is 2 or 3 && Key[0] == 'f' && int.TryParse(Key.AsSpan(1), out var n) && n is >= 1 and <= 24;
 
@@ -39,7 +42,7 @@ public sealed record KeyChord(bool Ctrl, bool Shift, bool Alt, string Key)
 
         var parts = text.Trim().ToLowerInvariant().Split('+');
         var key = parts[^1];
-        if (key.Length == 0 || key.Contains(' ') || ModifierKeys.Contains(key))
+        if (key.Length == 0 || key.Contains(' ') || ModifierKeys.Contains(key) || UnclearKeys.Contains(key))
         {
             return null;
         }
@@ -68,7 +71,7 @@ public sealed record KeyChord(bool Ctrl, bool Shift, bool Alt, string Key)
 
     /// <summary>The chord of a key event as Blazor reports it (<c>KeyboardEventArgs</c>), normalized like <c>shortcuts.js</c>.</summary>
     public static KeyChord? FromEvent(string key, bool ctrl, bool shift, bool alt) =>
-        key.Length == 0 || ModifierKeys.Contains(key.ToLowerInvariant()) ? null : new KeyChord(ctrl, shift, alt, NormalizeKey(key));
+        key.Length == 0 || ModifierKeys.Contains(key.ToLowerInvariant()) || UnclearKeys.Contains(key.ToLowerInvariant()) ? null : new KeyChord(ctrl, shift, alt, NormalizeKey(key));
 
     /// <summary><c>KeyboardEvent.key</c> as the text form uses it (keep in step with <c>keyOf</c> in shortcuts.js).</summary>
     public static string NormalizeKey(string key) => key switch

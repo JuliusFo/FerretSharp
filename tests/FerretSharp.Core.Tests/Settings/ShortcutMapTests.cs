@@ -47,6 +47,60 @@ public sealed class ShortcutMapTests
         Assert.Equal(keyed.Count, keyed.Select(d => d.Default).Distinct().Count());
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 settings-keys, SK11: two actions with one key in the file – the page and the tooltips named it for both, only
+    /// the first ran. In the grid a global key always comes first. The entries of the file stay.
+    /// </summary>
+    [Fact]
+    public void A_key_stored_for_two_actions_belongs_to_the_one_that_runs()
+    {
+        var stored = SettingsMap.From([new("Refresh", "ctrl+k"), new("Flush", "ctrl+k"), new("ToggleForm", "ctrl+m"), new("CloseTab", "ctrl+m")]);
+
+        var map = new ShortcutMap(stored);
+
+        var first = map.ActionFor("ctrl+k", ShortcutScope.Global);
+        Assert.Equal(Chord("ctrl+k"), map.Chord(first!.Value));
+        Assert.Null(map.Chord(first == ShortcutAction.Refresh ? ShortcutAction.Flush : ShortcutAction.Refresh));
+        Assert.Equal((Chord("ctrl+m"), null), (map.Chord(ShortcutAction.CloseTab), map.Chord(ShortcutAction.ToggleForm)));
+        Assert.Equal(stored, map.Overrides);
+
+        // Given to a third action or a connection, both lose it – the other one had it again at once (code review of R33, 1).
+        var given = new ShortcutMap(map.With(ShortcutAction.QuickOpen, Chord("ctrl+k")));
+        Assert.Equal((Chord("ctrl+k"), null, null), (given.Chord(ShortcutAction.QuickOpen), given.Chord(ShortcutAction.Refresh), given.Chord(ShortcutAction.Flush)));
+        var toConnection = new ShortcutMap(map.Losing(first.Value), SettingsMap.From([new(Kasse.ToString(), "ctrl+k")]));
+        Assert.Equal(Chord("ctrl+k"), toConnection.ConnectionChord(Kasse));
+    }
+
+    /// <summary>Code review of R33, 2: the grid and the form do not meet – both may have the same key.</summary>
+    [Fact]
+    public void The_grid_and_the_form_may_have_the_same_key()
+    {
+        var map = new ShortcutMap(SettingsMap.From([new("FormNext", "ctrl+m"), new("CopyAsTable", "ctrl+m")]));
+
+        Assert.Equal((Chord("ctrl+m"), Chord("ctrl+m")), (map.Chord(ShortcutAction.FormNext), map.Chord(ShortcutAction.CopyAsTable)));
+    }
+
+    /// <summary>Code review of R33, 7: "Find column" back on Ctrl+F said that the editors lose their search – which it opens.</summary>
+    [Fact]
+    public void An_action_gets_its_own_default_back_without_a_warning()
+    {
+        var map = new ShortcutMap(SettingsMap.From([new("FindColumn", "f9")]));
+
+        Assert.True(map.Check(ShortcutAction.FindColumn, Chord("ctrl+f")).IsFine);
+        Assert.NotNull(map.Check(ShortcutAction.QuickOpen, Chord("ctrl+f")).Warning);
+    }
+
+    /// <summary>SK12: ^ and ´ of a German keyboard both arrive as "Dead" – with Ctrl one ran the other's action.</summary>
+    [Theory]
+    [InlineData("Dead")]
+    [InlineData("Process")]
+    [InlineData("Unidentified")]
+    public void A_key_that_cannot_be_told_apart_is_none(string key)
+    {
+        Assert.Null(KeyChord.FromEvent(key, ctrl: true, shift: false, alt: false));
+        Assert.Null(KeyChord.Parse("ctrl+" + key));
+    }
+
     /// <summary>The definitions as if Alt+X's action had come after 3.20: new actions start without a key.</summary>
     private static IReadOnlyList<ShortcutDefinition> RunScriptUnbound =>
         [.. ShortcutMap.Definitions.Select(d => d.Action == ShortcutAction.RunScript ? d with { Default = null } : d)];

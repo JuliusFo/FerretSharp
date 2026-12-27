@@ -39,9 +39,9 @@ public sealed record SchemaObjectGrants(TableRef Object, GrantObjectKind Kind, I
 {
     /// <summary>
     /// Whether <paramref name="grantee"/> has any privilege on the object as far as the dictionary shows: granted directly or
-    /// to <c>PUBLIC</c>. Roles are not resolved – a user who has it only through a role counts as without.
+    /// to <c>PUBLIC</c>; the owner has them all. Roles are not resolved – a user who has it only through a role counts as without.
     /// </summary>
-    public bool Reaches(string grantee) => Grants.Any(g => g.Grantee == grantee || g.IsPublic);
+    public bool Reaches(string grantee) => grantee == Object.Owner || Grants.Any(g => g.Grantee == grantee || g.IsPublic);
 }
 
 /// <summary>The object privileges FerretSharp offers per kind of object (WP-71; measured against Oracle 23).</summary>

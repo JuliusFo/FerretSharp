@@ -165,6 +165,16 @@ public sealed class GrantDraftTests
         Assert.Single(draft.Steps);
     }
 
+    /// <summary>Deep review 3.84.0 schema-objects, A11: with the users not read every user with a privilege counted as a role.</summary>
+    [Fact]
+    public void Nobody_counts_as_a_role_while_the_users_are_not_known()
+    {
+        ObjectGrant[] grants = [new("U1", "SELECT", [], "APP", false, false), new("R1", "SELECT", [], "APP", false, false)];
+
+        Assert.Equal(["R1"], GrantDraft.RolesOf(grants, ["U1"]));
+        Assert.Empty(GrantDraft.RolesOf(grants, []));
+    }
+
     [Fact]
     public void A_revoke_names_what_it_takes_along()
     {
@@ -186,6 +196,10 @@ public sealed class GrantDraftTests
         // a privilege on the whole object and on columns from the same grantor: both go
         var whole = update with { Columns = [], Grantable = false };
         Assert.Contains(GrantDraft.RevokeNotes(whole, [whole, update], "APP"), n => n.Contains("allen Spalten", StringComparison.Ordinal));
+
+        // the REVOKE cascades through the grant option of a row it takes along (deep review 3.84.0 schema-objects, A4; measured)
+        Assert.Contains(GrantDraft.RevokeNotes(whole, [whole, update], "APP"), n => n.Contains("GRANT OPTION", StringComparison.Ordinal));
+        Assert.DoesNotContain(GrantDraft.RevokeNotes(whole, [whole], "APP"), n => n.Contains("GRANT OPTION", StringComparison.Ordinal));
 
         // the grantee's last privilege goes, its synonym stays and leads nowhere; with another privilege left it still works
         var select = new ObjectGrant("U1", "SELECT", [], "APP", false, false);

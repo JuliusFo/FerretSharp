@@ -1371,14 +1371,25 @@ public sealed partial class ShellState
     /// <summary>
     /// After a write in the workspace's transaction (a statement, undo, a lost session): its table tabs fetch the loaded rows
     /// again, they may show changed ones. Whichever connection it belongs to. <paramref name="except"/>: tabs the caller
-    /// reloads itself (rollback, its tabs with edits). <paramref name="afterTyping"/>: a tab with an open cell editor once that is closed –
+    /// reloads itself (rollback, its tabs with edits). A hidden tab without changes of its own reads once it is shown
+    /// (<see cref="TableTab.ReloadDue"/>). <paramref name="afterTyping"/>: a tab with an open cell editor once that is closed –
     /// the caller could ask nobody first.
     /// </summary>
     public void ReloadTableTabs(Guid workspaceId, IReadOnlySet<TableTab>? except = null, bool afterTyping = false)
     {
         // A time travel tab shows a fixed point: nothing written changes it, a reload is a needless round trip (review of WP-78).
-        foreach (var tab in FindWorkspace(workspaceId)?.TableTabs.Where(t => t.TimeTravel is null && except?.Contains(t) != true) ?? [])
+        var tables = FindWorkspace(workspaceId)?.TableTabs.ToList() ?? [];
+        foreach (var tab in tables.Where(t => t.TimeTravel is null && except?.Contains(t) != true))
         {
+            // A tab another one follows reads at once though hidden: the other shows the rows of its focused row (code review of R35, 3).
+            if (!StateOf(workspaceId).Shows(tab) && tab.Changes is not { PendingCount: > 0 } and not { FlushedCount: > 0 }
+                && !tables.Exists(t => ReferenceEquals(t.Link?.Source, tab)))
+            {
+                tab.ReloadDue = true;
+                tab.Loaded.ForgetCount(); // the jump trail names it
+                continue;
+            }
+
             RequestTabCommand(tab, afterTyping ? TabCommand.ReloadAfterTyping : TabCommand.Reload);
         }
     }

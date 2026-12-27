@@ -41,6 +41,17 @@ public class SinceLastVisitTests
         Assert.Equal(counts, changes.Count == 1);
     }
 
+    /// <summary>Deep review 3.84.0 schema-objects, A5, measured: an INSERT into its table makes a materialized view invalid until the next refresh.</summary>
+    [Fact]
+    public void The_status_of_a_materialized_view_never_counts_its_structure_does()
+    {
+        ObjectSnapshot View(bool invalid, params ColumnInfo[] extra) =>
+            new("MV_UMSATZ", TableKind.MaterializedView, [Column("ID", "NUMBER"), .. extra], [], [], Definition: "select id from umsatz", Invalid: invalid);
+
+        Assert.Empty(SinceLastVisit.ObjectChanges(Snapshot(Owner, View(false)), Snapshot(Owner, View(true))));
+        Assert.Single(SinceLastVisit.ObjectChanges(Snapshot(Owner, View(false)), Snapshot(Owner, View(true, Column("NEU", "NUMBER")))));
+    }
+
     [Fact]
     public void Units_that_are_new_gone_or_became_invalid_count_by_name()
     {
