@@ -273,6 +273,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Reading your project, its solution and its clones no longer gets in the way of a save in Visual Studio or a `git checkout` at the same moment.
 
 ### Internal
+- One line per hour in the log tells how much memory FerretSharp, its pages and its helper processes use, and how many connections and tabs are open. Numbers only, no names.
 - `samples/` is a whole solution now: services, an app to attach to, tests and a project left unbuilt around the sample model. `tools/e2e/New-LinkedSample.ps1` sets up a test instance with it – database, linked clone, work clone, connections –, and `tools/large-model` generates a model with 425 entities for run times. (WP-123)
 - The download is about 8 MB smaller (unpacked): helper files for other processor types are no longer included.
 

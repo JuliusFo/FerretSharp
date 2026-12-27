@@ -267,6 +267,8 @@ public partial class App : Application
             Dispatcher, sp.GetRequiredService<ILogger<UiStallMonitor>>(), paths.LogsDirectory, sp.GetRequiredService<AppSettingsService>()));
         builder.Services.AddSingleton(sp => new UiHangWatch(Dispatcher, sp.GetRequiredService<ILogger<UiHangWatch>>()));
         builder.Services.AddSingleton<DisplayWatch>();
+        builder.Services.AddSingleton(sp => new MemoryLog(
+            Dispatcher, sp.GetRequiredService<ConnectionHub>(), sp.GetRequiredService<AppWork>(), sp.GetRequiredService<ILogger<MemoryLog>>()));
 
         _host = builder.Build();
         _logger = _host.Services.GetRequiredService<ILogger<App>>();
@@ -298,6 +300,7 @@ public partial class App : Application
         }
 
         _host.Services.GetRequiredService<UiStallMonitor>().Start();
+        _host.Services.GetRequiredService<MemoryLog>().Start();
         WatchSleep(_host.Services.GetRequiredService<ConnectionKeepAlive>());
         _ = _host.Services.GetRequiredService<UpdateState>().StartAsync(); // never throws: a failed check is a note in the settings
     }
@@ -334,6 +337,7 @@ public partial class App : Application
         // (review 3.70.0, A15).
         _host?.Services.GetService<UiHangWatch>()?.Dispose();
         _host?.Services.GetService<UiStallMonitor>()?.Dispose();
+        _host?.Services.GetService<MemoryLog>()?.Dispose(); // it asks the UI thread
         if (_powerModeChanged is not null)
         {
             SystemEvents.PowerModeChanged -= _powerModeChanged; // a static event: it would keep the app's objects alive
