@@ -46,9 +46,11 @@ test('a file or link dragged onto the window is refused, text is not', () => {
     listeners[type](link);
     assert.equal(link.prevented, true, type);
     const intoField = event({ dataTransfer: { types: ['text/uri-list', 'text/plain'], dropEffect: 'copy' } });
-    intoField.target = Object.create(Element.prototype, { closest: { value: () => ({}) } });
-    listeners[type](intoField);
-    assert.equal(intoField.prevented, false, type);
+    for (const [field, refused] of [[{ type: 'text' }, false], [{ type: 'checkbox' }, true], [{ type: 'text', readOnly: true }, true], [{ type: 'text', disabled: true }, true]]) {
+      const e = { ...intoField, prevented: false, target: Object.create(Element.prototype, { closest: { value: () => field } }) };
+      listeners[type](e);
+      assert.equal(e.prevented, refused, type + JSON.stringify(field));
+    }
     const text = event({ dataTransfer: { types: ['text/plain'], dropEffect: 'copy' } });
     listeners[type](text);
     assert.equal(text.prevented, false, type);

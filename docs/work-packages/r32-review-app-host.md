@@ -23,9 +23,11 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-app-host.md`) in **e
 Ein eigener Reviewer, Durchgang 1 am Stand `0f1377ce`: 0 S, 2 M, 6 K. Alles behoben.
 - **M: Neue Fenster ohne gemerkten Platz** rechneten bei verschiedenen Skalierungen weiter falsch, ebenso ein herausgezogener Tab (WP-115 K2, bisher Backlog). Beide setzen dort jetzt Pixel; der Tab nimmt die Stelle des Zeigers von Windows.
 - **M: Ein angedocktes Fenster** (Win+Pfeil) nannte Windows am Platz davor. Gemerkt wird, wo es zu sehen ist, mit der Skalierung des Monitors dort.
-- **K:** „Jetzt prüfen“ auch bei fertigem Download; ein nach vorn geholtes Fenster wird wieder maximiert; weitere Browser-Tasten; gezogene Links außer in ein Feld; einmal gespeicherte Autofill-Werte werden beim Start gelöscht; zwei Tests, die zu wenig fingen.
+- **K:** „Jetzt prüfen“ auch bei fertigem Download; weitere Browser-Tasten; gezogene Links außer in ein Feld; einmal gespeicherte Autofill-Werte werden beim Start gelöscht; zwei Tests, die zu wenig fingen.
+
+**Durchgang 2** am Stand `45ff96ef`: 0 S, 0 M, 5 K, alles behoben. Eine Korrektur aus Durchgang 1 war falsch und ist zurückgenommen: `WindowState.Normal` stellt ein vorher maximiertes Fenster maximiert wieder her (gemessen). Angedockte Fenster gleicher Größe werden an der Lage erkannt; „Jetzt prüfen“ zeigt bei fertigem Download, dass und wie geprüft wurde; Links nimmt nur ein beschreibbares Feld.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **AH1:** Dateien und Links werden abgewiesen, Links außer in ein Feld. Alternative: ein `.sql` öffnet als SQL-Tab.
-- **AH2:** Ctrl+R, F5 ohne Belegung, Ctrl+P, Ctrl+F, F3 und Ctrl+G tun außerhalb der App-Belegung nichts mehr, Zoom bleibt. Alternative: `AreBrowserAcceleratorKeysEnabled = false`, dann entfällt auch der Zoom.
+- **AH2:** Ctrl+R, die Neu-laden-Taste, F5 ohne Belegung, Ctrl+(Shift+)P, Ctrl+S, Ctrl+F, F3 und Ctrl+G tun außerhalb der App-Belegung nichts mehr, Zoom bleibt. Alternative: `AreBrowserAcceleratorKeysEnabled = false`, dann entfällt auch der Zoom.
 - **AH5:** Eine neuere Version ersetzt einen fertigen Download, der dann neu zu laden ist. Alternative: den Download behalten und die neuere erst nach dem Neustart anbieten.

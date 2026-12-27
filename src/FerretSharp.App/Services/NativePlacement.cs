@@ -12,6 +12,9 @@ internal static class NativePlacement
     private const int RestoreToMaximized = 0x0002;
     private const int ShowMinimized = 2;
     private const int Hide = 0;
+
+    /// <summary>The normal place counts from the area beside the taskbar: closer than this it is the same place, in pixels at any scale.</summary>
+    private const int Taskbar = 200;
     private const uint NearestMonitor = 2;
 
     /// <summary>
@@ -28,7 +31,8 @@ internal static class NativePlacement
         }
 
         var r = placement.Normal;
-        if (window.WindowState == WindowState.Normal && GetWindowRect(handle, out var seen) && (seen.Right - seen.Left, seen.Bottom - seen.Top) != (r.Right - r.Left, r.Bottom - r.Top))
+        if (window.WindowState == WindowState.Normal && GetWindowRect(handle, out var seen)
+            && ((seen.Right - seen.Left, seen.Bottom - seen.Top) != (r.Right - r.Left, r.Bottom - r.Top) || Math.Abs(seen.Left - r.Left) > Taskbar || Math.Abs(seen.Top - r.Top) > Taskbar))
         {
             r = seen;
         }

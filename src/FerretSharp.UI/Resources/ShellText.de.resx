@@ -624,6 +624,9 @@
   <data name="Update_UpToDate" xml:space="preserve">
     <value>FerretSharp ist aktuell (geprüft um {0}).</value>
   </data>
+  <data name="Update_LastChecked" xml:space="preserve">
+    <value>Zuletzt geprüft um {0}.</value>
+  </data>
   <data name="Update_Available" xml:space="preserve">
     <value>Version {0} ist verfügbar.</value>
   </data>

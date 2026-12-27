@@ -125,6 +125,10 @@ public sealed class UpdateStateTests : IDisposable
         Assert.True(updates.CanCheck);
         Assert.Equal([UpdatePhase.Ready], phases.Distinct());
         Assert.Equal(2, _updater.Checks);
+
+        _updater.CheckFails = new IOException("VPN");
+        await updates.CheckAsync();
+        Assert.Equal((UpdatePhase.Ready, Next, "VPN", false), (updates.Phase, updates.Update, updates.Error, updates.IsCheckingBeside));
     }
 
     /// <summary>

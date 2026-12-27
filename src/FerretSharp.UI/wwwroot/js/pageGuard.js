@@ -11,7 +11,12 @@ export function isBrowserKey(combo) {
   return browserKeys.has(combo);
 }
 
-const isField = target => target instanceof Element && !!target.closest('input, textarea, .monaco-editor, [contenteditable="true"]');
+const noText = ['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'];
+const isField = target => {
+  const field = target instanceof Element ? target.closest('input, textarea, .monaco-editor, [contenteditable="true"]') : null;
+  const input = field?.classList?.contains('monaco-editor') ? field.querySelector('textarea, [contenteditable="true"]') : field;
+  return !!input && !input.readOnly && !input.disabled && input.getAttribute?.('aria-readonly') !== 'true' && !noText.includes(input.type);
+};
 
 // A dragged link goes the same way as a file, whatever program it names; a field takes its text.
 function leavesThePage(e) {

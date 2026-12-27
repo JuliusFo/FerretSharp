@@ -70,7 +70,7 @@ internal sealed class HostPage
     {
         if (window.WindowState == WindowState.Minimized)
         {
-            SystemCommands.RestoreWindow(window); // maximized again if it was: WindowState.Normal forgot it (AH6)
+            window.WindowState = WindowState.Normal; // maximized again if it was (measured)
         }
 
         window.Activate();

@@ -77,6 +77,9 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
     /// <summary>"Check now" is possible: installed, nothing running – also with a download waiting for the restart (code review of R32, 3).</summary>
     public bool CanCheck => Phase is UpdatePhase.Idle or UpdatePhase.UpToDate or UpdatePhase.Available or UpdatePhase.CheckFailed or UpdatePhase.DownloadFailed or UpdatePhase.Ready;
 
+    /// <summary>"Check now" runs while a download waits for the restart; <see cref="Phase"/> stays <see cref="UpdatePhase.Ready"/>.</summary>
+    public bool IsCheckingBeside { get; private set; }
+
     /// <summary>The update dialog (release notes, "Download", "Restart now") is open – from the status bar or Settings › Updates.</summary>
     public bool DetailsOpen { get; private set; }
 
@@ -139,8 +142,24 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
     {
         if (Phase == UpdatePhase.Ready)
         {
-            await CheckSilentlyAsync();
+            if (IsCheckingBeside)
+            {
+                return;
+            }
+
+            // The download stays ready meanwhile; the page shows that it checks, and how that ended (second review of R32, 3).
+            (Error, IsCheckingBeside) = (null, true);
             Changed?.Invoke();
+            try
+            {
+                await CheckSilentlyAsync();
+            }
+            finally
+            {
+                IsCheckingBeside = false;
+                Changed?.Invoke();
+            }
+
             return;
         }
 
@@ -225,6 +244,10 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
         {
             logger.LogInformation(ex, "Update check failed, update {Version} stays available", Update?.Version);
             LastChecked = _time.GetLocalNow();
+            if (IsCheckingBeside)
+            {
+                Error = ex is TimeoutException ? ShellText.Update_CheckTimedOut : ex.Message;
+            }
         }
         finally
         {
