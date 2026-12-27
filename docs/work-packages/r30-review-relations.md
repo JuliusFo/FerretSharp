@@ -42,3 +42,9 @@ Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie
 - **A23:** Mehr als 2 000 markierte Zeilen werden abgelehnt. Alternative: die ersten 2 000 öffnen.
 - **Vermutete Beziehungen:** Ein neues Datensatz-Diagramm folgt ihnen weiter gleich beim Öffnen. Alternative: erst auf Klick.
 - **Audit-Tabellen im SQL-Ergebnis:** Zellmenü, Formular und FK-Badge folgen jetzt denselben Beziehungen wie Grid und Namen (`SqlResultSources.JumpsFor` über `SchemaCache.LinksOf`), auch zum Hauptdatensatz. Vorher standen Namen da, zu denen das Menü keinen Sprung anbot.
+
+## Nachtrag: Code-Review der Audit-Sprünge (2026-12-27)
+
+Ein eigener Reviewer hat nur die Änderung nach den Entscheidungen gelesen: ein Befund, behoben (Entscheidung des Nutzers: alle).
+
+- **Menü, Formular und FK-Badge hatten keinen Test:** Jede Stelle fragt selbst nach den Beziehungen, geprüft war nur der Core. Ein Test in `ResultPaneTests` deckt alle drei ab; einzeln zurückgestellt, schlägt er jedes Mal an.
