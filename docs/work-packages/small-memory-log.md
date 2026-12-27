@@ -11,7 +11,7 @@ Auftrag des Nutzers (2026-12-27, Fragen nach dem Review R35, Messen für LM4 bis
 - Wächst „WebView2“ mit „objects“: Explorer-Listen aller Verbindungen (LM7).
 - Wächst „app“ mit „C# models“: Modell und Verwendungsindex je Verbindung (LM4).
 - Wächst „helpers“ bei gleicher Zahl: LINQ-Hilfsprozess (LM6).
-- Steht hinter „after the last of … full collections“ dieselbe Zahl wie eine Stunde vorher, gab es keine neue: Dann sagt nur „heap“ etwas.
+- Ist die Anzahl der „full collections“ dieselbe wie eine Stunde vorher, gab es keine neue, und der Wert „after the last of …“ ist noch der alte.
 - Wächst „app“ oder „WebView2“ über Stunden bei gleichen Zahlen: weit gescrollte Tabs (LM5) oder ein Leck.
 
 ## Vorschläge, nicht bestätigt
