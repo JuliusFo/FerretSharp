@@ -138,7 +138,11 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         var page = new object();
         await _service.ShowAsync(_profile, page);
         await ParkedAsync();
-        _service.SetPaused(_profile.Id, paused);
+        if (paused)
+        {
+            _service.SetPaused(_profile.Id, true); // "false" would wake the loop to a look
+        }
+
         await _service.SetMinimizedAsync(_profile.Id, page, true);
 
         await Wait.UntilAsync(() =>
@@ -148,12 +152,13 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         }, "the session closed");
         Assert.Equal(1, Looks);
 
+        var rounds = _time.DueTimes.Count(d => d == ServerLoadService.Interval);
         await _service.SetMinimizedAsync(_profile.Id, page, false);
         if (paused)
         {
-            await ParkedAsync();
+            await ParkedAsync(rounds + 1);
             _time.Advance(ServerLoadService.Interval);
-            await ParkedAsync();
+            await ParkedAsync(rounds + 2);
             Assert.Equal(1, Looks);
             _service.SetPaused(_profile.Id, false);
         }

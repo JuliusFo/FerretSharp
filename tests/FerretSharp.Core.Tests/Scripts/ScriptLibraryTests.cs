@@ -69,9 +69,10 @@ public sealed class ScriptLibraryTests : IDisposable
         await File.WriteAllTextAsync(file, "SELECT 1 FROM dual", Ct);
         var service = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), AppSettings.Default);
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var locked = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None); // before the first read, which would keep what it found
         using var library = new ScriptLibrary(service, Personal, watch: true, time);
         IReadOnlyList<string>? Problems() => library.ScanOf(library.RootsFor(null)[0]).Scripts.SingleOrDefault()?.Problems;
-        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        await using (locked)
         {
             await library.RefreshAsync(Ct);
             await Wait.UntilAsync(() => Problems() is { Count: 1 }, "the file that cannot be read");
