@@ -104,6 +104,13 @@ public static class DisplayLinks
             return links;
         }
 
+        var silent = false; // no answer in time: the next table would wait as long
+        void Failed(DatabaseException ex)
+        {
+            silent |= ex.ErrorCode is null;
+            failed?.Invoke(ex);
+        }
+
         var planned = new Dictionary<TableRef, IReadOnlyList<DisplayLink>>();
         foreach (var source in sources.Sources)
         {
@@ -111,7 +118,7 @@ public static class DisplayLinks
             {
                 // Review of WP-73: the whole table loaded the targets of foreign keys the result does not show.
                 var shown = sources.Sources.Where(s => s.Table.Ref == source.Table.Ref).SelectMany(s => s.Columns.Select(c => c.Table)).ToHashSet();
-                planned[source.Table.Ref] = ofTable = await PlanAsync(source.Details, schema, columns, cancellationToken, failed, shown);
+                planned[source.Table.Ref] = ofTable = silent ? [] : await PlanAsync(source.Details, schema, columns, cancellationToken, Failed, shown);
             }
 
             foreach (var (result, table) in source.Columns)

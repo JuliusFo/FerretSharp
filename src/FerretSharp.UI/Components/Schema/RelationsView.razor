@@ -681,16 +681,15 @@
         }
 
         _loadingColumns = true;
-        var reread = _reread;
-        _reread = false;
         _query.ColumnsFailed = false;
         try
         {
             while (_query.ToLoad is [var table, ..])
             {
                 var summary = schema.Find(table) ?? new TableSummary(table.Owner, table.Name, TableKind.Table);
+                var reread = _reread && _query.DetailsOf(table) is not null;
                 var read = await Shell.RunDbAsync(Logger, Active, () =>
-                    reread && _query.DetailsOf(table) is not null ? schema.RereadDetailsAsync(summary, CancellationToken.None) : schema.GetDetailsAsync(summary, CancellationToken.None), CancellationToken.None);
+                    reread ? schema.RereadDetailsAsync(summary, CancellationToken.None) : schema.GetDetailsAsync(summary, CancellationToken.None), CancellationToken.None);
                 if (read.Value is not { } details)
                 {
                     if (_query.DetailsOf(table) is not null)
@@ -711,6 +710,7 @@
         finally
         {
             _loadingColumns = false;
+            _reread &= _query.ToLoad.Count > 0; // F5 while it ran counts for what it had already
         }
     }
 

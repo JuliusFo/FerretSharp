@@ -534,6 +534,37 @@ public class RecordDiagramTests
     }
 
     /// <summary>
+    /// Second pass, N1: the second order leads to a customer shown already, and its other relationship fails. The step brought a link: forgotten,
+    /// the link was gone after F5.
+    /// </summary>
+    [Fact]
+    public async Task A_step_that_brought_only_a_link_is_kept_beside_an_error()
+    {
+        _db.Failing[_mitarbeiter.Table.Ref] = Invalid;
+        _db.Add(_auftrag, [100m, 1m, 12m], [102m, 1m, 13m]); // two orders of one customer
+        var diagram = await StartAsync(_auftrag, [[100m], [102m]]);
+        await diagram.ExpandAsync(Node(_auftrag, 100m), _auftragKunde, DiagramSide.Parents, null, Ct);
+
+        await diagram.ExpandAsync([Node(_auftrag, 102m)], DiagramSide.Parents, null, Ct);
+
+        Assert.Equal(2, diagram.Edges.Count);
+        Assert.Equal(2, diagram.Steps.Count);
+    }
+
+    /// <summary>N3: no answer in time has no Oracle code – every further relationship waited as long.</summary>
+    [Fact]
+    public async Task No_answer_in_time_ends_the_expansion()
+    {
+        _db.Failing[_kunde.Table.Ref] = _db.Failing[_mitarbeiter.Table.Ref] = new DatabaseException("no answer in 60 s");
+        var diagram = await StartAsync(_auftrag, [[100m]]);
+        var reads = _db.Reads.Count;
+
+        await Assert.ThrowsAsync<DatabaseException>(() => diagram.ExpandAsync([Node(_auftrag, 100m)], DiagramSide.Parents, null, Ct));
+
+        Assert.Equal(reads + 1, _db.Reads.Count);
+    }
+
+    /// <summary>
     /// Code review of R30, 1: the session is opened again while expanding ("Disconnect session" before). That it cannot be opened was taken for
     /// a relationship that cannot be read – for each of them, up to 43 s at a time, and no error came.
     /// </summary>

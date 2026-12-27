@@ -265,14 +265,19 @@
             return;
         }
 
-        var keys = schema.ForeignKeys.Select(RelationGraph.KeyOf).ToHashSet(StringComparer.Ordinal);
-        _loadedRelations = schema.ForeignKeys;
-        if (!_loadedOnce || _loadedKeys?.SetEquals(keys) != true)
+        var before = _loadedKeys;
+        Take(schema.ForeignKeys);
+        if (!_loadedOnce || before?.SetEquals(_loadedKeys!) != true)
         {
             _loadedOnce = true;
-            _loadedKeys = keys;
             Fire(LoadAsync);
         }
+    }
+
+    private void Take(IReadOnlyList<ForeignKeyInfo>? relations)
+    {
+        _loadedRelations = relations;
+        _loadedKeys = relations?.Select(RelationGraph.KeyOf).ToHashSet(StringComparer.Ordinal);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -390,7 +395,11 @@
 
         Shell.MarkDirty(); // the steps are saved with the workspace
         StateHasChanged();
-        if (!result.Cancelled)
+        if (result.Cancelled)
+        {
+            Take(Active.Schema?.ForeignKeys); // cancelled is cancelled: relationships that came meanwhile wait for F5, not for the next render of the shell
+        }
+        else
         {
             OnParametersSet(); // relationships that came while it read (the C# model right after connecting; deep review 3.84.0 relations, A12)
         }

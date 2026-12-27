@@ -541,5 +541,13 @@ public sealed class ClrModelMappingTests
 
         Assert.Equal(["Adresse.Land (LIEFER_LAND_ID)", "Adresse.Land (RE_LAND_ID)"], mapping.ForeignKeys.Select(f => f.Name).Order(StringComparer.Ordinal));
         Assert.Equal(2, mapping.ForeignKeys.Select(FerretSharp.Core.Relations.RelationGraph.KeyOf).Distinct().Count());
+
+        // The same column to two tables: the target tells them apart (code review of R30).
+        _columns["REGION"] = ["ID"];
+        schema = await SchemaAsync(new TableSummary(Owner, "KUNDEN", TableKind.Table), new TableSummary(Owner, "LAND", TableKind.Table), new TableSummary(Owner, "REGION", TableKind.Table));
+        mapping = await ClrModelMapping.BuildAsync(Model(
+            Address("LIEFER_LAND_ID"), Address("LIEFER_LAND_ID") with { ForeignKeys = [Fk("Shop.Region", ["LandId"], ["Id"], "Land")] }, Entity("Shop.Kunde", "KUNDEN", Prop("Id", "ID")),
+            Entity("Shop.Land", "LAND", Prop("Id", "ID")), Entity("Shop.Region", "REGION", Prop("Id", "ID"))), schema, Ct);
+        Assert.Equal(["Adresse.Land (LIEFER_LAND_ID) (LAND)", "Adresse.Land (LIEFER_LAND_ID) (REGION)"], mapping.ForeignKeys.Select(f => f.Name).Order(StringComparer.Ordinal));
     }
 }

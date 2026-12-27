@@ -185,19 +185,21 @@ public sealed class RecordDiagram
     private async Task<IReadOnlyList<RecordNode>> StepAsync(RecordStep step, Func<Task<IReadOnlyList<RecordNode>>> expand)
     {
         AddStep(step);
-        var before = (_order.Count, _groups.Count);
+        // A relationship followed counts also if it brought only a link between rows shown already, one that is told instead of shown too.
+        (int, int, int, int) Brought() => (_order.Count, _groups.Count, _followed.Count, _problems.Count(p => p.InTab));
+        var before = Brought();
         var notRead = _notRead;
         try
         {
             var shown = await expand();
-            if (_notRead > notRead && before == (_order.Count, _groups.Count))
+            if (_notRead > notRead && before == Brought())
             {
                 Forget(); // nothing but errors: the handle stays, and each further click was one more step, read in vain on every load
             }
 
             return shown;
         }
-        catch when (before == (_order.Count, _groups.Count))
+        catch when (before == Brought())
         {
             Forget();
             throw;
@@ -384,7 +386,7 @@ public sealed class RecordDiagram
         {
             await _traversal.FollowAsync(_graph, relation, direction, rows, cancellationToken);
         }
-        catch (DatabaseException ex) when (!ex.IsConnectionLost)
+        catch (DatabaseException ex) when (!ex.IsConnectionLost && ex.ErrorCode is not null) // no code: no answer in time, each further one would wait as long
         {
             // An invalid view, a missing right, a column dropped since: this relationship cannot be read, all others can. It ended the whole
             // diagram, for each row of the table and after each restart (deep review 3.84.0 relations, A3). The handle stays: it may work later.

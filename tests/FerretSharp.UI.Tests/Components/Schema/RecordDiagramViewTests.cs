@@ -100,6 +100,24 @@ public sealed class RecordDiagramViewTests : ComponentTest
         view.WaitForAssertion(() => Assert.Contains(tab.Diagram.Diagram!.Problems, p => p.Relation.Name == "Auftrag.Zweiter"));
     }
 
+    /// <summary>N2: cancelled while the C# model came, it began again with the next notice.</summary>
+    [Fact]
+    public async Task A_cancelled_load_does_not_begin_again_by_itself()
+    {
+        var asked = 0;
+        App.OnDetails = () => Interlocked.Increment(ref asked) == 1 ? Task.CompletedTask : Task.Delay(Timeout.Infinite, Ct);
+        var (view, _, scope) = await OpenAsync("1");
+        await Wait.UntilAsync(() => Volatile.Read(ref asked) == 2, "it reads the referenced table");
+        await view.InvokeAsync(() =>
+            scope.Active.Schema!.SetForeignKeys(FkSource.ClrModel, [new("Auftrag.Zweiter", Auftrag.Ref, ["ID"], TestApp.Kunden.Ref, ["ID"], FkSource.ClrModel)]));
+
+        await FireAsync(view, ".records-loading button", b => b.ClickAsync());
+        await view.WaitForAssertionAsync(() => Assert.Empty(view.FindAll(".records-loading")));
+        await view.InvokeAsync(() => App.Shell.Notify("etwas anderes"));
+
+        Assert.Empty(view.FindAll(".records-loading"));
+    }
+
     protected override async ValueTask DisposeAsyncCore()
     {
         await base.DisposeAsyncCore();

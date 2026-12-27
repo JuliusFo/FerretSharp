@@ -23,6 +23,8 @@ Ein eigener Reviewer, Durchgang 1 am Stand `312acd1f`: 0 S, 2 M, 6 K. Alles beho
 - **M: F5 fragte die Spalten des Abfrage-Designers nur aus dem Schema-Cache.** Jetzt über `RereadDetailsAsync`; nach einem neuen C#-Modell genügt der Cache.
 - **K:** Die Meldung „ließ sich nicht lesen“ verschwindet, wenn es wieder geht; vergebliche Klicks sind keine Schritte; der Fehler steht im Log. Keine Warnung vor doppelten Zeilen unter einem gewählten Kind. Nach „Abbrechen“ lädt das Diagramm nicht von selbst neu, auch wenn das Modell inzwischen kam. Verknüpfungen folgen einer umbenannten Modellbeziehung.
 
+**Durchgang 2** am Stand `3ee342d9`: 0 S, 0 M, 4 K, alles behoben. Ein Schritt, der nur eine Kante oder eine Meldung brachte, bleibt erhalten; nach „Abbrechen“ lädt das Diagramm auch beim nächsten Rendern nicht neu; „keine Antwort“ des Explorers beendet eine Erweiterung und das Planen der Namen sofort; F5 während des ersten Ladens der Spalten geht nicht mehr verloren.
+
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **A1:** Zeilen einer View ohne Schlüssel erscheinen nicht im Diagramm. Alternative: die Zeilen durchnummerieren, dann gibt es sie je Lesen neu und mehrfach.
 - **A2:** Der Zusatz „(SPALTE)“. Alternative: der volle Pfad der Navigation (`Kunde.Lieferadresse.Land`), den der Export heute nicht kennt.
