@@ -53,6 +53,7 @@ public sealed class CodeOriginRowsTests
         var candidates = new[] { 9, 7, 7, 4, 4 }.Select(score => Candidate(score, Fit(1, 1))).ToList();
 
         Assert.Equal([(1, false), (2, true), (2, true), (4, true), (4, true)], CodeOriginRows.Ranks(candidates));
+        Assert.Equal([(1, false), (2, false)], CodeOriginRows.Ranks([.. candidates.Take(2)])); // the last one alone with its score
     }
 
     [Theory]

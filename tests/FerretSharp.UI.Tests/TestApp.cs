@@ -258,7 +258,8 @@ internal sealed class TestApp : IAsyncDisposable
         var scope = await OpenAsync(Profile("Test", kind) with { ClrProject = new ClrProjectLink(project) });
         if (mapped)
         {
-            await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the project's model is mapped");
+            // Shown, not only mapped: a grid created in between got the C# names as a change, which some tests count (R34).
+            await Wait.UntilAsync(() => scope.Models.Mapping is not null && ReferenceEquals(scope.Presentations.Mapping, scope.Models.Mapping), "the project's model is mapped");
         }
 
         return scope;

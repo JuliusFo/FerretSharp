@@ -9,6 +9,8 @@
 - Testlücken (R10, C6-Rest): Razor-Anbindungen ohne Komponententest laut Protokollen – R9 A1c/A7, WP-89, WP-90, WP-92, WP-94, WP-97, WP-105, WP-39. Nur dort einen bUnit-Test, wo die Komponente selbst entscheidet (`ui-component-tests.md`).
 - Testlücken (Review 3.83.0, C4): R12 A6 (Workspace beginnt zwischen Prüfung und Übernahme zu schreiben: `WorkspaceLifecycle.PendingImport`), R11 A13 (Session während des Schreibens aufgegeben), `QueryNodeEditor` mit einer Bedingung in einer Gruppe.
 - Flackernder Test (R10, C1): Das Flackern von `AppTraceSourceTests` (Cursor verdrängt) ließ sich einzeln nicht nachstellen; der Test liest den Cursor jetzt, solange die App ihre Session hält – im vollen Lauf beobachten.
+- Unter Last wacklig (R34): `TimePointDialogTests.A_time_in_the_future…`, zweimal rot neben sechs Suiten, allein nicht nachgestellt. Beim nächsten Mal die Meldung aufheben.
+- Zufallsstichprobe (R34) wiederholen, wenn viel dazugekommen ist: 30 Brüche dauerten mit drei Kopien rund 45 Minuten; bisher ohne Komponenten und JavaScript.
 - Unter Last wacklig (Tiefen-Review 3.83.0 Schema-Vergleich, C12, letzter Rest): `SessionLifetimeTests.A_cancelled_read_that_only_waited…`. In 40 Läufen unter Last nicht nachgestellt (`fix-flaky-tests.md`).
 
 ## E2E und echte Maus
