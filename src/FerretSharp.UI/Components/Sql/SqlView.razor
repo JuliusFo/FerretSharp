@@ -1413,7 +1413,7 @@
             : run.Info.IsDdl ? await Lifecycle.Statements.DdlAsync(Tab.WorkspaceId, run.Query.Sql, log, token)
             : run.Info.IsPlSql ? await Lifecycle.Statements.PlSqlAsync(Tab, run.Query, log, token)
             : await Lifecycle.Statements.WriteAsync(Tab, run.Query, log, token);
-        _history = outcome.History ?? _history;
+        _history = _historyOpen ? outcome.History ?? _history : []; // each tab kept the whole history; opening the panel reads it
         run = run with { Elapsed = outcome.Elapsed };
         if (outcome.Cancelled)
         {

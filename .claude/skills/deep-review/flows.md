@@ -341,6 +341,26 @@ Entry points easily missed (review 3.84.0): a key held down; a key while a cell 
 
 **Angles** (proposal, not confirmed; the first review had one reader): KS settings and their effect (1, 2, 3), KK keys and typing (4, 5, 6, 7), KG guards (3, 7; outside sources: `settings.json` by hand, shared files, paths), KT tests.
 
+## long-run (Dauerbetrieb: Speicher, Prozesse und Hintergrundarbeit über Tage)
+
+**Bounds** (proposal, not confirmed): what the app holds, starts and repeats while it runs for days – 12 and more connections with thousands of objects each, dozens of tabs, several windows, a linked project with 425 entities, schema and model read again and again, connections closed and opened anew. *Memory:* every collection, cache, history and subscription of the app's singletons and of a connection's scope, what a tab keeps while hidden and after it closed, what the page holds (grids, editors, DOM), the helper processes. *Time:* timers, polls, watchers and loops, renders and reads for what nobody sees, sleep and wake-up, files that grow. Not part: whether a single action is right (its own flow), opening and closing sessions as such (connection-sessions), the memory inside ODP.NET, WebView2 and AG Grid beyond what the app asks them to keep.
+
+**Start at:** the registrations in `App.xaml.cs`; `ConnectionScope`, `ConnectionHub`, `ShellController`, `AppWork`, `WorkspaceTabs`, `ResultShelf`, `RowBlocks`, `GridDisplayNames`, `NoticeHistory`; `SchemaCache`, `SchemaAfterConnect`, `SinceLastVisitService`, `SchemaCompareService`; `ClrModelManager`, `ModelCache`, `PresentationService`, `CodeUsageService`, `LinqConsoleService`, in the ModelHost `LinqConsole`; `ServerLoadService`, `AppTraceService`, `SessionWatch`, `ConnectionKeepAlive`, `ScriptLibrary`, `WorkspaceSaver`; `ShellState.ReloadTableTabs`, `WorkspaceLifecycle.Schema`; `create`/`destroy` in `grid.js` and `monaco.js`; everything found by searching for `event`, `+=`, `static`, `CreateTimer`, `PeriodicTimer`, `FileSystemWatcher`, `CancellationTokenSource`.
+
+**Size:** no closed set of files: the lists above in full, the rest by search (2026-12-27).
+
+**Read first:** `docs/architecture.md` 1.1, 1.2, 1.7; rules `ui-state.md`, `ui-grid.md`, `ui-monaco.md`, `connections.md`, `clr-model.md`, `server-load.md`; ADRs 0009, 0011, 0016, 0045, 0054, 0062. For Monaco and AG Grid the delivered source under `wwwroot/lib` says what `dispose` really releases – not the documentation.
+
+**Invariants** (proposal, not confirmed):
+1. Nothing grows without a limit with time or with the number of actions: every collection that lives longer than a tab has a stated limit or an owner that empties it.
+2. What is closed is let go: a tab, result, workspace, window or connection leaves no reference in a singleton, an event, a closure of a notice or a map in JavaScript.
+3. What is the same is held and computed once: schema, C# model and code index of several connections or tabs share their work, and a comparison keeps a fingerprint, not a copy.
+4. What nobody looks at costs little: hidden tabs, connections in the background, minimized windows and pages left neither read nor compute until they are seen.
+5. Every timer, poll, watcher, loop and process has an owner that ends it, runs once however often its page is built, and survives sleep and a silent VPN without piling up.
+6. Files the app writes by itself have a limit in number, size or age, and are written no more often than they change.
+
+**Angles** (proposal, not confirmed): LM memory (1–3, 6), LB background work and renders (3–5). What the code cannot answer is measured: a scripted day against the test instance, heap of app and page before and after.
+
 ## app-statements (Statements der App und Serverlast)
 
 **Bounds** (proposal, not confirmed): *App statements:* from the list of processes through attaching, the EventPipe session and the listing of the methods to the recording, its places in the code, the look-up in the database and what agents get of it; detaching, the end of the app and of FerretSharp. *Server load:* from the page through its own session and the looks to the tiles, chart, lists, statement dialog, Excel file and the agents' `server_load` and `lock_waits`. Including the measured places in "Origin in code". Not part: the estimated candidates and the code index (clr-model), opening sessions (connection-sessions), the protocol of the agents (outside-input), SQL opened in the editor (sql-run).

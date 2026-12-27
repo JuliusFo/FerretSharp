@@ -508,6 +508,13 @@ public sealed class TableTab(Guid workspaceId, TableSummary table) : WorkspaceTa
     }
 
     /// <summary>
+    /// Something was written in the tab's workspace while it was hidden: its rows are read again, in place, once it is shown. Before, each
+    /// statement read all rows held of every tab visited, over the VPN dozens of round trips on the session the next statement waits for
+    /// (deep review 3.84.0 long-run, LB1). Not saved – a restored tab reads anyway.
+    /// </summary>
+    public bool ReloadDue { get; set; }
+
+    /// <summary>
     /// "Unlink", and the source leaving its workspace: the tab filters by itself from now on, the link's last conditions are
     /// its own filter rows – it shows the same rows, nothing is read.
     /// </summary>

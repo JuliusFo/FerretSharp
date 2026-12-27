@@ -102,8 +102,9 @@ public sealed class TimeTravelTests : IAsyncDisposable
 
         _app.Shell.ReloadTableTabs(now.WorkspaceId);
 
-        Assert.Contains(now, reloaded);
+        Assert.True(now.ReloadDue); // hidden behind the other: read once it is shown (R35)
         Assert.DoesNotContain(travel, reloaded);
+        Assert.False(travel.ReloadDue);
     }
 
     [Fact]

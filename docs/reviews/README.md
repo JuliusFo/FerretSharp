@@ -11,6 +11,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 | [3.84.0-sql-tools](review-3.84.0-sql-tools.md) | 2026-12-27 | Tiefen-Review SQL-Werkzeuge (Skriptdateien, Hilfe im Editor, Formatieren, Pläne), zwei Agenten nach Bereich | [R31](../work-packages/r31-review-sql-tools.md) | – |
 | [3.84.0-app-host](review-3.84.0-app-host.md) | 2026-12-27 | Tiefen-Review App-Host (Start, Fenster, WebView, Updates, Ende), ein Agent | [R32](../work-packages/r32-review-app-host.md) | – |
 | [3.84.0-settings-keys](review-3.84.0-settings-keys.md) | 2026-12-27 | Tiefen-Review Einstellungen und Tastenkürzel, ein Agent | [R33](../work-packages/r33-review-settings-keys.md) | – |
+| [3.84.0-long-run](review-3.84.0-long-run.md) | 2026-12-27 | Tiefen-Review Dauerbetrieb (Speicher und Hintergrundarbeit), zwei Agenten nach Blickwinkel | [R35](../work-packages/r35-review-long-run.md) | – |
 | [3.84.0-saved-state](review-3.84.0-saved-state.md) | 2026-12-26 | Tiefen-Review Gespeicherter Stand (Datenordner, Workspaces, Einstellungen), ein Agent | [R28](../work-packages/r28-review-saved-state.md) | – |
 | [3.84.0-app-statements](review-3.84.0-app-statements.md) | 2026-12-26 | Tiefen-Review Statements der App und Serverlast, ein Agent | [R27](../work-packages/r27-review-app-statements.md) | – |
 | [3.84.0-unreleased](review-3.84.0-unreleased.md) | 2026-12-26 | Alle Änderungen seit 3.84.0 im Zusammenspiel, drei Agenten nach Bereich | [R26](../work-packages/r26-review-unreleased.md) | – |
@@ -55,6 +56,7 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 | `outside-input` – Eingaben von außen: Agenten, Links, Import | 2026-12-25 | [3.84.0-outside-input](review-3.84.0-outside-input.md) |
 | `app-host` – App-Host: Start, Fenster, WebView, Updates, Ende | 2026-12-27 | [3.84.0-app-host](review-3.84.0-app-host.md) |
 | `settings-keys` – Einstellungen und Tastenkürzel | 2026-12-27 | [3.84.0-settings-keys](review-3.84.0-settings-keys.md) |
+| `long-run` – Dauerbetrieb: Speicher, Prozesse, Hintergrundarbeit | 2026-12-27 | [3.84.0-long-run](review-3.84.0-long-run.md) |
 | `saved-state` – Gespeicherter Stand: Datenordner, Workspaces, Einstellungen | 2026-12-26 | [3.84.0-saved-state](review-3.84.0-saved-state.md) |
 | `app-statements` – Statements der App und Serverlast | 2026-12-26 | [3.84.0-app-statements](review-3.84.0-app-statements.md) |
 | `schema-objects` – Schemaobjekte: Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten | 2026-12-27 | [3.84.0-schema-objects](review-3.84.0-schema-objects.md) |

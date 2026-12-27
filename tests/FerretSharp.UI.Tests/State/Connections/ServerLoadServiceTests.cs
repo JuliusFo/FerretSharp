@@ -92,6 +92,81 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         Assert.NotNull(view.Tracker.LastLookAt); // what was seen stays for the next visit
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 long-run, LB5: minimized the page went on looking, all night. It rests while every window that shows it is minimized, and
+    /// looks at once when one comes back.
+    /// </summary>
+    [Fact]
+    public async Task Minimized_it_does_not_look_until_the_window_is_back()
+    {
+        var (one, two) = (new object(), new object());
+        await _service.ShowAsync(_profile, one);
+        await ParkedAsync();
+        await _service.ShowAsync(_profile, two); // the same connection in a second window
+        await _service.SetMinimizedAsync(_profile.Id, one, true);
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(2);
+        Assert.Equal(2, Looks); // the other window still shows it
+
+        await _service.SetMinimizedAsync(_profile.Id, two, true);
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(3);
+        Assert.Equal(2, Looks);
+
+        await _service.SetMinimizedAsync(_profile.Id, two, false);
+        await ParkedAsync(4);
+        Assert.Equal(3, Looks);
+
+        await _service.SetMinimizedAsync(_profile.Id, two, true);
+        await _service.HideAsync(_profile.Id, two); // the minimized one closes, the other is minimized still
+        Assert.True(_service.For(_profile.Id).Unseen);
+        await _service.HideAsync(_profile.Id, one);
+        Assert.False(_service.For(_profile.Id).Unseen); // shown again it looks
+
+        // The word that the window was minimized comes after the page left (code review of R35, 1): it is no page any more.
+        await _service.SetMinimizedAsync(_profile.Id, one, true);
+        await _service.ShowAsync(_profile, new object());
+        Assert.False(_service.For(_profile.Id).Unseen);
+    }
+
+    /// <summary>Code review of R35, 5: at rest for a while, the session goes, and the first look after it opens a new one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // paused, the page stays as it is until asked (second code review of R35)
+    public async Task Minimized_for_long_it_closes_its_session(bool paused)
+    {
+        var page = new object();
+        await _service.ShowAsync(_profile, page);
+        await ParkedAsync();
+        if (paused)
+        {
+            _service.SetPaused(_profile.Id, true); // "false" would wake the loop to a look
+        }
+
+        await _service.SetMinimizedAsync(_profile.Id, page, true);
+
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(ServerLoadService.Interval);
+            return _connection.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync));
+        }, "the session closed");
+        Assert.Equal(1, Looks);
+
+        var rounds = _time.DueTimes.Count(d => d == ServerLoadService.Interval);
+        await _service.SetMinimizedAsync(_profile.Id, page, false);
+        if (paused)
+        {
+            await ParkedAsync(rounds + 1);
+            _time.Advance(ServerLoadService.Interval);
+            await ParkedAsync(rounds + 2);
+            Assert.Equal(1, Looks);
+            _service.SetPaused(_profile.Id, false);
+        }
+
+        // Restored while the loop still closes the session, it looks in that round and once more for the wake: never exactly two.
+        await Wait.UntilAsync(() => Looks >= 2, "a look on a new session");
+    }
+
     [Fact]
     public async Task Without_rights_the_page_says_what_is_missing_and_tries_again_only_on_refresh()
     {

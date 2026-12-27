@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -68,6 +69,66 @@ public sealed class ModelCache(string directory, string modelHostPath, CultureIn
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // the cache is only a shortcut
+        }
+    }
+
+    /// <summary>
+    /// Only one export of a link at a time: after a build every connection to the same project started a model host of its own, all for the
+    /// same model (deep review 3.84.0 long-run, LB2). Who waited asks the cache again.
+    /// </summary>
+    /// <param name="waiting">Called if another one is exporting.</param>
+    public async Task<Export> EnterAsync(ClrProjectLink link, Action waiting, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(waiting);
+        var gate = _exports.GetOrAdd(FileOf(link), static _ => new Gate());
+        var waited = !gate.Turn.Wait(0, CancellationToken.None);
+        if (waited)
+        {
+            waiting();
+            await gate.Turn.WaitAsync(cancellationToken);
+        }
+
+        return new Export(gate, waited);
+    }
+
+    private readonly ConcurrentDictionary<string, Gate> _exports = new(StringComparer.Ordinal);
+
+    internal sealed class Gate
+    {
+        public SemaphoreSlim Turn { get; } = new(1, 1);
+
+        /// <summary>How the last export failed, and for which build.</summary>
+        public (string Fingerprint, ModelHostError Error)? Failure { get; set; }
+    }
+
+    /// <summary>The turn to export a link's model.</summary>
+    public sealed class Export : IDisposable
+    {
+        private readonly Gate _gate;
+        private readonly bool _waited;
+        private int _left;
+
+        internal Export(Gate gate, bool waited) => (_gate, _waited) = (gate, waited);
+
+        /// <summary>
+        /// The export waited for failed for this very build: the same would follow, one after the other – twelve connections waited two minutes
+        /// each for a host that hangs (code review of R35, 4). Null for who did not wait: a load asked for later tries again.
+        /// </summary>
+        public ModelHostError? FailureOf(string fingerprint) =>
+            _waited && _gate.Failure is { } failure && failure.Fingerprint == fingerprint ? failure.Error : null;
+
+        /// <summary>An export begins: the failure of an earlier one no longer counts, even if this one is given up without a word.</summary>
+        public void Started() => _gate.Failure = null;
+
+        /// <summary>How the export ended; null if it brought a model.</summary>
+        public void Ended(string fingerprint, ModelHostError? error) => _gate.Failure = error is null ? null : (fingerprint, error);
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _left, 1) == 0)
+            {
+                _gate.Turn.Release();
+            }
         }
     }
 

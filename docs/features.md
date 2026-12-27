@@ -109,7 +109,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Connect without waiting for the dictionary**: the explorer starts with the schema as read last time ("As of … ·
   being read again") and checks it against the database in the background – tables, filters and foreign-key jumps work
   at once; DDL waits until the check is done. *Settings › Connection* switches it off.
-- **Changes since your last visit**: after connecting, the status bar says "3 changes since 1 Dec, 09:00" when tables,
+- **Changes since your last visit**: after connecting (the structure is not read again when the connection was gone for less than an hour), the status bar says "3 changes since 1 Dec, 09:00" when tables,
   views, columns, keys, indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or
   went, or the C# model report has new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do
   either they keep counting, also across restarts. Once looked at, they stay in the status bar, muted, until you hide them. Off in *Settings › Connection*.

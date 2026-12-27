@@ -34,6 +34,9 @@ public sealed class SinceLastVisitService(
     public static readonly TimeSpan SeenRetry = TimeSpan.FromSeconds(1);
 
     private readonly Lock _lock = new();
+
+    /// <summary>The structure read last per connection, in memory only; those of a connection gone for <see cref="FreshFor"/> go with the next check.</summary>
+    private readonly Dictionary<Guid, LastRead> _lastRead = [];
     private readonly Dictionary<Guid, Entry> _entries = [];
     private readonly ConditionalWeakTable<SchemaCache, object> _started = [];
     private readonly SemaphoreSlim _writing = new(1, 1);
@@ -70,11 +73,60 @@ public sealed class SinceLastVisitService(
     /// </summary>
     public async Task CheckAsync(ConnectionScope scope, SchemaCache schema, CancellationToken cancellationToken)
     {
-        if (!IsOn || scope.Profile is not { } profile || !ReferenceEquals(scope.Active.Schema, schema))
+        // The life before the look at the schema: that it is still this connect's says so of both.
+        if (!IsOn || scope.Active.Life is not { } life || scope.Profile is not { } profile || !ReferenceEquals(scope.Active.Schema, schema))
         {
             return;
         }
 
+        var started = _time.GetTimestamp();
+        var known = FreshOf(profile, schema.Owner, life);
+        if ((known ?? await ReadAsync(scope, profile, schema, life, cancellationToken)) is not { } now)
+        {
+            return;
+        }
+
+        var took = (long)_time.GetElapsedTime(started).TotalMilliseconds;
+        await CompareAsync(scope, profile, schema, now, known is null ? $"structure read in {took} ms" : "structure read before", cancellationToken);
+    }
+
+    /// <summary>
+    /// How long a connection may have been gone for the structure read last to serve it again (decision of the user, deep
+    /// review 3.84.0 long-run, LB3): after a dropped VPN every connection read its whole structure again, all at once. Counted
+    /// from the last answer of the database (<see cref="ConnectLife"/>), not from the reading: that was hours ago when the VPN
+    /// drops at noon. What others changed meanwhile shows with the first connect after a longer break.
+    /// </summary>
+    public static readonly TimeSpan FreshFor = ConnectLife.LongestGap;
+
+    /// <summary>
+    /// The structure read last for the same database, login and schema, if the connection was not gone for too long; from now on
+    /// it belongs to this connect (<paramref name="life"/>). Forgets all that are too old.
+    /// </summary>
+    private SchemaSnapshot? FreshOf(ConnectionProfile profile, string owner, ConnectLife life)
+    {
+        var now = _time.GetUtcNow();
+        lock (_lock)
+        {
+            // A clock set back counts as too old, too: how long the connection was gone would be unknown.
+            foreach (var (id, _) in _lastRead.Where(r => now - r.Value.Life.AnsweredAt is var gone && (gone < TimeSpan.Zero || gone >= FreshFor)).ToList())
+            {
+                _lastRead.Remove(id);
+            }
+
+            if (!_lastRead.TryGetValue(profile.Id, out var last) || !last.Profile.SameDatabase(profile) || !string.Equals(last.Snapshot.Owner, owner, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            _lastRead[profile.Id] = last with { Life = life };
+            return last.Snapshot;
+        }
+    }
+
+    /// <summary>Reads the structure on a session of its own and keeps it for the next connect; null (logged) if it could not be read or is of no use any more.</summary>
+    private async Task<SchemaSnapshot?> ReadAsync(
+        ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, ConnectLife life, CancellationToken cancellationToken)
+    {
         var owner = schema.Owner;
         var started = _time.GetTimestamp();
         SideResult side;
@@ -108,7 +160,7 @@ public sealed class SinceLastVisitService(
                 logger.LogInformation("Changes since the last visit of {Connection} not checked: {Reason} after {Ms} ms", profile.Name,
                     limit.IsCancellationRequested ? "reading the structure took too long" : "disconnected",
                     (long)_time.GetElapsedTime(started).TotalMilliseconds);
-                return;
+                return null;
             }
             finally
             {
@@ -116,18 +168,37 @@ public sealed class SinceLastVisitService(
             }
         }
 
-        var took = (long)_time.GetElapsedTime(started).TotalMilliseconds;
         if (side.Snapshot is not { } now || !string.Equals(now.Owner, owner, StringComparison.Ordinal))
         {
             logger.LogInformation("Changes since the last visit of {Connection} not checked: {Error}", profile.Name, side.Error?.LogText(profile.MasksValues) ?? "other schema");
-            return;
+            return null;
+        }
+
+        if (side.ReadWith?.SameDatabase(profile) != true)
+        {
+            // Read with the connection as saved now: edited since it connected, that is another database (code review of R35).
+            logger.LogInformation("Changes since the last visit of {Connection} not checked: edited meanwhile", profile.Name);
+            return null;
         }
 
         if (!ReferenceEquals(scope.Active.Schema, schema))
         {
-            return; // connected again meanwhile: that connect checks for itself
+            return null; // connected again meanwhile: that connect checks for itself
         }
 
+        lock (_lock)
+        {
+            _lastRead[profile.Id] = new LastRead(profile, now, life);
+        }
+
+        return now;
+    }
+
+    /// <summary>Compares <paramref name="now"/> with what the user saw last and makes the report.</summary>
+    private async Task CompareAsync(
+        ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, SchemaSnapshot now, string howRead, CancellationToken cancellationToken)
+    {
+        var owner = schema.Owner;
         var units = SinceLastVisit.OwnUnits(schema.PlSqlObjects, owner);
         var source = SchemaStateStore.SourceOf(profile);
         SeenState? seen;
@@ -162,7 +233,7 @@ public sealed class SinceLastVisitService(
         }
 
         replaced?.Stop();
-        logger.LogInformation("Changes since the last visit of {Connection} ({Since}): {Count}, structure read in {Ms} ms", profile.Name, seen.SeenAt, changes.Count, took);
+        logger.LogInformation("Changes since the last visit of {Connection} ({Since}): {Count}, {HowRead}", profile.Name, seen.SeenAt, changes.Count, howRead);
         Changed?.Invoke();
         WatchModel(entry);
         entry.WatchConnection(() => Forget(entry));
@@ -350,6 +421,8 @@ public sealed class SinceLastVisitService(
             _writing.Release();
         }
     }
+
+    private sealed record LastRead(ConnectionProfile Profile, SchemaSnapshot Snapshot, ConnectLife Life);
 
     private sealed class Entry(
         Guid connectionId, ConnectionProfile profile, string source, ActiveConnection active, SchemaCache schema, ClrModelManager models, SeenState baseline,

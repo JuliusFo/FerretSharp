@@ -72,6 +72,12 @@ public sealed class ServerLoadView(Guid profileId)
     /// <summary>The user paused the looks: the page stays as it is.</summary>
     public bool Paused { get; internal set; }
 
+    /// <summary>
+    /// Every page that shows the connection is in a minimized window: no looks, as after leaving it (decision of the user, WP-75) – they
+    /// went on all night, 600 round trips an hour (deep review 3.84.0 long-run, LB5).
+    /// </summary>
+    internal bool Unseen { get; set; }
+
     public ServerLoadMode Mode { get; set; }
 
     /// <summary>The window of the top list; null: since the page was first opened.</summary>
@@ -229,6 +235,50 @@ public sealed class ServerLoadService(
     /// </summary>
     private readonly Dictionary<Guid, int> _shown = [];
 
+    /// <summary>The pages in a minimized window, by connection; only pages that are shown (<see cref="_pages"/>).</summary>
+    private readonly Dictionary<Guid, HashSet<object>> _minimized = [];
+
+    /// <summary>The pages that show a connection and say when their window is minimized.</summary>
+    private readonly Dictionary<Guid, HashSet<object>> _pages = [];
+
+    /// <summary>At rest this long, the session is closed, as after leaving the page: a firewall drops an idle line without a word, and the first
+    /// look after it hung for minutes (code review of R35, 5). Confirmed by the user.</summary>
+    public static readonly TimeSpan CloseUnseenAfter = TimeSpan.FromMinutes(5);
+
+    /// <summary>The window of <paramref name="page"/> was minimized or restored; restored, it looks at once.</summary>
+    public async Task SetMinimizedAsync(Guid profileId, object page, bool minimized)
+    {
+        await _switching.WaitAsync();
+        try
+        {
+            if (!_pages.TryGetValue(profileId, out var shown) || !shown.Contains(page))
+            {
+                return; // it left meanwhile: counted as minimized for good, the page never looked again (code review of R35, 1)
+            }
+
+            var pages = _minimized.TryGetValue(profileId, out var known) ? known : _minimized[profileId] = [];
+            _ = minimized ? pages.Add(page) : pages.Remove(page);
+            Follow(profileId);
+        }
+        finally
+        {
+            _switching.Release();
+        }
+    }
+
+    private void Follow(Guid profileId)
+    {
+        var view = For(profileId);
+        var unseen = _minimized.TryGetValue(profileId, out var pages) && pages.Count > 0 && pages.Count >= _shown.GetValueOrDefault(profileId);
+        if (view.Unseen && !unseen)
+        {
+            view.Unseen = false;
+            view.Wake.TrySetResult();
+        }
+
+        view.Unseen = unseen;
+    }
+
     private sealed record Running(ServerLoadView View, CancellationTokenSource Stop, Task Loop);
 
     public event Action? Changed;
@@ -263,13 +313,20 @@ public sealed class ServerLoadService(
     }
 
     /// <summary>The page shows <paramref name="profile"/>: look at its server from now on.</summary>
-    public async Task ShowAsync(ConnectionProfile profile)
+    /// <param name="page">The page, if it says when its window is minimized (<see cref="SetMinimizedAsync"/>).</param>
+    public async Task ShowAsync(ConnectionProfile profile, object? page = null)
     {
         await _switching.WaitAsync();
         try
         {
             var view = For(profile.Id);
             _shown[profile.Id] = _shown.GetValueOrDefault(profile.Id) + 1;
+            if (page is not null)
+            {
+                _ = (_pages.TryGetValue(profile.Id, out var pages) ? pages : _pages[profile.Id] = []).Add(page);
+            }
+
+            Follow(profile.Id);
             if (_running.TryGetValue(profile.Id, out var running) && !running.Loop.IsCompleted)
             {
                 return; // a loop that ended (missing rights) is replaced below
@@ -301,19 +358,28 @@ public sealed class ServerLoadService(
     /// <summary>
     /// A page of <paramref name="profileId"/> was left: with the last one no more looks, the session closes. What was seen stays.
     /// </summary>
-    public async Task HideAsync(Guid profileId)
+    /// <param name="page">The page that goes, if it may have been minimized (<see cref="SetMinimizedAsync"/>).</param>
+    public async Task HideAsync(Guid profileId, object? page = null)
     {
         await _switching.WaitAsync();
         try
         {
             var left = _shown.GetValueOrDefault(profileId) - 1;
+            if (page is not null)
+            {
+                _ = _pages.GetValueOrDefault(profileId)?.Remove(page);
+                _ = _minimized.GetValueOrDefault(profileId)?.Remove(page);
+            }
+
             if (left > 0)
             {
                 _shown[profileId] = left;
+                Follow(profileId);
                 return;
             }
 
             _shown.Remove(profileId);
+            Follow(profileId);
             await StopAsync(profileId);
 
             // The statement dialog does not open by itself when the page is shown again (review: it came back as a modal).
@@ -558,6 +624,8 @@ public sealed class ServerLoadService(
     private async Task RunAsync(ServerLoadView view, ConnectionProfile profile, CancellationToken cancellationToken)
     {
         var baselineTimeouts = 0;
+        long? resting = null;
+        var closedAtRest = false;
         while (!cancellationToken.IsCancellationRequested)
         {
             // Before the look: a „Refresh“ during it wakes the wait after it, instead of a wake nobody waits for (second review).
@@ -571,8 +639,16 @@ public sealed class ServerLoadService(
                 // Paused: no look, and nothing claims one – „As of“ stays at the latest real look (review of WP-75). The wish to
                 // look once is used up every round.
                 var once = view.TakeLookOnce();
-                if (view.Monitor is null || !view.Paused || once)
+                resting = view.Unseen ? resting ?? _time.GetTimestamp() : null;
+                if (resting is { } since && view.Connection is not null && _time.GetElapsedTime(since) >= CloseUnseenAfter)
                 {
+                    await CloseAsync(view);
+                    closedAtRest = true; // paused, the page stays as it is, also without its session
+                }
+
+                if (!view.Unseen && ((view.Monitor is null && !closedAtRest) || !view.Paused || once))
+                {
+                    closedAtRest = false;
                     await WithinLimitAsync(view, token => view.Monitor is { } monitor ? LookAsync(view, monitor, token) : OpenAsync(view, profile, token),
                         limit, cancellationToken);
                     view.Status = ServerLoadStatus.Watching;

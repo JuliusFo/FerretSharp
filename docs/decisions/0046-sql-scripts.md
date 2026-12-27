@@ -27,7 +27,7 @@ Ein Kollege des Nutzers wollte im SQL-Editor Statements markieren und speichern 
 
 ## Folgen
 
-- Die Liste liest die Ordner im Hintergrund (Watcher mit Unterordnern, dazu alle 10 s ein Blick für Freigaben, die sich nicht beobachten lassen); die Ansichten lesen nie im UI-Thread von der Platte.
+- Die Liste liest die Ordner im Hintergrund (Watcher mit Unterordnern, dazu alle 10 s ein Blick in Ordner, die sich nicht beobachten oder nicht ganz lesen lassen, und jede Minute in alle, R35); die Ansichten lesen nie im UI-Thread von der Platte.
 - Eine Datei, die außen geändert wurde (etwa durch `git pull`), lädt ein unveränderter Tab still neu; ein geänderter fragt „neu laden / behalten“, und Speichern über eine geänderte Datei fragt vorher.
 - Umbenennt jemand die Gruppe, wandert ihr Skriptordner mit (wie die Audit-Vorlage). Ein Tab, der mit einem Skript der alten Gruppe verbunden ist, findet seinen Ordner nicht mehr und bietet „Speichern unter“ an.
 - Umbenennen und Verschieben im Explorer kommen später (Backlog); Löschen gibt es.

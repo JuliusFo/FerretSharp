@@ -84,6 +84,28 @@ public sealed class TabViewReadTests : ComponentTest
         await Wait.UntilAsync(() => Calls("refresh") == 1, "the grid to read");
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 long-run, LB1: written in its workspace while it was hidden, a tab reads its rows again when it is shown – once, in
+    /// place, not from the top.
+    /// </summary>
+    [Fact]
+    public async Task A_tab_hidden_while_something_was_written_reads_again_when_it_is_shown()
+    {
+        var (view, tab) = await OpenAsync();
+        await view.InvokeAsync(() => App.Shell.OpenTable(TestApp.Kunden with { Name = "AUFTRAG" }));
+        App.Shell.ReloadTableTabs(tab.WorkspaceId);
+        view.Render();
+        Assert.Equal(0, Calls("reload"));
+
+        await view.InvokeAsync(() => App.Shell.ActivateTab(tab));
+        view.Render();
+
+        await Wait.UntilAsync(() => Calls("reload") == 1, "the rows read again");
+        view.Render();
+        Assert.False(tab.ReloadDue);
+        Assert.Equal((1, 0), (Calls("reload"), Calls("refresh")));
+    }
+
     [Fact]
     public async Task A_filter_from_the_cell_menu_is_added_and_applied()
     {

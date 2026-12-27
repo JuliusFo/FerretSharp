@@ -228,15 +228,15 @@ export async function create(elementId, dotnet, text, options) {
     }
   });
   // Own entries ('0_ferret' sorts before Monaco's groups); .NET runs them (OnContextAction) and reports its own errors.
-  (options.contextActions ?? []).forEach((action, index) => editor.addAction({
+  (options.contextActions ?? []).forEach((action, index) => keep(elementId, editor.addAction({
     id: `ferretsharp.${action.id}`,
     label: action.label,
     contextMenuGroupId: '0_ferret',
     contextMenuOrder: index,
     run: () => dotnet.invokeMethodAsync('OnContextAction', elementId, action.id).catch(err => console.error('Action not run', err)),
-  }));
+  })));
   // Enter carries the text: a change still waiting for the debounce would arrive after it. .NET takes it as the new text.
-  if (field) makeField(element, editor, () => {
+  if (field) makeField(elementId, element, editor, () => {
     clearTimeout(timer);
     timer = null;
     typing.delete(elementId);
@@ -263,7 +263,7 @@ export async function create(elementId, dotnet, text, options) {
  * line.
  */
 const fieldMaxLines = 8;
-function makeField(element, editor, enter) {
+function makeField(elementId, element, editor, enter) {
   const lineHeight = () => editor.getOption(window.monaco.editor.EditorOption.lineHeight);
   const fit = () => {
     // The host's border (border-box) comes on top of what Monaco needs for the lines and its padding.
@@ -275,17 +275,32 @@ function makeField(element, editor, enter) {
   };
   editor.onDidContentSizeChange(fit);
   fit();
-  // addCommand binds the key in the keybinding service all editors share, not in this editor (review of WP-79: Enter in the
-  // SQL editor applied the condition of the field made last). A context key of this editor alone limits it to this field.
-  // The binding outlives the editor (addCommand gives nothing to dispose); with its key gone it never applies again.
+  // A key is bound in the keybinding service all editors share, not in this editor (review of WP-79: Enter in the SQL editor
+  // applied the condition of the field made last). A context key of this editor alone limits it to this field.
   const key = `fsConditionField${++fieldCount}`;
   editor.createContextKey(key, true);
   const when = `${key} && !suggestWidgetVisible`;
   const keys = window.monaco.KeyCode;
-  editor.addCommand(keys.Enter, () => enter(), when);
-  editor.addCommand(window.monaco.KeyMod.Shift | keys.Enter, () => editor.trigger('keyboard', 'type', { text: '\n' }), when);
+  bindKey(elementId, `${key}.enter`, keys.Enter, enter, when);
+  bindKey(elementId, `${key}.line`, window.monaco.KeyMod.Shift | keys.Enter, () => editor.trigger('keyboard', 'type', { text: '\n' }), when);
 }
 let fieldCount = 0;
+
+/**
+ * What Monaco registers beside an editor – commands, keys, menu entries –, let go in destroy: disposing the editor leaves them, and
+ * their handlers kept every closed editor with its DOM until the page was loaded anew (deep review 3.84.0 long-run, LM1).
+ */
+const registered = new Map();
+function keep(elementId, disposable) {
+  registered.set(elementId, [...(registered.get(elementId) ?? []), disposable]);
+}
+
+/** Binds a key for the editors where <when> holds; unlike editor.addCommand it can be taken back. */
+function bindKey(elementId, name, keybinding, run, when) {
+  const command = `ferretsharp.key.${name}`;
+  keep(elementId, window.monaco.editor.registerCommand(command, () => run()));
+  keep(elementId, window.monaco.editor.addKeybindingRules([{ keybinding, command, when }]));
+}
 
 /**
  * The host as high as the lines (read-only SQL, DDL view): CSS caps it (max-height, or a flex parent that shrinks it), then
@@ -417,11 +432,11 @@ function registerFormatting(monaco, elementId, editor, dotnet) {
     }),
   ]);
   // Shift+Alt+F is Monaco's "Format Document"; here the selection if there is one, else the whole script (what Monaco's
-  // "editor.action.format" does for the focused editor). addCommand binds the key for all editors: a context key of this
-  // editor limits it (see makeField); its binding outlives the editor and never applies again.
+  // "editor.action.format" does for the focused editor). A key is bound for all editors: a context key of this editor
+  // limits it (see makeField).
   const key = `fsFormatting${++formattingCount}`;
   editor.createContextKey(key, true);
-  editor.addCommand(monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF,
+  bindKey(elementId, `${key}.format`, monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF,
     () => editor.getAction(editor.getSelection()?.isEmpty() === false ? 'editor.action.formatSelection' : 'editor.action.formatDocument')?.run(),
     key);
 }
@@ -653,6 +668,8 @@ export function find(elementId) {
 }
 
 export function destroy(elementId) {
+  registered.get(elementId)?.forEach(d => d.dispose());
+  registered.delete(elementId);
   pendingTexts.get(elementId)?.();
   pendingTexts.delete(elementId);
   typing.delete(elementId);
