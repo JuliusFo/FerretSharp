@@ -489,7 +489,7 @@ public sealed class StatementRunner(
     /// How long a statement's result waits for its entry in the history: a data folder on a share that does not answer held up every
     /// result (review 3.84.0 saved-state, GS4). The entry is written once it answers. Proposal, not confirmed.
     /// </summary>
-    internal static readonly TimeSpan HistoryWait = TimeSpan.FromSeconds(1);
+    internal TimeSpan HistoryWait { get; set; } = TimeSpan.FromSeconds(1);
 
     private Task<IReadOnlyList<SqlHistoryEntry>?> _logging = Task.FromResult<IReadOnlyList<SqlHistoryEntry>?>(null);
 

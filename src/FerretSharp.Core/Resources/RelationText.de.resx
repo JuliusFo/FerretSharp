@@ -24,6 +24,9 @@
   <data name="KeyTypeNotComparable" xml:space="preserve">
     <value>Beziehung {0} wird nicht verfolgt: Werte vom Typ {1} lassen sich nicht vergleichen.</value>
   </data>
+  <data name="KeyTypesDiffer" xml:space="preserve">
+    <value>Beziehung {0} wird nicht verfolgt: {1} und {2} lassen sich nicht sicher vergleichen.</value>
+  </data>
   <data name="CopyCycle" xml:space="preserve">
     <value>Diese Tabellen verweisen im Kreis aufeinander, ihre Zeilen lassen sich nicht nacheinander einfügen: {0}.</value>
   </data>
@@ -125,6 +128,12 @@
   </data>
   <data name="RecordTooManyRows" xml:space="preserve">
     <value>Beziehung {0} wird nicht verfolgt: Sie führt zu mehr als {1:N0} Zeilen.</value>
+  </data>
+  <data name="RecordNoKey" xml:space="preserve">
+    <value>Beziehung {0} wird nicht verfolgt: Zeilen von {1} haben keinen Schlüssel, der sie unterscheidet.</value>
+  </data>
+  <data name="RecordNotRead" xml:space="preserve">
+    <value>Beziehung {0} ließ sich nicht lesen: {1}</value>
   </data>
   <data name="QueryRelationGone" xml:space="preserve">
     <value>{0}: Die Beziehung {1} fehlt (oder das C#-Modell lädt noch) – vorerst nicht in der Abfrage.</value>

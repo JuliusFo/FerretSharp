@@ -110,6 +110,16 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         await Wait.UntilAsync(() => _models.State.Phase == ClrModelPhase.Loaded);
         Assert.DoesNotContain(_models.Mapping!.Issues, i => i.Kind == MappingIssueKind.PropertyWithoutColumn);
 
+        // While the same file is read again, the page goes on saying where the model is from (random breaks of R34).
+        var whileReading = new System.Collections.Concurrent.ConcurrentQueue<ModelFileOrigin?>();
+        _models.Changed += () =>
+        {
+            if (_models.State is { Phase: ClrModelPhase.Loading } reading)
+            {
+                whileReading.Enqueue(reading.Origin);
+            }
+        };
+
         var newer = Origin with { Commit = "fffffff" };
         await ModelFile.WriteAsync(_file, Model("KundeId", "Fax"), newer, Ct);
         for (var waited = 0; _models.State.Origin != newer || _models.State.Phase != ClrModelPhase.Loaded; waited += 20)
@@ -120,6 +130,8 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         }
 
         Assert.Contains(_models.Mapping!.Issues, i => i.Kind == MappingIssueKind.PropertyWithoutColumn);
+        Assert.NotEmpty(whileReading);
+        Assert.DoesNotContain(null, whileReading);
     }
 
     /// <summary>Links a built project instead of the file; the model host exports <paramref name="model"/>.</summary>
@@ -193,7 +205,7 @@ public sealed class ModelFileLoadingTests : IAsyncDisposable
         await ModelFile.WriteAsync(_file, Model("KundeId"), Origin, Ct);
         var store = new SchemaStateStore(_folder.Combine("schema"));
         var owner = _profile.EffectiveSchema;
-        await store.SaveAsync(_profile.Id, new SchemaState(owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(owner, "ALT", TableKind.Table)], [], [], []), Ct);
+        await store.SaveAsync(_profile.Id, new SchemaState(owner, DateTimeOffset.Now.AddDays(-1), [new TableSummary(owner, "ALT", TableKind.Table)], [], [], []), SchemaStateStore.SourceOf(_profile), Ct);
         var reader = FakeDatabase.Reader();
         reader.GetTablesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => (IReadOnlyList<TableSummary>)[new TableSummary(call.ArgAt<string>(0), "KUNDEN", TableKind.Table)]);

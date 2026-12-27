@@ -28,7 +28,7 @@ public sealed class GridDisplayNamesTests
     private readonly FakeGrid _grid = new();
     private readonly Queue<TaskCompletionSource<DbResult<IReadOnlyList<LookupRow>?>>> _answers = new();
     private readonly List<DisplayLookup> _asked = [];
-    private Func<Task<IReadOnlyList<DisplayLink>>> _plan = () => Task.FromResult<IReadOnlyList<DisplayLink>>([KundeLink]);
+    private Func<Task<DisplayPlan?>> _plan = () => Task.FromResult<DisplayPlan?>(new([KundeLink]));
     private int _plans;
 
     private GridDisplayNames Create() => new(_grid, () =>
@@ -89,17 +89,60 @@ public sealed class GridDisplayNamesTests
     [Fact]
     public async Task A_plan_finishing_after_a_newer_one_is_dropped()
     {
-        var slow = new TaskCompletionSource<IReadOnlyList<DisplayLink>>();
+        var slow = new TaskCompletionSource<DisplayPlan?>();
         _plan = () => slow.Task;
         var names = Create();
         var older = names.PlanAsync();
-        _plan = () => Task.FromResult<IReadOnlyList<DisplayLink>>([OtherLink]);
+        _plan = () => Task.FromResult<DisplayPlan?>(new([OtherLink]));
 
         await names.PlanAsync();
-        slow.SetResult([KundeLink]);
+        slow.SetResult(new([KundeLink]));
         await older;
 
         Assert.Equal([OtherLink], names.Names.Links);
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 relations, A11: one moment without an answer while planning took every name until the tab was opened again, F5 or not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_plan_that_failed_is_made_again_with_the_next_read_from_the_first_row(bool wholly)
+    {
+        var names = Create();
+        await names.PlanAsync();
+        _plan = () => Task.FromResult(wholly ? null : new DisplayPlan([KundeLink], Complete: false));
+        await names.PlanAsync();
+        Assert.Equal([KundeLink], names.Names.Links); // the names there are stay
+
+        _plan = () => Task.FromResult<DisplayPlan?>(new([OtherLink]));
+        names.Clear();
+        await _grid.SettledAsync();
+        Assert.Equal([OtherLink], names.Names.Links);
+
+        names.Clear();
+        await _grid.SettledAsync();
+        Assert.Equal(3, _plans); // complete: not planned with every read
+    }
+
+    /// <summary>The C# model renamed enums (start over) while a plan without it was still to come: the newer one found the same links and kept the old texts (A16).</summary>
+    [Fact]
+    public async Task Starting_over_is_not_lost_to_a_newer_plan()
+    {
+        var names = Create();
+        await names.PlanAsync();
+        var before = names.Names;
+        var slow = new TaskCompletionSource<DisplayPlan?>();
+        _plan = () => slow.Task;
+        var forced = names.PlanAsync(force: true);
+        _plan = () => Task.FromResult<DisplayPlan?>(new([KundeLink]));
+
+        await names.PlanAsync();
+        slow.SetResult(new([KundeLink]));
+        await forced;
+
+        Assert.NotSame(before, names.Names);
     }
 
     [Fact]
@@ -216,7 +259,7 @@ public sealed class GridDisplayNamesTests
     [Fact]
     public async Task Names_one_level_deeper_are_looked_up_after_the_first_lookup_and_redrawn()
     {
-        _plan = () => Task.FromResult<IReadOnlyList<DisplayLink>>([DeepLink]);
+        _plan = () => Task.FromResult<DisplayPlan?>(new([DeepLink]));
         _grid.Rows = [Row(4711m)];
         var names = Create();
         await names.PlanAsync();
@@ -236,7 +279,7 @@ public sealed class GridDisplayNamesTests
     [Fact]
     public async Task A_failing_lookup_one_level_deeper_keeps_the_column_and_says_so()
     {
-        _plan = () => Task.FromResult<IReadOnlyList<DisplayLink>>([DeepLink]);
+        _plan = () => Task.FromResult<DisplayPlan?>(new([DeepLink]));
         _grid.Rows = [Row(4711m)];
         var names = Create();
         await names.PlanAsync();

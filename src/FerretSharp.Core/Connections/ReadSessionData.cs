@@ -91,6 +91,13 @@ internal sealed class ReadSessionData(ReadSession reads, long? asOf) : IDataAcce
         RowBlockHandler onBlock, CancellationToken cancellationToken) =>
         ReadBlocksAsync((data, handler, ct) => data.ReadColumnAllAsync(table, columns, filters, sorts, distinct, handler, ct), onBlock, cancellationToken);
 
+    public Task RefreshSnapshotAsync(CancellationToken cancellationToken) =>
+        ReadAsync(async (data, ct) =>
+        {
+            await data.RefreshSnapshotAsync(ct);
+            return true;
+        }, cancellationToken);
+
     public Task<IReadOnlyList<RowData>> ReadByKeysAsync(
         TableDetails table, IReadOnlyList<int>? keyColumns, IReadOnlyList<IReadOnlyList<object>> keys, bool wholeLobs, int? maxRows,
         CancellationToken cancellationToken) =>

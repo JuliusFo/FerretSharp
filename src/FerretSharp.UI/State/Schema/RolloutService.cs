@@ -498,7 +498,7 @@ public sealed class RolloutService(ConnectionManager connections, ConnectionHub 
         // Lists shown from the cache (WP-47) wait for their check against the database, as DDL does: a table created
         // since would be "missing", a new one planned again (review WP-105).
         await schema.WhenCheckedAsync(token);
-        var taken = schema.Tables.Select(t => t.Synonym?.Name ?? t.Name).Concat(schema.PlSqlObjects.Select(u => u.Name)).ToList();
+        var taken = schema.NamesInUse.ToList();
         var referenced = new Dictionary<TableRef, TableDetails>();
         var missing = new HashSet<TableRef>();
         foreach (var foreignKey in change.Draft.AddedConstraints.Where(c => c.References is not null))

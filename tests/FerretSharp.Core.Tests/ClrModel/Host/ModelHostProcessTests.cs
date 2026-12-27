@@ -29,6 +29,9 @@ public sealed class ModelHostProcessTests : IDisposable
     private static BuildOutput Output => new(FakeHost, Path.ChangeExtension(FakeHost, ".deps.json"), new Version(Environment.Version.Major, Environment.Version.Minor),
         DateTime.UtcNow, [], [], null);
 
+    /// <summary>A dotnet start took more than 30 s with several suites side by side (R34); only a failing test waits for it.</summary>
+    private static readonly TimeSpan BusyStart = TimeSpan.FromMinutes(2);
+
     private Task<LinqConsoleHost> StartAsync(string scenario, TimeSpan? start = null, TimeSpan? run = null, IProgress<string>? progress = null) =>
         StartAsync(scenario, NewWork(), start, run, progress);
 
@@ -37,7 +40,7 @@ public sealed class ModelHostProcessTests : IDisposable
     {
         var pipe = "ferretsharp-test-" + Guid.NewGuid().ToString("N");
         return LinqConsoleHost.StartAsync(["exec", FakeHost, "--console", pipe, "--scenario", scenario], Path.GetDirectoryName(FakeHost)!, pipe, work, null, Output,
-            start ?? TimeSpan.FromSeconds(30), run ?? TimeSpan.FromSeconds(30), progress, ct ?? Ct, _root.Path);
+            start ?? BusyStart, run ?? BusyStart, progress, ct ?? Ct, _root.Path);
     }
 
     [Fact]
@@ -176,7 +179,7 @@ public sealed class ModelHostProcessTests : IDisposable
     // ---- the model export ----
 
     private static Task<ModelHostResult> ExportAsync(string scenario, string? host = null) =>
-        new ModelHostRunner(host ?? FakeHost, TimeSpan.FromSeconds(30)).ReadModelAsync(new ClrProjectLink("Fake.csproj", Configuration, scenario), Output, Ct);
+        new ModelHostRunner(host ?? FakeHost, BusyStart).ReadModelAsync(new ClrProjectLink("Fake.csproj", Configuration, scenario), Output, Ct);
 
     [Fact]
     public async Task An_export_without_a_result_file_says_how_the_host_ended()

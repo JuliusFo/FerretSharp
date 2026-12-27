@@ -81,7 +81,10 @@ public static class ScriptCellLaunch
         return tab;
     }
 
-    /// <summary>The values a script gets from the menu's cells: the clicked cell's, then those of the other selected rows.</summary>
+    /// <summary>
+    /// The values a script gets from the menu's cells: the clicked cell's, then those of the other selected rows. Rows of a view without a key
+    /// all have the same (none): by it all others were the clicked one, and the list held one value (deep review 3.84.0 sql-tools, A4).
+    /// </summary>
     public static IReadOnlyList<object?> ValuesOf(RowData clicked, IReadOnlyList<RowData> selected, int column) =>
-        [clicked.Values[column], .. selected.Where(r => !ReferenceEquals(r, clicked) && !Equals(r.Key, clicked.Key)).Select(r => r.Values[column])];
+        [clicked.Values[column], .. selected.Where(r => !ReferenceEquals(r, clicked) && (r.Key is RowKey.None || !Equals(r.Key, clicked.Key))).Select(r => r.Values[column])];
 }

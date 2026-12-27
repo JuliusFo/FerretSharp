@@ -229,12 +229,29 @@ public static class SqlBinds
         var parameters = new List<QueryParameter>(query.Parameters.Count);
         foreach (var parameter in query.Parameters)
         {
-            parameters.Add(IsText(parameter)
-                           && ((schema is null ? null : await ColumnOfAsync(info, uses[parameter.Name], schema, columns, strict, national: true, cancellationToken))
-                               ?? ValueFrom(valuesFrom, parameter.Name)) is { } column
-                           && OracleTypes.IsNational(column.DataType)
-                ? parameter with { Type = parameter.Type == OracleTypeHint.Char ? OracleTypeHint.NChar : OracleTypeHint.NVarchar2 }
-                : parameter);
+            if (!IsText(parameter))
+            {
+                parameters.Add(parameter);
+                continue;
+            }
+
+            // The value of a CHAR cell comes without its padding: as text Oracle compares it with a CHAR column as it is and finds nothing;
+            // bound as CHAR it is found there and in a VARCHAR2 column (deep review 3.84.0 sql-tools, A12). Here, not as the type of the
+            // variable: the script would count as changed, and saving wrote that type into the file (code review of R31, 2).
+            var from = ValueFrom(valuesFrom, parameter.Name);
+            var fixedChar = parameter.Type == OracleTypeHint.Char || from is not null && OracleTypes.IsFixedChar(from.DataType);
+            var column = (schema is null ? null : await ColumnOfAsync(info, uses[parameter.Name], schema, columns, strict, national: true, cancellationToken)) ?? from;
+            var national = column is not null && OracleTypes.IsNational(column.DataType);
+            parameters.Add(parameter with
+            {
+                Type = (fixedChar, national) switch
+                {
+                    (true, true) => OracleTypeHint.NChar,
+                    (true, false) => OracleTypeHint.Char,
+                    (false, true) => OracleTypeHint.NVarchar2,
+                    _ => parameter.Type,
+                },
+            });
         }
 
         return query with { Parameters = parameters };

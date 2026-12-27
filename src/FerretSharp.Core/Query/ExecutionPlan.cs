@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace FerretSharp.Core.Query;
 
@@ -65,12 +65,24 @@ public sealed record ExecutionPlan(
     public const int MisestimateMinimumRows = 100;
 
     /// <summary>
+    /// The step never ran: a branch an adaptive plan did not take. Not in a parallel plan: <c>LAST_*</c> are the figures of the coordinator,
+    /// what the parallel servers did stands there as 0 (deep review 3.84.0 sql-tools, A20; from Oracle's documentation, not measured –
+    /// Oracle Free runs nothing in parallel).
+    /// </summary>
+    public bool NotRun(PlanStep step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return Source == PlanSource.Actual && step.Starts == 0 && !Steps.Any(s => s.Operation.StartsWith("PX ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// The optimizer misjudged the rows of an actual run by <see cref="MisestimateFactor"/> or more – the most common reason
     /// for a bad plan. Without the whole result only underestimates count: fetching stopped early, so fewer rows are normal.
     /// </summary>
     public bool IsMisestimate(PlanStep step)
     {
-        if (Source != PlanSource.Actual || step.ActualRows is not { } actual || step.EstimatedTotal is not { } estimated)
+        // A step that never started was not estimated wrongly: the branch an adaptive plan did not take (deep review 3.84.0 sql-tools, A17).
+        if (Source != PlanSource.Actual || step.Starts == 0 || step.ActualRows is not { } actual || step.EstimatedTotal is not { } estimated)
         {
             return false;
         }
@@ -85,7 +97,7 @@ public sealed record ExecutionPlan(
 }
 
 /// <summary>Helpers around plans: the cursor's SQL_ID, the statistics hint, the text form.</summary>
-public static partial class Plans
+public static class Plans
 {
     public const string StatisticsHint = "GATHER_PLAN_STATISTICS";
 
@@ -122,10 +134,13 @@ public static partial class Plans
             return sql;
         }
 
+        // Either form of a hint, a blank on both sides: "/*+FULL(k)" became one word with ours, and before "--+" ours was the first
+        // comment and took the user's away (deep review 3.84.0 sql-tools, A14).
         var after = select.End;
-        var existing = ExistingHint().Match(sql, after);
-        return existing.Success && existing.Index == after
-            ? sql[..(existing.Index + existing.Length)] + " " + StatisticsHint + sql[(existing.Index + existing.Length)..]
+        var hint = SqlTokenizer.Tokenize(sql).SkipWhile(t => t.Start < after).TakeWhile(t => t.Kind is SqlTokenKind.Space or SqlTokenKind.Comment)
+            .FirstOrDefault(t => t.Value.StartsWith("/*+", StringComparison.Ordinal) || t.Value.StartsWith("--+", StringComparison.Ordinal));
+        return hint is { Kind: SqlTokenKind.Comment }
+            ? sql[..(hint.Start + 3)] + " " + StatisticsHint + " " + sql[(hint.Start + 3)..].TrimStart(' ')
             : sql[..after] + " /*+ " + StatisticsHint + " */" + sql[after..];
     }
 
@@ -136,9 +151,11 @@ public static partial class Plans
         var header = actual
             ? new[] { "Id", "Operation", "Name", "Starts", "E-Rows", "A-Rows", "A-Time", "Buffers", "Cost" }
             : ["Id", "Operation", "Name", "Rows", "Bytes", "Cost"];
+        var notRun = plan.Steps.Any(plan.NotRun);
         var rows = plan.Steps.Select(s =>
         {
-            var marker = s.AccessPredicates is not null || s.FilterPredicates is not null ? "*" : " ";
+            // As DBMS_XPLAN: "-" before a step that never ran (deep review 3.84.0 sql-tools, A24).
+            var marker = (!notRun ? "" : plan.NotRun(s) ? "-" : " ") + (s.AccessPredicates is not null || s.FilterPredicates is not null ? "*" : " ");
             var id = marker + s.Id.ToString(CultureInfo.InvariantCulture);
             var operation = new string(' ', s.Depth) + s.Name;
             var name = s.ObjectName ?? "";
@@ -203,8 +220,34 @@ public static partial class Plans
 
     private static string Time(TimeSpan? time) => time is { } t ? t.ToString(@"hh\:mm\:ss\.ff", CultureInfo.InvariantCulture) : "";
 
-    [GeneratedRegex(@"\s*/\*\+", RegexOptions.CultureInvariant)]
-    private static partial Regex ExistingHint();
+    /// <summary>
+    /// The estimated plan as Oracle shows it: <c>PLAN_TABLE</c> holds an adaptive plan with both branches, one inside the other, and
+    /// <c>display_map</c> in <c>OTHER_XML</c> says which steps are left out and where the others stand (measured against Oracle 23: nine rows
+    /// for a plan of four; deep review 3.84.0 sql-tools, A24).
+    /// </summary>
+    /// <param name="otherXml"><c>OTHER_XML</c> of the plan; null, or one without a map, leaves the steps as they are.</param>
+    public static IReadOnlyList<PlanStep> Shown(IReadOnlyList<PlanStep> steps, string? otherXml)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        if (otherXml is null)
+        {
+            return steps;
+        }
+
+        Dictionary<int, (int Id, int Depth, bool Skipped)> map;
+        try
+        {
+            map = XDocument.Parse(otherXml).Descendants("display_map").Elements("row").ToDictionary(
+                r => (int)r.Attribute("op")!, r => ((int)r.Attribute("dis")!, (int)r.Attribute("dep")!, (int)r.Attribute("skp")! != 0));
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or FormatException or ArgumentException or OverflowException)
+        {
+            return steps; // another version writes it differently: all steps, as before
+        }
+
+        return map.Count == 0 ? steps
+            : [.. steps.Where(s => !map.TryGetValue(s.Id, out var at) || !at.Skipped).Select(s => map.TryGetValue(s.Id, out var at) ? s with { Id = at.Id, Depth = at.Depth } : s)];
+    }
 }
 
 /// <summary>A plan that cannot be read here, with the reason for the user (missing V$ rights, a locked session).</summary>

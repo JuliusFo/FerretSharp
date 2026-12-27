@@ -136,7 +136,7 @@ public static class SqlFormat
                 continue;
             }
 
-            var laidOut = Indented(WithCommentsOf(piece.Text, result.Trim()), LeadOf(text, piece.Start), newLine);
+            var laidOut = Indented(AsWritten(piece.Text, result.Trim()), LeadOf(text, piece.Start), newLine);
             if (!CutsAlone(laidOut))
             {
                 unreadable++;
@@ -219,13 +219,16 @@ public static class SqlFormat
     /// <summary>
     /// The formatted text with each comment as it was written (the formatter indents the lines of a block comment anew);
     /// <paramref name="formatted"/> has the same tokens as <paramref name="original"/> (<see cref="SameTokens"/>). A line
-    /// comment without its <c>\r</c>: the line break after it is laid out like the others.
+    /// comment without its <c>\r</c>: the line break after it is laid out like the others. Words whose case counts (<see cref="CaseCounts"/>)
+    /// as they were written, too.
     /// </summary>
-    private static string WithCommentsOf(string original, string formatted)
+    private static string AsWritten(string original, string formatted)
     {
-        var comments = new Queue<string>(SqlTokenizer.Tokenize(original).Where(t => t.Kind == SqlTokenKind.Comment)
+        var tokens = SqlTokenizer.Tokenize(original);
+        var comments = new Queue<string>(tokens.Where(t => t.Kind == SqlTokenKind.Comment)
             .Select(t => t.Value.StartsWith("--", StringComparison.Ordinal) ? t.Value.TrimEnd('\r') : t.Value));
-        if (comments.Count == 0)
+        var words = new Queue<string?>(CaseCounts(tokens));
+        if (comments.Count == 0 && words.All(w => w is null))
         {
             return formatted;
         }
@@ -237,6 +240,10 @@ public static class SqlFormat
             {
                 builder.Append(comments.Dequeue());
             }
+            else if (token.Kind == SqlTokenKind.Word && words.Dequeue() is { } written)
+            {
+                builder.Append(written);
+            }
             else
             {
                 builder.Append(formatted, token.Start, token.Length); // Value drops the quotes of names and the colon of binds
@@ -244,6 +251,46 @@ public static class SqlFormat
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// Per word of the statement how it was written if Oracle reads its case, else null (measured against Oracle 23; deep review 3.84.0
+    /// sql-tools, A13): inside a JSON function – <c>JSON_TABLE(… COLUMNS (name))</c> reads the key <c>name</c>, not <c>NAME</c>, and
+    /// <c>JSON_OBJECT(name)</c> writes it – and a password without quotes. "Upper case" gave empty columns and another password.
+    /// </summary>
+    private static IEnumerable<string?> CaseCounts(IReadOnlyList<SqlToken> tokens)
+    {
+        var depth = 0;
+        var json = 0; // the depth inside the outermost JSON function; 0 outside
+        SqlToken? before = null;
+        SqlToken? beforeThat = null;
+        var password = false;
+        foreach (var token in tokens.Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)))
+        {
+            if (token.IsSymbol("("))
+            {
+                depth++;
+                if (json == 0 && before is { Kind: SqlTokenKind.Word } function
+                    && (function.Value.StartsWith("JSON", StringComparison.OrdinalIgnoreCase) || function.IsWord("COLUMNS"))) // t NESTED doc COLUMNS (name)
+                {
+                    json = depth;
+                }
+            }
+            else if (token.IsSymbol(")"))
+            {
+                json = json == depth ? 0 : json;
+                depth--;
+            }
+            else if (token.Kind == SqlTokenKind.Word)
+            {
+                // IDENTIFIED BY new [REPLACE old]
+                var secret = before?.IsWord("BY") == true && beforeThat?.IsWord("IDENTIFIED") == true || password && before?.IsWord("REPLACE") == true;
+                password = secret || password && token.IsWord("REPLACE");
+                yield return json > 0 || secret ? token.Value : null;
+            }
+
+            (beforeThat, before) = (before, token);
+        }
     }
 
     /// <summary>
@@ -261,7 +308,7 @@ public static class SqlFormat
 
     /// <summary>
     /// The same statement apart from blanks: the tokens without spaces are the same, words compared without case (an
-    /// unquoted name is upper case to Oracle anyway), comments line by line without the blanks at either end (the formatter
+    /// unquoted name is upper case to Oracle anyway; where it is not, <see cref="AsWritten"/> puts the case back), comments line by line without the blanks at either end (the formatter
     /// indents the lines of a block comment anew); string literals, quoted names, binds, numbers and symbols exactly. A
     /// formatter that joined a line comment with the code after it, or split <c>&lt;&gt;</c>, fails here.
     /// </summary>

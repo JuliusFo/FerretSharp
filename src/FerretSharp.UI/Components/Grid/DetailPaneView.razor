@@ -144,7 +144,13 @@
     [Parameter]
     public bool Shown { get; set; }
 
-    private readonly FollowDelay _delay = new();
+    private FollowDelay? _delay;
+
+    private FollowDelay Delay => _delay ??= new FollowDelay(Time);
+
+    /// <summary>The clock of the delay (a test's).</summary>
+    [Parameter]
+    public TimeProvider Time { get; set; } = TimeProvider.System;
     private IReadOnlyList<FkLink> _choices = [];
     private object _choicesKey = new();
     private IReadOnlyList<ForeignKeyInfo>? _choicesOf;
@@ -199,7 +205,7 @@
         }
         else
         {
-            _delay.Cancel();
+            _delay?.Cancel();
         }
     }
 
@@ -392,7 +398,7 @@
     private void OnLinkChanged() => Fire(async () =>
     {
         StateHasChanged();
-        if (Shown && Pane.Tab is { RowsStale: true } && await _delay.SettledAsync() && Shown)
+        if (Shown && Pane.Tab is { RowsStale: true } && await Delay.SettledAsync() && Shown)
         {
             await ReadAsync();
         }
@@ -537,6 +543,6 @@
         Shell.TabCommandRequested -= OnTabCommand;
         Presentations.Changed -= OnPresentationsChanged;
         _watched?.LinkChanged -= OnLinkChanged;
-        _delay.Dispose();
+        _delay?.Dispose();
     }
 }

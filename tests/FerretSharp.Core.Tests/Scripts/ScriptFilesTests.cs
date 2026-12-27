@@ -190,4 +190,59 @@ public sealed class ScriptFilesTests : IDisposable
     }
 
     public void Dispose() => _folder.Dispose();
+
+    /// <summary>Deep review 3.84.0 sql-tools, A5: 1.5 MB could be saved once, and then neither opened nor saved again.</summary>
+    [Fact]
+    public async Task A_script_too_large_to_be_read_again_is_not_written()
+    {
+        await Assert.ThrowsAsync<RefusedException>(() =>
+            ScriptFiles.WriteAsync(Root, "gross.sql", ScriptHeader.Empty, new string('x', (int)ScriptFiles.MaxBytes + 1), ScriptWriteMode.New, null, Ct));
+
+        Assert.False(File.Exists(_folder.Combine("gross.sql")));
+    }
+
+    /// <summary>A9: an ANSI "ü" pasted into a file with a BOM reads as "�"; saving wrote that and the original was gone.</summary>
+    [Fact]
+    public async Task A_file_with_bytes_that_are_no_text_is_not_saved_over()
+    {
+        byte[] original = [0xEF, 0xBB, 0xBF, .. "SELECT '"u8, 0xFC, .. "' FROM dual"u8];
+        await File.WriteAllBytesAsync(_folder.Combine("a.sql"), original, Ct);
+        var read = await ScriptFiles.ReadAsync(Root, "a.sql", Ct);
+
+        await Assert.ThrowsAsync<RefusedException>(() => ScriptFiles.WriteAsync(Root, "a.sql", read.Script.Header, read.Script.Body, ScriptWriteMode.Update, read.FileHash, Ct));
+
+        Assert.Equal(original, await File.ReadAllBytesAsync(_folder.Combine("a.sql"), Ct));
+    }
+
+    /// <summary>A9: form feed, NEL and the Unicode separators inside a value became line breaks.</summary>
+    [Fact]
+    public async Task Only_real_line_breaks_are_line_breaks()
+    {
+        foreach (var head in new[] { "", "-- @description Test\r\n-- @target id APP.KUNDEN.ID\r\n\r\n" })
+        {
+            var text = head + "SELECT 'a\fb\u0085c\u2028d\u2029e' FROM dual WHERE id = :id";
+            await File.WriteAllTextAsync(_folder.Combine("a.sql"), text, Ct);
+            var read = await ScriptFiles.ReadAsync(Root, "a.sql", Ct);
+
+            // As a tab saves it: the text of the editor through its header lines (code review of R31, 3).
+            var save = ScriptHeaders.ForSave(ScriptHeaders.EditorText(read.Script.Header, read.Script.Body), [], read.Script.Header, fileHeaderInText: true);
+            await ScriptFiles.WriteAsync(Root, "a.sql", save.Header, save.Body, ScriptWriteMode.Update, read.FileHash, Ct);
+
+            Assert.EndsWith("SELECT 'a\fb\u0085c\u2028d\u2029e' FROM dual WHERE id = :id", (await File.ReadAllTextAsync(_folder.Combine("a.sql"), Ct)).TrimEnd(), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A7, A8 (code review of R31, 4): a file somebody still writes is in use – read beside the writer, half of it was taken for the script.</summary>
+    [Fact]
+    public async Task A_file_being_written_is_refused_not_read_by_half()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "File locks are advisory on Linux.");
+        await using var writer = new FileStream(_folder.Combine("a.sql"), FileMode.Create, FileAccess.Write, FileShare.Read);
+        await writer.WriteAsync("DELETE FROM kunden"u8.ToArray(), Ct);
+        await writer.FlushAsync(Ct);
+
+        await Assert.ThrowsAsync<RefusedException>(() => ScriptFiles.ReadAsync(Root, "a.sql", Ct));
+        await Assert.ThrowsAsync<RefusedException>(() => ScriptFiles.FileHashAsync(Root, "a.sql", Ct));
+        Assert.Null(await ScriptFiles.FileHashAsync(Root, "weg.sql", Ct));
+    }
 }

@@ -28,6 +28,10 @@
     <value>Relationship {0} is not followed: values of type {1} cannot be compared.</value>
     <comment>{0}: name of the relationship; {1}: Oracle type, e.g. BINARY_DOUBLE</comment>
   </data>
+  <data name="KeyTypesDiffer" xml:space="preserve">
+    <value>Relationship {0} is not followed: {1} and {2} cannot be compared for certain.</value>
+    <comment>{0}: name of the relationship; {1}, {2}: columns with their types, e.g. LAGER_ID VARCHAR2(10)</comment>
+  </data>
   <data name="CopyCycle" xml:space="preserve">
     <value>These tables reference each other in a circle, so their rows cannot be inserted one after the other: {0}.</value>
     <comment>{0}: table names, comma-separated</comment>
@@ -163,6 +167,14 @@
   <data name="RecordTooManyRows" xml:space="preserve">
     <value>Relationship {0} is not followed: it leads to more than {1:N0} rows.</value>
     <comment>{0}: name of the relationship; {1}: the limit of rows in a record diagram</comment>
+  </data>
+  <data name="RecordNoKey" xml:space="preserve">
+    <value>Relationship {0} is not followed: rows of {1} have no key that tells them apart.</value>
+    <comment>{0}: name of the relationship; {1}: a view without a declared key</comment>
+  </data>
+  <data name="RecordNotRead" xml:space="preserve">
+    <value>Relationship {0} could not be read: {1}</value>
+    <comment>{0}: name of the relationship; {1}: the error of the database</comment>
   </data>
   <data name="QueryRelationGone" xml:space="preserve">
     <value>{0}: relationship {1} is missing (or the C# model is still loading) – left out of the query for now.</value>

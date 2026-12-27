@@ -2,6 +2,7 @@
 // and the editors and forwarded to .NET; local ones (the grid's form key) are only looked up here by grid.js.
 // The text form is KeyChord's in FerretSharp.Core – keep keyOf in step with KeyChord.NormalizeKey.
 import { topDialog } from './keyboard.js';
+import { isBrowserKey, refuseFiles } from './pageGuard.js';
 
 let handler = null;
 let recording = null;
@@ -85,6 +86,7 @@ export function register(dotnet, combos, takeEditFirst = []) {
   handler = e => {
     if (recording) return;
     const combo = comboOf(e);
+    if (isBrowserKey(combo)) e.preventDefault(); // only the browser's own meaning goes: Monaco still finds with F3
     // In a cell editor Ctrl+Enter belongs to the grid (WP-59): it sets the value for all marked cells, or is an Enter.
     // As "apply filters" it reloaded the grid, and the typed value was lost.
     // In a dialog it is the dialog's ("Set value" in a long text; .NET ignores shortcuts behind one).
@@ -117,6 +119,7 @@ export function register(dotnet, combos, takeEditFirst = []) {
   };
 
   document.addEventListener('keydown', handler, true);
+  refuseFiles(document);
 }
 
 export function unregister() {

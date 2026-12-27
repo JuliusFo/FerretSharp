@@ -1,3 +1,5 @@
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using NSubstitute;
 
@@ -112,9 +114,83 @@ public class SchemaCacheColumnsTests
     {
         var cache = await LoadedAsync();
 
-        var columns = await cache.GetSearchColumnsAsync(Ct);
+        var columns = (await cache.GetSearchColumnsAsync(Ct)).Tables;
 
         Assert.Equal(["KUNDEN.KUNDE_ID", "KUNDEN.ORT", "S_PRODUKT.PRODUKT_ID"],
             columns.SelectMany(t => t.Columns.Select(c => $"{t.Table.DisplayName}.{c.Name}")));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 schema-objects, A9: one public synonym into a schema too large to read took the columns of the own one with it.
+    /// </summary>
+    [Fact]
+    public async Task Another_schema_that_cannot_be_read_is_left_out_and_named()
+    {
+        _reader.GetColumnsAsync("ERP", Arg.Any<CancellationToken>()).Returns(Task.FromException<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>(new DatabaseException("too long")));
+        var cache = await LoadedAsync();
+
+        var columns = await cache.GetSearchColumnsAsync(Ct);
+
+        Assert.Equal(["KUNDEN"], columns.Tables.Select(t => t.Table.Name));
+        Assert.Equal(["ERP"], columns.NotRead);
+    }
+
+    [Theory]
+    [InlineData("ERP", true)] // the connection went: nothing more is asked
+    [InlineData(Owner, false)] // the own schema is what is searched
+    public async Task A_lost_connection_or_the_own_schema_not_read_fails_the_search(string owner, bool lost)
+    {
+        _reader.GetColumnsAsync(owner, Arg.Any<CancellationToken>()).Returns(
+            Task.FromException<IReadOnlyDictionary<string, IReadOnlyList<ColumnInfo>>>(new DatabaseException("gone") { IsConnectionLost = lost }));
+        var cache = await LoadedAsync();
+
+        await Assert.ThrowsAsync<DatabaseException>(() => cache.GetSearchColumnsAsync(Ct));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 schema-objects, A6: an object listed by one synonym is found by the others, too – a private one still wins a name
+    /// two objects share.
+    /// </summary>
+    [Fact]
+    public async Task An_object_is_found_by_each_of_its_synonyms_also_from_the_kept_state()
+    {
+        var kunde = new TableRef("CORE", "KUNDE");
+        PlSqlObjectSummary Unit(SynonymInfo synonym) => new("CORE", "PKG", PlSqlKind.Package, "VALID", null, synonym);
+        _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(new SynonymTargets(
+            [
+                new TableSummary("CORE", "KUNDE", TableKind.Table, new SynonymInfo("PUBLIC", "KUNDEN_ALLE")),
+                new TableSummary("CORE", "KUNDE", TableKind.Table, new SynonymInfo(Owner, "KD")),
+                new TableSummary("CORE", "KUNDE", TableKind.Table, new SynonymInfo("PUBLIC", "S_PRODUKT")),
+                Produkt,
+            ],
+            [Unit(new SynonymInfo("PUBLIC", "HELFER")), Unit(new SynonymInfo(Owner, "PKG_KD"))]));
+        var loaded = await LoadedAsync();
+        var filled = new SchemaCache(_reader, Owner);
+        filled.Fill(loaded.State!);
+
+        foreach (var cache in new[] { loaded, filled })
+        {
+            Assert.Equal("KD", cache.Find(kunde)!.DisplayName);
+            Assert.Equal(kunde, cache.FindSynonym("KD")?.Ref);
+            Assert.Equal(kunde, cache.FindSynonym("KUNDEN_ALLE")?.Ref);
+            Assert.Equal(Produkt, cache.FindSynonym("S_PRODUKT"));
+            Assert.Equal(["KUNDEN_ALLE", "S_PRODUKT"], cache.OtherSynonymsOf(kunde).Select(s => s.Name));
+            Assert.Equal(["KD"], ObjectSearch.FindTables(cache.Tables, "kunden alle", synonyms: cache.OtherSynonymsOf).Select(t => t.DisplayName));
+            Assert.Equal(["PKG_KD"], ObjectSearch.FindPlSql(cache.PlSqlObjects, "helfer", cache.OtherSynonymsOf).Select(u => u.DisplayName));
+            Assert.Empty(cache.OtherSynonymsOf(Produkt.Ref));
+        }
+    }
+
+    [Fact]
+    public async Task What_waits_for_the_schema_read_from_the_database_goes_on_after_the_first_load()
+    {
+        var cache = new SchemaCache(_reader, Owner);
+        cache.Fill(new SchemaState(Owner, DateTimeOffset.Now, [], [], [], []));
+        cache.EndCheck();
+        Assert.False(cache.WhenRead.IsCompleted);
+
+        await cache.LoadAsync(Ct);
+
+        Assert.True(cache.WhenRead.IsCompletedSuccessfully);
     }
 }

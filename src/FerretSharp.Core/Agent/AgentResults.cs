@@ -34,7 +34,8 @@ public sealed record AgentConnectionInfo(
 /// <param name="Kind">table, view, materializedView, package, procedure, function, trigger.</param>
 /// <param name="Synonym">The synonym the schema reaches it by (OWNER.NAME, PUBLIC.NAME); null if none.</param>
 /// <param name="Entity">The C# entity of a table or view; null without one.</param>
-public sealed record AgentObject(string Name, string Kind, string? Synonym, string? Entity, bool Invalid);
+/// <param name="Invalid">Null if the connection's user may not see the status (a trigger of another schema).</param>
+public sealed record AgentObject(string Name, string Kind, string? Synonym, string? Entity, bool? Invalid);
 
 /// <param name="Found">Hits before the limit.</param>
 public sealed record AgentObjects(IReadOnlyList<AgentObject> Objects, int Found);
@@ -78,7 +79,7 @@ public sealed record AgentPathStep(string Text, string Relation, FkSource Source
 /// <param name="OneRowPerStart">Only steps to parents: each row of the start meets at most one row of the target.</param>
 public sealed record AgentPath(int Length, bool OneRowPerStart, IReadOnlyList<AgentPathStep> Steps);
 
-/// <param name="Complete">False if more paths may exist than the limit let through.</param>
+/// <param name="Complete">False if more paths may exist than the limit or the time let through.</param>
 public sealed record AgentPaths(string From, string To, IReadOnlyList<AgentPath> Paths, bool Complete);
 
 /// <param name="Truncated">The text was cut at <see cref="AgentToolbox.MaxText"/> characters.</param>

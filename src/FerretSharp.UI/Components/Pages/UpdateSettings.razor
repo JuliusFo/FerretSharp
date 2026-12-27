@@ -41,6 +41,18 @@
                 case UpdatePhase.Ready when Updates.Update is { } update:
                     @TextFormat.Format(ShellText.Update_Ready, update.Version)
                     <button class="link-btn" @onclick="Updates.Restart">@ShellText.Update_RestartNow</button>
+                    @if (Updates.IsCheckingBeside)
+                    {
+                        <span class="spinner small"></span> @ShellText.Update_Checking
+                    }
+                    else if (Updates.Error is { } failed)
+                    {
+                        <span>@TextFormat.Format(ShellText.Update_CheckFailed, failed)</span>
+                    }
+                    else if (Updates.LastChecked is { } checkedAt)
+                    {
+                        <span>@TextFormat.Format(ShellText.Update_LastChecked, TimeText.ShortTime(checkedAt))</span>
+                    }
                     break;
                 case UpdatePhase.DownloadFailed when Updates.Update is { } update:
                     @TextFormat.Format(ShellText.Update_DownloadFailed, update.Version, Updates.Error)
@@ -49,7 +61,7 @@
             }
             @if (Updates.CanCheck)
             {
-                <button class="btn small update-check" @onclick="Updates.CheckAsync">@ShellText.Update_CheckNow</button>
+                <button class="btn small update-check" disabled="@Updates.IsCheckingBeside" @onclick="Updates.CheckAsync">@ShellText.Update_CheckNow</button>
             }
         </div>
     }

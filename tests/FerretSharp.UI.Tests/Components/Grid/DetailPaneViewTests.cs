@@ -52,7 +52,7 @@ public sealed class DetailPaneViewTests : ComponentTest
         return fail() ? new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942") : null;
     };
 
-    private IRenderedComponent<DetailPaneView> RenderPane(ConnectionScope scope, DetailPane pane, bool shown) =>
+    private IRenderedComponent<DetailPaneView> RenderPane(ConnectionScope scope, DetailPane pane, bool shown, TimeProvider? time = null) =>
         Render<DetailPaneView>(p => p
             .AddCascadingValue(scope.Active)
             .AddCascadingValue(scope.Workspaces)
@@ -60,6 +60,7 @@ public sealed class DetailPaneViewTests : ComponentTest
             .AddCascadingValue(App.Lifecycle)
             .AddCascadingValue(scope.Presentations)
             .Add(v => v.Pane, pane)
+            .Add(v => v.Time, time ?? TimeProvider.System)
             .Add(v => v.Shown, shown));
 
     /// <summary>KUNDEN with the orders of customer 1 in its pane (no focused row yet: the jump's condition).</summary>
@@ -335,13 +336,16 @@ public sealed class DetailPaneViewTests : ComponentTest
     {
         FailAuftrag(() => true); // no grid: reading only marks the rows as read
         var (scope, host, pane) = await OpenAsync();
-        var view = RenderPane(scope, pane, shown: true);
+        var time = new CountingTimeProvider(); // with the real clock the 300 ms were over before the check on a busy machine
+        var view = RenderPane(scope, pane, shown: true, time);
         await view.WaitForAssertionAsync(() => Assert.Single(view.FindAll(".detail-body .tab-error")));
         var tab = pane.Tab!;
 
         FocusKunde(host, 2);
         view.Render();
+        await Wait.UntilAsync(() => time.Timers > 0, "the delay runs");
         Assert.True(tab.RowsStale); // not read on the render: the delay decides
+        time.Advance(FollowDelay.Delay);
         await view.WaitForAssertionAsync(() => Assert.False(tab.RowsStale));
 
         view.Render(p => p.Add(v => v.Shown, false));

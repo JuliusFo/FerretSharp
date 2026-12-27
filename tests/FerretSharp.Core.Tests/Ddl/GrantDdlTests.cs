@@ -86,6 +86,7 @@ public sealed class GrantDdlTests
         var overRole = direct with { Grants = [Grant("APP_ROLE", "SELECT")] };
 
         Assert.True(direct.Reaches("U1"));
+        Assert.True((direct with { Grants = [] }).Reaches(direct.Object.Owner)); // has them all
         Assert.True(overPublic.Reaches("U1"));
         Assert.False(overRole.Reaches("U1"));
         Assert.False((direct with { Grants = [] }).Reaches("U1"));

@@ -78,7 +78,7 @@
     {
         <p class="hint small">@Icons.Info @note</p>
     }
-    <DdlDraftPanel WorkspaceId="WorkspaceId" Steps="Draft.Steps" Problems="Draft.Problems" Warnings="Draft.Warnings" ConfirmNotes="Draft.Warnings"
+    <DdlDraftPanel WorkspaceId="WorkspaceId" State="Run" StopsWhenClosed="true" Steps="Draft.Steps" Problems="Draft.Problems" Warnings="Draft.Warnings" ConfirmNotes="Draft.Warnings"
                    FileName="@($"{DateTime.Now:yyyy-MM-dd}_GRANT_{Draft.Target.Name}.sql")"
                    OnRan="() => OnRan.InvokeAsync()" OnFailed="OnFailedAsync" OnClose="OnClose" />
     @if (_hint is { } hint)
@@ -98,6 +98,10 @@
 
     [Parameter, EditorRequired]
     public GrantDraft Draft { get; set; } = null!;
+
+    /// <summary>The view's run: it outlives the panel and locks the view's rows (<see cref="DdlDraftPanel.State"/>).</summary>
+    [Parameter, EditorRequired]
+    public DdlRunState Run { get; set; } = null!;
 
     /// <summary>The tab's workspace: DDL runs in its session.</summary>
     [Parameter, EditorRequired]

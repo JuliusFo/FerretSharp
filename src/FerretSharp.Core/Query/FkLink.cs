@@ -47,7 +47,8 @@ public sealed record FkLink(ForeignKeyInfo ForeignKey, JumpDirection Direction)
     /// The link with the relationship as the schema has it now (<paramref name="outgoing"/> of its row table, e.g.
     /// <see cref="SchemaCache.LinksOf"/>, or <paramref name="incoming"/>); null if it is gone (dropped, model unlinked).
     /// An inferred relationship (WP-87) gives way to one over the same columns from another source: a constraint or the C#
-    /// model that relates the column now replaces the guess, and the link follows it.
+    /// model that relates the column now replaces the guess, and the link follows it. One of the C# model may have another name now: a name
+    /// two of them share gets its columns (code review of R30, 4).
     /// </summary>
     public FkLink? In(Func<TableRef, IEnumerable<ForeignKeyInfo>> outgoing, Func<TableRef, IEnumerable<ForeignKeyInfo>> incoming)
     {
@@ -55,7 +56,8 @@ public sealed record FkLink(ForeignKeyInfo ForeignKey, JumpDirection Direction)
         ArgumentNullException.ThrowIfNull(incoming);
         var candidates = Direction == JumpDirection.Outgoing ? outgoing(ForeignKey.From) : incoming(ForeignKey.To);
         var list = candidates.ToList();
-        var now = list.FirstOrDefault(Is) ?? (ForeignKey.IsInferred ? list.FirstOrDefault(SameColumns) : null);
+        var now = list.FirstOrDefault(Is) ?? (ForeignKey.IsInferred ? list.FirstOrDefault(SameColumns)
+            : ForeignKey.Source == FkSource.ClrModel ? list.FirstOrDefault(r => r.Source == FkSource.ClrModel && SameColumns(r)) : null);
         return now is null ? null : this with { ForeignKey = now };
     }
 }

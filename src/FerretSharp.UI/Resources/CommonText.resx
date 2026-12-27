@@ -74,6 +74,9 @@
 The log is in {1}.</value>
     <comment>Message box before the window exists. {0}: error message, {1}: folder of the log files</comment>
   </data>
+  <data name="WebViewMissing" xml:space="preserve">
+    <value>The Microsoft Edge WebView2 Runtime is missing. FerretSharp shows its windows with it. It is part of Windows 11; install the “Evergreen” runtime from https://developer.microsoft.com/microsoft-edge/webview2 and start FerretSharp again.</value>
+  </data>
   <data name="UnexpectedErrorBar" xml:space="preserve">
     <value>Unexpected error.</value>
     <comment>Blazor's error bar at the bottom of the window, when the UI itself has failed</comment>
@@ -217,6 +220,10 @@ Cancel: keep FerretSharp open</value>
   <data name="NativeExit_More" xml:space="preserve">
     <value>… and {0} more</value>
     <comment>{0}: how many lines of open work are not listed</comment>
+  </data>
+  <data name="Names_More" xml:space="preserve">
+    <value>… and {0} more</value>
+    <comment>{0}: how many names of a tooltip are not listed</comment>
   </data>
   <data name="NativeExit_Unfinished" xml:space="preserve">
     <value>Not everything could be committed.

@@ -75,6 +75,12 @@ public static class SqlCompletion
         Func<TableRef, string?> entityOf, bool lowercaseNames, CancellationToken cancellationToken)
     {
         var items = await ItemsAsync(statement, offset, schema, present, entityOf, cancellationToken);
+        if (TypedAt(statement, offset).Quoted)
+        {
+            // Within quotes: the exact name with its quotes, no keyword and nothing behind it (deep review 3.84.0 sql-tools, A15).
+            return [.. items.Where(i => i.Kind != SqlCompletionKind.Keyword).Select(i => i with { InsertText = AllQuoted(i.InsertText) })];
+        }
+
         if (lowercaseNames)
         {
             items = [.. items.Select(i => i.Kind == SqlCompletionKind.Keyword ? i : i with { InsertText = LowerUnquoted(i.InsertText) })];
@@ -83,6 +89,34 @@ public static class SqlCompletion
         return atLineEnd
             ? items.Select(i => i.Kind != SqlCompletionKind.Column && !ValueKeywords.Contains(i.InsertText) ? i with { InsertText = i.InsertText + " " } : i).ToList()
             : items;
+    }
+
+    /// <summary>
+    /// What an item replaces: the name being typed as Oracle reads it, up to the cursor – with its opening quote, and the closing one right
+    /// behind the cursor. Monaco's own word ends at <c>"</c>, <c>$</c> and <c>#</c>: <c>"Auf</c> became <c>""Auftrag"</c>, <c>KUNDE#N</c>
+    /// became <c>KUNDE#KUNDE#NR</c> (deep review 3.84.0 sql-tools, A15).
+    /// </summary>
+    public static (int Start, int End, bool Quoted) TypedAt(string statement, int offset)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        offset = Math.Clamp(offset, 0, statement.Length);
+        if (SqlScript.Tokenize(statement[..offset]).LastOrDefault(t => t.End == offset && t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier)
+            is not { Length: > 0 } typed)
+        {
+            return (offset, offset, false);
+        }
+
+        // A quoted name that is closed before the cursor is complete: nothing of it is being typed.
+        var quoted = typed.Kind == SqlTokenKind.QuotedIdentifier;
+        return quoted && typed.Length > 1 && statement[offset - 1] == '"' ? (offset, offset, false)
+            : (typed.Start, quoted && offset < statement.Length && statement[offset] == '"' ? offset + 1 : offset, quoted);
+    }
+
+    /// <summary>Every part of a name quoted: <c>APP."Kunden"</c> → <c>"APP"."Kunden"</c>.</summary>
+    private static string AllQuoted(string names)
+    {
+        var parts = SqlScript.Tokenize(names).Where(t => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier);
+        return string.Join('.', parts.Select(p => OracleIdentifier.Quote(p.Value)));
     }
 
     /// <summary>
@@ -131,19 +165,29 @@ public static class SqlCompletion
 
         var tokens = SqlScript.Tokenize(statement[..offset]).Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
         var i = tokens.Count - 1;
+        if (i >= 0 && tokens[i].End == offset && tokens[i].Kind is SqlTokenKind.Bind or SqlTokenKind.Number)
+        {
+            return []; // a bind's name or a number: with nothing to replace the whole list came up, and Enter made ":vonKUNDE_ID" of ":von" (code review of R31, 1)
+        }
+
         if (i >= 0 && tokens[i].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier && tokens[i].End == offset)
         {
             i--; // the word being typed: Monaco filters by it
         }
 
-        var tables = SqlScript.Analyze(statement).Tables;
+        // The tables of the query the cursor is in, then those around it: "k" of the other branch of a UNION was another table, a common
+        // table expression or a link one of this schema (deep review 3.84.0 sql-tools, A16).
+        var names = SqlNames.Of(statement);
+        var uses = names.UsesFrom(names.Tokens.FindLastIndex(t => t.Start < offset)).Where(u => u.Name.End != offset).ToList(); // the name being typed is no table yet
+        var context = new SqlSchemaContext(schema, present, entityOf, null);
+        using var reads = new SqlDetailReads(context, automatic: false, cancellationToken);
         if (i >= 1 && tokens[i].IsSymbol(".") && tokens[i - 1].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier)
         {
             var qualifier = SqlAnalysis.Normalize(tokens[i - 1]);
-            var reference = tables.FirstOrDefault(t => t.Alias == qualifier) ?? tables.FirstOrDefault(t => t.Alias is null && t.Name == qualifier);
-            if (reference is not null && Resolve(schema, reference) is { } table)
+            var use = uses.FirstOrDefault(u => u.Reference.Alias == qualifier) ?? uses.FirstOrDefault(u => u.Reference.Alias is null && u.Reference.Name == qualifier);
+            if (use is not null)
             {
-                return await ColumnsAsync([table], schema, present, 0, cancellationToken);
+                return names.IsLocalTable(use) && Resolve(schema, use.Reference) is { } table ? await ColumnsAsync([table], reads, present, 0) : [];
             }
 
             return schema.Tables.Where(t => t.Owner == qualifier && t.Synonym is null)
@@ -156,9 +200,9 @@ public static class SqlCompletion
             return Tables(schema, entityOf);
         }
 
-        var referenced = tables.Select(t => Resolve(schema, t)).OfType<TableSummary>().DistinctBy(t => t.Ref).ToList();
-        var items = new List<SqlCompletionItem>(await ColumnsAsync(referenced, schema, present, 1, cancellationToken));
-        if (referenced.Count == 0)
+        var referenced = uses.Where(names.IsLocalTable).Select(u => Resolve(schema, u.Reference)).OfType<TableSummary>().DistinctBy(t => t.Ref).ToList();
+        var items = new List<SqlCompletionItem>(await ColumnsAsync(referenced, reads, present, 1));
+        if (uses.Count == 0)
         {
             items.AddRange(Tables(schema, entityOf));
         }
@@ -212,13 +256,16 @@ public static class SqlCompletion
     };
 
     private static async Task<List<SqlCompletionItem>> ColumnsAsync(
-        IReadOnlyList<TableSummary> tables, SchemaCache schema, Func<TableDetails, TablePresentation> present, int rank,
-        CancellationToken cancellationToken)
+        IReadOnlyList<TableSummary> tables, SqlDetailReads reads, Func<TableDetails, TablePresentation> present, int rank)
     {
         var items = new List<SqlCompletionItem>();
         foreach (var table in tables)
         {
-            var details = await schema.GetDetailsAsync(table, cancellationToken);
+            if (await reads.GetAsync(table) is not { } details)
+            {
+                continue; // not readable, or not in time: the other tables and the keywords come all the same (A23)
+            }
+
             var presentation = present(details);
             for (var c = 0; c < details.Columns.Count; c++)
             {
