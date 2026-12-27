@@ -509,7 +509,7 @@ public sealed class FerretGridReadTests : ComponentTest
         tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId));
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var form = Form(grid, tab);
-        await TypeNameAsync(form, "getippt");
+        await form.InvokeAsync(() => NameField(form).InputAsync("getippt"));
 
         await view.InvokeAsync(grid.ReloadAsync);
         await view.InvokeAsync(() => grid.GetRows(0, 500, [])); // 1 is gone
@@ -532,7 +532,7 @@ public sealed class FerretGridReadTests : ComponentTest
         var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var form = Form(grid, tab);
-        await TypeNameAsync(form, text);
+        await form.InvokeAsync(() => NameField(form).InputAsync(text));
 
         var refused = await form.InvokeAsync(() => App.Shell.PrepareWrite(tab.WorkspaceId));
 
@@ -548,9 +548,6 @@ public sealed class FerretGridReadTests : ComponentTest
             .AddCascadingValue(scope.Models).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
             .Add(f => f.Tab, tab).Add(f => f.Details, App.KundenDetails).Add(f => f.Grid, grid));
     }
-
-    /// <summary>Finds the field and types in one step on the dispatcher: the form renders again once its background reads end (<c>FireAsync</c>).</summary>
-    private static Task TypeNameAsync(IRenderedComponent<RowFormPanel> form, string text) => form.InvokeAsync(() => NameField(form).InputAsync(text));
 
     private static AngleSharp.Dom.IElement NameField(IRenderedComponent<RowFormPanel> form) =>
         form.Find("#" + form.FindComponents<FormFieldView>().Single(f => f.Instance.Field.Info.Name == "NAME").Instance.Id + " input");
@@ -586,7 +583,7 @@ public sealed class FerretGridReadTests : ComponentTest
 
         for (var i = 0; i < 2; i++)
         {
-            await NameField(form).BlurAsync(new());
+            await form.InvokeAsync(() => NameField(form).BlurAsync(new()));
             Assert.Contains(GridText.Form_ChangedMeanwhile, await form.InvokeAsync(() => App.Shell.PrepareWrite(App.Shell.ActiveWorkspace!.WorkspaceId)));
         }
 
@@ -626,7 +623,7 @@ public sealed class FerretGridReadTests : ComponentTest
         var panel = Form(grid, tab);
         if (form)
         {
-            await TypeNameAsync(panel, "getippt");
+            await panel.InvokeAsync(() => NameField(panel).InputAsync("getippt"));
         }
 
         await view.InvokeAsync(grid.ReloadAsync);
@@ -648,11 +645,11 @@ public sealed class FerretGridReadTests : ComponentTest
         var tracker = tab.TrackerFor(App.KundenDetails, App.Lifecycle.Editing.GateOf(tab.WorkspaceId))!;
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
         var form = Form(grid, tab);
-        await TypeNameAsync(form, number ? "1,50" : "Lang");
+        await form.InvokeAsync(() => NameField(form).InputAsync(number ? "1,50" : "Lang"));
         var workspace = App.Shell.FindWorkspace(tab.WorkspaceId)!;
         Assert.True(await form.InvokeAsync(() => number ? App.Editing.FlushAsync(workspace) : App.Editing.CommitAsync(workspace)));
 
-        await TypeNameAsync(form, number ? "2" : "Langer");
+        await form.InvokeAsync(() => NameField(form).InputAsync(number ? "2" : "Langer"));
         await view.InvokeAsync(grid.ReloadAsync);
         await view.InvokeAsync(() => grid.GetRows(0, 500, []));
 
