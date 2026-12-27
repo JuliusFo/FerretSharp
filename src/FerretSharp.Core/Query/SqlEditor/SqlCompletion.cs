@@ -165,6 +165,11 @@ public static class SqlCompletion
 
         var tokens = SqlScript.Tokenize(statement[..offset]).Where(t => t.Kind is not (SqlTokenKind.Space or SqlTokenKind.Comment)).ToList();
         var i = tokens.Count - 1;
+        if (i >= 0 && tokens[i].End == offset && tokens[i].Kind is SqlTokenKind.Bind or SqlTokenKind.Number)
+        {
+            return []; // a bind's name or a number: with nothing to replace the whole list came up, and Enter made ":vonKUNDE_ID" of ":von" (code review of R31, 1)
+        }
+
         if (i >= 0 && tokens[i].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier && tokens[i].End == offset)
         {
             i--; // the word being typed: Monaco filters by it
@@ -173,7 +178,7 @@ public static class SqlCompletion
         // The tables of the query the cursor is in, then those around it: "k" of the other branch of a UNION was another table, a common
         // table expression or a link one of this schema (deep review 3.84.0 sql-tools, A16).
         var names = SqlNames.Of(statement);
-        var uses = names.UsesFrom(names.Tokens.FindLastIndex(t => t.Start < offset));
+        var uses = names.UsesFrom(names.Tokens.FindLastIndex(t => t.Start < offset)).Where(u => u.Name.End != offset).ToList(); // the name being typed is no table yet
         var context = new SqlSchemaContext(schema, present, entityOf, null);
         using var reads = new SqlDetailReads(context, automatic: false, cancellationToken);
         if (i >= 1 && tokens[i].IsSymbol(".") && tokens[i - 1].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier)

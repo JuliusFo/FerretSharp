@@ -218,12 +218,31 @@ public sealed class ScriptFilesTests : IDisposable
     [Fact]
     public async Task Only_real_line_breaks_are_line_breaks()
     {
-        const string body = "SELECT 'a\fb\u0085c\u2028d\u2029e' FROM dual";
-        await File.WriteAllTextAsync(_folder.Combine("a.sql"), body, Ct);
-        var read = await ScriptFiles.ReadAsync(Root, "a.sql", Ct);
+        foreach (var head in new[] { "", "-- @description Test\r\n-- @target id APP.KUNDEN.ID\r\n\r\n" })
+        {
+            var text = head + "SELECT 'a\fb\u0085c\u2028d\u2029e' FROM dual WHERE id = :id";
+            await File.WriteAllTextAsync(_folder.Combine("a.sql"), text, Ct);
+            var read = await ScriptFiles.ReadAsync(Root, "a.sql", Ct);
 
-        await ScriptFiles.WriteAsync(Root, "a.sql", read.Script.Header, read.Script.Body, ScriptWriteMode.Update, read.FileHash, Ct);
+            // As a tab saves it: the text of the editor through its header lines (code review of R31, 3).
+            var save = ScriptHeaders.ForSave(ScriptHeaders.EditorText(read.Script.Header, read.Script.Body), [], read.Script.Header, fileHeaderInText: true);
+            await ScriptFiles.WriteAsync(Root, "a.sql", save.Header, save.Body, ScriptWriteMode.Update, read.FileHash, Ct);
 
-        Assert.Equal(body, (await File.ReadAllTextAsync(_folder.Combine("a.sql"), Ct)).TrimEnd());
+            Assert.EndsWith("SELECT 'a\fb\u0085c\u2028d\u2029e' FROM dual WHERE id = :id", (await File.ReadAllTextAsync(_folder.Combine("a.sql"), Ct)).TrimEnd(), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A7, A8 (code review of R31, 4): a file somebody still writes is in use – read beside the writer, half of it was taken for the script.</summary>
+    [Fact]
+    public async Task A_file_being_written_is_refused_not_read_by_half()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "File locks are advisory on Linux.");
+        await using var writer = new FileStream(_folder.Combine("a.sql"), FileMode.Create, FileAccess.Write, FileShare.Read);
+        await writer.WriteAsync("DELETE FROM kunden"u8.ToArray(), Ct);
+        await writer.FlushAsync(Ct);
+
+        await Assert.ThrowsAsync<RefusedException>(() => ScriptFiles.ReadAsync(Root, "a.sql", Ct));
+        await Assert.ThrowsAsync<RefusedException>(() => ScriptFiles.FileHashAsync(Root, "a.sql", Ct));
+        Assert.Null(await ScriptFiles.FileHashAsync(Root, "weg.sql", Ct));
     }
 }

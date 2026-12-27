@@ -478,6 +478,7 @@ public sealed class SqlSchemaHintsTests
     [InlineData("SELECT NTH_VALUE(id, 2) FROM FIRST OVER (ORDER BY id) x, name FROM kunden")]
     [InlineData("SELECT NTH_VALUE(id, 2) FROM LAST IGNORE NULLS OVER (ORDER BY id) x FROM kunden")]
     [InlineData("SELECT TRANSLATE(name USING NCHAR_CS) FROM kunden")]
+    [InlineData("SELECT CHR(8364 USING NCHAR_CS), PREDICTION(modell USING name, id) FROM kunden")]
     [InlineData("SELECT * FROM recyclebin, database_properties, ora$ptt_zwischen")]
     [InlineData("SELECT * FROM app.pkg_kunden.liste(1)")]
     public async Task Names_the_cache_cannot_judge_are_never_marked(string sql)

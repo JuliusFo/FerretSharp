@@ -62,12 +62,7 @@ public sealed record ScriptTargetRun(
 
         refusal = null;
         var others = header.Parameters.Where(p => p != parameter).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        // A CHAR value comes without its padding: as text Oracle compares it with a CHAR column as it is and finds nothing; bound as CHAR it is
-        // found there and in a VARCHAR2 column (deep review 3.84.0 sql-tools, A12).
-        IReadOnlyList<SqlVariable> variables = OracleTypes.IsFixedChar(column.DataType)
-            ? [.. run.Variables.Select(v => v.Type == SqlVariableType.Text && !others.Contains(v.Name) ? v with { Type = SqlVariableType.Char } : v)]
-            : run.Variables;
-        return new ScriptTargetRun(run.Text, variables, run.Missing, run.Spread, texts.Count, IsReadOnly(body))
+        return new ScriptTargetRun(run.Text, run.Variables, run.Missing, run.Spread, texts.Count, IsReadOnly(body))
         {
             ValuesFrom = run.Variables.Where(v => !others.Contains(v.Name)).ToDictionary(v => v.Name, _ => column, StringComparer.OrdinalIgnoreCase),
         };

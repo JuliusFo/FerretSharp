@@ -397,9 +397,22 @@ public partial class SqlView
         {
             await SaveDraftAsync(replace: true);
         }
-        else if (Tab.Script is { } link && RootOf(link) is { } root)
+        else if (Tab.Script is { } link && RootOf(link) is { } root && !_savingLinked)
         {
-            await WriteLinkedAsync(root, link, await CurrentTextAsync(), ScriptWriteMode.Replace);
+            _savingLinked = true; // Ctrl+S meanwhile waits for it, too
+            try
+            {
+                await WriteLinkedAsync(root, link, await CurrentTextAsync(), ScriptWriteMode.Replace);
+            }
+            finally
+            {
+                _savingLinked = false;
+            }
+
+            if (_saveAgain)
+            {
+                await SaveScriptAsync();
+            }
         }
     }
 
@@ -484,18 +497,7 @@ public partial class SqlView
             // In use for a moment (the pull still writes it): asked again, or the change was never seen – the list does not change any more (A7).
             _scriptNotice = new(ScriptNoticeKind.Error, ex.Message);
             StateHasChanged();
-            if (_checkRetries++ < MaxCheckRetries)
-            {
-                Fire(async () =>
-                {
-                    await Task.Delay(CheckRetry);
-                    if (!_disposed)
-                    {
-                        await CheckScriptFileAsync();
-                    }
-                });
-            }
-
+            CheckAgainSoon();
             return;
         }
 
@@ -514,7 +516,7 @@ public partial class SqlView
         _checkedStamp = stamp;
         if (hash is null)
         {
-            _scriptNotice = await ScriptFiles.FolderExistsAsync(root.Path)
+            _scriptNotice = root.Kind == ScriptRootKind.Personal || await ScriptFiles.FolderExistsAsync(root.Path) // the first save creates the personal one
                 ? new(ScriptNoticeKind.Missing, TextFormat.Format(ScriptViewText.Notice_Missing, link.Path))
                 : new(ScriptNoticeKind.Error, TextFormat.Format(ScriptText.FolderMissing, root.Path));
             _checkedStamp = null;
@@ -543,7 +545,11 @@ public partial class SqlView
 
         if (!Tab.ScriptChanged)
         {
-            await ReloadAsync(root, link, quietlyOver: decidedOn, changedHash: hash);
+            if (!await ReloadAsync(root, link, quietlyOver: decidedOn, changedHash: hash))
+            {
+                _checkedStamp = null;
+                CheckAgainSoon();
+            }
         }
         else
         {
@@ -551,6 +557,21 @@ public partial class SqlView
         }
 
         StateHasChanged();
+    }
+
+    private void CheckAgainSoon()
+    {
+        if (_checkRetries++ < MaxCheckRetries)
+        {
+            Fire(async () =>
+            {
+                await Task.Delay(CheckRetry);
+                if (!_disposed)
+                {
+                    await CheckScriptFileAsync();
+                }
+            });
+        }
     }
 
     private async Task ReloadFromDiskAsync()
@@ -573,7 +594,8 @@ public partial class SqlView
     /// For the quiet reload: the text the tab had when it was found unchanged. Typed since (reading over the VPN takes a
     /// while), the bar asks instead of replacing it (review WP-77, M3). Null for "Reload", which the user chose.
     /// </param>
-    private async Task ReloadAsync(ScriptRoot root, ScriptLink link, string? quietlyOver, string? changedHash)
+    /// <returns>False if the file could not be read.</returns>
+    private async Task<bool> ReloadAsync(ScriptRoot root, ScriptLink link, string? quietlyOver, string? changedHash)
     {
         ScriptDocument document;
         try
@@ -583,19 +605,19 @@ public partial class SqlView
         catch (RefusedException ex)
         {
             _scriptNotice = new(ScriptNoticeKind.Error, ex.Message);
-            return;
+            return false;
         }
 
         if (Tab.Script != link)
         {
-            return; // saved or relinked meanwhile
+            return true; // saved or relinked meanwhile
         }
 
         if (quietlyOver is not null && _editor is not null && await _editor.GetTextAsync() is { } now
             && now.ReplaceLineEndings("\n") != quietlyOver.ReplaceLineEndings("\n"))
         {
             _scriptNotice = new(ScriptNoticeKind.ChangedOnDisk, TextFormat.Format(ScriptViewText.Notice_ChangedOnDisk, link.Path), changedHash);
-            return;
+            return true;
         }
 
         var script = document.Script;
@@ -611,6 +633,7 @@ public partial class SqlView
 
         await UpdateVariablesAsync(text);
         Shell.MarkDirty();
+        return true;
     }
 
     private async Task RevealScriptFileAsync()

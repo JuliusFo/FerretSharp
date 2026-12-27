@@ -519,7 +519,7 @@ public static class SqlAnalysis
     /// block, there also behind <c>FORALL i IN …</c> –, with their aliases. Subqueries
     /// in FROM are skipped as tables; their own FROM counts at a deeper level, their alias is an inline view. The FROM of
     /// <c>EXTRACT(YEAR FROM d)</c>, <c>TRIM(LEADING '0' FROM n)</c> and <c>NTH_VALUE(n, 2) FROM FIRST</c> names a value, not a table, nor
-    /// does the USING of <c>TRANSLATE</c> (review WP-108, 1; deep review 3.84.0 sql-tools, A18).
+    /// does the USING within the arguments of a function (review WP-108, 1; deep review 3.84.0 sql-tools, A18).
     /// </summary>
     private static (List<SqlTableReference> Tables, List<string> InlineViews, List<SqlTableUse> Uses) TablesOf(List<SqlToken> tokens)
     {
@@ -530,6 +530,7 @@ public static class SqlAnalysis
         var fromListDepth = new HashSet<int>();
         var opened = new Stack<bool>(); // per open parenthesis: a subquery standing as a row source
         var valueFrom = new Stack<bool>(); // per open parenthesis: EXTRACT or TRIM, whose FROM takes a value
+        var call = new Stack<bool>(); // per open parenthesis: the arguments of a function, whose USING names a character set or a column
         var forAll = false; // behind the bounds of a FORALL, up to its statement: noted here, a look back for each UPDATE would not be one pass
         for (var i = 0; i < tokens.Count; i++)
         {
@@ -537,7 +538,8 @@ public static class SqlAnalysis
             if (token.IsSymbol("("))
             {
                 opened.Push(StartsInlineView(tokens, i, fromListDepth.Contains(depth)));
-                valueFrom.Push(i > 0 && (tokens[i - 1].IsWord("EXTRACT") || tokens[i - 1].IsWord("TRIM") || tokens[i - 1].IsWord("TRANSLATE")));
+                valueFrom.Push(i > 0 && (tokens[i - 1].IsWord("EXTRACT") || tokens[i - 1].IsWord("TRIM")));
+                call.Push(i > 0 && tokens[i - 1].Kind == SqlTokenKind.Word && i + 1 < tokens.Count && !tokens[i + 1].IsWord("SELECT") && !tokens[i + 1].IsWord("WITH") && !tokens[i + 1].IsSymbol("("));
                 depth++;
                 continue;
             }
@@ -547,6 +549,7 @@ public static class SqlAnalysis
                 fromListDepth.Remove(depth);
                 depth = Math.Max(0, depth - 1);
                 valueFrom.TryPop(out _);
+                call.TryPop(out _);
                 if (opened.TryPop(out var inlineView) && inlineView && AliasAt(tokens, i + 1) is { } alias)
                 {
                     inlineViews.Add(alias);
@@ -560,8 +563,8 @@ public static class SqlAnalysis
                 fromListDepth.Remove(depth);
             }
 
-            // TRANSLATE(n USING NCHAR_CS); NTH_VALUE(n, 2) FROM FIRST OVER (…).
-            if ((token.IsWord("FROM") || token.IsWord("USING")) && valueFrom.TryPeek(out var ofValue) && ofValue
+            // TRANSLATE(n USING NCHAR_CS), CHR(8364 USING NCHAR_CS), PREDICTION(m USING a); NTH_VALUE(n, 2) FROM FIRST OVER (…).
+            if (token.IsWord("FROM") && valueFrom.TryPeek(out var ofValue) && ofValue || token.IsWord("USING") && call.TryPeek(out var ofCall) && ofCall
                 || token.IsWord("FROM") && i > 0 && tokens[i - 1].IsSymbol(")") && i + 2 < tokens.Count && (tokens[i + 1].IsWord("FIRST") || tokens[i + 1].IsWord("LAST"))
                 && (tokens[i + 2].IsWord("OVER") || tokens[i + 2].IsWord("RESPECT") || tokens[i + 2].IsWord("IGNORE")))
             {
@@ -646,11 +649,11 @@ public static class SqlAnalysis
         return (scopes, parents);
     }
 
-    /// <summary>The queries of a statement with the tables of each, and per token the number of its query.</summary>
-    internal static (SqlScopes Scopes, int[] OfTokens) ScopesOf(List<SqlToken> tokens, List<SqlTableUse> uses)
+    /// <summary>Per token the number of its query, per query the one around it, per table the query that names it.</summary>
+    internal static (int[] OfTokens, List<int> Parents, List<int> OfTables) ScopesOf(List<SqlToken> tokens, List<SqlTableUse> uses)
     {
         var (scopes, parents) = ScopesOf(tokens);
-        return (new SqlScopes(parents, ScopesAt(tokens, scopes, uses)), scopes);
+        return (scopes, parents, ScopesAt(tokens, scopes, uses));
     }
 
     /// <summary>The query of each table; the uses stand in the order of the tokens.</summary>

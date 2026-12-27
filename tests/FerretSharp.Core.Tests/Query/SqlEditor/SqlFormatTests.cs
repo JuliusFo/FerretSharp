@@ -55,6 +55,7 @@ public sealed class SqlFormatTests
     [InlineData("select j.name from t, json_table(t.doc, '$' columns (name varchar2(50), nested path '$.x' columns (size number))) j where name = 'a'",
         "SELECT J.NAME FROM T, JSON_TABLE(t.doc, '$' columns (name varchar2(50), nested path '$.x' columns (size number))) J WHERE NAME = 'a'")]
     [InlineData("select json_object(name, value) x, count(name) from t", "SELECT JSON_OBJECT(name, value) X, COUNT(NAME) FROM T")]
+    [InlineData("select id, name from t nested doc columns (name, type)", "SELECT ID, NAME FROM T NESTED DOC COLUMNS (name, type)")]
     [InlineData("create user demo identified by oracle account unlock", "CREATE USER DEMO IDENTIFIED BY oracle ACCOUNT UNLOCK")]
     [InlineData("alter user demo identified by Neu replace Alt", "ALTER USER DEMO IDENTIFIED BY Neu REPLACE Alt")]
     [InlineData("select replace(a, b) /* by */ from t order by oracle", "SELECT REPLACE(A, B) /* by */ FROM T ORDER BY ORACLE")]

@@ -180,8 +180,27 @@ internal sealed class SqlNames
     /// </summary>
     public IReadOnlyList<SqlTableUse> UsesFrom(int at)
     {
-        var (scopes, uses) = SqlAnalysis.ScopesOf(Tokens, Tables);
-        return Tokens.Count == 0 ? [] : [.. scopes.TablesAround(uses[Math.Clamp(at, 0, Tokens.Count - 1)]).Select(t => Tables[t])];
+        if (Tokens.Count == 0)
+        {
+            return [];
+        }
+
+        var (scopes, parents, ofTables) = SqlAnalysis.ScopesOf(Tokens, Tables);
+        var found = new List<SqlTableUse>();
+        for (var scope = scopes[Math.Clamp(at, 0, Tokens.Count - 1)]; scope >= 0; scope = parents[scope])
+        {
+            found.AddRange(Tables.Where((_, t) => ofTables[t] == scope));
+
+            // A later branch of a set operation: the first one has the number of the statement and stands beside it, not around.
+            if (parents[scope] >= 0 && parents[parents[scope]] < 0 && Array.IndexOf(scopes, scope) is > 0 and var select
+                && (Tokens[select - 1].IsWord("UNION") || Tokens[select - 1].IsWord("ALL") || Tokens[select - 1].IsWord("MINUS")
+                    || Tokens[select - 1].IsWord("INTERSECT") || Tokens[select - 1].IsWord("EXCEPT")))
+            {
+                break;
+            }
+        }
+
+        return found;
     }
 
     /// <summary>The tables of the cache the statement reads from, each once (common table expressions and links left out).</summary>

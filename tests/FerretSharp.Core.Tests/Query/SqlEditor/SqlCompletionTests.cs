@@ -181,6 +181,27 @@ public sealed class SqlCompletionTests
     }
 
     /// <summary>
+    /// Code review of R31, 1: with nothing to replace the whole list came up behind a bind's name or a number, and Enter made
+    /// <c>:vonKUNDE_ID</c> of <c>:von</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("SELECT * FROM kunden k WHERE k.kunde_id = :von|")]
+    [InlineData("SELECT * FROM kunden k WHERE k.kunde_id = 12|")]
+    public async Task Behind_a_bind_or_a_number_nothing_is_offered(string marked) => Assert.Empty(await ItemsAsync(marked));
+
+    /// <summary>Code review of R31, 9: the first branch of a set operation is no query around the others; a table being typed is none yet.</summary>
+    [Fact]
+    public async Task The_branches_of_a_set_operation_stand_beside_each_other()
+    {
+        var branch = (await ItemsAsync("SELECT name FROM kunden UNION ALL SELECT | FROM auftrag")).Where(i => i.Kind == SqlCompletionKind.Column).Select(i => i.Label);
+        var insert = (await ItemsAsync("INSERT INTO kunden (kunde_id) SELECT | FROM auftrag")).Where(i => i.Kind == SqlCompletionKind.Column).Select(i => i.Label);
+
+        Assert.Equal(["AUFTRAG_ID", "KUNDE_ID"], branch);
+        Assert.Contains("NAME", insert);
+        Assert.Contains(await ItemsAsync("DELETE kun|"), i => i.Label == "KUNDEN");
+    }
+
+    /// <summary>
     /// A15: what an item replaces. Monaco's word ends at a quote, $ and #: <c>"Auf</c> became <c>""Auftrag"</c>.
     /// </summary>
     [Theory]

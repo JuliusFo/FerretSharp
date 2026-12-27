@@ -270,7 +270,8 @@ public static class SqlFormat
             if (token.IsSymbol("("))
             {
                 depth++;
-                if (json == 0 && before is { Kind: SqlTokenKind.Word } function && function.Value.StartsWith("JSON", StringComparison.OrdinalIgnoreCase))
+                if (json == 0 && before is { Kind: SqlTokenKind.Word } function
+                    && (function.Value.StartsWith("JSON", StringComparison.OrdinalIgnoreCase) || function.IsWord("COLUMNS"))) // t NESTED doc COLUMNS (name)
                 {
                     json = depth;
                 }

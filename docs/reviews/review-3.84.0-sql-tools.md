@@ -47,9 +47,9 @@ Orte ab `src/`: `Core` = `FerretSharp.Core`, `UI` = `FerretSharp.UI`.
 | A3 | TF3 | `Core/Scripts/ScriptLibrary` | **Alle zehn Sekunden öffnete die Liste jede Datei der Freigabe,** nur um zu sehen, ob sie ein Link ist. → Nur, was einer sein kann. | am Code | behoben |
 | A4 | TF4 | `UI/State/Scripts/ScriptCellLaunch` | **Aus einer View ohne Schlüssel bekam ein Listen-Parameter nur die angeklickte Zeile,** alle anderen galten als dieselbe. | Test | behoben |
 | A5 | TF5 | `Core/Scripts/ScriptFiles` | **Über 1 MB ließ sich ein Skript speichern und danach nie wieder öffnen.** → Vorher ablehnen. | Test | behoben |
-| A13 | TE1 | `Core/Query/SqlEditor/SqlFormat` | **Formatieren änderte die Schreibweise dort, wo Oracle sie liest:** Schlüssel in `JSON_TABLE`/`JSON_OBJECT` (Spalten wurden still NULL) und Kennwörter ohne Anführungszeichen.<br>→ Dort bleibt sie, wie sie war. | gemessen: `COLUMNS (name)` liefert `x`, `(NAME)` nichts | behoben |
+| A13 | TE1 | `Core/Query/SqlEditor/SqlFormat` | **Formatieren änderte die Schreibweise dort, wo Oracle sie liest:** Schlüssel in `JSON_TABLE`/`JSON_OBJECT` (Spalten wurden still NULL) und Kennwörter ohne Anführungszeichen.<br>→ Dort bleibt sie, wie sie war. | gemessen, auch in `NESTED … COLUMNS`: `(name)` liefert `x`, `(NAME)` nichts | behoben |
 | A14 | TE2 | `Core/Query/ExecutionPlan` (`WithStatistics`) | **Der tatsächliche Plan lief ohne den Hint des Nutzers** (`/*+FULL(k)` ohne Leerzeichen, `--+`). | Test | behoben |
-| A15 | TE3 | `SqlCompletion.TypedAt`, `monaco.js` | **Ein Vorschlag in `"…"` oder hinter `$`/`#` ergab kaputtes SQL** (`""Auftrag"`, `KUNDE#KUNDE#NR`). → .NET sagt, was ersetzt wird; in Anführungszeichen immer der genaue Name. | Test, im Editor siehe Protokoll | behoben |
+| A15 | TE3 | `SqlCompletion.TypedAt`, `monaco.js` | **Ein Vorschlag in `"…"` oder hinter `$`/`#` ergab kaputtes SQL** (`""Auftrag"`, `KUNDE#KUNDE#NR`). → .NET sagt, was ersetzt wird; in Anführungszeichen immer der genaue Name. | Test, in der App geprüft (Protokoll) | behoben |
 | A16 | TE4 | `SqlCompletion`, `SqlNames.UsesFrom` | **`k.` bot die Spalten der ersten Tabelle im Text,** auch im anderen Zweig eines UNION, für eine CTE und über einen Datenbank-Link. → Die Tabelle der eigenen Abfrage. | Test | behoben |
 | A17 | TE5 | `ExecutionPlan.IsMisestimate` | **Nie gelaufene Planschritte galten als Fehlschätzung.** | Test | behoben |
 | A18 | TE6 | `SqlAnalysis`, `SqlNameMarkers`, `SqlNames` | **Falsche Warnungen „Tabelle nicht im Schema-Cache“:** CTE hinter `SEARCH`/`CYCLE`, `FROM FIRST`, `TRANSLATE … USING`, `RECYCLEBIN` und andere, `schema.package.funktion(…)`. | Test | behoben |
@@ -62,7 +62,7 @@ Orte ab `src/`: `Core` = `FerretSharp.Core`, `UI` = `FerretSharp.UI`.
 |---|---|---|---|---|
 | A6 | TF6 | Ein zweites Speichern, während das erste noch schrieb, fragte nach einer Änderung „auf der Platte“. → Nacheinander. | am Code | behoben |
 | A7 | TF7 | War die Datei beim Prüfen gesperrt (der Pull schrieb noch), wurde die Änderung nie nachgeladen. → Bis zu fünfmal erneut fragen. | am Code | behoben |
-| A8 | TF8 | Zwischen Prüfen und Ersetzen lag eine Lücke, und jeder Lesefehler galt als „Datei fehlt“. → Direkt vor dem Ersetzen noch einmal vergleichen; nur „nicht gefunden“ heißt fehlt. | am Code | behoben |
+| A8 | TF8 | Zwischen Prüfen und Ersetzen lag eine Lücke, und jeder Lesefehler galt als „Datei fehlt“. → Direkt vor dem Ersetzen noch einmal vergleichen; nur „nicht gefunden“ heißt fehlt, eine Datei in Arbeit wird nicht halb gelesen. | Test | behoben |
 | A9 | TF9 | Ungültige Bytes in einer Datei mit BOM wurden beim Speichern zu „�“, Seitenvorschub und Unicode-Trenner zu Zeilenumbrüchen. | Test | behoben |
 | A10 | TF10 | Scheiterte das Speichern, nachdem der Tab geschlossen war, erfuhr es niemand. → Meldung. | am Code | behoben |
 | A11 | TF11 | Speichern konnte ohne Grenze auf das Dictionary warten. → Höchstens 2 s. | am Code | behoben |

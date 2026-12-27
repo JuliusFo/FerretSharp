@@ -314,7 +314,8 @@ public static class ScriptFiles
         try
         {
             // Opened, not asked whether it exists: that is "no" for every error, and a share out of reach read as a file that is gone (A8).
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1 << 16, useAsync: true);
+            // Not beside a writer: half a file is a script without its WHERE (code review of R31, 4). It is "in use" then, and asked for again.
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1 << 16, useAsync: true);
             if (stream.Length > MaxBytes)
             {
                 throw new RefusedException(TextFormat.Format(ScriptText.FileTooLarge, relative, MaxBytes / 1024));
