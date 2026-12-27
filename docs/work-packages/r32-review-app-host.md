@@ -37,4 +37,10 @@ Zuerst ohne ihn als Vorschlag gebaut, danach vorgelegt: Es bleibt bei allem, wie
 - **Absturzberichte:** abgeschaltet (`IsCustomCrashReportingEnabled` in `HostPage`), für jedes Fenster gleich. In der App geprüft: Der Browser-Prozess läuft mit `--edge-webview-disable-crash-reporting=1`, zwei Seiten in einem Browser-Prozess gehen. Ob WebView2 weiter Abbilder in seinen eigenen Ordner schreibt, sagt Microsofts Doku nicht.
 - **WebView2 mitliefern:** nein. Fehlt die Runtime, genügt die Meldung mit der Adresse (AH4).
 
-**Grenze dazu (gemessen):** Eine Version vor dieser Änderung und eine danach können sich nicht gleichzeitig einen WebView2-Ordner teilen, die zweite bleibt leer (`0x8007139F`). Nach dem Ende der App lebt der Browser-Prozess noch etwa 0,5 s; startet das erste Update schneller, hilft ein zweiter Start.
+**Grenze dazu (gemessen):** Eine Version vor dieser Änderung und eine danach können sich nicht gleichzeitig einen WebView2-Ordner teilen, die zweite bleibt leer (`0x8007139F`). Nach dem Ende der App lebt der Browser-Prozess noch etwa 0,5 s; startet das erste Update schneller, bleibt das Fenster leer. Dann hilft: das leere Fenster schließen und neu starten – ein zweiter Start allein holt nur das leere Fenster nach vorn.
+
+## Nachtrag: Code-Review der Absturzberichte (2026-12-27)
+
+Ein eigener Reviewer hat nur die Änderung nach den Entscheidungen gelesen: ein Befund, behoben (Entscheidung des Nutzers: alle).
+
+- **„Hilft ein zweiter Start“ war falsch:** Die Instanz mit dem leeren Fenster lebt und hält den Datenordner, ein zweiter Start zeigt nur sie. Satz oben berichtigt (am Code geprüft: ohne Shell lässt `ExitGuard` das Fenster sofort schließen).
