@@ -664,7 +664,7 @@
             return [];
         }
 
-        var hints = await SqlEnumHints.HintsAsync(text, start, end, context, CancellationToken.None);
+        var hints = await Task.Run(() => SqlEnumHints.HintsAsync(text, start, end, context, CancellationToken.None)); // a long script is work (A19)
         if (Settings.Current.SqlNameMarkers && context.Schema.DetailsRead != _nameMarkersRead)
         {
             Fire(RefreshNameMarkersAsync);
@@ -1781,7 +1781,9 @@
         {
             var items = await SqlCompletion.ItemsAsync(slice, offset, SqlCompletion.AtLineEnd(text, cursor), schema, Presentations.For,
                 Presentations.EntityNameOf, Settings.Current.CompletionLowercase, CancellationToken.None);
-            return items.Select(i => new MonacoEditor.CompletionItem(i.Label, i.InsertText, i.Kind.ToString(), i.Detail, i.Rank)).ToList();
+            var typed = SqlCompletion.TypedAt(slice, offset);
+            var start = cursor - offset; // of the slice in the text
+            return items.Select(i => new MonacoEditor.CompletionItem(i.Label, i.InsertText, i.Kind.ToString(), i.Detail, i.Rank, start + typed.Start, start + typed.End)).ToList();
         }
         catch (DatabaseException)
         {

@@ -246,4 +246,19 @@ public sealed class ScriptTargetsTests
     [InlineData("-- only a comment", false)]
     public void Only_a_script_of_plain_queries_runs_at_once(string body, bool readOnly) =>
         Assert.Equal(readOnly, ScriptTargetRun.IsReadOnly(body));
+
+    /// <summary>
+    /// Deep review 3.84.0 sql-tools, A12 (measured against Oracle 23): the value of a CHAR cell comes without its padding, and bound as text a
+    /// CHAR column does not equal it – the script ran and found nothing.
+    /// </summary>
+    [Fact]
+    public void A_char_value_for_a_text_parameter_is_bound_as_char()
+    {
+        var land = new ColumnInfo("LAND", "CHAR", 3, true, null, null, true, false, null, 1);
+        var header = Header(new ScriptParameter("kz", SqlVariableType.Text), new ScriptParameter("name", SqlVariableType.Text));
+
+        var run = ScriptTargetRun.Of(header, "SELECT * FROM land WHERE kz = :kz AND name = :name", header.Targets[0], land, ["DE "], NoneTyped, out _)!;
+
+        Assert.Equal([new SqlVariable("kz", SqlVariableType.Char, "DE"), new SqlVariable("name", SqlVariableType.Text, "")], run.Variables);
+    }
 }

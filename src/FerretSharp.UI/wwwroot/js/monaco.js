@@ -307,6 +307,12 @@ function fitHeight(element, editor) {
   fit();
 }
 
+function rangeOf(model, start, end) {
+  const from = model.getPositionAt(start);
+  const to = model.getPositionAt(end);
+  return { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column };
+}
+
 /** One provider per language; it asks the .NET side of the editor whose model is being edited. */
 function registerProvider(monaco, language) {
   if (providers.has(language)) return;
@@ -337,13 +343,15 @@ function registerProvider(monaco, language) {
       }
       return {
         // sortText keeps the order .NET chose (columns in schema order); Monaco still ranks by how well they match.
+        // With an offset .NET says what the item replaces – and what is typed there filters it: Monaco's word ends at ", $ and #.
         suggestions: items.map((i, index) => ({
+          filterText: i.start == null ? undefined : (model.getValue()[i.start] === '"' ? '"' : '') + i.label,
           label: { label: i.label, description: i.detail ?? undefined },
           kind: kindOf[i.kind] ?? kinds.Text,
           insertText: i.insertText,
           detail: i.detail ?? undefined,
           sortText: `${i.rank}${String(index).padStart(5, '0')}`,
-          range,
+          range: i.start == null ? range : rangeOf(model, i.start, i.end),
         })),
       };
     },

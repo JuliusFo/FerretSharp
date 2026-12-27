@@ -296,11 +296,37 @@ public sealed class SqlSchemaHintsTests
     [InlineData("SELECT * FROM kunden WHERE name = 'O'")] // no enum
     [InlineData("BEGIN UPDATE kunden SET status = 'O'; END;")] // PL/SQL
     [InlineData("SELECT * FROM kunden WHERE status LIKE 'O'")]
+    [InlineData("SELECT * FROM (SELECT k.name AS status FROM kunden k) WHERE status = 'O'")] // the inline view's STATUS (deep review 3.84.0 sql-tools, A22)
+    [InlineData("WITH x AS (SELECT name AS status FROM kunden) SELECT * FROM x WHERE status = 'O'")]
     public async Task No_hint_where_the_column_or_its_member_is_not_clear(string sql)
     {
         var context = await ContextAsync();
 
         Assert.Empty(await HintsAsync(context, sql));
+    }
+
+    /// <summary>A22: a table that cannot be read may have the column, too – the other one's member was shown as if it were the only one.</summary>
+    [Fact]
+    public async Task No_hint_while_a_table_of_the_statement_is_not_readable()
+    {
+        var context = await ContextAsync();
+        _reader.GetDetailsAsync(Auftrag, Arg.Any<CancellationToken>()).Returns<TableDetails>(_ => throw new DatabaseException("ORA-00942: table or view does not exist", "ORA-00942"));
+
+        Assert.Empty(await HintsAsync(context, "SELECT * FROM kunden k JOIN auftrag a ON a.kunde_id = k.id WHERE status = 'O'"));
+    }
+
+    /// <summary>A19: each literal of a list walked back to its parenthesis; the time grew with the square of the list.</summary>
+    [Fact]
+    public void The_column_of_a_long_list_is_found_in_one_pass()
+    {
+        static SqlNames List(int size) => SqlNames.Of("SELECT * FROM kunden WHERE id = 7 AND status NOT IN (" + string.Join(", ", Enumerable.Range(0, size).Select(i => $"'{i}'")) + ") AND id IN (1, 2)");
+        static int Columns(SqlNames names) => Enumerable.Range(0, names.Tokens.Count).Where(k => names.Tokens[k].Kind is SqlTokenKind.Text or SqlTokenKind.Number)
+            .Select(names.ColumnComparedWith).Distinct().Count();
+
+        var names = List(3);
+        Assert.Equal(["ID", "STATUS", "STATUS", "STATUS", "ID", "ID"], Enumerable.Range(0, names.Tokens.Count)
+            .Where(k => names.Tokens[k].Kind is SqlTokenKind.Text or SqlTokenKind.Number).Select(k => names.NameAt(names.ColumnComparedWith(k))));
+        Growth.AssertLinear(2_000, List, list => Assert.Equal(3, Columns(list)));
     }
 
     [Fact]
@@ -447,6 +473,13 @@ public sealed class SqlSchemaHintsTests
     [InlineData("SELECT * FROM (SELECT 1 a FROM dual) x")]
     [InlineData("SELECT EXTRACT(YEAR FROM SYSDATE) FROM kunden")] // review WP-108, 1: the FROM of EXTRACT and TRIM takes a value
     [InlineData("SELECT * FROM kunden k WHERE EXTRACT(YEAR FROM erstellt) = 2024 AND TRIM(LEADING '0' FROM name) = 'x'")]
+    // Deep review 3.84.0 sql-tools, A18.
+    [InlineData("WITH baum (id, pid) AS (SELECT id, id FROM kunden UNION ALL SELECT k.id, b.id FROM kunden k JOIN baum b ON b.id = k.id) SEARCH DEPTH FIRST BY id, pid SET o CYCLE id SET z TO 'J' DEFAULT 'N', namen AS (SELECT 1 a FROM dual) SELECT * FROM namen")]
+    [InlineData("SELECT NTH_VALUE(id, 2) FROM FIRST OVER (ORDER BY id) x, name FROM kunden")]
+    [InlineData("SELECT NTH_VALUE(id, 2) FROM LAST IGNORE NULLS OVER (ORDER BY id) x FROM kunden")]
+    [InlineData("SELECT TRANSLATE(name USING NCHAR_CS) FROM kunden")]
+    [InlineData("SELECT * FROM recyclebin, database_properties, ora$ptt_zwischen")]
+    [InlineData("SELECT * FROM app.pkg_kunden.liste(1)")]
     public async Task Names_the_cache_cannot_judge_are_never_marked(string sql)
     {
         var context = await ContextAsync();

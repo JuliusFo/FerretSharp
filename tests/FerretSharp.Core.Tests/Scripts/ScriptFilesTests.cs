@@ -190,4 +190,40 @@ public sealed class ScriptFilesTests : IDisposable
     }
 
     public void Dispose() => _folder.Dispose();
+
+    /// <summary>Deep review 3.84.0 sql-tools, A5: 1.5 MB could be saved once, and then neither opened nor saved again.</summary>
+    [Fact]
+    public async Task A_script_too_large_to_be_read_again_is_not_written()
+    {
+        await Assert.ThrowsAsync<RefusedException>(() =>
+            ScriptFiles.WriteAsync(Root, "gross.sql", ScriptHeader.Empty, new string('x', (int)ScriptFiles.MaxBytes + 1), ScriptWriteMode.New, null, Ct));
+
+        Assert.False(File.Exists(_folder.Combine("gross.sql")));
+    }
+
+    /// <summary>A9: an ANSI "ü" pasted into a file with a BOM reads as "�"; saving wrote that and the original was gone.</summary>
+    [Fact]
+    public async Task A_file_with_bytes_that_are_no_text_is_not_saved_over()
+    {
+        byte[] original = [0xEF, 0xBB, 0xBF, .. "SELECT '"u8, 0xFC, .. "' FROM dual"u8];
+        await File.WriteAllBytesAsync(_folder.Combine("a.sql"), original, Ct);
+        var read = await ScriptFiles.ReadAsync(Root, "a.sql", Ct);
+
+        await Assert.ThrowsAsync<RefusedException>(() => ScriptFiles.WriteAsync(Root, "a.sql", read.Script.Header, read.Script.Body, ScriptWriteMode.Update, read.FileHash, Ct));
+
+        Assert.Equal(original, await File.ReadAllBytesAsync(_folder.Combine("a.sql"), Ct));
+    }
+
+    /// <summary>A9: form feed, NEL and the Unicode separators inside a value became line breaks.</summary>
+    [Fact]
+    public async Task Only_real_line_breaks_are_line_breaks()
+    {
+        const string body = "SELECT 'a\fb\u0085c\u2028d\u2029e' FROM dual";
+        await File.WriteAllTextAsync(_folder.Combine("a.sql"), body, Ct);
+        var read = await ScriptFiles.ReadAsync(Root, "a.sql", Ct);
+
+        await ScriptFiles.WriteAsync(Root, "a.sql", read.Script.Header, read.Script.Body, ScriptWriteMode.Update, read.FileHash, Ct);
+
+        Assert.Equal(body, (await File.ReadAllTextAsync(_folder.Combine("a.sql"), Ct)).TrimEnd());
+    }
 }

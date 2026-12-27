@@ -255,6 +255,27 @@ Entry points easily missed (review 3.84.0): a file that cannot be reached instea
 
 **Angles** (proposal, not confirmed; the first review had one reader): GF files and order (1, 2, 4, 7), GR restore and state (1, 3), GG guards (5, 6), GT tests.
 
+## sql-tools (SQL-Werkzeuge: Skriptdateien, Editor-Hilfe, Formatieren, Explain-Plan)
+
+**Bounds** (proposal, not confirmed): what helps with SQL before and after it runs. *Script files:* the three kinds of folders, listing and watching them, header lines (parameters, targets), opening, saving, saving as and deleting, the conflict with a file changed meanwhile, scripts offered at a cell and the parameter dialog up to the start. *Editor help:* completion, hover, name markers with quick fix, enum hints, header help, and what `MonacoEditor` hands over. *Formatting:* the script cut into statements, the formatter and the check that takes its text back or not. *Results:* which table column a result column comes from. *Plans:* estimated and actual plan, their figures, marks and text. Not part: running statements, binds and variables (sql-run), the guards of agents and `run_script` (outside-input), the filter bar's completion, jumps and names built on the origin of a result (relations), cursors of the server load (app-statements), saving workspaces (saved-state).
+
+**Start at:** all of `Core/Scripts`; `SqlView.Scripts`, `ScriptSaveDialog`, `ScriptSaveDraft`, `ScriptExplorer`, `ScriptTree`, `SqlScriptsPanel`, `ScriptSettings`, `ScriptCellLaunch`, `ScriptTargetSection`, `ScriptParamsDialog`; `SqlCompletion`, `SqlNames`, `SqlNameMarkers`, `SqlSchemaHover`, `SqlEnumHints`, `SqlDetailReads`, `MonacoEditor`, `monaco.js`; `SqlFormat`, `SqlFormatting`, `sqlFormat.js`, `SqlCode`, `SqlViewer`; `SqlResultOrigins`, `SqlResultSources`; `ExecutionPlan`, `OraclePlans`, `OracleSession.Explain`, `PlanDialog`, `PlanTable`, `CursorDetails`; the shared base `SqlTokenizer`, `SqlSplitter`, `SqlAnalysis` as far as these use them.
+
+**Read first:** `docs/sql-scripts.md`, `docs/architecture.md` 1.8 and 3; rules `ui-monaco.md`, `user-files.md`, `oracle.md`; ADRs 0012, 0014, 0046, 0051, 0070, 0071; protocols of WP-14, WP-17, WP-48, WP-77, WP-84, WP-89, WP-108, WP-111.
+
+**Size:** about 8,500 lines in full plus named members of the shared files (2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. A script file holds what the user saved, whole or not at all, in its encoding and line breaks; a change by someone else is never overwritten or deleted without asking, and lines the app does not know stay.
+2. Nothing is read, written or deleted outside the script folders, never through a link; what a folder of others holds is shown and started only as text the user sees.
+3. The tab, its link to the file and "changed" are true after opening, saving, saving as, failing, closing and restarting; no text of the user is lost on the way.
+4. Formatting never changes what a statement does: same tokens, same cuts between statements, comments, hints and literals untouched; otherwise the text stays and that is said.
+5. Completion, hover, markers and hints name what Oracle would resolve or say nothing: no warning on a right name, no insert that means something else, right quoting and case.
+6. A result column names a table column only if it is certain, and a plan shows the plan and figures of exactly that statement and run.
+7. Help while typing never blocks typing, reads the dictionary only within its limit and never shows an answer to an older text at a wrong place; watching folders over a share stays bounded.
+
+**Angles** (proposal, not confirmed): TF files, state and guards (1, 2, 3, 7), TE editor help, formatting, origins, plans (4–7), TT tests.
+
 ## app-statements (Statements der App und Serverlast)
 
 **Bounds** (proposal, not confirmed): *App statements:* from the list of processes through attaching, the EventPipe session and the listing of the methods to the recording, its places in the code, the look-up in the database and what agents get of it; detaching, the end of the app and of FerretSharp. *Server load:* from the page through its own session and the looks to the tiles, chart, lists, statement dialog, Excel file and the agents' `server_load` and `lock_waits`. Including the measured places in "Origin in code". Not part: the estimated candidates and the code index (clr-model), opening sessions (connection-sessions), the protocol of the agents (outside-input), SQL opened in the editor (sql-run).

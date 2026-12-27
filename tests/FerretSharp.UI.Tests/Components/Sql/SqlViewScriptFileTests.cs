@@ -131,4 +131,73 @@ public sealed class SqlViewScriptFileTests : ComponentTest
 
         Assert.Equal(typed, (await System.IO.File.ReadAllTextAsync(File, Ct)).TrimEnd());
     }
+
+    private Task ClickSaveAsync(IRenderedComponent<SqlView> view) =>
+        FireAsync(view, "button[title^='" + TextFormat.Format(ScriptViewText.SqlView_SaveTitle, Path) + "']", b => b.ClickAsync(new MouseEventArgs()));
+
+    /// <summary>
+    /// Deep review 3.84.0 sql-tools, A1: restored while Monaco still loaded, the tab took the pulled file, but the editor was created with the text
+    /// of before – and the next save put that over the pull.
+    /// </summary>
+    [Fact]
+    public async Task A_pull_taken_before_the_editor_is_there_reaches_the_editor()
+    {
+        var monaco = JSInterop.SetupModule("./_content/FerretSharp.UI/js/monaco.js");
+        monaco.Mode = JSRuntimeMode.Loose;
+        var create = monaco.SetupVoid("create", _ => true); // held
+        await System.IO.File.WriteAllTextAsync(File, Original, Ct);
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        await _library.RefreshAsync(Ct);
+        var root = _library.RootsFor(scope.Active.Profile)[0];
+        var tab = App.Shell.OpenScriptIn(App.WorkspaceOf(scope).WorkspaceId, root, Path, await ScriptFiles.ReadAsync(root.Path, Path, Ct))!;
+        var view = Render<SqlView>(p => p.Add(v => v.Tab, tab).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Active)
+            .AddCascadingValue(scope.Presentations).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle));
+        await Wait.UntilAsync(() => create.Invocations.Count > 0, "the editor is being created");
+
+        await PullAsync();
+        await view.WaitForAssertionAsync(() => Assert.Equal(Pulled, tab.Text.TrimEnd()));
+        await view.InvokeAsync(() => create.SetVoidResult());
+
+        await Wait.UntilAsync(() => view.InvokeAsync(() => monaco.Invocations["setText"].Any(i => ((string)i.Arguments[1]!).TrimEnd() == Pulled)), "the editor gets the text");
+    }
+
+    /// <summary>
+    /// A2: "keep mine", then away and back with another branch – the bar went on saying the file is gone, and "Save" replaced the colleague's
+    /// version without a question.
+    /// </summary>
+    [Fact]
+    public async Task A_file_that_came_back_is_not_replaced_without_asking()
+    {
+        const string typed = "SELECT 42 FROM dual";
+        var (_, view) = await OpenAsync(typed);
+        await PullAsync();
+        await view.WaitForElementAsync(".script-notice");
+        await view.InvokeAsync(() => view.FindAll(".script-notice button").Single(b => b.TextContent.Trim() == ScriptViewText.Notice_Keep).ClickAsync(new MouseEventArgs()));
+        System.IO.File.Delete(File);
+        await _library.RefreshAsync(Ct);
+        await view.WaitForAssertionAsync(() => Assert.Contains(TextFormat.Format(ScriptViewText.Notice_Missing, Path), view.Find(".script-notice").TextContent, StringComparison.Ordinal));
+
+        await PullAsync();
+        await view.WaitForAssertionAsync(() => Assert.Empty(view.FindAll(".script-notice")));
+        await ClickSaveAsync(view);
+
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindComponents<ConfirmDialog>()));
+        Assert.Equal(Pulled, (await System.IO.File.ReadAllTextAsync(File, Ct)).TrimEnd());
+    }
+
+    /// <summary>A2: said to be gone, but there by now: "Save creates it again" creates and never replaces.</summary>
+    [Fact]
+    public async Task Creating_a_missing_file_again_asks_if_it_is_there_after_all()
+    {
+        var (_, view) = await OpenAsync("SELECT 42 FROM dual");
+        System.IO.File.Delete(File);
+        await _library.RefreshAsync(Ct);
+        await view.WaitForElementAsync(".script-notice");
+        await OverwriteAsync(); // the list does not know yet
+
+        await ClickSaveAsync(view);
+
+        await view.WaitForAssertionAsync(() => Assert.Single(view.FindComponents<ConfirmDialog>()));
+        Assert.Equal(Pulled, await System.IO.File.ReadAllTextAsync(File, Ct));
+    }
 }

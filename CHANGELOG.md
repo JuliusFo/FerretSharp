@@ -58,6 +58,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - A project that a solution names on another computer is no longer looked up there; the code usage lists it as missing. The same goes for source folders the linked project names on a network share it is not on itself.
 
 ### Fixed
+- A script tab restored at the start could put its old text over a `git pull` with the next save, without asking. So could a tab whose bar said "no longer exists" although the file was there.
+- Saving a script is refused if it could not be opened again (over 1 MB) or if the file holds bytes that are no text; form feeds and Unicode separators in values stay. A file in use for a moment is looked at again, and an error after the tab was closed is said.
+- Started from cells of a view without a key, a script gets the values of all marked rows; the value of a CHAR cell is found again.
+- Formatting keeps the case of names inside JSON functions and of passwords without quotes, where Oracle reads it.
+- Completion replaces the whole name in quotes and behind `$` or `#`, offers the columns of the query the cursor is in, and no longer stays empty because one table cannot be read.
+- Fewer wrong marks "not in the schema cache": expressions after `SEARCH` and `CYCLE`, `NTH_VALUE … FROM FIRST`, `TRANSLATE … USING`, `RECYCLEBIN` and others. Enum hints no longer guess the table of a column from a subquery, and long `IN` lists do not hold up typing.
+- The actual plan keeps your hints also without a blank and as `--+`; steps that never ran are no misestimate; the estimated plan of an adaptive join shows one branch, as DBMS_XPLAN does.
 - An export started in a second window that was closed, or whose connection moved, before it ended said its result or error there, where nobody saw it. It now says so in the window the connection is in.
 - Started while its data folder could not be reached (a network share before the VPN is up), FerretSharp came up empty, and the next saved setting or connection replaced the files once the share was back. It now says so and offers to try again, and never replaces a file it could not find before.
 - A workspace that could not be saved (disk full, file held by a backup) lost its tabs and SQL texts when the connection was reconnected or disconnected, or FerretSharp was closed. Reconnecting keeps them now; before disconnecting or quitting you are asked, with *Try again*. The status bar shows it for connections in the background, too.

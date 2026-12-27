@@ -104,7 +104,7 @@ public sealed record ScriptSave(ScriptHeader Header, string Body, string Text, I
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(saved);
-        return Text != saved && current.ReplaceLineEndings("\n") == saved.ReplaceLineEndings("\n") ? Text : null;
+        return Text != saved && ScriptFiles.LineFeeds(current) == ScriptFiles.LineFeeds(saved) ? Text : null;
     }
 }
 
@@ -170,7 +170,7 @@ public static partial class ScriptHeaders
         var read = ReadLines(lines);
         if (read.End == 0)
         {
-            return new ParsedScript(ScriptHeader.Empty, text.ReplaceLineEndings("\n"), []);
+            return new ParsedScript(ScriptHeader.Empty, ScriptFiles.LineFeeds(text), []);
         }
 
         var other = read.Other.Select(o => o.Text).ToList();
@@ -453,7 +453,7 @@ public static partial class ScriptHeaders
     {
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(body);
-        body = body.ReplaceLineEndings("\n");
+        body = ScriptFiles.LineFeeds(body);
         var other = KeptLines(header.Other).ToList();
         if (string.IsNullOrWhiteSpace(header.Description) && header.Parameters.Count == 0 && header.Targets.Count == 0 && other.Count == 0)
         {

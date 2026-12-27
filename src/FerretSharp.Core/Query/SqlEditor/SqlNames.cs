@@ -25,7 +25,7 @@ internal sealed class SqlNames
     /// <summary>Words Oracle reads as values, not columns: never marked, never looked up.</summary>
     private static readonly HashSet<string> PseudoColumns = new(StringComparer.Ordinal)
     {
-        "ROWID", "ROWNUM", "LEVEL", "NEXTVAL", "CURRVAL", "ORA_ROWSCN", "COLUMN_VALUE", "OBJECT_VALUE", "OBJECT_ID", "SYSDATE",
+        "ROWID", "ROWNUM", "LEVEL", "NEXTVAL", "CURRVAL", "ORA_ROWSCN", "ORA_ARCHIVE_STATE", "COLUMN_VALUE", "OBJECT_VALUE", "OBJECT_ID", "SYSDATE",
         "SYSTIMESTAMP", "USER", "UID", "CURRENT_DATE", "CURRENT_TIMESTAMP", "LOCALTIMESTAMP", "DBTIMEZONE", "SESSIONTIMEZONE",
         "CONNECT_BY_ISLEAF", "CONNECT_BY_ISCYCLE", "NULL", "TRUE", "FALSE",
     };
@@ -164,6 +164,26 @@ internal sealed class SqlNames
         return tables is [{ } only] ? only : null;
     }
 
+    /// <summary>
+    /// The statement has row sources whose columns are not known here: an inline view, a common table expression, a link. A column without a
+    /// qualifier may be of one of those (deep review 3.84.0 sql-tools, A22).
+    /// </summary>
+    public bool HasOtherSources => _hasOtherSources ??= _inlineViews.Count > 0 || _ctes.Count > 0 || Tables.Any(t => !IsLocalTable(t))
+        || Enumerable.Range(2, Math.Max(0, Tokens.Count - 2)).Any(i => Tokens[i].IsWord("SELECT") && Tokens[i - 1].IsSymbol("(") // an inline view without alias
+            && (Tokens[i - 2].IsWord("FROM") || Tokens[i - 2].IsWord("JOIN") || Tokens[i - 2].IsWord("APPLY")));
+
+    private bool? _hasOtherSources;
+
+    /// <summary>
+    /// The tables the query at token <paramref name="at"/> reads from, then those of the queries around it – the nearest first, as Oracle
+    /// resolves a name there; only tables of the cache (deep review 3.84.0 sql-tools, A16).
+    /// </summary>
+    public IReadOnlyList<SqlTableUse> UsesFrom(int at)
+    {
+        var (scopes, uses) = SqlAnalysis.ScopesOf(Tokens, Tables);
+        return Tokens.Count == 0 ? [] : [.. scopes.TablesAround(uses[Math.Clamp(at, 0, Tokens.Count - 1)]).Select(t => Tables[t])];
+    }
+
     /// <summary>The tables of the cache the statement reads from, each once (common table expressions and links left out).</summary>
     public List<TableSummary> LocalTables(SchemaCache schema) =>
         Tables.Where(IsLocalTable).Select(t => SqlCompletion.Resolve(schema, t.Reference)).OfType<TableSummary>().DistinctBy(t => t.Ref).ToList();
@@ -172,6 +192,10 @@ internal sealed class SqlNames
     /// The column a literal at <paramref name="k"/> is compared with: <c>col = 'O'</c>, <c>'O' = t.col</c> (also <c>&lt;&gt;</c>,
     /// <c>!=</c>, <c>^=</c>) and <c>col [NOT] IN ('O', 'G')</c>. The index of the column's token, or -1.
     /// </summary>
+    /// <remarks>
+    /// Of a list the answer is kept for the next literal: each walked back to the parenthesis, 20 000 values took 400 million steps after every
+    /// pause in typing (deep review 3.84.0 sql-tools, A19).
+    /// </remarks>
     public int ColumnComparedWith(int k)
     {
         if (k >= 2 && IsEquality(k - 1))
@@ -184,19 +208,27 @@ internal sealed class SqlNames
             return ColumnStartingAt(k + 2);
         }
 
+        _listEnd = k < _listEnd ? 0 : _listEnd; // asked out of order
         var i = k - 1;
-        while (i >= 0 && (Tokens[i].IsSymbol(",") || Tokens[i].Kind is SqlTokenKind.Text or SqlTokenKind.Number))
+        while (i >= 0 && i >= _listEnd && (Tokens[i].IsSymbol(",") || Tokens[i].Kind is SqlTokenKind.Text or SqlTokenKind.Number))
         {
             i--;
         }
 
-        if (i < 2 || !Tokens[i].IsSymbol("(") || !Tokens[i - 1].IsWord("IN"))
+        if (i >= 0 && i == _listEnd - 1 && _listEnd > 0)
         {
-            return -1;
+            _listEnd = k + 1; // the same list, up to the literal before
+            return _listColumn;
         }
 
-        return ColumnEndingAt(Tokens[i - 2].IsWord("NOT") ? i - 3 : i - 2);
+        var column = i < 2 || !Tokens[i].IsSymbol("(") || !Tokens[i - 1].IsWord("IN") ? -1 : ColumnEndingAt(Tokens[i - 2].IsWord("NOT") ? i - 3 : i - 2);
+        (_listEnd, _listColumn) = (k + 1, column);
+        return column;
     }
+
+    /// <summary>One behind the literal <see cref="ColumnComparedWith"/> was last asked for in a list, and its answer.</summary>
+    private int _listEnd;
+    private int _listColumn = -1;
 
     private bool IsEquality(int i) => i >= 0 && i < Tokens.Count && Tokens[i].Kind == SqlTokenKind.Symbol && Tokens[i].Value is "=" or "<>" or "!=" or "^=";
 

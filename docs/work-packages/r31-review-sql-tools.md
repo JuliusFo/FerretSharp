@@ -1,0 +1,27 @@
+# R31 Fehler, Tests und Doku nach dem Tiefen-Review der SQL-Werkzeuge
+Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-sql-tools.md`) in **einem** Paket, 2026-12-27. Branch `wp/r31-review-sql-tools`. Alle Befunde sind behoben.
+
+## Was gebaut wurde
+- **Skriptdateien (A1, A2, A5–A11):** `MonacoEditor.SetTextAsync` merkt sich einen Text bis zum Anlegen des Editors. `CheckScriptFileAsync` fragt die Datei selbst; „fehlt“ legt neu an (`ScriptWriteMode.New`) und fragt, wenn sie doch da ist. `ScriptFiles` lehnt ab, was es nicht wieder lesen könnte, vergleicht direkt vor dem Ersetzen noch einmal und hält nur CR und LF für Zeilenumbrüche (`LineFeeds`).
+- **Zellstart (A4, A12):** Zeilen ohne Schlüssel unterscheidet nur die Instanz; der Wert einer CHAR-Spalte wird als `Char` gebunden.
+- **Formatieren (A13):** `SqlFormat.CaseCounts` nennt die Wörter, deren Schreibweise zählt; `AsWritten` setzt sie nach dem Formatieren zurück.
+- **Vervollständigung (A15, A16, A23):** `SqlCompletion.TypedAt` sagt, welcher Text ersetzt wird, auch im Feld der SQL-Bedingung. Die Tabelle kommt aus der Abfrage am Cursor (`SqlNames.UsesFrom`), gelesen wird über `SqlDetailReads` mit gemeinsamer Zeitgrenze.
+- **Pläne (A14, A17, A20, A24):** `ExecutionPlan.NotRun` an einer Stelle für Tabelle und Text; `Plans.Shown` wertet die `display_map` aus `OTHER_XML` aus.
+
+## Messungen (Oracle 23, eigener Container)
+- **JSON:** `JSON_OBJECT(name)` schreibt den Schlüssel `name`, `JSON_OBJECT(NAME)` schreibt `NAME`; `JSON_TABLE('{"name":"x"}', '$' COLUMNS (NAME))` liefert NULL.
+- **CHAR:** `CHAR(3)` mit `'DE'` gegen einen VARCHAR2-Bind `'DE'`: 0 Zeilen.
+- **Adaptiver Plan:** `PLAN_TABLE` hält neun Schritte, `DBMS_XPLAN` zeigt vier; die `display_map` sagt für jeden Schritt, ob, als welche Id und in welcher Tiefe er erscheint.
+- **Herkunft (A21):** Für `SELECT … FROM (SELECT … FROM KUNDEN)` ohne Alias nennt ODP.NET keine Tabelle.
+- **Parallel (A20):** nicht messbar, Oracle Free führt nichts parallel aus.
+
+## Bekannte Grenzen
+- **A8:** Zwischen dem letzten Vergleich und dem Ersetzen bleibt ein kurzer Moment.
+- **A13:** Innerhalb der Klammern einer JSON-Funktion bleiben auch Schlüsselwörter, wie sie getippt sind.
+- **A20:** Bei parallelen Plänen fehlen die Zahlen der PX-Server weiter.
+
+## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+- **A9:** Eine Datei mit ungültigen Bytes lässt sich nicht speichern, nur unter anderem Namen. Alternative: nachfragen und ersetzen.
+- **A11:** 2 s Wartezeit auf Spaltentypen beim Speichern. Alternative: gar nicht warten; dann steht ein neuer Parameter evtl. als Text in der Datei.
+- **A22:** Bei Unterabfragen, CTEs und Links gibt es ohne Alias keinen Enum-Hinweis und keinen Hover mehr. Alternative: die Spalten der Unterabfrage auswerten.
+- **A23:** 3 s für alle Tabellen einer Vervollständigung (wie Hover). Alternative: andere Grenze.

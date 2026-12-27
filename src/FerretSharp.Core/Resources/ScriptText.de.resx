@@ -51,6 +51,12 @@
   <data name="FileTooLarge" xml:space="preserve">
     <value>Das Skript {0} ist größer als {1:N0} KB und wird nicht gelesen.</value>
   </data>
+  <data name="TextTooLarge" xml:space="preserve">
+    <value>Das Skript {0} wäre größer als {1:N0} KB: Es ließe sich nicht wieder öffnen.</value>
+  </data>
+  <data name="FileNotText" xml:space="preserve">
+    <value>Das Skript {0} enthält Bytes, die in seiner Kodierung keine Zeichen sind; Speichern würde sie ersetzen. Speichere es unter einem anderen Namen oder repariere die Datei in einem anderen Editor.</value>
+  </data>
   <data name="FileUnreadable" xml:space="preserve">
     <value>Das Skript {0} kann nicht gelesen werden: {1}</value>
   </data>

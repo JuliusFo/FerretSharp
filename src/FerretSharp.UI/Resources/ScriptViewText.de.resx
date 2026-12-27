@@ -180,6 +180,9 @@
   <data name="Notice_Missing" xml:space="preserve">
     <value>{0} gibt es nicht mehr. Speichern legt es neu an.</value>
   </data>
+  <data name="Notice_NotSavedChanged" xml:space="preserve">
+    <value>{0} wurde nicht gespeichert: Die Datei hat sich auf der Platte geändert, und ihr Tab wurde geschlossen.</value>
+  </data>
   <data name="Notice_NoRoot" xml:space="preserve">
     <value>Der Ordner von {0} ist für diese Verbindung nicht gesetzt: Speichere es woanders.</value>
   </data>
