@@ -318,6 +318,29 @@ Entry points easily missed (review 3.84.0): a file that cannot be reached instea
 
 **Angles:** one agent for all; with several: AS start and end, AW WebView and windows, AG guards (arguments, pipes, navigation, drop, processes, update source), AT tests.
 
+## settings-keys (Einstellungen und Tastenkürzel)
+
+**Bounds** (proposal, not confirmed): *Settings:* from the settings page, a switch elsewhere or a hand edit of `settings.json` to every place that reads the value – in every window, open tab and background service, now and after a restart – with search, texts, defaults and ranges. *Keys:* from the key event to the one action it runs: recording, conflicts, global keys, those of the grid, the form, Monaco and the browser, keys of connections, the window of a tab, and every place that shows a key. Not part: how the file is written and kept (saved-state), what an action does once it runs, updates and release notes, command-line arguments, what agents may read (outside-input).
+
+**Start at:** `AppSettings`, `AppSettingsService`, `SettingsStore` (`Normalized`, `WithoutUnreadable`), `SettingsMap`, `KeyChord`, `ShortcutMap`; `SettingsCatalog`, `SettingsFilter`, `SettingsOptions`, `SettingsSaving`, `SettingsPage` and all `*Settings` sections; `ShortcutService`, `ShellActions`, `SatelliteActions`, `ShellController.RunAction`, `Shell.OnShortcut`, `SatelliteShell.OnShortcut`, `ConnectionShortcutField`, `Kbd`; `shortcuts.js`, `keyboard.js`, the key handlers of `grid.js`, `monaco.js`, `dom.js`, `cellTyping.js`; every `@onkeydown`; in the App `HostPage` (WebView2 settings).
+
+**Read first:** `docs/architecture.md` 1.7 and 3; rules `ui-settings.md`, `ui.md`, `ui-monaco.md`, `ui-windows.md`; ADRs 0056, 0066; protocols of WP-25, WP-34, WP-39, WP-59, WP-66, WP-115.
+
+Entry points easily missed (review 3.84.0): a key held down; a key while a cell editor is open; keys the browser takes when no action has them; a dialog's own key that is a global one as well; a setting switched outside the settings page; a second window and the window of a tab.
+
+**Size:** about 5,000 lines in full plus named members of the shared files (estimate, 2026-12-27).
+
+**Invariants** (proposal, not confirmed):
+1. A setting takes effect as soon as it is set, everywhere – other windows, open tabs, background services – and after a restart; one that needs a restart says so.
+2. Every setting can be reached on the page, found by the search with the words the page shows, and is described correctly in English and German.
+3. A default stands in one place. A value out of range or unreadable costs only itself, is named, and never throws where it is used.
+4. One press of a key runs exactly one action, once, where the focus is, and loses nothing typed; the browser's own keys never act.
+5. No shortcut fires while typing or with AltGr, in cells, fields, editors and dialogs.
+6. A conflict – action, connection, editor, grid, browser, Windows – is said before a key is taken; an update never takes a key the user gave.
+7. The key shown is the key that works there, and no setting that protects (agents, production) is loosened silently.
+
+**Angles** (proposal, not confirmed; the first review had one reader): KS settings and their effect (1, 2, 3), KK keys and typing (4, 5, 6, 7), KG guards (3, 7; outside sources: `settings.json` by hand, shared files, paths), KT tests.
+
 ## app-statements (Statements der App und Serverlast)
 
 **Bounds** (proposal, not confirmed): *App statements:* from the list of processes through attaching, the EventPipe session and the listing of the methods to the recording, its places in the code, the look-up in the database and what agents get of it; detaching, the end of the app and of FerretSharp. *Server load:* from the page through its own session and the looks to the tiles, chart, lists, statement dialog, Excel file and the agents' `server_load` and `lock_waits`. Including the measured places in "Origin in code". Not part: the estimated candidates and the code index (clr-model), opening sessions (connection-sessions), the protocol of the agents (outside-input), SQL opened in the editor (sql-run).

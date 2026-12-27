@@ -153,6 +153,7 @@ public sealed class ReportExceptionSource(AppSettingsService settings, string de
     /// <exception cref="IOException">Also for a file larger than <see cref="CachedFileRead{T}.MaxBytes"/>.</exception>
     private static ReportExceptionDocument? ReadDocument(string path)
     {
+        PathInput.RequireFull(path);
         string text;
         try
         {
