@@ -10,7 +10,10 @@
 @inject FerretSharp.Core.Scripts.ScriptLibrary Scripts
 @inject FavoriteService Favorites
 
-@{ _shellKey = ShellKey(); _shownSeparateViews = SeparateViews; }
+@{
+    (_shellKey, _shownSeparateViews) = (ShellKey(), SeparateViews);
+    _open = [.. ShownTabs.Select(t => t switch { TableTab table => (object)table.Table.Ref, PlSqlTab unit => unit.Unit.Ref, _ => null }).OfType<object>()];
+}
 <aside class="sidebar explorer">
     <ResizeHandle Edge="ResizeEdge.Right" Min="MinWidth" MaxFraction="MaxFraction" Variable="@PanelSizes.ExplorerWidth"
                   OnResized="w => SaveWidthAsync(w)" OnReset="() => SaveWidthAsync(null)" />
@@ -65,7 +68,7 @@
         </div>
     }
 
-    @if (_refreshError is not null)
+    @if (_refreshError is not null && _refreshErrorAt == Schema?.LoadedAt)
     {
         <div class="sidebar-error">@_refreshError</div>
     }
@@ -97,7 +100,7 @@
                 {
                     @if (Schema is not null && letters.Count == 0)
                     {
-                        <div class="sidebar-empty">@(string.IsNullOrWhiteSpace(_query) ? NoTablesText : TextFormat.Format(SchemaViewText.Explorer_NothingFound, _query))</div>
+                        @Empty(NoTablesText)
                     }
                     @foreach (var (letter, tables) in letters)
                     {
@@ -114,7 +117,7 @@
                 {
                     @if (Schema is not null && units.Count == 0)
                     {
-                        <div class="sidebar-empty">@(string.IsNullOrWhiteSpace(_query) ? SchemaViewText.Explorer_NoPlSql : TextFormat.Format(SchemaViewText.Explorer_NothingFound, _query))</div>
+                        @Empty(SchemaViewText.Explorer_NoPlSql)
                     }
                     @foreach (var (letter, list) in units)
                     {
@@ -162,6 +165,9 @@
     private bool _refreshing;
     private string? _refreshError;
 
+    /// <summary>What the schema was when reading it again failed: once it was read since (by DDL, by the check), the error is over.</summary>
+    private DateTimeOffset? _refreshErrorAt;
+
     /// <summary>
     /// The section chosen, kept per connection while it is open (the explorer stays mounted), not saved. Shown is
     /// <see cref="Section"/>: views are with the tables again once the setting is off.
@@ -190,8 +196,11 @@
 
     /// <summary>In the PL/SQL section: the search field searches the source (Enter) instead of filtering by name.</summary>
     private bool _inSource;
-    private string? _searchedFor;
-    private IReadOnlyList<SourceHit>? _hits;
+    private string? _searchingFor;
+
+    /// <summary>The last search that ended, with its text: one that is cancelled or fails leaves none of another text behind (A7).</summary>
+    private (string Text, IReadOnlyList<SourceHit> Hits)? _found;
+    private string? _canceledFor;
     private string? _searchError;
     private CancellationTokenSource? _searchCts;
 
@@ -237,6 +246,19 @@
         _ when SeparateViews => SchemaViewText.Explorer_NoTablesOnly,
         _ => SchemaViewText.Explorer_NoTables,
     };
+
+    /// <summary>
+    /// The list is empty: nothing found, or nothing there – in another schema than the login user's only as far as the session may see it
+    /// (deep review 3.84.0 schema-objects, A3).
+    /// </summary>
+    private RenderFragment Empty(string none) =>
+        @<div class="sidebar-empty">
+            @(string.IsNullOrWhiteSpace(_query) ? none : TextFormat.Format(SchemaViewText.Explorer_NothingFound, _query))
+            @if (string.IsNullOrWhiteSpace(_query) && Active.Profile is { } profile && Schema?.Owner != ObjectMenuFacts.SessionSchema(profile))
+            {
+                <p>@SchemaViewText.Explorer_OtherSchemaEmpty</p>
+            }
+        </div>;
 
     /// <summary>A button of the switch; PL/SQL and views count their invalid objects.</summary>
     private RenderFragment SectionButton(ExplorerSection section)
@@ -453,7 +475,7 @@
         }
 
         List<RenderFragment> items = Section == ExplorerSection.PlSql
-            ? [.. ExplorerList.Filter(Schema.PlSqlObjects.Where(Favorites.IsFavorite), _query).Select(u => PlSqlItem(u, inFavorites: true))]
+            ? [.. ExplorerList.Filter(Schema.PlSqlObjects.Where(Favorites.IsFavorite), _query, Schema.OtherSynonymsOf).Select(u => PlSqlItem(u, inFavorites: true))]
             : [.. TablesIn(Section).Where(Favorites.IsFavorite).Where(TableMatches).Select(t => TableItem(t, inFavorites: true))];
         if (items.Count == 0 && Favorites.LoadError is null)
         {
@@ -478,7 +500,7 @@
         if (_searchCts is not null)
         {
             <div class="sidebar-empty">
-                <span class="spinner"></span> @TextFormat.Format(SchemaViewText.Explorer_Searching, _searchedFor)
+                <span class="spinner"></span> @TextFormat.Format(SchemaViewText.Explorer_Searching, _searchingFor)
                 <button class="btn ghost" @onclick="CancelSearch">@CommonText.Cancel</button>
             </div>
         }
@@ -486,20 +508,24 @@
         {
             <div class="sidebar-error">@_searchError</div>
         }
-        else if (_hits is null)
+        else if (_canceledFor is { } canceled)
+        {
+            <div class="sidebar-empty">@TextFormat.Format(SchemaViewText.Explorer_SearchCanceled, canceled)</div>
+        }
+        else if (_found is not var (text, hits))
         {
             <div class="sidebar-empty">@TextFormat.Format(SchemaViewText.Explorer_SourceSearchHint, Schema?.Owner, SourceSearch.MinLength)</div>
         }
-        else if (_hits.Count == 0)
+        else if (hits.Count == 0)
         {
-            <div class="sidebar-empty">@TextFormat.Format(SchemaViewText.Explorer_NoSourceHit, _searchedFor)</div>
+            <div class="sidebar-empty">@TextFormat.Format(SchemaViewText.Explorer_NoSourceHit, text)</div>
         }
         else
         {
             <div class="hits-summary muted">
-                @(_hits.Count >= SourceSearch.Limit ? TextFormat.Format(SchemaViewText.Explorer_HitsLimited, SourceSearch.Limit) : TextFormat.Plural(_hits.Count, SchemaViewText.Explorer_HitLinesOne, SchemaViewText.Explorer_HitLinesOther))
+                @(hits.Count > SourceSearch.Limit ? TextFormat.Format(SchemaViewText.Explorer_HitsLimited, SourceSearch.Limit) : TextFormat.Plural(hits.Count, SchemaViewText.Explorer_HitLinesOne, SchemaViewText.Explorer_HitLinesOther))
             </div>
-            foreach (var group in SourceSearch.Group(_hits))
+            foreach (var group in SourceSearch.Group([.. hits.Take(SourceSearch.Limit)]))
             {
                 var unit = Schema?.FindPlSql(group.Key.Unit);
                 <div class="hit-group">
@@ -513,7 +539,7 @@
                     </div>
                     @foreach (var hit in group)
                     {
-                        <button class="source-hit" title="@hit.Text.Trim()" disabled="@(unit is null)" @onclick="() => OpenHit(unit!, hit)">
+                        <button class="source-hit" title="@hit.Text.Trim()" disabled="@(unit is null)" @onclick="() => OpenHit(unit!, hit, text)">
                             <span class="line-no">@hit.Line</span>
                             <span class="line-text">@hit.Text.Trim()</span>
                         </button>
@@ -538,10 +564,10 @@
         Schema?.Tables.Where(t => ExplorerList.IsIn(t, section, SeparateViews)) ?? [];
 
     private bool TableMatches(TableSummary table) =>
-        ObjectSearch.Matches(table, _query, Presentation.ShownEntityNameOf(table.Ref));
+        ObjectSearch.Matches(table, _query, Presentation.ShownEntityNameOf(table.Ref), Schema?.OtherSynonymsOf(table.Ref));
 
     private SortedDictionary<char, List<PlSqlObjectSummary>> PlSqlGroups() =>
-        ExplorerList.Group(ExplorerList.Filter(Schema?.PlSqlObjects ?? [], _query), u => u.DisplayName);
+        ExplorerList.Group(ExplorerList.Filter(Schema?.PlSqlObjects ?? [], _query, Schema is { } schema ? schema.OtherSynonymsOf : null), u => u.DisplayName);
 
     /// <summary>"3 Treffer unter PL/SQL": what the name search finds in the other sections; a click there switches.</summary>
     private IReadOnlyList<(ExplorerSection Section, int Count)>? OtherSectionHits()
@@ -553,7 +579,7 @@
 
         return ExplorerList.OtherHits(Section, SeparateViews, section => section switch
         {
-            ExplorerSection.PlSql => ExplorerList.Filter(schema.PlSqlObjects, _query).Count(),
+            ExplorerSection.PlSql => ExplorerList.Filter(schema.PlSqlObjects, _query, schema.OtherSynonymsOf).Count(),
             ExplorerSection.Scripts => ScriptTree.Count(Scripts.For(Active.Profile), _query),
             _ => TablesIn(section).Count(TableMatches),
         });
@@ -575,9 +601,12 @@
 
     private WorkspaceTab? ShownTab => Shell.ActiveWorkspaceOf(Scope.Id)?.ActiveTab;
 
-    private bool IsOpen(TableSummary table) => ShownTabs.OfType<TableTab>().Any(t => t.Table.Ref == table.Ref);
+    /// <summary>The objects with an open tab, gathered once per render: the list asks for each of its entries.</summary>
+    private HashSet<object> _open = [];
 
-    private bool IsOpen(PlSqlObjectSummary unit) => ShownTabs.OfType<PlSqlTab>().Any(t => t.Unit.Ref == unit.Ref);
+    private bool IsOpen(TableSummary table) => _open.Contains(table.Ref);
+
+    private bool IsOpen(PlSqlObjectSummary unit) => _open.Contains(unit.Ref);
 
     /// <summary>
     /// The explorers of all open connections stay mounted (hidden ones with display:none): with ids shared between them, the
@@ -620,26 +649,29 @@
         }
 
         var cts = _searchCts = new CancellationTokenSource();
-        _searchedFor = text;
-        _searchError = null;
+        (_searchingFor, _found, _canceledFor, _searchError) = (text, null, null, null);
         StateHasChanged();
-        var result = await Shell.RunDbAsync(Logger, Active, () => schema.SearchSourceAsync(text, SourceSearch.Limit, cts.Token), cts.Token);
+        var result = await Shell.RunDbAsync(Logger, Active, () => schema.SearchSourceAsync(text, SourceSearch.Limit + 1, cts.Token), cts.Token);
         _searchCts = null;
         cts.Dispose();
         if (result.Succeeded)
         {
-            _hits = result.Value;
+            _found = (text, result.Value!);
         }
         else if (result.Error is { } error)
         {
             _searchError = error.Display;
         }
+        else
+        {
+            _canceledFor = text;
+        }
     }
 
     private void CancelSearch() => _searchCts?.Cancel();
 
-    private void OpenHit(PlSqlObjectSummary unit, SourceHit hit) =>
-        Shell.OpenPlSql(unit, at: new SourcePosition(hit.Part, hit.Line, SourceSearch.ColumnOf(hit.Text, _searchedFor ?? "")));
+    private void OpenHit(PlSqlObjectSummary unit, SourceHit hit, string text) =>
+        Shell.OpenPlSql(unit, at: new SourcePosition(hit.Part, hit.Line, SourceSearch.ColumnOf(hit.Text, text)));
 
     private async Task RefreshAsync()
     {
@@ -655,13 +687,13 @@
         // WP-22: also the structure of open tabs and the C# model match follow, as after DDL.
         var error = await Lifecycle.ReloadSchemaAsync(Scope);
         _refreshing = false;
-        _refreshError = error?.Display;
+        (_refreshError, _refreshErrorAt) = (error?.Display, Schema?.LoadedAt);
         StateHasChanged();
     }
 
-    private static string Tooltip(TableSummary table, string? entity)
+    private string Tooltip(TableSummary table, string? entity)
     {
-        var text = Tooltip(table);
+        var text = Tooltip(table) + OtherSynonyms(Schema?.OtherSynonymsOf(table.Ref));
         return entity is null ? text : text + Environment.NewLine + TextFormat.Format(SchemaViewText.Explorer_EntityTooltip, entity);
     }
 
@@ -672,10 +704,17 @@
         return table.IsInvalid ? text + Environment.NewLine + InvalidStatusText.For(table.Kind.ObjectType()) : text;
     }
 
-    private static string Tooltip(PlSqlObjectSummary unit)
+    /// <summary>The synonyms an object is found by besides the one shown, as a line of its own.</summary>
+    private static string OtherSynonyms(IEnumerable<SynonymInfo>? synonyms) =>
+        synonyms?.Select(s => s.IsPublic ? $"PUBLIC.{s.Name}" : s.Name).ToList() is { Count: > 0 } names
+            ? Environment.NewLine + TextFormat.Format(SchemaViewText.Explorer_OtherSynonyms, string.Join(", ", names))
+            : "";
+
+    private string Tooltip(PlSqlObjectSummary unit)
     {
         var kind = ExplorerList.KindLabel(unit.Kind);
         var text = unit.Synonym is { } synonym ? ObjectMenuFacts.SynonymTooltip(synonym, unit.Owner, unit.Name, kind) : kind;
+        text += OtherSynonyms(Schema?.OtherSynonymsOf(unit.Ref));
         if (unit.IsDisabled)
         {
             text += Environment.NewLine + SchemaViewText.Explorer_TriggerDisabled;

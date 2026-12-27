@@ -1,4 +1,5 @@
 using FerretSharp.Core.Query;
+using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Ddl;
 
@@ -270,6 +271,28 @@ public static class TriggerDdl
 
         offset += column - 1;
         return offset < createTrigger.Length ? offset : null;
+    }
+
+    /// <summary>
+    /// The errors of a trigger with their places in its source as <c>ALL_SOURCE</c> holds it, header included (R29): Oracle counts them from
+    /// the body (<see cref="ErrorOffset"/>). One whose place is not in the source stays as it is.
+    /// </summary>
+    /// <param name="source">The lines of the source; it begins with <c>TRIGGER</c>, without <c>CREATE</c>.</param>
+    public static IReadOnlyList<PlSqlError> SourcePositions(IReadOnlyList<PlSqlError> errors, IReadOnlyList<string> source)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        ArgumentNullException.ThrowIfNull(source);
+        const string Create = "CREATE ";
+        var text = Create + string.Join('\n', source);
+        if (errors.Count == 0 || BodyStart(text) is not { } body)
+        {
+            return errors;
+        }
+
+        var before = text.AsSpan(0, body);
+        var lines = before.Count('\n');
+        var indent = body - (before.LastIndexOf('\n') + 1) - (lines == 0 ? Create.Length : 0);
+        return [.. errors.Select(e => e.Line < 1 ? e : e with { Line = e.Line + lines, Column = e.Line == 1 ? e.Column + indent : e.Column })];
     }
 
     /// <summary>The offset of the body (DECLARE, BEGIN, a label, COMPOUND, CALL) – past a WHEN condition; null if there is none.</summary>

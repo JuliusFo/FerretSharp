@@ -2,6 +2,7 @@ using FerretSharp.Core.Resources;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Scripts;
+using NSubstitute;
 
 namespace FerretSharp.Core.Tests.Scripts;
 
@@ -122,19 +123,26 @@ public sealed class ScriptTargetsTests
     }
 
     [Fact]
-    public void A_target_names_an_own_object_first_and_else_the_one_a_synonym_leads_to()
+    public async Task A_target_names_an_own_object_first_and_else_the_one_a_synonym_leads_to()
     {
-        TableSummary[] tables =
-        [
-            new("OTHER", "CUSTOMER", TableKind.Table, new SynonymInfo("APP", "CUSTOMER")),
-            new("APP", "CUSTOMER", TableKind.Table),
-            new("SHARED", "COUNTRIES", TableKind.View, new SynonymInfo(SynonymInfo.PublicOwner, "COUNTRY")),
-        ];
+        var reader = Substitute.For<ISchemaReader>();
+        reader.GetTablesAsync("APP", Arg.Any<CancellationToken>()).Returns([new TableSummary("APP", "CUSTOMER", TableKind.Table)]);
+        reader.GetSynonymTargetsAsync("APP", Arg.Any<CancellationToken>()).Returns(new SynonymTargets(
+            [
+                new("OTHER", "CUSTOMER", TableKind.Table, new SynonymInfo("APP", "CUSTOMER")),
+                new("SHARED", "COUNTRIES", TableKind.View, new SynonymInfo(SynonymInfo.PublicOwner, "COUNTRY")),
+                new("SHARED", "COUNTRIES", TableKind.View, new SynonymInfo("APP", "LAND")),
+            ], []));
+        reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        var schema = new SchemaCache(reader, "APP");
+        await schema.LoadAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(new TableRef("APP", "CUSTOMER"), ScriptTargets.Resolve("CUSTOMER", tables, "APP"));
-        Assert.Equal(new TableRef("SHARED", "COUNTRIES"), ScriptTargets.Resolve("COUNTRY", tables, "APP"));
-        Assert.Null(ScriptTargets.Resolve("COUNTRIES", tables, "APP")); // only by the name users know it by
-        Assert.Null(ScriptTargets.Resolve("customer", tables, "APP"));
+        Assert.Equal(new TableRef("APP", "CUSTOMER"), ScriptTargets.Resolve("CUSTOMER", schema));
+        Assert.Equal(new TableRef("SHARED", "COUNTRIES"), ScriptTargets.Resolve("COUNTRY", schema));
+        Assert.Equal(new TableRef("SHARED", "COUNTRIES"), ScriptTargets.Resolve("LAND", schema)); // by each of its synonyms
+        Assert.Null(ScriptTargets.Resolve("COUNTRIES", schema)); // only by the name users know it by
+        Assert.Null(ScriptTargets.Resolve("customer", schema));
     }
 
     private static readonly ColumnInfo Number = new("CUSTOMER_ID", "NUMBER", null, false, 10, 0, true, false, null, 1);
@@ -246,4 +254,23 @@ public sealed class ScriptTargetsTests
     [InlineData("-- only a comment", false)]
     public void Only_a_script_of_plain_queries_runs_at_once(string body, bool readOnly) =>
         Assert.Equal(readOnly, ScriptTargetRun.IsReadOnly(body));
+
+    /// <summary>
+    /// Deep review 3.84.0 sql-tools, A12 (measured against Oracle 23): the value of a CHAR cell comes without its padding, and bound as text a
+    /// CHAR column does not equal it – the script ran and found nothing. The variable keeps the type of the script: another one made it
+    /// "changed", and saving wrote "char" into the shared file (code review of R31, 2).
+    /// </summary>
+    [Fact]
+    public async Task A_char_value_for_a_text_parameter_is_bound_as_char()
+    {
+        var land = new ColumnInfo("LAND", "CHAR", 3, true, null, null, true, false, null, 1);
+        var header = Header(new ScriptParameter("kz", SqlVariableType.Text), new ScriptParameter("name", SqlVariableType.Text));
+
+        var run = ScriptTargetRun.Of(header, "SELECT * FROM land WHERE kz = :kz AND name = :name", header.Targets[0], land, ["DE "], NoneTyped, out _)!;
+
+        Assert.Equal([new SqlVariable("kz", SqlVariableType.Text, "DE"), new SqlVariable("name", SqlVariableType.Text, "")], run.Variables);
+        var info = SqlScript.Analyze(run.Text);
+        var query = await SqlBinds.FollowColumnsAsync(SqlBinds.Bind(run.Text, info.Binds, run.Variables), info, null, run.ValuesFrom, TestContext.Current.CancellationToken);
+        Assert.Equal([OracleTypeHint.Char, OracleTypeHint.Varchar2], query.Parameters.Select(p => p.Type));
+    }
 }

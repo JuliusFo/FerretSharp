@@ -1056,6 +1056,10 @@
     <value>The columns could not be read: {0}</value>
     <comment>WP-88: {0} is the database error</comment>
   </data>
+  <data name="Palette_ColumnsNotRead" xml:space="preserve">
+    <value>Not searched, because the columns could not be read: {0}</value>
+    <comment>{0} names of schemas, separated by commas</comment>
+  </data>
   <data name="Palette_ColumnsHint" xml:space="preserve">
     <value>Column after the dot, table before it – e.g. order.date</value>
     <comment>WP-88: only a dot typed</comment>
@@ -1901,9 +1905,19 @@
     <value>What changed in the schema of this connection since you last looked: tables, views, columns, constraints, indexes, PL/SQL and new entries of the C# model report. Click to see them; from then on they count as seen.</value>
     <comment>WP-47 tooltip of the chip.</comment>
   </data>
+  <data name="Visit_SeenTitle" xml:space="preserve">
+    <value>The changes you already looked at. Click to see them again.</value>
+  </data>
   <data name="Visit_Dismiss" xml:space="preserve">
     <value>Dismiss: count as seen without looking</value>
     <comment>WP-47 tooltip of the ✕ beside the chip.</comment>
+  </data>
+  <data name="Visit_Hide" xml:space="preserve">
+    <value>Hide</value>
+  </data>
+  <data name="Visit_More" xml:space="preserve">
+    <value>… and {0} more</value>
+    <comment>{0} number of changed objects not listed</comment>
   </data>
   <data name="Visit_Title" xml:space="preserve">
     <value>Changes since {0}</value>

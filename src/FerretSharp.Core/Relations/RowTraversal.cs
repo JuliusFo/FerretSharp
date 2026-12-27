@@ -48,13 +48,25 @@ public sealed class TooManyRowsException(int limit)
 /// uncommitted rows count. Independent of any copy target: the copy collects with <see cref="CollectAsync"/>, the record
 /// diagram (WP-60) grows a graph with <see cref="FollowAsync"/>.
 /// </summary>
+/// <param name="dataOf">
+/// The session to read on, asked for each read: a diagram outlives the session it began on – after "Disconnect session" it went on asking
+/// the closed one, and nothing happened any more (deep review 3.84.0 relations, A7).
+/// </param>
 /// <param name="detailsOf">Columns and keys of a table; null if the connection does not know it (another schema without synonym).</param>
 /// <param name="wholeLobs">LOB values whole (a copy writes them) instead of preview and length.</param>
 /// <param name="maxRows">Rows a graph may hold; reading more stops with <see cref="TooManyRowsException"/>.</param>
 public sealed class RowTraversal(
-    IDataAccess data, RelationGraph relations, Func<TableRef, CancellationToken, Task<TableDetails?>> detailsOf,
+    Func<CancellationToken, Task<IDataAccess>> dataOf, RelationGraph relations, Func<TableRef, CancellationToken, Task<TableDetails?>> detailsOf,
     bool wholeLobs, int maxRows = RowTraversal.DefaultMaxRows)
 {
+    /// <summary>All of it on one session: what ends with it (a copy).</summary>
+    public RowTraversal(
+        IDataAccess data, RelationGraph relations, Func<TableRef, CancellationToken, Task<TableDetails?>> detailsOf,
+        bool wholeLobs, int maxRows = DefaultMaxRows)
+        : this(_ => Task.FromResult(data), relations, detailsOf, wholeLobs, maxRows)
+    {
+    }
+
     /// <summary>Rows of one copy at most (decision of the user).</summary>
     public const int DefaultMaxRows = 10_000;
 
@@ -72,12 +84,12 @@ public sealed class RowTraversal(
         var byRowId = keys.OfType<RowKey.RowId>().Select(k => (IReadOnlyList<object>)[k.Value]).ToList();
         if (byKey.Count > 0)
         {
-            AddAll(graph, table, await data.ReadByKeysAsync(table, [.. table.PrimaryKey.Select(table.IndexOf)], byKey, wholeLobs, maxRows: null, cancellationToken));
+            AddAll(graph, table, await (await dataOf(cancellationToken)).ReadByKeysAsync(table, [.. table.PrimaryKey.Select(table.IndexOf)], byKey, wholeLobs, maxRows: null, cancellationToken));
         }
 
         if (byRowId.Count > 0)
         {
-            AddAll(graph, table, await data.ReadByKeysAsync(table, null, byRowId, wholeLobs, maxRows: null, cancellationToken));
+            AddAll(graph, table, await (await dataOf(cancellationToken)).ReadByKeysAsync(table, null, byRowId, wholeLobs, maxRows: null, cancellationToken));
         }
 
         return graph;
@@ -160,11 +172,21 @@ public sealed class RowTraversal(
     }
 
     /// <summary>
+    /// The session to read on is there, opened if need be: its failure is none of a relationship – each of them would wait for the
+    /// connection again, up to 43 s, and all of them would "not be readable" (code review of R30, 1).
+    /// </summary>
+    public Task ConnectAsync(CancellationToken cancellationToken) => dataOf(cancellationToken);
+
+    /// <summary>
     /// Follows one relationship from <paramref name="rows"/> (rows of the graph's table on this side) and links what it finds –
     /// also rows the graph had already. A parent the graph holds by the key the relationship points to is linked without
     /// reading. Rows with a NULL in the relationship's columns reference nothing. A relationship that cannot be followed is
     /// reported in <see cref="RowGraph.Problems"/>.
     /// </summary>
+    /// <remarks>
+    /// Rows of a view without a key all have the same one: the graph kept the first and linked every other row's neighbours to it (deep
+    /// review 3.84.0 relations, A1). Columns of different types are not compared either: '007' and 7 are the same to Oracle, not here (A4).
+    /// </remarks>
     /// <returns>The rows that were new to the graph.</returns>
     /// <exception cref="TooManyRowsException">The graph would hold more than the limit.</exception>
     public async Task<IReadOnlyList<RowData>> FollowAsync(
@@ -177,7 +199,9 @@ public sealed class RowTraversal(
         var ownColumns = parents ? relation.FromColumns : relation.ToColumns;
         var targetColumns = parents ? relation.ToColumns : relation.FromColumns;
 
-        if (await detailsOf(target, cancellationToken) is not { } details)
+        // The columns the graph read the table with: reloaded meanwhile, they may stand in another order, and a value was shown under another
+        // column's name (deep review 3.84.0 relations, A9).
+        if ((graph.Of(target)?.Details ?? await detailsOf(target, cancellationToken)) is not { } details)
         {
             graph.Report(new RelationProblem(relation, TextFormat.Format(RelationText.TableNotInSchema, relation.Name, target)));
             return [];
@@ -189,12 +213,25 @@ public sealed class RowTraversal(
             return [];
         }
 
+        if (QueryBuilder.RowKeyOf(details) == RowKeyKind.None)
+        {
+            graph.Report(new RelationProblem(relation, TextFormat.Format(RelationText.RecordNoKey, relation.Name, details.Table.Name), InTab: true));
+            return [];
+        }
+
         var ownIndexes = ownColumns.Select(own.IndexOf).ToArray();
         var targetIndexes = targetColumns.Select(details.IndexOf).ToArray();
-        var trim = ownIndexes.Select(i => own.Columns[i]).Concat(targetIndexes.Select(i => details.Columns[i])).Any(c => OracleTypes.IsFixedChar(c.DataType));
+        ColumnInfo[] fromColumns = [.. ownIndexes.Select(i => own.Columns[i])];
+        ColumnInfo[] toColumns = [.. targetIndexes.Select(i => details.Columns[i])];
+        if (fromColumns.Zip(toColumns).FirstOrDefault(p => !Comparable(p.First, p.Second)) is { First: { } mine, Second: { } other })
+        {
+            graph.Report(new RelationProblem(relation, TextFormat.Format(RelationText.KeyTypesDiffer, relation.Name,
+                $"{mine.Name} {mine.DisplayType}", $"{other.Name} {other.DisplayType}")));
+            return [];
+        }
 
         // Each row's key on this side, to match what comes back.
-        var fromRows = new KeyGroups(trim);
+        var fromRows = new KeyGroups(i => OracleTypes.IsFixedChar(fromColumns[i].DataType) || OracleTypes.IsFixedChar(toColumns[i].DataType));
         foreach (var row in rows)
         {
             var values = ownIndexes.Select(i => row.Values[i]).ToArray();
@@ -203,7 +240,7 @@ public sealed class RowTraversal(
                 continue;
             }
 
-            if (ownIndexes.Select(i => own.Columns[i]).Zip(values).FirstOrDefault(p => FkNavigation.FilterValue(p.First, p.Second!) is null) is { First: { } column })
+            if (fromColumns.Zip(values).FirstOrDefault(p => FkNavigation.FilterValue(p.First, p.Second!) is null) is { First: { } column })
             {
                 graph.Report(new RelationProblem(relation, TextFormat.Format(RelationText.KeyTypeNotComparable, relation.Name, column.DisplayType)));
                 return [];
@@ -245,7 +282,7 @@ public sealed class RowTraversal(
         // take no room (review: a relationship to mostly known rows was refused, a nearly full graph still read 2 001 rows).
         var before = graph.Of(target);
         var fits = maxRows - graph.RowCount + (before?.Rows.Count ?? 0);
-        var found = await data.ReadByKeysAsync(details, targetIndexes, toRead, wholeLobs, fits + 1, cancellationToken);
+        var found = await (await dataOf(cancellationToken)).ReadByKeysAsync(details, targetIndexes, toRead, wholeLobs, fits + 1, cancellationToken);
         if (found.Count > fits || graph.RowCount + found.Count(r => before?.Contains(r.Key) != true) > maxRows)
         {
             throw new TooManyRowsException(maxRows);
@@ -254,18 +291,27 @@ public sealed class RowTraversal(
         var added = new List<RowData>();
         foreach (var row in found)
         {
+            if (fromRows.RowsOf(targetIndexes.Select(i => row.Values[i])) is not { Count: > 0 } matching)
+            {
+                continue; // Oracle found it equal, this comparison does not: a row nothing leads to would only be counted
+            }
+
             if (graph.Add(details, row))
             {
                 added.Add(row);
             }
 
-            if (fromRows.RowsOf(targetIndexes.Select(i => row.Values[i])) is { Count: > 0 } matching)
-            {
-                LinkAll(graph, relation, parents, matching, graph.Of(target)!.Find(row.Key) ?? row);
-            }
+            LinkAll(graph, relation, parents, matching, graph.Of(target)!.Find(row.Key) ?? row);
         }
 
         return added;
+    }
+
+    /// <summary>Values of the two columns compare as they are: of one kind; DATE and TIMESTAMP are both a time.</summary>
+    private static bool Comparable(ColumnInfo a, ColumnInfo b)
+    {
+        static ColumnCategory Kind(ColumnInfo column) => ColumnCategories.Of(column) is ColumnCategory.Timestamp ? ColumnCategory.Date : ColumnCategories.Of(column);
+        return Kind(a) == Kind(b);
     }
 
     private static void LinkAll(RowGraph graph, ForeignKeyInfo relation, bool parents, IReadOnlyList<RowData> rows, RowData other)
@@ -291,11 +337,15 @@ public sealed class RowTraversal(
     /// A key as text that is the same for equal values read from different columns: 5 from NUMBER(10) and 5.00 from
     /// NUMBER(10,2), a CHAR value with or without its padding (<paramref name="trim"/>), RAW by content.
     /// </summary>
-    internal static string KeyText(IReadOnlyList<object> values, bool trim) =>
-        string.Join("\u0001", values.Select(v => v switch
+    internal static string KeyText(IReadOnlyList<object> values, bool trim) => KeyText(values, _ => trim);
+
+    /// <inheritdoc cref="KeyText(IReadOnlyList{object}, bool)"/>
+    /// <param name="trim">By position in the key.</param>
+    internal static string KeyText(IReadOnlyList<object> values, Func<int, bool> trim) =>
+        string.Join("\u0001", values.Select((v, i) => v switch
         {
             decimal d => d.ToString("G29", CultureInfo.InvariantCulture),
-            string s => trim ? s.TrimEnd(' ') : s,
+            string s => trim(i) ? s.TrimEnd(' ') : s,
             byte[] bytes => Convert.ToHexString(bytes),
             DateTime dt => dt.ToString("O", CultureInfo.InvariantCulture),
             // A TIMESTAMP(8/9) key (WP-85): the same text as the DateTime of a foreign key holding it, all digits otherwise.

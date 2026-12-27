@@ -113,6 +113,30 @@ public sealed class AgentDataToolsTests
     }
 
     /// <summary>
+    /// Code review of R29: the pattern names another synonym than the one the table is listed by – and lists from a cache file of before do not
+    /// know the others: nothing is handed out then.
+    /// </summary>
+    [Fact]
+    public async Task A_column_hidden_by_another_synonym_of_its_table_stays_hidden()
+    {
+        var shown = new TableSummary("ERP", "KUNDEN", TableKind.Table, new SynonymInfo(Owner, "KD"));
+        _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(new SynonymTargets([shown, shown with { Synonym = new SynonymInfo(SynonymInfo.PublicOwner, "KUNDEN_ALLE") }], []));
+        var connection = await OpenAsync(hidden: "KUNDEN_ALLE.EMAIL");
+        var schema = connection.Schema!;
+        _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(new SynonymTargets([shown, shown with { Synonym = new SynonymInfo(SynonymInfo.PublicOwner, "KUNDEN_ALLE") }], []));
+        await schema.RefreshAsync(Ct);
+
+        await Box.QueryTableAsync("erp-dev", "KUNDEN_ALLE", [], [], null, 10, 0, Ct);
+        Assert.DoesNotContain(_rows.Details!.Columns, c => c.Name == "EMAIL");
+        Assert.Equal(["EMAIL"], (await Box.DescribeTableAsync("erp-dev", "ERP.KUNDEN", Ct)).Columns.Where(c => c.HiddenFromAgents == true).Select(c => c.Name));
+
+        var old = new SchemaCache(_reader, Owner);
+        old.Fill(schema.State! with { OtherSynonyms = null });
+        _open[0] = connection with { Schema = old };
+        Assert.Contains("still being read", (await Assert.ThrowsAsync<AgentException>(() => Box.QueryTableAsync("erp-dev", "KD", [], [], null, 10, 0, Ct))).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// WP-119, decision of the user: an INVISIBLE column comes only when the agent names it, or if the row needs it (key,
     /// mandatory); one the connection hides stays unknown, invisible or not.
     /// </summary>

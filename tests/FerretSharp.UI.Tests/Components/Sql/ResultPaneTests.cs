@@ -4,6 +4,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Display;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Settings;
 using FerretSharp.Testing;
 using FerretSharp.UI.Components.Sql;
 using FerretSharp.UI.State;
@@ -195,7 +196,7 @@ public sealed class ResultPaneTests : ComponentTest
 
     private static SqlPage FirstPage(bool last) => new([Id], [.. Enumerable.Range(1, last ? 3 : 500).Select(i => (IReadOnlyList<object?>)[(decimal)i])], last, TimeSpan.FromMilliseconds(5));
 
-    private async Task<IRenderedComponent<ResultPane>> RenderAsync(SqlPage first, Action<ComponentParameterCollectionBuilder<ResultPane>>? more = null)
+    private async Task<IRenderedComponent<ResultPane>> RenderAsync(SqlPage first, Action<ComponentParameterCollectionBuilder<ResultPane>>? more = null, QuerySpec? query = null)
     {
         var scope = await App.OpenAsync(TestApp.Profile("Kasse", ConnectionKind.Dev));
         var workspace = scope.Workspaces.Active!.Id;
@@ -207,7 +208,7 @@ public sealed class ResultPaneTests : ComponentTest
                 .AddCascadingValue(scope.Presentations)
                 .Add(c => c.GridKey, 1)
                 .Add(c => c.WorkspaceId, workspace)
-                .Add(c => c.Query, Query)
+                .Add(c => c.Query, query ?? Query)
                 .Add(c => c.FirstPage, first);
             more?.Invoke(p);
         });
@@ -251,6 +252,39 @@ public sealed class ResultPaneTests : ComponentTest
 
         await Wait.UntilAsync(() => token.IsCancellationRequested, "the block's read cancelled");
         Assert.True((await block.WaitAsync(Wait.Limit, Ct)).Failed);
+    }
+
+    /// <summary>
+    /// A result row of an audit table leads where its base table does (decision of the user, R30): badge, menu and form each ask
+    /// for the relationships themselves, and each took only the table's own.
+    /// </summary>
+    [Fact]
+    public async Task A_row_of_an_audit_table_leads_where_its_base_table_does_in_badge_menu_and_form()
+    {
+        var js = JSInterop.SetupModule("./_content/FerretSharp.UI/js/grid.js");
+        js.Mode = JSRuntimeMode.Loose;
+        js.Setup<bool>("create", _ => true).SetResult(true);
+        var orders = new TableSummary("APP_USER", "AUFTRAG", TableKind.Table);
+        var audit = new TableSummary("APP_USER", "AUDIT_AUFTRAG", TableKind.Table);
+        App.Tables = [TestApp.Kunden, orders, audit];
+        App.ForeignKeys = [new ForeignKeyInfo("FK_AUFTRAG_KUNDE", orders.Ref, ["KUNDE_ID"], TestApp.Kunden.Ref, ["ID"], FkSource.Declared)];
+        var customer = Id.Column with { Name = "KUNDE_ID" };
+        App.OtherDetails[audit.Name] = new TableDetails(audit, [customer], [], [], false);
+        var page = new SqlPage([new SqlColumn("KUNDE_ID", customer, new SqlColumnOrigin(null, audit.Name, "KUNDE_ID"))], [[7m]], true, TimeSpan.Zero);
+
+        var pane = await RenderAsync(page, query: new QuerySpec("select KUNDE_ID from AUDIT_AUFTRAG", []));
+        var grid = pane.Instance.Grid!;
+        await Wait.UntilAsync(() => grid.Presentation.Sources.Sources.Count > 0, "the result traced back to its table");
+        await pane.InvokeAsync(() => grid.GetRows(0, SqlResultGrid.PageSize, []));
+
+        Assert.True(Assert.Single(grid.Presentation.Columns(ColumnHeaderLines.All)).Fk);
+        await pane.InvokeAsync(() => grid.OnCellContextMenu(0, 0, "c0", [0], null, 0, 0, 800, 600));
+        await pane.WaitForAssertionAsync(() => Assert.Contains("KUNDEN", pane.Find(".ctx-jump .ctx-table").TextContent));
+
+        var tab = App.Shell.OpenSql()!;
+        App.Shell.ShowDock(DockPanel.Form);
+        pane.Render(p => p.Add(c => c.FormTab, tab));
+        await pane.WaitForAssertionAsync(() => pane.Find(".form-field .fs-badge.fk"));
     }
 
     protected override async ValueTask DisposeAsyncCore()

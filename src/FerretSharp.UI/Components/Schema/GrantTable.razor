@@ -13,7 +13,7 @@
         @foreach (var row in Grants)
         {
             var g = row;
-            <GrantRow Grant="g" Selected="g == Selected" OnRevoke="OnRevoke" />
+            <GrantRow Grant="g" Selected="g == Selected" Locked="Locked" OnRevoke="OnRevoke" />
         }
     </tbody>
 </table>
@@ -25,6 +25,10 @@
     /// <summary>The row whose revoke is open.</summary>
     [Parameter]
     public ObjectGrant? Selected { get; set; }
+
+    /// <summary>A schema change of the view is running: nothing else opens until its end.</summary>
+    [Parameter]
+    public bool Locked { get; set; }
 
     [Parameter]
     public EventCallback<ObjectGrant> OnRevoke { get; set; }

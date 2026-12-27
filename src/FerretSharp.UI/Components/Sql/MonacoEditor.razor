@@ -128,7 +128,9 @@
 
     /// <param name="Kind">Picks the icon: SQL (<c>Table</c>, <c>Column</c> …) or C# (<c>Property</c>, <c>ExtensionMethod</c> …).</param>
     /// <param name="Rank">Lower comes first; Monaco still ranks by how well an item matches what was typed.</param>
-    public sealed record CompletionItem(string Label, string InsertText, string Kind, string? Detail, int Rank);
+    /// <param name="Start">The offset from which the item replaces the text; null for Monaco's own word.</param>
+    /// <param name="End">The offset it replaces up to, with <paramref name="Start"/>.</param>
+    public sealed record CompletionItem(string Label, string InsertText, string Kind, string? Detail, int Rank, int? Start = null, int End = 0);
 
     /// <summary>
     /// The hover for (text, cursor offset); null = no hover from .NET (WP-89: a script's header lines in the SQL editor).
@@ -199,6 +201,12 @@
                     contextActions = ContextActions.Select(a => new { id = a.Id, label = a.Label }),
                 });
             _created = true;
+            if (_pendingText is { } text)
+            {
+                _pendingText = null;
+                await CallAsync("setText", _id, text);
+            }
+
             if (_pendingReveal is { } at)
             {
                 _pendingReveal = null;
@@ -266,7 +274,7 @@
         }
 
         var items = await Completion(text, offset);
-        return items.Select(i => (object)new { label = i.Label, insertText = i.InsertText, kind = i.Kind, detail = i.Detail, rank = i.Rank }).ToArray();
+        return items.Select(i => (object)new { label = i.Label, insertText = i.InsertText, kind = i.Kind, detail = i.Detail, rank = i.Rank, start = i.Start, end = i.End }).ToArray();
     }, []);
 
     /// <summary>Monaco's hover provider asks (WP-89); null shows nothing.</summary>
@@ -329,7 +337,23 @@
     /// </param>
     public sealed record EditorMarker(int Start, int Length, string Severity, string Message, string? Fix = null, string? FixTitle = null, string? FixFor = null);
 
-    public Task SetTextAsync(string text) => CallAsync("setText", _id, text);
+    /// <summary>
+    /// A new text; asked before the editor exists, it gets it once it is created. It kept the old one before: a script reloaded from disk
+    /// while Monaco still loaded showed the text of before the pull, and the next save put that over the file (deep review 3.84.0
+    /// sql-tools, A1).
+    /// </summary>
+    public Task SetTextAsync(string text)
+    {
+        if (!_created)
+        {
+            _pendingText = text;
+            return Task.CompletedTask;
+        }
+
+        return CallAsync("setText", _id, text);
+    }
+
+    private string? _pendingText;
 
     /// <summary>
     /// A new text for a <see cref="ReadOnly"/> editor, where <see cref="SetTextAsync"/> does nothing: no undo step, nothing

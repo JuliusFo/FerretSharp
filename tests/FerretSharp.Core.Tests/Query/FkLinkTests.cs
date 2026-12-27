@@ -92,4 +92,19 @@ public class FkLinkTests
     [Fact]
     public void A_result_without_the_links_columns_has_no_source_for_it() =>
         Assert.Null(new SqlResultSources([new SqlResultSource(Auto, [(0, 0)])]).SourceFor(new FkLink(AutoHersteller(), JumpDirection.Outgoing), "AUTO"));
+
+    /// <summary>
+    /// Code review of R30, 4: a relationship of the C# model gets its columns into the name once it shares it with another one – a linked tab
+    /// saved before was let go without a word.
+    /// </summary>
+    [Fact]
+    public void A_link_over_the_model_follows_its_relationship_to_another_name()
+    {
+        var saved = new FkLink(AutoHersteller(FkSource.ClrModel), JumpDirection.Outgoing);
+        var renamed = saved.ForeignKey with { Name = saved.ForeignKey.Name + " (HERSTELLER_ID)" };
+        var other = renamed with { Name = "Auto.Hersteller (VORBESITZER_ID)", FromColumns = ["VORBESITZER_ID"] };
+
+        Assert.Same(renamed, saved.In(_ => [other, renamed], _ => [])!.ForeignKey);
+        Assert.Null(saved.In(_ => [other, renamed with { Source = FkSource.Declared }], _ => []));
+    }
 }

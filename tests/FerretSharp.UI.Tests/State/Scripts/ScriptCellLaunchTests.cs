@@ -178,5 +178,8 @@ public sealed class ScriptCellLaunchTests : IAsyncDisposable
         Assert.NotNull(missing);
         var clicked = new RowData(new RowKey.RowId("A"), [2m]);
         Assert.Equal([2m, 1m], ScriptCellLaunch.ValuesOf(clicked, [new RowData(new RowKey.RowId("B"), [1m]), clicked], 0));
+        // Rows of a view without a key all have the same: the list held the clicked one only (deep review 3.84.0 sql-tools, A4).
+        var keyless = new RowData(RowKey.None.Instance, [2m]);
+        Assert.Equal([2m, 1m], ScriptCellLaunch.ValuesOf(keyless, [new RowData(RowKey.None.Instance, [1m]), keyless], 0));
     }
 }

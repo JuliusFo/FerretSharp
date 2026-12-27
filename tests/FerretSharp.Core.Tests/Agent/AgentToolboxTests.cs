@@ -201,6 +201,17 @@ public sealed class AgentToolboxTests
         Assert.True(paths.Complete);
     }
 
+    /// <summary>Deep review 3.84.0 relations, A13: the end of the time is an answer that is not complete, the caller's cancel stays one.</summary>
+    [Fact]
+    public async Task The_time_for_paths_ends_the_search_not_the_call()
+    {
+        await OpenAsync();
+        var box = new AgentToolbox(new Connections(_open)) { PathSearchTime = TimeSpan.Zero };
+
+        Assert.False(box.PathsBetween("erp-dev", "Auftrag", "KUNDEN", 5, Ct).Complete);
+        Assert.ThrowsAny<OperationCanceledException>(() => Box.PathsBetween("erp-dev", "Auftrag", "KUNDEN", 5, new CancellationToken(canceled: true)));
+    }
+
     /// <summary>Deep review 3.84.0 outside input, OA3, for the tools that read no rows: DDL, source and structure stay here too.</summary>
     [Theory]
     [InlineData("describe_table")]

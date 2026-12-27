@@ -48,7 +48,7 @@ internal sealed class Callers(Action<DbContextOptionsBuilder> configure)
     private async Task AfterAwaitAsync()
     {
         await using var db = new AuditedContext(configure);
-        await Task.Delay(1);
+        await Task.Yield(); // always resumes anew; a delay of 1 ms may be over before it is awaited
         _ = await db.Auftraege.TagWith("await1").ToListAsync(); // @await1
         _ = await db.Positionen.TagWith("await2").CountAsync(); // @await2
     }

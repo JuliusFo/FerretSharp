@@ -154,7 +154,7 @@
             return;
         }
 
-        var jumps = Sources.JumpsFor(Request.JumpRows, schema.OutgoingOf, schema.IncomingOf, schema.InheritedIncomingOf);
+        var jumps = Sources.JumpsFor(Request.JumpRows, schema);
         _sources = jumps.ToDictionary<SqlResultJump, FkJump>(j => j.Jump, ReferenceEqualityComparer.Instance);
         _jumps = FkJumpLists.Of(jumps.Select(j => j.Jump), Related);
     }

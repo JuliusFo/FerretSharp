@@ -248,21 +248,30 @@ public sealed class DisplayNames
     }
 
     /// <summary>Whether a row (values in column order) shows one of the lookup's keys – it is redrawn when the names come.</summary>
-    public bool Touches(DisplayLookup lookup, IReadOnlyList<object?> values)
+    public bool Touches(DisplayLookup lookup, IReadOnlyList<object?> values) => TouchedBy(lookup)(values);
+
+    /// <summary>
+    /// <see cref="Touches"/> for many rows: the lookup's keys are gathered once. Each of 20 000 held rows went through up to 500 keys, on the
+    /// UI thread and for each lookup (deep review 3.84.0 relations, A15).
+    /// </summary>
+    public Func<IReadOnlyList<object?>, bool> TouchedBy(DisplayLookup lookup)
     {
-        if (!_byColumn.TryGetValue(lookup.Link.Column, out var state) || state.Keys.KeyOf(values[lookup.Link.Column]) is not { } key)
+        ArgumentNullException.ThrowIfNull(lookup);
+        if (!_byColumn.TryGetValue(lookup.Link.Column, out var state) || KeysOf(lookup) is not { } asked)
         {
-            return false;
+            return _ => false;
         }
 
+        var keys = lookup.Keys.Select(asked.KeyOf).OfType<object>().ToHashSet();
+        var column = lookup.Link.Column;
         if (lookup.Part is not { } part)
         {
-            return lookup.Keys.Any(k => Equals(state.Keys.KeyOf(k), key));
+            return values => state.Keys.KeyOf(values[column]) is { } key && keys.Contains(key);
         }
 
         // One level deeper: the rows whose name holds one of the keys.
-        return state.Keys.Found.TryGetValue(key, out var found) && KeysOf(lookup) is { } deeper && deeper.KeyOf(found[part]) is { } deeperKey
-               && lookup.Keys.Any(k => Equals(deeper.KeyOf(k), deeperKey));
+        return values => state.Keys.KeyOf(values[column]) is { } key && state.Keys.Found.TryGetValue(key, out var found)
+            && asked.KeyOf(found[part]) is { } deeper && keys.Contains(deeper);
     }
 
     /// <summary>Forgets what was looked up (the grid reads from its first row again); switched-off links stay off.</summary>

@@ -395,6 +395,8 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         }, cancellationToken);
     }
 
+    public Task RefreshSnapshotAsync(CancellationToken cancellationToken) => session.RefreshSnapshotAsync(cancellationToken);
+
     public async Task<IReadOnlyList<RowData>> ReadByKeysAsync(
         TableDetails table, IReadOnlyList<int>? keyColumns, IReadOnlyList<IReadOnlyList<object>> keys, bool wholeLobs, int? maxRows,
         CancellationToken cancellationToken)

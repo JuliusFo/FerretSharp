@@ -258,6 +258,12 @@ public interface IDataAccess : IRowLookup
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// What is read next is the state of now: in a locked session its snapshot begins anew, as with a new query in the grid. For what reads
+    /// again by keys (the record diagram's F5 showed the old rows; deep review 3.84.0 relations, A8).
+    /// </summary>
+    Task RefreshSnapshotAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// The rows of an audit table against the version before each (WP-63, <see cref="QueryBuilder.BuildAuditChanges"/>): one
     /// entry per row that has a base key, in statements of at most <see cref="QueryBuilder.MaxLookupKeys"/> rows. In the
     /// workspace's session like a lookup: it does not start a new read-only snapshot.

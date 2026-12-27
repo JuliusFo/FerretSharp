@@ -50,7 +50,8 @@
                 </label>
             }
             <span class="spacer"></span>
-            <button class="btn @(_query.Active ? "primary" : "ghost")" aria-pressed="@(_query.Active ? "true" : "false")" title="@SchemaViewText.Query_BuildTitle"
+            <button class="btn @(_query.Active ? "primary" : "ghost")" aria-pressed="@(_query.Active ? "true" : "false")" disabled="@_query.ViewRun.Busy"
+                    title="@(_query.ViewRun.Busy ? SchemaViewText.Ddl_StillRunning : SchemaViewText.Query_BuildTitle)"
                     @onclick="ToggleQueryAsync">@SchemaViewText.Query_Build</button>
             <DiagramZoomBar Zoom="_state.Zoom" OnChange="() => { }" />
             @if (!pathMode)
@@ -173,7 +174,7 @@
                     {
                         <div class="relations-node group" style="@DiagramStyle.Box(box)" @onclick:stopPropagation="_query.Active">
                             <span class="relations-name">@TextFormat.Plural(members.Count, SchemaViewText.Relations_GroupOne, SchemaViewText.Relations_GroupOther)</span>
-                            <button class="btn small" title="@TextFormat.Format(SchemaViewText.Relations_GroupTitle, string.Join(", ", members.Select(Label)))"
+                            <button class="btn small" title="@TextFormat.Format(SchemaViewText.Relations_GroupTitle, NameList.Of(members.Select(Label)))"
                                     @onclick="() => Change(() => _state.Open(g), anchor: g.Table)">@SchemaViewText.Relations_GroupShow</button>
                         </div>
                     }
@@ -296,6 +297,7 @@
         _paths.SetTarget(Tab.PathTarget);
         _paths.SetAvoided(AvoidedNow);
         _query = new QueryDesignEditor(Tab);
+        _query.ViewRun.Changed += OnViewRunChanged;
         Presentations.Changed += OnPresentationChanged;
         Settings.Changed += OnSettingsChanged;
     }
@@ -306,6 +308,11 @@
     /// </summary>
     protected override void OnParametersSet()
     {
+        if (_loadedVersion is { } before && before != Version)
+        {
+            _reread = true; // F5: the columns from the database, not from the schema cache
+        }
+
         if (_loadedVersion != Version || !ReferenceEquals(Active.Schema?.ForeignKeys, _loadedRelations))
         {
             _loadedVersion = Version;
@@ -499,7 +506,7 @@
     /// <summary>"Abfrage bauen" for a way: asks first if the tab has a query already.</summary>
     private Task BuildQueryAsync(RelationPath path)
     {
-        if (_query.HasSteps)
+        if (_query.HasContent)
         {
             _replace = path;
             return Task.CompletedTask;
@@ -665,6 +672,8 @@
         return true;
     }
 
+    private bool _reread;
+
     /// <summary>The columns of the query's tables the panel and the SQL need, one table after the other.</summary>
     private async Task LoadColumnsAsync()
     {
@@ -677,12 +686,20 @@
         _query.ColumnsFailed = false;
         try
         {
-            while (_query.Missing is [var table, ..])
+            while (_query.ToLoad is [var table, ..])
             {
                 var summary = schema.Find(table) ?? new TableSummary(table.Owner, table.Name, TableKind.Table);
-                var read = await Shell.RunDbAsync(Logger, Active, () => schema.GetDetailsAsync(summary, CancellationToken.None), CancellationToken.None);
+                var reread = _reread && _query.DetailsOf(table) is not null;
+                var read = await Shell.RunDbAsync(Logger, Active, () =>
+                    reread ? schema.RereadDetailsAsync(summary, CancellationToken.None) : schema.GetDetailsAsync(summary, CancellationToken.None), CancellationToken.None);
                 if (read.Value is not { } details)
                 {
+                    if (_query.DetailsOf(table) is not null)
+                    {
+                        _query.KeepColumns(table);
+                        continue;
+                    }
+
                     _query.ColumnsFailed = true;
                     StateHasChanged();
                     return;
@@ -695,6 +712,7 @@
         finally
         {
             _loadingColumns = false;
+            _reread &= _query.ToLoad.Count > 0; // F5 while it ran counts for what it had already
         }
     }
 
@@ -777,8 +795,11 @@
         _hover is not { } hover ? new HashSet<TableRef>()
         : diagram.Relations.Where(r => r.From == hover || r.To == hover).SelectMany(r => new[] { r.From, r.To }).ToHashSet();
 
+    private void OnViewRunChanged() => InvokeAsync(StateHasChanged);
+
     public async ValueTask DisposeAsync()
     {
+        _query.ViewRun.Changed -= OnViewRunChanged;
         _disposed = true;
         _paths.Cancel();
         Presentations.Changed -= OnPresentationChanged;

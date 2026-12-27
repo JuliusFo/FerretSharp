@@ -40,6 +40,10 @@ public sealed class SqlResultOriginDriverTests(OracleContainerFixture oracle)
         // An inline view and CROSS APPLY: the (upper-cased) alias.
         { "SELECT x.N FROM (SELECT NAME AS N FROM KUNDEN) x", ["∅.X.N"] },
         { "SELECT k.KUNDE_ID, x.AUFTRAG_ID FROM KUNDEN k CROSS APPLY (SELECT a.AUFTRAG_ID FROM AUFTRAG a WHERE a.KUNDE_ID = k.KUNDE_ID) x", ["∅.K.KUNDE_ID", "∅.X.AUFTRAG_ID"] },
+        // An inline view without an alias: no table (deep review 3.84.0 sql-tools, A21).
+        { "SELECT KUNDE_ID FROM (SELECT KUNDE_ID FROM KUNDEN UNION ALL SELECT KUNDE_ID FROM AUFTRAG)", ["∅.∅.KUNDE_ID"] },
+        { "SELECT NAME FROM (SELECT UPPER(NAME) AS NAME FROM KUNDEN)", ["∅.∅.NAME"] },
+        { "SELECT NAME FROM (SELECT NAME FROM KUNDEN ORDER BY NAME) WHERE ROWNUM <= 5", ["∅.∅.NAME"] },
         // WITH and JOIN … USING: no table.
         { "WITH k AS (SELECT KUNDE_ID FROM KUNDEN) SELECT k.KUNDE_ID FROM k", ["∅.∅.∅"] },
         { "SELECT AUFTRAG_ID, NAME FROM AUFTRAG JOIN KUNDEN USING (KUNDE_ID)", ["∅.∅.AUFTRAG_ID", "∅.∅.NAME"] },

@@ -62,6 +62,46 @@ public static partial class QueryBuilder
     }
 
     /// <summary>
+    /// What the joins may do to the result without a word (deep review 3.84.0 relations, A6, A18): a parent over a key Oracle does not enforce
+    /// repeats the rows before it; CHAR beside VARCHAR2 is compared with the padding and finds nothing – grid, record diagram and FK jumps
+    /// take it off.
+    /// </summary>
+    public static IReadOnlyList<string> DesignWarnings(QueryDesign design, Func<TableRef, TableDetails> detailsOf)
+    {
+        ArgumentNullException.ThrowIfNull(design);
+        ArgumentNullException.ThrowIfNull(detailsOf);
+        var warnings = new List<string>();
+        foreach (var node in design.Nodes.Where(n => n.Relation is not null))
+        {
+            var relation = node.Relation!;
+            var (parent, child) = node.IsChosenChild ? (node.From!.Table, node.Table) : (node.Table, node.From!.Table);
+            var (to, from) = (detailsOf(parent), detailsOf(child));
+            if (!node.IsChosenChild && PartOf(node).IsRoot && !relation.Enforced && !IsKey(to, relation.ToColumns)) // below a chosen child: only its first row counts
+            {
+                warnings.Add(TextFormat.Format(QueryText.DesignRepeatsRows, QueryDesign.Label(node), string.Join(", ", relation.ToColumns)));
+            }
+
+            foreach (var (childColumn, parentColumn) in relation.FromColumns.Zip(relation.ToColumns))
+            {
+                if (from.Columns.FirstOrDefault(c => c.Name == childColumn) is { } a && to.Columns.FirstOrDefault(c => c.Name == parentColumn) is { } b
+                    && ColumnCategories.Of(a) == ColumnCategory.Text && ColumnCategories.Of(b) == ColumnCategory.Text
+                    && OracleTypes.IsFixedChar(a.DataType) != OracleTypes.IsFixedChar(b.DataType))
+                {
+                    var (fixedColumn, other) = OracleTypes.IsFixedChar(a.DataType) ? (childColumn, parentColumn) : (parentColumn, childColumn);
+                    warnings.Add(TextFormat.Format(QueryText.DesignCharPadding, QueryDesign.Label(node), fixedColumn, other));
+                }
+            }
+        }
+
+        return warnings;
+
+        // Columns that hold a whole key are one together as well.
+        static bool IsKey(TableDetails table, IReadOnlyList<string> columns) =>
+            table.PrimaryKeyEnforced && table.PrimaryKey.Count > 0 && table.PrimaryKey.All(columns.Contains)
+            || table.EnabledUniqueKeys.Any(k => k.Count > 0 && k.All(columns.Contains));
+    }
+
+    /// <summary>
     /// The chosen child whose conditions a node's conditions belong to, or the root: the nearest of them on its way back.
     /// A query from the diagram falls into such parts – the root with its parents, each chosen child with its parents.
     /// </summary>
@@ -298,6 +338,26 @@ public static partial class QueryBuilder
 
         private static string AliasOf(QueryNode node) => "t" + node.Index.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-        private static string Indented(string sql) => sql.Replace("\n", "\n        ", StringComparison.Ordinal);
+        /// <summary>
+        /// The statement one level in; a line break within a value or a quoted name stays as it is – in a view a condition looked for another
+        /// value than the preview (deep review 3.84.0 relations, A26).
+        /// </summary>
+        private static string Indented(string sql)
+        {
+            const string Indent = "        ";
+            if (!sql.Contains('\n', StringComparison.Ordinal))
+            {
+                return sql;
+            }
+
+            var text = new StringBuilder();
+            foreach (var token in SqlTokenizer.Tokenize(sql))
+            {
+                var part = sql.Substring(token.Start, token.Length);
+                text.Append(token.Kind == SqlTokenKind.Space ? part.Replace("\n", "\n" + Indent, StringComparison.Ordinal) : part);
+            }
+
+            return text.ToString();
+        }
     }
 }

@@ -64,6 +64,14 @@
     <value>The script {0} is larger than {1:N0} KB and is not read.</value>
     <comment>{0}: relative path; {1}: limit in KB</comment>
   </data>
+  <data name="TextTooLarge" xml:space="preserve">
+    <value>The script {0} would be larger than {1:N0} KB: it could not be opened again.</value>
+    <comment>{0}: relative path; {1}: limit in KB</comment>
+  </data>
+  <data name="FileNotText" xml:space="preserve">
+    <value>The script {0} holds bytes that are no characters of its encoding; saving would replace them. Save it under another name, or fix the file in another editor.</value>
+    <comment>{0}: relative path of the script</comment>
+  </data>
   <data name="FileUnreadable" xml:space="preserve">
     <value>The script {0} cannot be read: {1}</value>
     <comment>{0}: relative path; {1}: error message of the system</comment>

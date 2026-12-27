@@ -69,12 +69,12 @@ public sealed class SynonymDraft(TableRef target, string schemaOwner, Func<strin
 
     /// <summary>
     /// A name SQL and code must write in double quotes (as the designers warn); a public synonym is there for every user of
-    /// the database.
+    /// the database – also one made as "private" while the schema browsed is PUBLIC.
     /// </summary>
     public IReadOnlyList<string> Warnings =>
     [
         .. Synonym is { } synonym && OracleIdentifier.NeedsQuotes(synonym.Name) ? [SchemaViewText.Synonyms_NeedsQuotes] : Array.Empty<string>(),
-        .. Public ? [SchemaViewText.Synonyms_PublicWarning] : Array.Empty<string>(),
+        .. Public || schemaOwner == SynonymInfo.PublicOwner ? [SchemaViewText.Synonyms_PublicWarning] : Array.Empty<string>(),
     ];
 
     /// <summary>Takes what was typed and checks the name once typing rests; a newer change makes an older check give up.</summary>

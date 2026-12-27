@@ -349,7 +349,8 @@ public sealed class ScriptLibrary : IDisposable
                     }
 
                     // Hidden by name (.git), links (they may lead out of the folder) and names a save would refuse are not listed.
-                    if (ScriptPaths.NameProblem(info.Name) is not null || info.LinkTarget is not null)
+                    // The target of a link opens the entry, one roundtrip each on a share, every ten seconds: asked only of what may be one (A3).
+                    if (ScriptPaths.NameProblem(info.Name) is not null || (info.Attributes & FileAttributes.ReparsePoint) != 0 && info.LinkTarget is not null)
                     {
                         continue;
                     }

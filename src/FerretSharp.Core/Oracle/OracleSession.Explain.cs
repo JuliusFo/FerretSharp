@@ -17,7 +17,7 @@ public sealed partial class OracleSession
 
     /// <summary>The rows <c>EXPLAIN PLAN</c> wrote for one statement id, in the columns <see cref="OraclePlans.ReadAsync"/> reads.</summary>
     private const string PlanTableSql = $"""
-        SELECT {OraclePlans.StepColumns}
+        SELECT {OraclePlans.StepColumns}, OTHER_XML
           FROM {PlanTable}
          WHERE STATEMENT_ID = :id
          ORDER BY ID

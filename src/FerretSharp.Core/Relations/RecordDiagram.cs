@@ -1,3 +1,4 @@
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
@@ -53,15 +54,32 @@ public sealed class RecordDiagram
         }
 
         Start = [.. _order];
+        _start = [.. _order];
     }
+
+    private readonly HashSet<RecordNode> _start;
+
+    /// <summary>Told of a relationship that could not be read, for the log.</summary>
+    private Action<DatabaseException>? _failed;
+
+    private int _notRead;
+
+    /// <summary>The row is one of <see cref="Start"/>.</summary>
+    public bool IsStart(RecordNode node) => _start.Contains(node);
+
+    /// <summary>
+    /// Counts the relationships not followed, each time one was asked for: a second click on the same one brings no new problem, but "no more
+    /// rows there" would be wrong.
+    /// </summary>
+    public int NotFollowed { get; private set; }
 
     /// <summary>The start rows of <paramref name="table"/>, read again (a row deleted since is left out); nothing expanded yet.</summary>
     public static async Task<RecordDiagram> StartAsync(
         RowTraversal traversal, RelationGraph relations, TableDetails table, IReadOnlyList<RowKey> keys, CancellationToken cancellationToken,
-        int groupLimit = DefaultGroupLimit)
+        int groupLimit = DefaultGroupLimit, Action<DatabaseException>? failed = null)
     {
         var graph = await traversal.StartAsync(table, keys, cancellationToken);
-        return new RecordDiagram(traversal, relations, graph, table.Table.Ref, groupLimit);
+        return new RecordDiagram(traversal, relations, graph, table.Table.Ref, groupLimit) { _failed = failed };
     }
 
     /// <summary>The table of the start rows.</summary>
@@ -85,11 +103,11 @@ public sealed class RecordDiagram
     public IReadOnlyList<RecordStep> Steps => _stepsTaken ??= [.. _steps];
 
     /// <summary>
-    /// Relationships that could not be followed: too many rows along them (<see cref="RecordProblem.TooMany"/>) or, from the
+    /// Relationships that could not be followed: too many rows along them or no key (<see cref="RecordProblem.InTab"/>) or, from the
     /// traversal, a table outside the schema, a missing column, a type that cannot be compared.
     /// </summary>
     public IReadOnlyList<RecordProblem> Problems =>
-        [.. _problems, .. _graph.Problems.Select(p => new RecordProblem(p.Relation, null, [], p.Message, TooMany: false))];
+        [.. _problems, .. _graph.Problems.Where(p => !p.InTab).Select(p => new RecordProblem(p.Relation, null, [], p.Message, InTab: false))];
 
     /// <summary>All rows read so far, also those in groups.</summary>
     public int RowCount => _graph.RowCount;
@@ -156,8 +174,42 @@ public sealed class RecordDiagram
         }
 
         depth = ClampDepth(depth);
-        AddStep(new RecordStep(RecordStepKind.Expand, [.. distinct.Select(n => n.Id)], side, Depth: depth));
-        return await ExpandSideAsync(distinct, side, depth, Levels(0, depth), progress, cancellationToken);
+        return await StepAsync(new RecordStep(RecordStepKind.Expand, [.. distinct.Select(n => n.Id)], side, Depth: depth),
+            () => ExpandSideAsync(distinct, side, depth, Levels(0, depth), progress, cancellationToken));
+    }
+
+    /// <summary>
+    /// An expansion as a step. One that ends in an error or a cancel before it brought anything is none: it was saved all the same, and each
+    /// reload read for as long again as the user had not wanted to wait (deep review 3.84.0 relations, A3).
+    /// </summary>
+    private async Task<IReadOnlyList<RecordNode>> StepAsync(RecordStep step, Func<Task<IReadOnlyList<RecordNode>>> expand)
+    {
+        AddStep(step);
+        // A relationship followed counts also if it brought only a link between rows shown already, one that is told instead of shown too.
+        (int, int, int, int) Brought() => (_order.Count, _groups.Count, _followed.Count, _problems.Count(p => p.InTab));
+        var before = Brought();
+        var notRead = _notRead;
+        try
+        {
+            var shown = await expand();
+            if (_notRead > notRead && before == Brought())
+            {
+                Forget(); // nothing but errors: the handle stays, and each further click was one more step, read in vain on every load
+            }
+
+            return shown;
+        }
+        catch when (before == Brought())
+        {
+            Forget();
+            throw;
+        }
+
+        void Forget()
+        {
+            _steps.Remove(step);
+            _stepsTaken = null;
+        }
     }
 
     /// <summary>
@@ -173,9 +225,14 @@ public sealed class RecordDiagram
         }
 
         depth = ClampDepth(depth);
-        foreach (var (side, before) in new[] { (DiagramSide.Parents, 0), (DiagramSide.Children, depth) })
+        (DiagramSide Side, int Before)[] sides = [(DiagramSide.Parents, 0), (DiagramSide.Children, depth)];
+        foreach (var (side, _) in sides)
         {
-            AddStep(new RecordStep(RecordStepKind.Expand, [.. Start.Select(n => n.Id)], side, Depth: depth));
+            AddStep(new RecordStep(RecordStepKind.Expand, [.. Start.Select(n => n.Id)], side, Depth: depth)); // both, also if the first is cancelled
+        }
+
+        foreach (var (side, before) in sides)
+        {
             await ExpandSideAsync(Start, side, depth, Levels(before, 2 * depth), progress, cancellationToken);
         }
     }
@@ -189,8 +246,8 @@ public sealed class RecordDiagram
             return [];
         }
 
-        AddStep(new RecordStep(RecordStepKind.Expand, [node.Id], side, RelationGraph.KeyOf(relation)));
-        return await FollowAsync([node], relation, Direction(side), null, progress, cancellationToken);
+        return await StepAsync(new RecordStep(RecordStepKind.Expand, [node.Id], side, RelationGraph.KeyOf(relation)),
+            () => FollowAsync([node], relation, Direction(side), null, progress, cancellationToken));
     }
 
     /// <summary>Shows the rows of a group in its column; the group goes away.</summary>
@@ -211,7 +268,7 @@ public sealed class RecordDiagram
     /// <summary>
     /// Does <paramref name="steps"/> again on this diagram (of the same start rows, read again): a row that is gone, or a
     /// relationship the schema does not have now, skips its step. Every step is kept all the same – the row may be back after
-    /// a rollback, the relationship once the C# model is loaded. Stops at the first error, as an expansion does.
+    /// a rollback, the relationship once the C# model is loaded. Cancelled or without connection it stops; the steps not done are kept, too.
     /// </summary>
     public async Task ReplayAsync(IReadOnlyList<RecordStep> steps, IProgress<TraversalProgress>? progress, CancellationToken cancellationToken)
     {
@@ -222,6 +279,10 @@ public sealed class RecordDiagram
         foreach (var step in steps)
         {
             AddStep(step);
+        }
+
+        foreach (var step in steps)
+        {
             var levelsBefore = before;
             if (step.Kind == RecordStepKind.Expand && step.Relation is null)
             {
@@ -320,17 +381,30 @@ public sealed class RecordDiagram
         var parents = direction == LinkDirection.Parents;
         progress?.Report(new TraversalProgress(parents ? relation.To : relation.From, _graph.RowCount, level));
         var rows = nodes.Select(RowOf).OfType<RowData>().ToList();
+        await _traversal.ConnectAsync(cancellationToken);
         try
         {
             await _traversal.FollowAsync(_graph, relation, direction, rows, cancellationToken);
         }
+        catch (DatabaseException ex) when (!ex.IsConnectionLost && ex.ErrorCode is not null) // no code: no answer in time, each further one would wait as long
+        {
+            // An invalid view, a missing right, a column dropped since: this relationship cannot be read, all others can. It ended the whole
+            // diagram, for each row of the table and after each restart (deep review 3.84.0 relations, A3). The handle stays: it may work later.
+            NotFollowed++;
+            _notRead++;
+            _failed?.Invoke(ex);
+            _problems.RemoveAll(NotReadBefore);
+            _problems.Add(new RecordProblem(relation, direction, nodes, TextFormat.Format(RelationText.RecordNotRead, relation.Name, ex.Display), InTab: false));
+            return [];
+        }
         catch (TooManyRowsException ex)
         {
+            NotFollowed++;
             // The graph is as it was (FollowAsync adds all or nothing). From one row the relationship is not offered again;
             // read for the rows of a level together, each may still fit alone (review: one order's three positions were lost
             // with the 2 000 of all orders of the level).
             _problems.Add(new RecordProblem(relation, direction, nodes,
-                TextFormat.Format(RelationText.RecordTooManyRows, relation.Name, ex.Limit), TooMany: true));
+                TextFormat.Format(RelationText.RecordTooManyRows, relation.Name, ex.Limit), InTab: true));
             if (nodes is [var node])
             {
                 _followed.Add((node, relation, direction));
@@ -339,15 +413,26 @@ public sealed class RecordDiagram
             return [];
         }
 
+        _problems.RemoveAll(NotReadBefore); // it could be read now
+        if (_graph.Problems.FirstOrDefault(p => p.Relation == relation) is { } notFollowed)
+        {
+            NotFollowed++;
+            if (notFollowed.InTab)
+            {
+                _problems.Add(new RecordProblem(relation, direction, nodes, notFollowed.Message, InTab: true));
+            }
+        }
+
+        bool NotReadBefore(RecordProblem p) => !p.InTab && p.Relation == relation && p.Direction == direction;
+
         var shown = new List<RecordNode>();
         var side = parents ? DiagramSide.Parents : DiagramSide.Children;
-        var links = _graph.LinksAlong(relation);
+        // By this side's row once, not for each row of the level: 2 000 rows with as many links compared four million keys on the UI thread (A14).
+        var links = _graph.LinksAlong(relation).ToLookup(l => parents ? l.Child : l.Parent, l => new RecordNode(parents ? relation.To : relation.From, parents ? l.Parent : l.Child));
         foreach (var node in nodes)
         {
             _followed.Add((node, relation, direction));
-            var reached = (parents
-                    ? links.Where(l => l.Child.Equals(node.Key)).Select(l => new RecordNode(relation.To, l.Parent))
-                    : links.Where(l => l.Parent.Equals(node.Key)).Select(l => new RecordNode(relation.From, l.Child)))
+            var reached = links[node.Key]
                 .Where(n => n != node)
                 .Distinct()
                 .ToList();
@@ -451,8 +536,9 @@ public sealed record RecordGroup(RecordNode Node, ForeignKeyInfo Relation, Diagr
 
 /// <summary>A relationship not followed, and why (a full sentence).</summary>
 /// <param name="Direction">Null for a problem the traversal reported (it applies to every row).</param>
-/// <param name="From">The rows it was followed from, if <paramref name="TooMany"/>: to show them in a tab instead.</param>
-public sealed record RecordProblem(ForeignKeyInfo Relation, LinkDirection? Direction, IReadOnlyList<RecordNode> From, string Message, bool TooMany);
+/// <param name="From">The rows it was followed from.</param>
+/// <param name="InTab">What it leads to can be shown in a tab instead: too many rows for the diagram, or rows without a key.</param>
+public sealed record RecordProblem(ForeignKeyInfo Relation, LinkDirection? Direction, IReadOnlyList<RecordNode> From, string Message, bool InTab);
 
 public enum RecordStepKind
 {

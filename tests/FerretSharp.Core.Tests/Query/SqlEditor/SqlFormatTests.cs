@@ -47,6 +47,26 @@ public sealed class SqlFormatTests
         Assert.Equal(1, result.LeftAsIs);
     }
 
+    /// <summary>
+    /// Deep review 3.84.0 sql-tools, A13 (measured against Oracle 23): the keys of a JSON function and a password without quotes keep the case
+    /// they were written in – "upper case" gave empty columns and another password.
+    /// </summary>
+    [Theory]
+    [InlineData("select j.name from t, json_table(t.doc, '$' columns (name varchar2(50), nested path '$.x' columns (size number))) j where name = 'a'",
+        "SELECT J.NAME FROM T, JSON_TABLE(t.doc, '$' columns (name varchar2(50), nested path '$.x' columns (size number))) J WHERE NAME = 'a'")]
+    [InlineData("select json_object(name, value) x, count(name) from t", "SELECT JSON_OBJECT(name, value) X, COUNT(NAME) FROM T")]
+    [InlineData("select id, name from t nested doc columns (name, type)", "SELECT ID, NAME FROM T NESTED DOC COLUMNS (name, type)")]
+    [InlineData("create user demo identified by oracle account unlock", "CREATE USER DEMO IDENTIFIED BY oracle ACCOUNT UNLOCK")]
+    [InlineData("alter user demo identified by Neu replace Alt", "ALTER USER DEMO IDENTIFIED BY Neu REPLACE Alt")]
+    [InlineData("select replace(a, b) /* by */ from t order by oracle", "SELECT REPLACE(A, B) /* by */ FROM T ORDER BY ORACLE")]
+    public async Task Words_whose_case_oracle_reads_keep_it(string statement, string expected)
+    {
+        var upper = new LineFormatter(s => string.Concat(SqlTokenizer.Tokenize(s).Select(t =>
+            t.Kind == SqlTokenKind.Word ? t.Value.ToUpperInvariant() : s.Substring(t.Start, t.Length))));
+
+        Assert.Equal(expected, (await FormatAsync(statement, upper)).Text);
+    }
+
     /// <summary>COMMIT and ALTER SESSION have nothing to lay out: they stay too, but are not reported (review WP-111).</summary>
     [Theory]
     [InlineData("call pkg.proc(1)", 1)]
