@@ -1,9 +1,11 @@
+using System.Text.RegularExpressions;
+using FerretSharp.Testing;
 using FerretSharp.UI.State;
 
 namespace FerretSharp.UI.Tests.State;
 
 /// <summary>Rules of the app's services, out of the app project so they have tests (review 3.44.0, C8).</summary>
-public sealed class HostRulesTests
+public sealed partial class HostRulesTests
 {
     /// <summary>Review 3.40.0, A27: a pipe name taken for good tried every 2 s.</summary>
     [Theory]
@@ -15,6 +17,39 @@ public sealed class HostRulesTests
     [InlineData(1000, 300)]
     public void The_link_pipe_waits_longer_after_each_failure(int failures, int seconds) =>
         Assert.Equal(TimeSpan.FromSeconds(seconds), LinkPipeRetry.Delay(failures));
+
+    /// <summary>Deep review 3.84.0 app-host, AH10: one step more at the end, and a second start gives up on an instance that is just ending.</summary>
+    [Fact]
+    public void A_second_start_waits_longer_than_quitting_takes()
+    {
+        Assert.True(ExitLimits.Together < SecondStart.Limit, $"{ExitLimits.Together} < {SecondStart.Limit}");
+        Assert.True(ExitLimits.StopServices < ExitLimits.Services);
+    }
+
+    /// <summary>Review 3.31.0, A39: every other address would start the program Windows has for it.</summary>
+    [Theory]
+    [InlineData("https://github.com/x", true)]
+    [InlineData("http://example.org", false)]
+    [InlineData("file:///C:/temp/a.bat", false)]
+    [InlineData("ferretsharp://open?x", false)]
+    [InlineData("ms-settings:display", false)]
+    public void Only_web_links_leave_the_app(string url, bool allowed) => Assert.Equal(allowed, OutsideLinks.MayOpen(new Uri(url)));
+
+    /// <summary>
+    /// The page's new windows go past that filter (deep review 3.84.0 app-host, AH1). A link here needs an address checked before: the
+    /// releases page is fixed, an image of the release notes comes only from the project's own repository.
+    /// </summary>
+    [Fact]
+    public void Links_into_a_new_window_are_known_ones()
+    {
+        var links = Directory.EnumerateFiles(Path.Combine(Repository.Root, "src", "FerretSharp.UI"), "*.razor", SearchOption.AllDirectories)
+            .SelectMany(f => NewWindow().Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value));
+
+        Assert.Equal(["@ReleasesUrl", "@image.AbsoluteUri"], links.Order(StringComparer.Ordinal));
+    }
+
+    [GeneratedRegex("href=\"([^\"]*)\"[^>]*target=\"_blank\"")]
+    private static partial Regex NewWindow();
 
     [Fact]
     public void The_solution_itself_wins_then_the_deepest_folder_holding_the_file()

@@ -53,6 +53,35 @@ public static class DataFolderStart
     }
 }
 
+/// <summary>
+/// How long each step of the app's end may take, in its order. A second start waits longer than all of them together
+/// (<see cref="SecondStart.Limit"/>): with one step more, it would give up on an instance that is just ending.
+/// </summary>
+public static class ExitLimits
+{
+    public static readonly TimeSpan WindowLayout = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan LinkPipe = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan Connections = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan Files = TimeSpan.FromSeconds(2);
+
+    /// <summary>Stopping the services, before they are disposed within <see cref="Services"/>.</summary>
+    public static readonly TimeSpan StopServices = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan Services = TimeSpan.FromSeconds(8);
+
+    public static TimeSpan Together => WindowLayout + LinkPipe + Connections + Files + Services;
+}
+
+/// <summary>Which addresses a page may open outside the app.</summary>
+public static class OutsideLinks
+{
+    /// <summary>Only web links (release notes, GitHub): anything else would go to the program Windows starts for it (review 3.31.0, A39).</summary>
+    public static bool MayOpen(Uri url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        return url.Scheme == Uri.UriSchemeHttps;
+    }
+}
+
 /// <summary>What became of the instance a second start met (<see cref="SecondStart.Await"/>).</summary>
 public enum SecondStartOutcome
 {
@@ -73,7 +102,7 @@ public enum SecondStartOutcome
 /// </summary>
 public static class SecondStart
 {
-    /// <summary>Longer than quitting takes at most (closing the sessions 5 s, the services 8 s).</summary>
+    /// <summary>Longer than quitting takes at most (<see cref="ExitLimits.Together"/>).</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
 
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(250);

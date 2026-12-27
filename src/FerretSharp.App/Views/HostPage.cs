@@ -1,5 +1,6 @@
 using System.Windows;
 using FerretSharp.App.Services;
+using FerretSharp.UI.State;
 using Microsoft.AspNetCore.Components.WebView;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Web.WebView2.Core;
@@ -28,13 +29,15 @@ internal sealed class HostPage
             theme.AttachWebView(window, e.WebView);
             MinimizedPage.Follow(window, e.WebView);
             page.Core = e.WebView.CoreWebView2;
+            page.Core.Settings.IsGeneralAutofillEnabled = false; // typed values, of Prod too, would be kept in the WebView2 folder (AH9)
             crashes.Attach(page.Core);
         };
-        // Only web links leave the app (release notes, GitHub): BlazorWebView opens every other URL with the system's default
-        // handler – a file dropped on the window would be opened or run (review 3.31.0, A39).
+        // Only web links leave the app (review 3.31.0, A39). This sees navigations of the page only: a new window (target="_blank", a file
+        // dropped on the window) the BlazorWebView opens with the default program without asking here – files are refused in the page
+        // (pageGuard.js), and a target="_blank" link must have a fixed https address (deep review 3.84.0 app-host, AH1).
         webView.UrlLoading += (_, e) =>
         {
-            if (e.UrlLoadingStrategy == UrlLoadingStrategy.OpenExternally && e.Url.Scheme != Uri.UriSchemeHttps)
+            if (e.UrlLoadingStrategy == UrlLoadingStrategy.OpenExternally && !OutsideLinks.MayOpen(e.Url))
             {
                 e.UrlLoadingStrategy = UrlLoadingStrategy.CancelLoad;
             }

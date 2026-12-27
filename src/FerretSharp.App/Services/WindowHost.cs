@@ -22,9 +22,6 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     /// <summary>How far a new window opens below and right of the main window, so both stay visible.</summary>
     private const double NewWindowOffset = 48;
 
-    /// <summary>How long ending the app waits for the layout to be written.</summary>
-    private static readonly TimeSpan SaveOnExit = TimeSpan.FromSeconds(2);
-
     private readonly Dictionary<ShellWindow, ShellHostWindow> _open = [];
 
     /// <summary>The native windows of the tabs shown in a window of their own (WP-115), until they have closed.</summary>
@@ -153,10 +150,18 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     private static void Apply(Window native, WindowPlace place)
     {
         native.WindowStartupLocation = WindowStartupLocation.Manual;
-        native.Left = place.Left;
-        native.Top = place.Top;
-        native.Width = place.Width;
-        native.Height = place.Height;
+        if (PixelsOn(place, out var pixels) && pixels is not null)
+        {
+            NativePlacement.Set(native, pixels);
+        }
+        else
+        {
+            native.Left = place.Left;
+            native.Top = place.Top;
+            native.Width = place.Width;
+            native.Height = place.Height;
+        }
+
         if (place.Maximized)
         {
             native.WindowState = WindowState.Maximized; // on the monitor of its normal bounds
@@ -166,14 +171,35 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     /// <summary>
     /// The window's title bar would be on a screen: the middle of its top edge lies in the virtual screen (all monitors).
     /// Proposal (not confirmed by the user): the bounding box of the monitors, not each monitor, decides – a gap between monitors of
-    /// different sizes counts as on screen.
+    /// different sizes counts as on screen. With monitors of different scales each monitor decides (<see cref="WindowPlacement"/>).
     /// </summary>
     private static bool IsOnScreen(WindowPlace place)
     {
+        if (PixelsOn(place, out var pixels))
+        {
+            return pixels is not null;
+        }
+
         var x = place.Left + place.Width / 2;
         var y = place.Top + 8;
         return x >= SystemParameters.VirtualScreenLeft && x < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth
             && y >= SystemParameters.VirtualScreenTop && y < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight;
+    }
+
+    /// <summary>
+    /// The place counts in physical pixels: the monitors have different scales, and it was remembered so. <paramref name="pixels"/> is where
+    /// it is then, null for no screen.
+    /// </summary>
+    private static bool PixelsOn(WindowPlace place, out PixelBounds? pixels)
+    {
+        pixels = null;
+        if (place.Pixels is not { IsUsable: true } remembered || NativePlacement.Monitors() is not { Count: > 1 } monitors || !WindowPlacement.ScalesDiffer(monitors))
+        {
+            return false;
+        }
+
+        pixels = WindowPlacement.On(remembered, monitors);
+        return true;
     }
 
     private static Rect NormalBounds(Window window) =>
@@ -181,7 +207,9 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
 
     private static WindowPlace? PlaceOf(Window window) =>
         NormalBounds(window) is { IsEmpty: false } bounds
-            ? new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized)
+            ? NativePlacement.Of(window) is var (pixels, maximized)
+                ? new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, maximized, pixels)
+                : new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized)
             : null;
 
     private string TitleOf(TabSatellite satellite) =>
@@ -336,9 +364,9 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         _ending = true;
         try
         {
-            if (!Write(Snapshot()).Wait(SaveOnExit))
+            if (!Write(Snapshot()).Wait(ExitLimits.WindowLayout))
             {
-                logger.LogWarning("Window layout not written within {Seconds} s at exit", SaveOnExit.TotalSeconds);
+                logger.LogWarning("Window layout not written within {Seconds} s at exit", ExitLimits.WindowLayout.TotalSeconds);
             }
         }
         catch (Exception ex)

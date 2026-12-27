@@ -71,6 +71,9 @@
 
 Das Protokoll liegt in {1}.</value>
   </data>
+  <data name="WebViewMissing" xml:space="preserve">
+    <value>Die Microsoft Edge WebView2 Runtime fehlt. FerretSharp zeigt damit seine Fenster an. Sie gehört zu Windows 11; installiere die „Evergreen“-Runtime von https://developer.microsoft.com/microsoft-edge/webview2 und starte FerretSharp erneut.</value>
+  </data>
   <data name="UnexpectedErrorBar" xml:space="preserve">
     <value>Unerwarteter Fehler.</value>
   </data>

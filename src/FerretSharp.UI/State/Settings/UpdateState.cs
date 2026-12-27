@@ -100,8 +100,9 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
     }
 
     /// <summary>
-    /// At start: a download left from the last session waits for the restart; otherwise check if the setting says so. Then
-    /// the checks while the app runs begin (<see cref="BackgroundTick"/>).
+    /// At start: a download left from the last session waits for the restart, checked silently whether a newer version replaces it
+    /// (deep review 3.84.0 app-host, AH5); otherwise check if the setting says so. Then the checks while the app runs begin
+    /// (<see cref="BackgroundTick"/>).
     /// </summary>
     public async Task StartAsync()
     {
@@ -116,6 +117,11 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
         {
             Update = downloaded;
             Set(UpdatePhase.Ready);
+            if (settings.Current.CheckForUpdates)
+            {
+                await CheckSilentlyAsync();
+            }
+
             return;
         }
 
@@ -168,14 +174,14 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
 
     /// <summary>
     /// The check while the app runs, if it is on and due: the interval has passed since the last check (or the start). Not
-    /// while the dialog is open, downloading or waiting for the restart; with an update available it checks silently
+    /// while the dialog is open or downloading; with an update available or waiting for the restart it checks silently
     /// (<see cref="CheckSilentlyAsync"/>).
     /// </summary>
     private void CheckIfDue()
     {
         var current = settings.Current;
         if (!current.CheckForUpdates || current.UpdateCheckHours <= 0 || DetailsOpen
-            || Phase is not (UpdatePhase.Idle or UpdatePhase.UpToDate or UpdatePhase.CheckFailed or UpdatePhase.Available))
+            || Phase is not (UpdatePhase.Idle or UpdatePhase.UpToDate or UpdatePhase.CheckFailed or UpdatePhase.Available or UpdatePhase.Ready))
         {
             return;
         }
@@ -183,13 +189,14 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
         if (_time.GetLocalNow() - (LastChecked ?? _started) >= TimeSpan.FromHours(current.UpdateCheckHours))
         {
             // Neither throws: a failed check is a note in the settings, or nothing while an update is available.
-            _ = Phase == UpdatePhase.Available ? CheckSilentlyAsync() : CheckAsync();
+            _ = Phase is UpdatePhase.Available or UpdatePhase.Ready ? CheckSilentlyAsync() : CheckAsync();
         }
     }
 
     /// <summary>
-    /// The check while an update is available: the status bar keeps showing it (no <see cref="UpdatePhase.Checking"/>), a
-    /// newer version replaces it, a failed check changes nothing. A result that comes after the user acted (download,
+    /// The check while an update is available or downloaded: the status bar keeps showing it (no <see cref="UpdatePhase.Checking"/>), a
+    /// newer version replaces it, a failed check changes nothing. A downloaded one gives way only to another version, to be downloaded
+    /// again: one that cannot be installed was offered at every start, and the repaired one never seen. A result that comes after the user acted (download,
     /// dialog) is dropped; the download checks again itself.
     /// </summary>
     private async Task CheckSilentlyAsync()
@@ -202,7 +209,7 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
         try
         {
             var found = await FindAsync(CancellationToken.None);
-            if (Phase == UpdatePhase.Available && !DetailsOpen)
+            if (!DetailsOpen && (Phase == UpdatePhase.Available || Phase == UpdatePhase.Ready && found is not null && found.Version != Update?.Version))
             {
                 Report(found);
             }
