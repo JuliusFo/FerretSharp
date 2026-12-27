@@ -127,7 +127,7 @@ public sealed partial class WorkspaceLifecycle
 
     private async Task<SchemaRefreshResult> RefreshOnceAsync(ConnectionScope scope, SchemaCache schema, Guid? workspaceId, DbSteps? steps)
     {
-        var driftBefore = ModelDrift.KeysOf(scope.Models.Mapping);
+        var driftBefore = scope.Models.Mapping is { } before ? ModelDrift.KeysOf(before) : null;
         var progress = steps is null ? null : new SyncProgress<string>(steps.Start);
         var refreshed = await shell.RunDbAsync(logger, scope.Active, () => schema.RefreshAsync(progress, CancellationToken.None));
         if (!refreshed.Succeeded)
@@ -153,7 +153,8 @@ public sealed partial class WorkspaceLifecycle
 
         steps?.Start("Matching the C# model again");
         var remapped = await shell.RunDbAsync(logger, scope.Active, () => scope.Models.RemapAsync(CancellationToken.None));
-        var drifted = remapped.Value is { } mapping ? NewModelDrift(scope, mapping, driftBefore) : [];
+        // The model came while the schema was read (the check after connecting): nothing to compare with, every known difference was "new" (E2E of R29).
+        var drifted = remapped.Value is { } mapping && driftBefore is not null ? NewModelDrift(scope, mapping, driftBefore) : [];
         ShellOf(scope).ConfirmLinks(scope.Id, schema, scope.Models.State.Phase == ClrModelPhase.Loaded); // inferred ones could not be read before
         ShellOf(scope).NotifyChanged();
         return new SchemaRefreshResult(null, drifted, stale, remapped.Error)

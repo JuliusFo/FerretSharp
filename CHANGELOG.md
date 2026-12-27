@@ -68,6 +68,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The column search of quick open no longer fails as a whole if one other schema cannot be read; it names it.
 - *Changes since your last visit* no longer counts a materialized view whose table got new rows, no longer starts over when its file was in use for a moment, comes after a failed check once the schema is read, and stays in reach after you looked at it.
 - After you point a connection at another database, the explorer no longer starts with the objects of the old one.
+- After a start with the cached schema, known differences between the C# model and the database are no longer called new.
 - Reloading the schema twice in a row no longer reads everything side by side, and stops comparing open tabs once the connection is lost.
 - *Privileges in the schema* stays quick with many thousands of grants.
 - Quick open finds `OWNER.NAME`. *Dependencies* of PL/SQL name what is behind a database link, and a materialized view no longer uses itself.

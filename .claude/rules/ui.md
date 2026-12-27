@@ -32,6 +32,7 @@ UI-Konzept und Tastenkürzel: `docs/architecture.md` 2–3. Eigene Regeln: Zusta
 - Ein `string`-Parameter ohne `@` ist Text: `Unavailable="Unavailable"` übergibt das Wort. Strings aus Code immer mit `@`.
 
 ## Bausteine
+- `Virtualize` in einer `table.columns` braucht dazu die Klasse `virtual`: Blazor scrollt mit dem nächsten Element, dessen `overflow` nicht `visible` ist, und hielt die Tabelle (`overflow: clip`) dafür – nach dem Scrollen blieb sie leer, bUnit zeigt es nicht (`VirtualTableTests`, R29).
 - Jeder Dialog nutzt `ModalFrame` (Klick daneben schließt nur reine Anzeige-Dialoge); er nimmt den Fokus, liegt zuoberst und gibt den Fokus beim Schließen zurück (`dom.js openDialog`, R25). Wird darin ein fokussierter Knopf gesperrt, danach `FocusIfLostAsync` – sonst erreicht Esc den Dialog nicht mehr.
 - Überlagerungen ohne `ModalFrame`: Einen Klick daneben nur werten, wenn auch der Druck daneben begann (`RelationsView.CloseCardOnBackground`); ohne Eingabefeld fokussieren sie sich selbst (`tabindex="-1"`), sonst erreicht Esc sie nicht.
 - **Icons** nur aus `Icons.cs`, nie als SVG im Markup (Kanten der Diagramme sind keine Icons), auch für Schließen, Aufklappen (`ChevronDown`, gefaltet mit `.chev.closed`), Mehr und Pfeile an Knöpfen; Pfeile im laufenden Text bleiben Schrift. Ein Icon hat genau eine Bedeutung: vorher die Summaries durchsehen (auch nach Grundformen), dieselbe Bedeutung nimmt das vorhandene Icon und ergänzt dessen Summary. Neue unverändert aus Lucide in der Version aus `wwwroot/lib/lucide/README.md`, Lucide-Name in die Summary (ADR 0035).

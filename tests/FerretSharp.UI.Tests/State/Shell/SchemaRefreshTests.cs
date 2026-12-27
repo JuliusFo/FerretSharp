@@ -6,6 +6,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using FerretSharp.UI.State;
+using NSubstitute;
 
 namespace FerretSharp.UI.Tests.State;
 
@@ -543,6 +544,36 @@ public sealed class SchemaRefreshTests
 
         Assert.Equal(["KUNDEN"], added.NewModelDrift.Select(t => t.Name));
         Assert.Empty(added.Links);
+    }
+
+    /// <summary>E2E of R29: with the schema from the cache the model comes while the check reads it – each start called every known difference new.</summary>
+    [Fact]
+    public async Task Differences_of_a_model_that_came_during_the_read_are_not_new()
+    {
+        await using var app = new TestApp();
+        app.KundenDetails = app.KundenDetails with
+        {
+            Columns = [.. app.KundenDetails.Columns, new ColumnInfo("NAME", "VARCHAR2", 50, true, null, null, true, false, null, 2)],
+        };
+        var (model, read, reading) = (new TaskCompletionSource(), (Task)Task.CompletedTask, false);
+        app.OnColumns = () => model.Task;
+        app.Dictionary = reader => reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            Volatile.Write(ref reading, true);
+            await read;
+            return (IReadOnlyList<PrimaryKeyInfo>)[];
+        });
+        var scope = await app.OpenWithProjectAsync(KundeModel, mapped: false);
+        var hold = new TaskCompletionSource();
+        (read, reading) = (hold.Task, false);
+
+        var refresh = app.Lifecycle.RefreshSchemaAsync(scope, app.WorkspaceOf(scope).WorkspaceId);
+        await Wait.UntilAsync(() => Volatile.Read(ref reading), "the schema is being read");
+        model.SetResult();
+        await Wait.UntilAsync(() => scope.Models.Mapping is not null, "the model is there");
+        hold.SetResult();
+
+        Assert.Empty((await refresh).NewModelDrift);
     }
 
     /// <summary>KUNDEN with only the property Id.</summary>

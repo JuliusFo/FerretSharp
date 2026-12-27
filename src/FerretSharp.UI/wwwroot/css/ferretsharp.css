@@ -674,6 +674,11 @@ span.env-swatch { cursor: default; }
 /* clip, not hidden: hidden makes the table a scroll container of its own, and the sticky head would stick to it
    instead of to .structure, which scrolls. The head sticks at the top edge of .structure, not below its padding. */
 table.columns { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: clip; }
+/* Rows drawn by Virtualize: it scrolls with the nearest element whose overflow is not visible, and took the table itself for it – scrolled down,
+   no row came (E2E of R29). The corners are those of the header then. */
+table.columns.virtual { overflow: visible; }
+table.columns.virtual th:first-child { border-top-left-radius: 7px; }
+table.columns.virtual th:last-child { border-top-right-radius: 7px; }
 table.columns th { position: sticky; top: calc(-1 * var(--structure-top, 0px)); z-index: 1; text-align: left; font-size: 11px; font-weight: 600; color: var(--faint); padding: 7px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
 /* A header that sorts the list (SortHeader): the button fills the cell, so the whole header is the click target. */
 table.columns th.sort-header { padding: 0; }

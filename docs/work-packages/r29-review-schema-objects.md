@@ -35,6 +35,12 @@ Ein eigener Reviewer, Durchgang 1 am Stand `b17a67e7`: 0 S, 2 M, 9 K, dazu eine 
 - **M:** „Abfrage bauen“ auszuschalten nahm das Dock mit dem laufenden CREATE VIEW weg und brach es ab. Der Knopf ist gesperrt, solange es läuft (`QueryDesignEditor.ViewRun`).
 - **K:** Verborgene Spalten: ein Weg für alle Agenten-Werkzeuge (`AgentToolbox.HidesColumn`); kennt eine Cache-Datei von vor R29 die weiteren Synonyme nicht, wird bis zum Lesen des Schemas abgelehnt. Für Tabellen des eigenen Schemas liest die App keine Synonyme, der Dialog verlangt deshalb den eigenen Namen der Tabelle. Vergebene Namen sind nur noch die des eigenen Schemas (`NamesInUse`).
 
+## E2E (eigene Testinstanz und Beispiel-DB, Eingabe per CDP)
+- **Gefunden und behoben:** „Berechtigungen im Schema“ blieb nach dem Scrollen leer. `Virtualize` nahm die Tabelle selbst als Scroll-Container (`overflow: clip`). Danach mit 10.320 Rechten: Mitte, Ende und Filter zeigen die richtigen Zeilen, gezeichnet werden rund 30.
+- **Gefunden und behoben (schon vorher da):** Nach dem Start mit Schema-Cache meldete die App jede bekannte Abweichung des C#-Modells als neu, weil das Modell erst während des Abgleichs kam.
+- **Trigger mit Kompilierfehler:** Liste, Sprung und Markierung zeigen auf Zeile 6, die richtige.
+- **Zweites Synonym:** im Explorer, in der Schnellsuche (`PUBLIC.NAME`) und in der Spaltensuche gefunden, der Tooltip nennt es.
+
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **A1:** Schließen des Tabs bricht den Lauf nach dem Statement ab, wie im Designer. Alternative: zu Ende laufen lassen und nur melden.
 - **A3:** Trigger ohne sichtbaren Status stehen ohne Kennzeichen in der Liste. Alternative: „Status unbekannt“ am Eintrag.
