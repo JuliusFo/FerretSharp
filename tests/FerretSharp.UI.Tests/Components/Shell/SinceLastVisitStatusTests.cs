@@ -40,6 +40,7 @@ public sealed class SinceLastVisitStatusTests : ComponentTest
         var scope = await App.OpenAsync(profile);
         await visits.CheckAsync(scope, scope.Active.Schema!, Ct);
         _tables = 303;
+        App.Time.Advance(TimeSpan.FromHours(1)); // sooner, the structure read last still counts (R35, LB3)
         await visits.CheckAsync(scope, scope.Active.Schema!, Ct);
         var status = Render<SinceLastVisitStatus>(p => p
             .AddCascadingValue(scope.Active).AddCascadingValue(scope.Presentations).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle));
