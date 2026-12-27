@@ -42,14 +42,16 @@ public sealed partial class HostRulesTests
     [Fact]
     public void Links_into_a_new_window_are_known_ones()
     {
-        var links = Directory.EnumerateFiles(Path.Combine(Repository.Root, "src", "FerretSharp.UI"), "*.razor", SearchOption.AllDirectories)
-            .SelectMany(f => NewWindow().Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value));
+        var tags = Directory.EnumerateFiles(Path.Combine(Repository.Root, "src", "FerretSharp.UI"), "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".razor", StringComparison.Ordinal) || f.EndsWith(".cs", StringComparison.Ordinal))
+            .SelectMany(f => File.ReadLines(f).Where(line => line.Contains("_blank", StringComparison.Ordinal)))
+            .Select(line => Address().Match(line).Groups[1].Value);
 
-        Assert.Equal(["@ReleasesUrl", "@image.AbsoluteUri"], links.Order(StringComparer.Ordinal));
+        Assert.Equal(["@ReleasesUrl", "@image.AbsoluteUri"], tags.Order(StringComparer.Ordinal));
     }
 
-    [GeneratedRegex("href=\"([^\"]*)\"[^>]*target=\"_blank\"")]
-    private static partial Regex NewWindow();
+    [GeneratedRegex("href=\"([^\"]*)\"")]
+    private static partial Regex Address();
 
     [Fact]
     public void The_solution_itself_wins_then_the_deepest_folder_holding_the_file()

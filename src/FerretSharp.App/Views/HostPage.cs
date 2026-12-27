@@ -30,6 +30,7 @@ internal sealed class HostPage
             MinimizedPage.Follow(window, e.WebView);
             page.Core = e.WebView.CoreWebView2;
             page.Core.Settings.IsGeneralAutofillEnabled = false; // typed values, of Prod too, would be kept in the WebView2 folder (AH9)
+            _ = ForgetTypedAsync(page.Core); // what earlier versions let it keep
             crashes.Attach(page.Core);
         };
         // Only web links leave the app (review 3.31.0, A39). This sees navigations of the page only: a new window (target="_blank", a file
@@ -52,12 +53,24 @@ internal sealed class HostPage
         return page;
     }
 
+    private static async Task ForgetTypedAsync(CoreWebView2 core)
+    {
+        try
+        {
+            await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.GeneralAutofill);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ObjectDisposedException)
+        {
+            // the page is gone already; the next start does it
+        }
+    }
+
     /// <summary>Brings the window to the front, out of the taskbar if it was minimized (WP-112: "in window ‹title›").</summary>
     public static void BringForward(Window window)
     {
         if (window.WindowState == WindowState.Minimized)
         {
-            window.WindowState = WindowState.Normal;
+            SystemCommands.RestoreWindow(window); // maximized again if it was: WindowState.Normal forgot it (AH6)
         }
 
         window.Activate();

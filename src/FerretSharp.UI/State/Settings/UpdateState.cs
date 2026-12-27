@@ -74,8 +74,8 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
     /// <summary>When the last check ended (also a failed one); null if none in this session.</summary>
     public DateTimeOffset? LastChecked { get; private set; }
 
-    /// <summary>"Check now" is possible: installed, nothing running, nothing downloaded waiting for the restart.</summary>
-    public bool CanCheck => Phase is UpdatePhase.Idle or UpdatePhase.UpToDate or UpdatePhase.Available or UpdatePhase.CheckFailed or UpdatePhase.DownloadFailed;
+    /// <summary>"Check now" is possible: installed, nothing running – also with a download waiting for the restart (code review of R32, 3).</summary>
+    public bool CanCheck => Phase is UpdatePhase.Idle or UpdatePhase.UpToDate or UpdatePhase.Available or UpdatePhase.CheckFailed or UpdatePhase.DownloadFailed or UpdatePhase.Ready;
 
     /// <summary>The update dialog (release notes, "Download", "Restart now") is open – from the status bar or Settings › Updates.</summary>
     public bool DetailsOpen { get; private set; }
@@ -137,6 +137,13 @@ public sealed class UpdateState(IAppUpdater updater, AppSettingsService settings
     /// </summary>
     public async Task CheckAsync()
     {
+        if (Phase == UpdatePhase.Ready)
+        {
+            await CheckSilentlyAsync();
+            Changed?.Invoke();
+            return;
+        }
+
         // "Check now" on the UI thread and a check while running on the timer's thread: one at a time.
         if (!CanCheck || !_checks.Wait(0))
         {

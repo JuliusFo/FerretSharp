@@ -36,12 +36,19 @@ test('the keys that load the page anew or open a window of the browser do nothin
   assert.deepEqual(calls, []);
 });
 
-test('a file dragged onto the window is refused, text is not', () => {
+test('a file or link dragged onto the window is refused, text is not', () => {
   register({ invokeMethodAsync: async () => {} }, []);
   for (const type of ['dragenter', 'dragover', 'drop']) {
     const file = event({ dataTransfer: { types: ['Files'], dropEffect: 'copy' } });
     listeners[type](file);
     assert.deepEqual([file.prevented, file.stopped, file.dataTransfer.dropEffect], [true, true, 'none'], type);
+    const link = event({ dataTransfer: { types: ['text/uri-list', 'text/plain'], dropEffect: 'copy' } });
+    listeners[type](link);
+    assert.equal(link.prevented, true, type);
+    const intoField = event({ dataTransfer: { types: ['text/uri-list', 'text/plain'], dropEffect: 'copy' } });
+    intoField.target = Object.create(Element.prototype, { closest: { value: () => ({}) } });
+    listeners[type](intoField);
+    assert.equal(intoField.prevented, false, type);
     const text = event({ dataTransfer: { types: ['text/plain'], dropEffect: 'copy' } });
     listeners[type](text);
     assert.equal(text.prevented, false, type);

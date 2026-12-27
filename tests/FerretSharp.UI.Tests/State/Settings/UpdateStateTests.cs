@@ -118,9 +118,13 @@ public sealed class UpdateStateTests : IDisposable
 
         await updates.StartAsync(); // finds nothing newer
 
+        _updater.Found = Next; // the same one
+        await updates.CheckAsync();
+
         Assert.Equal(Next, updates.Update);
-        Assert.False(updates.CanCheck);
-        Assert.Equal([UpdatePhase.Ready], phases);
+        Assert.True(updates.CanCheck);
+        Assert.Equal([UpdatePhase.Ready], phases.Distinct());
+        Assert.Equal(2, _updater.Checks);
     }
 
     /// <summary>

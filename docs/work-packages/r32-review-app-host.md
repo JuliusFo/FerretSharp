@@ -12,13 +12,20 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.84.0-app-host.md`) in **e
 - **Datei ziehen (AH1, per CDP):** Vor dem Fix öffnete eine harmlose `.txt` Notepad, danach geschieht nichts.
 - **Fensterplatz:** 300,200 mit 1100 × 700, maximiert, minimiert, geschlossen: Der nächste Start ist maximiert, wiederhergestellt steht das Fenster genau dort. Der Pixelweg war dafür in einer Wegwerf-Kopie erzwungen.
 - **Ohne WebView2** (`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` auf einen leeren Ordner): Meldung, Ende mit Code 1.
-- **Nicht geprüft:** zwei Monitore mit verschiedener Skalierung (hier nur einer); Ctrl+R mit echter Tastatur; ein echtes Update mit Velopack.
+- **Gezogener Link:** wird abgewiesen; dass die alte Version ihn geöffnet hätte, ließ sich per CDP nicht zeigen.
+- **Nicht geprüft:** angedocktes Fenster; zwei Monitore mit verschiedener Skalierung (hier nur einer); Ctrl+R mit echter Tastatur; ein echtes Update mit Velopack.
 
 ## Bekannte Grenzen
-- **AH3:** Ein Platz, den eine ältere Version gemerkt hat, gilt bis zum nächsten Speichern wie bisher. Ein herausgezogener Tab öffnet bei verschiedenen Skalierungen weiter nicht genau unter dem Zeiger (WP-115 K2).
+- **AH3:** Ein Platz, den eine ältere Version gemerkt hat, gilt bis zum nächsten Speichern wie bisher. Der ganze Weg für verschiedene Skalierungen ist nur gerechnet und an einem Monitor geprüft; ob Windows die Skalierung schon am noch versteckten Fenster wechselt, muss ein Rechner mit zwei Skalierungen zeigen.
 - **AH4:** Lässt sich die Seite trotz Runtime nicht erzeugen, bleibt es beim leeren Fenster mit Fehlerdialog.
 
+## Nachtrag: Code-Review
+Ein eigener Reviewer, Durchgang 1 am Stand `0f1377ce`: 0 S, 2 M, 6 K. Alles behoben.
+- **M: Neue Fenster ohne gemerkten Platz** rechneten bei verschiedenen Skalierungen weiter falsch, ebenso ein herausgezogener Tab (WP-115 K2, bisher Backlog). Beide setzen dort jetzt Pixel; der Tab nimmt die Stelle des Zeigers von Windows.
+- **M: Ein angedocktes Fenster** (Win+Pfeil) nannte Windows am Platz davor. Gemerkt wird, wo es zu sehen ist, mit der Skalierung des Monitors dort.
+- **K:** „Jetzt prüfen“ auch bei fertigem Download; ein nach vorn geholtes Fenster wird wieder maximiert; weitere Browser-Tasten; gezogene Links außer in ein Feld; einmal gespeicherte Autofill-Werte werden beim Start gelöscht; zwei Tests, die zu wenig fingen.
+
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
-- **AH1:** Dateien werden überall abgewiesen. Alternative: ein `.sql` öffnet als SQL-Tab.
+- **AH1:** Dateien und Links werden abgewiesen, Links außer in ein Feld. Alternative: ein `.sql` öffnet als SQL-Tab.
 - **AH2:** Ctrl+R, F5 ohne Belegung, Ctrl+P, Ctrl+F, F3 und Ctrl+G tun außerhalb der App-Belegung nichts mehr, Zoom bleibt. Alternative: `AreBrowserAcceleratorKeysEnabled = false`, dann entfällt auch der Zoom.
 - **AH5:** Eine neuere Version ersetzt einen fertigen Download, der dann neu zu laden ist. Alternative: den Download behalten und die neuere erst nach dem Neustart anbieten.

@@ -12,8 +12,12 @@ internal static class NativePlacement
     private const int RestoreToMaximized = 0x0002;
     private const int ShowMinimized = 2;
     private const int Hide = 0;
+    private const uint NearestMonitor = 2;
 
-    /// <summary>The window's normal bounds; null without a native window. Maximized also if it is minimized and was maximized before (AH6).</summary>
+    /// <summary>
+    /// The window's normal bounds; null without a native window. Maximized also if it is minimized and was maximized before (AH6). Of a
+    /// window docked to an edge (Win+arrow) Windows names the place before that as the normal one: there it is where it is seen.
+    /// </summary>
     public static (PixelBounds Bounds, bool Maximized)? Of(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;
@@ -24,7 +28,14 @@ internal static class NativePlacement
         }
 
         var r = placement.Normal;
-        return (new PixelBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, (int)GetDpiForWindow(handle)),
+        if (window.WindowState == WindowState.Normal && GetWindowRect(handle, out var seen) && (seen.Right - seen.Left, seen.Bottom - seen.Top) != (r.Right - r.Left, r.Bottom - r.Top))
+        {
+            r = seen;
+        }
+
+        // The scale of the monitor these bounds are on: a maximized window may be on another one.
+        var dpi = GetDpiForMonitor(MonitorFromRect(ref r, NearestMonitor), 0, out var x, out _) == 0 ? x : GetDpiForWindow(handle);
+        return (new PixelBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, (int)dpi),
             window.WindowState == WindowState.Maximized || (placement.ShowCommand == ShowMinimized && (placement.Flags & RestoreToMaximized) != 0));
     }
 
@@ -42,6 +53,9 @@ internal static class NativePlacement
         _ = SetWindowPlacement(handle, ref placement);
         _ = SetWindowPlacement(handle, ref placement);
     }
+
+    /// <summary>The pointer in physical pixels; null if Windows does not say (another desktop is shown).</summary>
+    public static (int X, int Y)? Pointer() => GetCursorPos(out var at) ? (at.X, at.Y) : null;
 
     public static IReadOnlyList<MonitorArea> Monitors()
     {
@@ -80,6 +94,23 @@ internal static class NativePlacement
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPlacement(nint window, ref Placement placement);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Position
+    {
+        public int X, Y;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(nint window, out Bounds bounds);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out Position position);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromRect(ref Bounds bounds, uint fallback);
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);

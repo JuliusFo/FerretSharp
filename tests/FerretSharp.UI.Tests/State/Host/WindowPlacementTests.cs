@@ -23,6 +23,16 @@ public sealed class WindowPlacementTests
         Assert.Equal(expectedWidth, place?.Width);
     }
 
+    /// <summary>Code review of R32, 1: a window without a place of its own opened with the main window's numbers in another scale – beside every monitor.</summary>
+    [Fact]
+    public void A_new_window_opens_beside_its_owner_or_under_the_pointer()
+    {
+        Assert.Equal(new PixelBounds(3148, 148, 1200, 800, 96), WindowPlacement.Beside(new PixelBounds(3100, 100, 1500, 900, 96), 48, 1200, 800));
+        Assert.Equal(new PixelBounds(196, 196, 2400, 1600, 192), WindowPlacement.Beside(new PixelBounds(100, 100, 2600, 1700, 192), 48, 1200, 800));
+        Assert.Equal(new PixelBounds(920, 460, 1200, 800, 192), WindowPlacement.Under(1000, 500, 40, 600, 400, [Laptop, Beside]));
+        Assert.Null(WindowPlacement.Under(-10, 500, 40, 600, 400, [Laptop, Beside]));
+    }
+
     [Fact]
     public void Monitors_of_one_scale_keep_the_places_as_WPF_counts_them()
     {
