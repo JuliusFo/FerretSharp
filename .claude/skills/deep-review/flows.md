@@ -297,6 +297,27 @@ Entry points easily missed (review 3.84.0): a file that cannot be reached instea
 
 **Angles** (proposal, not confirmed): TF files, state and guards (1, 2, 3, 7), TE editor help, formatting, origins, plans (4–7), TT tests.
 
+## app-host (App-Host: Start, Fenster, WebView, Updates, Ende)
+
+**Bounds** (proposal, not confirmed): everything the WPF host does around the shell. From the process start (Velopack hooks, arguments, instance lock, second start, link, `--mcp` relay, restart) over the native windows and their WebView2 (settings, navigation, crash, theme, place on the monitors) and the host's services (dialogs, clipboard, editor, Explorer, credential store, protocol registration, pipes, watches) to updates and the end of the process, also by Windows. Not part: which window a connection belongs to and what the exit question asks (connection-windows), closing the sessions (connection-sessions), the content of links and the agents' tools (outside-input), the files of the data folder (saved-state), the release workflow except as the source of updates.
+
+**Start at:** `Program`, `App.xaml.cs`, `WindowHost`, `HostPage`, `ShellHostWindow`, `SatelliteHostWindow`, `WebViewCrashGuard`, `SessionEnd`, `VelopackUpdater`, `LinkPipe`, `McpPipe`, `RunningInstance`, `ProtocolRegistration`, `WindowTheme`, `ChildJob`; `UI/State/Host/`; `UpdateState`, `ReleaseNotes`; `ExitGuard`, `CrashedPages`, `NativeExit`; `InstanceLock`, `CommandLine`, `WindowLayout`, `UnfinishedExit`.
+
+**Size:** about 5,700 lines in full (2026-12-27).
+
+**Read first:** rules `app-host.md`, `ui-windows.md`, `build-release.md`; `docs/release.md`; ADRs 0024, 0026, 0043, 0054, 0065, 0066, 0073; the source of the WebView fork for what it does with navigation, new windows and errors.
+
+**Invariants** (proposal, not confirmed):
+1. A start shows a window, hands over to the running instance, or says why not – also with a link, an unreachable data folder, a missing WebView2 runtime, or an instance that is just ending.
+2. The end loses nothing and leaves nothing behind: no process, pipe, lock or half-written file; every wait has a limit, and together they stay below what a second start and the updater wait.
+3. A dead page is noticed and loaded anew or reported; loading anew costs only what the page alone held, and never happens by accident.
+4. Updates come only from the project's own releases, install only on the user's click and after the question about open work, and a failed one can be overcome from within the app.
+5. A window appears visibly, on the monitor and in the size it was remembered with – also with different scales or a monitor that is gone.
+6. Nothing from outside gets in unchecked (arguments, pipes, dropped files), only checked addresses leave the app, and no program starts from outside data.
+7. Secrets stand only in the Credential Manager; the log and every file of the host, the WebView2 folder included, hold no values.
+
+**Angles:** one agent for all; with several: AS start and end, AW WebView and windows, AG guards (arguments, pipes, navigation, drop, processes, update source), AT tests.
+
 ## app-statements (Statements der App und Serverlast)
 
 **Bounds** (proposal, not confirmed): *App statements:* from the list of processes through attaching, the EventPipe session and the listing of the methods to the recording, its places in the code, the look-up in the database and what agents get of it; detaching, the end of the app and of FerretSharp. *Server load:* from the page through its own session and the looks to the tiles, chart, lists, statement dialog, Excel file and the agents' `server_load` and `lock_waits`. Including the measured places in "Origin in code". Not part: the estimated candidates and the code index (clr-model), opening sessions (connection-sessions), the protocol of the agents (outside-input), SQL opened in the editor (sql-run).

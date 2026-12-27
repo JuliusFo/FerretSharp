@@ -766,6 +766,10 @@
     <value>FerretSharp is up to date (checked at {0}).</value>
     <comment>{0}: time of the check</comment>
   </data>
+  <data name="Update_LastChecked" xml:space="preserve">
+    <value>Last checked at {0}.</value>
+    <comment>{0}: time</comment>
+  </data>
   <data name="Update_Available" xml:space="preserve">
     <value>Version {0} is available.</value>
     <comment>{0}: version</comment>

@@ -109,17 +109,42 @@ public sealed class UpdateStateTests : IDisposable
     }
 
     [Fact]
-    public async Task A_download_left_from_the_last_session_waits_for_the_restart_without_checking()
+    public async Task A_download_left_from_the_last_session_waits_for_the_restart()
     {
         _updater.Downloaded = Next;
+        var updates = Create();
+        var phases = new List<UpdatePhase>();
+        updates.Changed += () => phases.Add(updates.Phase);
+
+        await updates.StartAsync(); // finds nothing newer
+
+        _updater.Found = Next; // the same one
+        await updates.CheckAsync();
+
+        Assert.Equal(Next, updates.Update);
+        Assert.True(updates.CanCheck);
+        Assert.Equal([UpdatePhase.Ready], phases.Distinct());
+        Assert.Equal(2, _updater.Checks);
+
+        _updater.CheckFails = new IOException("VPN");
+        await updates.CheckAsync();
+        Assert.Equal((UpdatePhase.Ready, Next, "VPN", false), (updates.Phase, updates.Update, updates.Error, updates.IsCheckingBeside));
+    }
+
+    /// <summary>
+    /// Deep review 3.84.0 app-host, AH5: a download that cannot be installed was offered at every start, and the repaired version never seen.
+    /// </summary>
+    [Fact]
+    public async Task A_newer_version_replaces_a_download_that_waits_for_the_restart()
+    {
+        _updater.Downloaded = Next;
+        _updater.Found = Next with { Version = "99.0.1" };
         var updates = Create();
 
         await updates.StartAsync();
 
-        Assert.Equal(UpdatePhase.Ready, updates.Phase);
-        Assert.Equal(Next, updates.Update);
-        Assert.False(updates.CanCheck);
-        Assert.Equal(0, _updater.Checks);
+        Assert.Equal((UpdatePhase.Available, "99.0.1"), (updates.Phase, updates.Update?.Version));
+        Assert.True(updates.CanCheck);
     }
 
     [Fact]

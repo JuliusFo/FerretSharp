@@ -6,7 +6,7 @@ namespace FerretSharp.Core.Tests.Workspaces;
 public sealed class WindowLayoutTests : IDisposable
 {
     private static readonly Guid Dev = Guid.NewGuid(), Test = Guid.NewGuid(), Prod = Guid.NewGuid(), Abnahme = Guid.NewGuid();
-    private static readonly WindowPlace MainPlace = new(10, 20, 1440, 900);
+    private static readonly WindowPlace MainPlace = new(10, 20, 1440, 900, Pixels: new PixelBounds(15, 30, 2160, 1350, 144));
     private static readonly WindowPlace SecondPlace = new(1940, 40, 1200, 800, Maximized: true);
 
     private readonly TestFolder _folder = new();

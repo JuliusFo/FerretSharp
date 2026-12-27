@@ -22,9 +22,6 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     /// <summary>How far a new window opens below and right of the main window, so both stay visible.</summary>
     private const double NewWindowOffset = 48;
 
-    /// <summary>How long ending the app waits for the layout to be written.</summary>
-    private static readonly TimeSpan SaveOnExit = TimeSpan.FromSeconds(2);
-
     private readonly Dictionary<ShellWindow, ShellHostWindow> _open = [];
 
     /// <summary>The native windows of the tabs shown in a window of their own (WP-115), until they have closed.</summary>
@@ -144,19 +141,41 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         }
 
         var bounds = NormalBounds(main);
+        PlaceBeside(native, main, remembered?.Width ?? bounds.Width, remembered?.Height ?? bounds.Height);
+    }
+
+    /// <summary>A little below and right of <paramref name="owner"/>, on its monitor.</summary>
+    private static void PlaceBeside(Window native, Window owner, double width, double height)
+    {
+        // With different scales Left and Top of the owner mean other pixels for a window not on its monitor yet (code review of R32, 1).
+        if (WindowPlacement.ScalesDiffer(NativePlacement.Monitors()) && NativePlacement.Of(owner) is var (pixels, _))
+        {
+            NativePlacement.Set(native, WindowPlacement.Beside(pixels, NewWindowOffset, width, height));
+            return;
+        }
+
+        var bounds = NormalBounds(owner);
         native.Left = bounds.Left + NewWindowOffset;
         native.Top = bounds.Top + NewWindowOffset;
-        native.Width = remembered?.Width ?? bounds.Width;
-        native.Height = remembered?.Height ?? bounds.Height;
+        native.Width = width;
+        native.Height = height;
     }
 
     private static void Apply(Window native, WindowPlace place)
     {
         native.WindowStartupLocation = WindowStartupLocation.Manual;
-        native.Left = place.Left;
-        native.Top = place.Top;
-        native.Width = place.Width;
-        native.Height = place.Height;
+        if (PixelsOn(place, out var pixels) && pixels is not null)
+        {
+            NativePlacement.Set(native, pixels);
+        }
+        else
+        {
+            native.Left = place.Left;
+            native.Top = place.Top;
+            native.Width = place.Width;
+            native.Height = place.Height;
+        }
+
         if (place.Maximized)
         {
             native.WindowState = WindowState.Maximized; // on the monitor of its normal bounds
@@ -166,14 +185,35 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     /// <summary>
     /// The window's title bar would be on a screen: the middle of its top edge lies in the virtual screen (all monitors).
     /// Proposal (not confirmed by the user): the bounding box of the monitors, not each monitor, decides – a gap between monitors of
-    /// different sizes counts as on screen.
+    /// different sizes counts as on screen. With monitors of different scales each monitor decides (<see cref="WindowPlacement"/>).
     /// </summary>
     private static bool IsOnScreen(WindowPlace place)
     {
+        if (PixelsOn(place, out var pixels))
+        {
+            return pixels is not null;
+        }
+
         var x = place.Left + place.Width / 2;
         var y = place.Top + 8;
         return x >= SystemParameters.VirtualScreenLeft && x < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth
             && y >= SystemParameters.VirtualScreenTop && y < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight;
+    }
+
+    /// <summary>
+    /// The place counts in physical pixels: the monitors have different scales, and it was remembered so. <paramref name="pixels"/> is where
+    /// it is then, null for no screen.
+    /// </summary>
+    private static bool PixelsOn(WindowPlace place, out PixelBounds? pixels)
+    {
+        pixels = null;
+        if (place.Pixels is not { IsUsable: true } remembered || NativePlacement.Monitors() is not { Count: > 1 } monitors || !WindowPlacement.ScalesDiffer(monitors))
+        {
+            return false;
+        }
+
+        pixels = WindowPlacement.On(remembered, monitors);
+        return true;
     }
 
     private static Rect NormalBounds(Window window) =>
@@ -181,7 +221,9 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
 
     private static WindowPlace? PlaceOf(Window window) =>
         NormalBounds(window) is { IsEmpty: false } bounds
-            ? new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized)
+            ? NativePlacement.Of(window) is var (pixels, maximized)
+                ? new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, maximized, pixels)
+                : new WindowPlace(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized)
             : null;
 
     private string TitleOf(TabSatellite satellite) =>
@@ -275,7 +317,17 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
     private void PlaceSatellite(SatelliteHostWindow native, TabSatellite satellite)
     {
         var remembered = layout.Satellite is { } place && IsOnScreen(place) ? place : null;
-        if (satellite.At is { } at)
+        if (satellite.At is not null && NativePlacement.Monitors() is { } monitors && WindowPlacement.ScalesDiffer(monitors))
+        {
+            // The page names the place in the scale of its own window; Windows knows where the pointer is (code review of WP-115, K2).
+            if (NativePlacement.Pointer() is var (x, y)
+                && WindowPlacement.Under(x, y, DropGrip, remembered?.Width ?? native.Width, remembered?.Height ?? native.Height, monitors) is { } under)
+            {
+                NativePlacement.Set(native, under);
+                return;
+            }
+        }
+        else if (satellite.At is { } at)
         {
             // Dragged out of its window: the size of the last one, its title bar under the pointer.
             var dropped = new WindowPlace(at.X - DropGrip, at.Y - DropGrip / 2,
@@ -300,10 +352,7 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         }
 
         var bounds = NormalBounds(beside);
-        native.Left = bounds.Left + NewWindowOffset;
-        native.Top = bounds.Top + NewWindowOffset;
-        native.Width = Math.Max(native.MinWidth, bounds.Width * 0.6);
-        native.Height = Math.Max(native.MinHeight, bounds.Height * 0.7);
+        PlaceBeside(native, beside, Math.Max(native.MinWidth, bounds.Width * 0.6), Math.Max(native.MinHeight, bounds.Height * 0.7));
     }
 
     /// <summary>How far left of the pointer a tab's window opens when its tab was dropped outside: the tab's caption under it.</summary>
@@ -336,9 +385,9 @@ internal sealed class WindowHost(IServiceProvider services, ConnectionHub hub, C
         _ending = true;
         try
         {
-            if (!Write(Snapshot()).Wait(SaveOnExit))
+            if (!Write(Snapshot()).Wait(ExitLimits.WindowLayout))
             {
-                logger.LogWarning("Window layout not written within {Seconds} s at exit", SaveOnExit.TotalSeconds);
+                logger.LogWarning("Window layout not written within {Seconds} s at exit", ExitLimits.WindowLayout.TotalSeconds);
             }
         }
         catch (Exception ex)

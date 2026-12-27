@@ -615,7 +615,7 @@ changes, and a new build is picked up automatically:
 
 **Requirements**
 
-- Windows 10 or 11, x64 (the WebView2 runtime is part of Windows).
+- Windows 10 or 11, x64, with the WebView2 runtime (part of Windows 11; FerretSharp says so at the start if it is missing).
 - Oracle Database 19c or later (12.2 should work). Plain TCP connections (host/port with service name or SID, or a TNS
   alias); no Oracle client installation needed.
 - Optional, for the .NET features: an EF Core 8+ project that builds, and the .NET SDK.
