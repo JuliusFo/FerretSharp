@@ -1014,11 +1014,18 @@ public sealed class SchemaCompareServiceTests : IDisposable
         var service = new SchemaCompareService(new ComparisonStore(folder.Combine("c.json")), new SchemaCompareLoader(connections, FakeDatabase.Connector(session)),
             connections, new AppSettingsService(new SettingsStore(folder.Combine("s.json")), AppSettings.Default), NullLogger<SchemaCompareService>.Instance);
         await service.EnsureLoadedAsync();
-        service.SetSides([new CompareSide(dev.Id), new CompareSide(test.Id)], 0);
-        var first = service.CompareAsync();
+        using var ui = new UiThread(); // the service belongs to it: on the pool the first one ended in the middle of the second
+        var first = ui.RunAsync(() =>
+        {
+            service.SetSides([new CompareSide(dev.Id), new CompareSide(test.Id)], 0);
+            return service.CompareAsync();
+        });
         await Wait.UntilAsync(() => Volatile.Read(ref reads) == 2, "both snapshots");
-        service.Cancel();
-        await service.CompareAsync().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await ui.RunAsync(() =>
+        {
+            service.Cancel();
+            return service.CompareAsync();
+        }).WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Assert.NotNull(service.Result);
 
         hanging.SetException(new DatabaseException("error reading packet", "ORA-12570"));
