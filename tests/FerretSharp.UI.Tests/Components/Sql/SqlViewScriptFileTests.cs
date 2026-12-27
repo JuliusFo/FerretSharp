@@ -253,8 +253,7 @@ public sealed class SqlViewScriptFileTests : ComponentTest
     public async Task Saving_makes_the_personal_folder_again()
     {
         var (_, view) = await OpenAsync(Original);
-        System.IO.File.Delete(File);
-        Directory.Delete(_folder.Combine("scripts"));
+        Core.IO.SafeDelete.DirectoryBelow(_folder.Path, _folder.Combine("scripts"));
         await _library.RefreshAsync(Ct);
         await view.WaitForAssertionAsync(() => Assert.Contains(TextFormat.Format(ScriptViewText.Notice_Missing, Path), view.Find(".script-notice").TextContent, StringComparison.Ordinal));
 
