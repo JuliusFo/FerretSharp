@@ -175,7 +175,8 @@ public sealed class SqlViewScriptFileTests : ComponentTest
         const string typed = "SELECT 42 FROM dual";
         var (_, view) = await OpenAsync(typed);
         await PullAsync();
-        await view.WaitForElementAsync(".script-notice");
+        // Not any notice: a file held for a moment is said to be in use first, and asked for again 2 s later.
+        await view.WaitForAssertionAsync(() => Assert.Contains(view.FindAll(".script-notice button"), b => b.TextContent.Trim() == ScriptViewText.Notice_Keep));
         await view.InvokeAsync(() => view.FindAll(".script-notice button").Single(b => b.TextContent.Trim() == ScriptViewText.Notice_Keep).ClickAsync(new MouseEventArgs()));
         System.IO.File.Delete(File);
         await _library.RefreshAsync(Ct);
