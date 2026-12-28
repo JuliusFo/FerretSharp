@@ -348,6 +348,11 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   are set back to it as pending changes of the table's tab – a deleted row inserted again, a changed one with its old
   values, a new one deleted – written the usual way, one <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes them back. Rows changed since
   the comparison are left alone and counted.
+- **History of a row**: *History of the row…* in the cell menu, the command palette or a row of the data diff shows
+  when it was inserted, changed or deleted and which values changed – without an audit table, also for a row that is
+  gone. It reads what was committed as far back as the database's undo reaches (up to a day, or longer where the right on
+  `V$UNDOSTAT` tells), or to the last DDL on the table, and always says since when. For tables with a primary key; tables of
+  other owners need the right `FLASHBACK`. Oracle does not say who it was.
 - **Time travel**: *Time travel…* in a table tab's menu shows the table as it was at a time you choose (quick choices
   5, 15, 60 minutes ago), with the tab's filter, read only, in a tab of its own – filter, sort, export, the form and FK
   jumps stay at that point. Reads committed data on a session of its own; the dialog says how far the database's undo

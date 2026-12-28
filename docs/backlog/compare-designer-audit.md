@@ -48,3 +48,8 @@ Fortsetzungen gebauter Pakete, am ehesten nebenbei.
 Braucht eine Antwort des Nutzers.
 
 - Beenden während eines Laufs (R10, A3): Beenden und Update warten mit einem Hinweis, solange ein Rollout oder DDL-Lauf läuft; „Lauf abbrechen und beenden“ (Vorschlag des Reviews) ist nicht gebaut – Frage an den Nutzer, ob es das braucht.
+- Fortsetzung von WP-124 (Verlauf einer Zeile, ADR 0079):
+  - Eine Zeile auf eine ihrer Versionen zurücksetzen, über `DataRestore` als ausstehende Änderung (zweite Stufe laut Planung).
+  - Ohne Recht auf `V$UNDOSTAT` nach dem ersten lesbaren Zeitraum einmal zwischen ihm und dem letzten abgelehnten nachfragen: Heute zeigt der Dialog mindestens die Hälfte dessen, was ginge.
+  - Einstieg auch im Detailbereich unter dem Grid und in Ergebnissen des SQL-Editors, deren Herkunft bekannt ist (`SqlResultSources`).
+  - Auf 19c nachmessen: DDL, Fehlernummern, Cluster.
