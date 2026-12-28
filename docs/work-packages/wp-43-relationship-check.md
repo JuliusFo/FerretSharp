@@ -1,12 +1,42 @@
 # WP-43 Datenqualität der Beziehungen (geplant)
 
-Branch `wp/43-relationship-check`. Ausgewählt mit dem Nutzer am 2026-10-14 aus einer Ideensammlung. Baut auf dem Beziehungsgraphen auf (WP-42, released); erscheint als Bereich der Berichtsseite (WP-72, released). Zuschnitt und Inhalt sind Vorschlag, soweit nicht „Entschieden“ dabeisteht; „Offen“ wird beim Start mit dem Nutzer entschieden.
+Branch `wp/43-relationship-check`. Ausgewählt mit dem Nutzer am 2026-10-14 aus einer Ideensammlung, am 2026-12-28 mit ihm auf den Stand nach WP-80, WP-87 und WP-109 gebracht. Baut auf dem Beziehungsgraphen auf (WP-42, released); erscheint als Bereich der Berichtsseite (WP-72, released). Die ganze Planung ist entschieden: Der Nutzer hat am 2026-12-28 auch die Vorschläge in den Abschnitten unten bestätigt („Alle bestätigen“). Offen ist nur, was unter „Zuerst messen“ steht.
 
 ## Planung
-- Bericht je Verbindung über den Graphen aus WP-42: für jede Beziehung **ohne** FK-Constraint die Zahl verwaister Werte (`NOT EXISTS`), mit Beispielwerten; Enum-Spalten mit Werten, die das C#-Enum nicht kennt; deklarierte Constraints im Zustand DISABLED/NOVALIDATE mit verletzenden Zeilen.
-- Je Zeile: „Zeilen zeigen“ – seit WP-80 ein Tab mit Beziehungsfilter „hat keine …“ und „FK ist nicht NULL“ (ein FK mit NULL zählt dort als „hat keine“), ohne Grenze; „Constraint anlegen“ bei 0 Verwaisten und PK/UK auf der Gegenseite, mit Index für den FK. Für Beziehungen aus dem C#-Modell gibt es den Weg schon (vorgezogen, `small-model-fk-constraint.md`): `TableDesignerDraft.AddForeignKey` und `TableTab.RequestForeignKey` (mit `OpenDesignerAt`) öffnen den Designer mit dem FK – der Bericht ruft denselben Weg auf und zeigt vorher die Zahl der Verwaisten.
-- Kosten: volle Scans großer Tabellen über das VPN – Auswahl der Schemas/Beziehungen, je Beziehung abbrechbar, Laufzeit sichtbar, eigene Lese-Session (die Explorer-Session arbeitet einen Aufruf nach dem anderen ab). Auf Prod erlaubt (nur lesend).
-- Platz in der Oberfläche: ein Bereich „Datenqualität“ der Berichtsseite (WP-72, Idee des Nutzers 2026-11-03), dort mit eigenem „Prüfen“ – die übrigen Bereiche der Seite kosten keine Abfragen.
-- Entschieden (Nutzer, 2026-11-12): **den letzten Lauf je Verbindung speichern**, keine Historie – je Beziehung Zahl der Verwaisten und Zeitpunkt. Die Seite zeigt den letzten Stand sofort, ohne volle Scans über das VPN; ein neuer Lauf zeigt die Änderung zum vorigen („12 → 3“).
-- Vorschlag (nicht bestätigt, Backlog-Priorisierung 2026-11-12): der **Sequenz-Drift-Check** aus dem Backlog („Schema-Vergleich, Designer, Audit“) als weiterer Block des Berichts – Sequenzen und Identity-Spalten, deren nächster Wert unter `MAX(<PK>)` liegt (billig über den PK-Index), Korrektur als DDL über `OracleDdl`. Die vermuteten Beziehungen aus WP-87 prüft der Bericht dann mit (verwaiste Werte zeigen, ob die Vermutung trägt).
-  - Einzelheiten aus dem Backlog (hierher gezogen mit R15): Sequenz-Drift-Check (Ideensammlung 2026-10-28): Sequenzen und Identity-Spalten finden, deren nächster Wert unter `MAX(<PK>)` der Tabelle liegt – nach Importen oder dem Teilgraph-Kopieren (WP-42 übernimmt Schlüssel 1:1), sonst kommt ORA-00001 erst beim nächsten INSERT der App. `MAX` über den PK-Index ist billig (`INDEX FULL SCAN (MIN/MAX)`); Sequenz der Spalte über `ALL_TAB_IDENTITY_COLS` bzw. bei Sequenzen über Trigger/Default oder von Hand. Korrektur als DDL über `OracleDdl`: `ALTER SEQUENCE … RESTART START WITH n` (18c+), bei Identity `ALTER TABLE … MODIFY … GENERATED … START WITH LIMIT VALUE`. Auch als Warnung im Kopierdialog von WP-42. Offen: je Tabelle (Spalten-Ansicht) oder als Bericht je Schema. Vorschlag (nicht bestätigt): als Block von WP-43, `docs/roadmap.md`.
+
+Bericht je Verbindung mit drei Blöcken: verwaiste Werte je Beziehung, unbekannte Enum-Werte, Sequenz-Drift.
+
+**Entschieden (Nutzer, 2026-11-12):**
+- **Den letzten Lauf je Verbindung speichern**, keine Historie – je Beziehung Zahl der Verwaisten und Zeitpunkt. Die Seite zeigt den letzten Stand sofort, ohne volle Scans über das VPN; ein neuer Lauf zeigt die Änderung zum vorigen („12 → 3“).
+
+**Entschieden (Nutzer, 2026-12-28, zu den offenen Fragen):**
+- **Auch ohne verknüpftes C#-Modell:** Die Berichtsseite zeigt dann weiter den Hinweis zum Verknüpfen und darunter „Datenqualität“; nur die Enum-Prüfung entfällt.
+- **Vermutete Beziehungen (WP-87) werden mitgeprüft**, als eigene, gekennzeichnete Gruppe; verwaiste Werte zeigen dort auch, ob die Vermutung trägt. Tabellen sind vorausgewählt, Views als Quelle abgewählt und zuschaltbar.
+- **Beziehungen der Audit-Tabellen auslassen** (Basiszeile und übernommene, `ForeignKeyInfo.Audit`): Verwaiste Werte sind dort normal, sobald eine Zeile gelöscht wurde. Eine Zeile im Bereich sagt, dass sie ausgelassen sind.
+- **Von den Constraints nur Fremdschlüssel**, die nicht garantiert sind (DISABLED oder NOVALIDATE); PK, UK und CHECK nicht.
+- **Eigene Session** wie bei den beobachteten Tabs (WP-109), offen nur während der Prüfung. Nicht `ActiveConnection.Reads`, wie WP-44 es vorsah: Daran hängen inzwischen auch Daten-Diff und Zeitreise, die hinter langen Scans warten würden.
+- **Der Sequenz-Drift-Check gehört dazu**, als Block je Verbindung.
+  - Zuordnung Sequenz → Spalte: Identity, `DEFAULT seq.NEXTVAL` und Trigger – ein Trigger nur, wenn er genau eine Sequenz benutzt und die Tabelle einen einspaltigen Zahlen-PK hat, als „vermutet“ gekennzeichnet. Die übrigen Sequenzen stehen als „nicht zugeordnet“ da; keine Zuordnung von Hand.
+  - Die Warnung im Kopierdialog von WP-42 kommt später (`docs/backlog/grid.md`).
+
+### Verwaiste Werte
+- **Geprüft werden** Beziehungen des C#-Modells ohne Constraint, vermutete und nicht garantierte FKs. Welche FKs das sind, weiß der Schema-Cache schon (`ForeignKeyInfo.Enforced`); ob DISABLED oder NOVALIDATE, steht erst in den Details der Tabelle.
+- **Zählen ohne neues SQL:** `IDataAccess.CountAsync` mit dem Beziehungsfilter „hat keine“ (WP-80, ADR 0076) und „ist nicht NULL“ auf allen Spalten des FK – ein FK mit NULL zählt beim Filter als „hat keine“. Dazu einige Beispielwerte.
+- **„Zeilen zeigen“** öffnet einen Tab mit denselben Filtern (`ShellState.OpenFiltered`), ohne Grenze.
+- **„Constraint anlegen“** bei 0 Verwaisten: Der Knopf steht für Beziehungen des Modells schon auf der Berichtsseite („Beziehungen nur im Modell“, `ReportPage.CreateConstraint` → `TableTab.RequestForeignKey`, `small-model-fk-constraint.md`), der Bericht nimmt denselben Weg. Er erkennt nur den Primärschlüssel als Gegenseite; Unique Keys liest der Schema-Cache nicht für das ganze Schema, sie bräuchten die Details der Zieltabelle. Nicht bei Views.
+
+### Unbekannte Enum-Werte
+- Die verschiedenen Werte der Spalte gegen `ValueTable` des Modells prüfen. Kombinationen eines Flags-Enums sind gültig, nicht nur seine einzelnen Werte; NULL ist kein Befund.
+- „Zeilen zeigen“ filtert mit `IN` auf die gefundenen unbekannten Werte.
+
+### Sequenz-Drift
+- **Befund:** Der nächste Wert liegt nicht über `MAX(<Spalte>)` – nach Importen oder dem Teilgraph-Kopieren (WP-42 übernimmt Schlüssel 1:1); sonst kommt ORA-00001 erst beim nächsten INSERT der App. `MAX` über den PK-Index ist billig (`INDEX FULL SCAN (MIN/MAX)`).
+- **Neu zu lesen**, heute liest FerretSharp Sequenzen nur für die Rechte: Stand und Schrittweite (`ALL_SEQUENCES`), Sequenz einer Identity-Spalte (`ALL_TAB_IDENTITY_COLS`), Abhängigkeit Trigger → Sequenz (`ALL_DEPENDENCIES`). `NEXTVAL` nie abfragen: Es zählt die Sequenz hoch.
+- **Zuerst messen:** Was `LAST_NUMBER` bei Sequenzen mit Cache bedeutet (vermutlich das Ende des Cache-Blocks, nicht der nächste Wert) und ob ein Drift dadurch verborgen bleibt. Absteigende Sequenzen und `CYCLE` auslassen oder nennen.
+- **Korrektur** als DDL über `OracleDdl` und den Schemaweg, von FerretSharp selbst ausgeführt nach Vorschau und Bestätigung, nicht nur als Skript gezeigt: `ALTER SEQUENCE … RESTART START WITH n` (18c+), bei Identity `ALTER TABLE … MODIFY … GENERATED … START WITH LIMIT VALUE`. Bei einer vermuteten Zuordnung sagt die Bestätigung, dass sie vermutet ist.
+
+### Lauf, Speichern, Anzeige
+- **Platz:** ein Bereich „Datenqualität“ der Berichtsseite (Idee des Nutzers 2026-11-03) mit eigenem „Prüfen“ – die übrigen Bereiche der Seite kosten keine Abfragen.
+- **Kosten:** volle Scans großer Tabellen über das VPN – Auswahl der Schemas und Beziehungen, je Beziehung abbrechbar, Laufzeit sichtbar. Auf Prod erlaubt (nur lesend).
+- **Gespeichert** werden nur Zahlen und Zeitpunkte, keine Werte; die Beispielwerte gelten bis zum Schließen der App, danach zeigt sie „Zeilen zeigen“ oder ein neuer Lauf. Eine eigene Datei je Verbindung; sie bekommt eine Zeile in `docs/architecture.md` 1.7 und gehört nicht in den Cache-Ordner: Die vorige Zahl lässt sich nicht neu lesen. Löschen der Verbindung löscht sie.
+- Beim Bauen die Hinweise anpassen, dass WP-43 `Reads` übernimmt: Kommentar in `ReadSession.cs`, `docs/architecture.md` (Daten-Diff).
