@@ -76,6 +76,9 @@ public enum ShortcutAction
     /// <summary>The active table tab's table as it was at a chosen time, in a tab of its own (WP-78); no default key.</summary>
     TimeTravel,
 
+    /// <summary>The history of the focused row of the active table tab (WP-124); no default key.</summary>
+    RowHistory,
+
     /// <summary>The active table tab between its filter bar and a SQL condition (WP-79); no default key.</summary>
     ToggleCondition,
 
@@ -207,6 +210,7 @@ public sealed class ShortcutMap
         new(ShortcutAction.CopyColumnValues, SettingsText.GroupData, SettingsText.ActionCopyColumnValues, null, ShortcutScope.Grid, SettingsText.HintCopyColumnValues),
         new(ShortcutAction.CopyAsTable, SettingsText.GroupData, SettingsText.ActionCopyAsTable, null, ShortcutScope.Grid, SettingsText.HintCopyAsTable),
         new(ShortcutAction.TimeTravel, SettingsText.GroupData, SettingsText.ActionTimeTravel, null, ShortcutScope.Global, SettingsText.HintTimeTravel),
+        new(ShortcutAction.RowHistory, SettingsText.GroupData, SettingsText.ActionRowHistory, null, ShortcutScope.Global, SettingsText.HintRowHistory),
         new(ShortcutAction.ToggleCondition, SettingsText.GroupData, SettingsText.ActionToggleCondition, null, ShortcutScope.Global, SettingsText.HintToggleCondition),
         new(ShortcutAction.KeepResult, SettingsText.GroupSqlAndLinq, SettingsText.ActionKeepResult, null, ShortcutScope.Global, SettingsText.HintKeepResult),
         new(ShortcutAction.ScriptHelp, SettingsText.GroupSqlAndLinq, SettingsText.ActionScriptHelp, null, ShortcutScope.Global, SettingsText.HintScriptHelp),

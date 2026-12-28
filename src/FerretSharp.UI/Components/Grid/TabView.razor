@@ -222,7 +222,13 @@ else if (_dockShown == DockPanel.Inspector)
                      OnFillMarks="fill => OnHeldRowsAsync(menu, g => g.FillAsync(menu.Marks!.Marks, fill))" OnSetValue="r => _setValue = r"
                      CopyUnavailable="@CopyUnavailable" OnCopyToConnection="() => OpenCopy(menu)"
                      RecordsUnavailable="@RecordsUnavailable(menu)" OnShowRecords="() => ShowRecords(menu)"
+                     OnShowHistory="() => ShowHistory(menu.Row.Key)"
                      OnRunScript="match => RunScriptAsync(menu, match)" />
+}
+
+@if (_history is { } historyKey && _details is not null)
+{
+    <RowHistoryDialog @key="historyKey" WorkspaceId="Tab.WorkspaceId" Table="_details" Key="historyKey" OnClose="() => _history = null" />
 }
 
 @if (_scriptStart is { } scriptStart)
@@ -421,6 +427,11 @@ else if (_dockShown == DockPanel.Inspector)
             Shell.OpenRecords(Tab.Table, _details, menu.JumpRows);
         }
     }
+
+    /// <summary>The row whose history is shown (WP-124).</summary>
+    private RowKey.PrimaryKey? _history;
+
+    private void ShowHistory(RowKey? key) => _history = _details is not null && RowHistoryRows.Unavailable(_details, key) is null ? key as RowKey.PrimaryKey : null;
 
     /// <summary>A command of the cell menu for rows it names by their position: only while those rows stand there (A3).</summary>
     private Task OnHeldRowsAsync(GridContextMenuRequest menu, Func<FerretGrid, Task> command)
@@ -1238,6 +1249,9 @@ else if (_dockShown == DockPanel.Inspector)
                 case TabCommand.FocusRow:
                     SetMode(TabMode.Data);
                     await FocusRequestedRowAsync(lastTry: Tab.Loaded.Count > 0 || Tab.Loaded.AllLoaded);
+                    break;
+                case TabCommand.RowHistory when RowHistoryRows.Unavailable(Tab) is null:
+                    ShowHistory((Tab.Focus.Row as FocusedTableRow)?.Row.Loaded?.Key);
                     break;
                 case TabCommand.ToggleCondition when _details is not null:
                     SetMode(TabMode.Data);

@@ -492,4 +492,10 @@
   <data name="HintCopyAsTable" xml:space="preserve">
     <value>Die markierten Zellen, sonst die ausgewählten Zeilen, mit Kopfzeile – in Teams, Outlook oder Word als Tabelle eingefügt. Nur im Grid.</value>
   </data>
+  <data name="ActionRowHistory" xml:space="preserve">
+    <value>Verlauf der Zeile …</value>
+  </data>
+  <data name="HintRowHistory" xml:space="preserve">
+    <value>Was an der fokussierten Zeile committet wurde, soweit das Undo reicht: wann sie eingefügt, geändert oder gelöscht wurde und welche Werte sich geändert haben.</value>
+  </data>
 </root>

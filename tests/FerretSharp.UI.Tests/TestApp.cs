@@ -446,6 +446,9 @@ internal sealed class TestApp : IAsyncDisposable
     public Func<TableDetails, IReadOnlyList<FilterCondition>, long, CancellationToken, Task<DiffRead>> ReadDiff { get; set; } = (_, _, _, _) =>
         Task.FromResult(new DiffRead([], false, new HashSet<int>(), RowKeyKind.PrimaryKey, false));
 
+    /// <summary>The versions of a row since an SCN (WP-124): none unless a test says otherwise.</summary>
+    public Func<RowKey.PrimaryKey, long, CancellationToken, Task<RowVersionsRead>> ReadRowVersions { get; set; } = (_, _, _) => Task.FromResult(new RowVersionsRead([], false));
+
     /// <summary>Every session's transaction ends behind FerretSharp's back (<see cref="FakeDataEditor.End"/>).</summary>
     public void EndTransactions()
     {
@@ -608,6 +611,8 @@ internal sealed class TestApp : IAsyncDisposable
                 QueryBuilder.BuildDiff(call.Arg<TableDetails>(), call.Arg<IReadOnlyList<FilterCondition>>(), call.Arg<long>(), DataDiff.ReadLimit); // refuses like the session
                 return ReadDiff(call.Arg<TableDetails>(), call.Arg<IReadOnlyList<FilterCondition>>(), call.Arg<long>(), call.Arg<CancellationToken>());
             });
+        data.ReadRowVersionsAsync(Arg.Any<TableDetails>(), Arg.Any<RowKey.PrimaryKey>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(call => ReadRowVersions(call.Arg<RowKey.PrimaryKey>(), call.Arg<long>(), call.Arg<CancellationToken>()));
         Dictionary?.Invoke(reader);
         var connection = FakeDatabase.Connection(reader);
         connection.HeldFor.Returns(_ => ExplorerHeldFor);

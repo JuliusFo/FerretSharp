@@ -1,3 +1,4 @@
+using FerretSharp.Core.Data;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Workspaces;
@@ -36,12 +37,15 @@ public sealed class ShellActionsTests
         Assert.Equal(ShortcutMap.Definitions.Select(d => d.Action).Where(actions.Contains), actions); // settings order
     }
 
-    /// <summary>With the tab it needs: a SQL tab to run a script, a table tab to duplicate (WP-70).</summary>
+    /// <summary>With the tab it needs: a SQL tab to run a script, a table tab to duplicate (WP-70), one with the focus on a row (WP-124).</summary>
     [Fact]
     public void Every_listed_action_has_a_rule_and_runs_when_everything_is_there()
     {
         var all = Ready with { LinkedProject = true, CanGoBack = true, CanGoForward = true, PreviousConnection = true, CanReopenClosedTab = true };
-        WorkspaceTab[] tabs = [Table, new SqlTab(Workspace, "SQL 1")];
+        var focused = new TableTab(Workspace, Table.Table);
+        var details = new TableDetails(Table.Table, [new("ID", "NUMBER", null, false, null, null, false, false, null, 1)], ["ID"], [], false);
+        focused.Focus.Move(new FocusedTableRow(details, new(new(new RowKey.PrimaryKey([1m]), [1m]), null)), this, moved: true);
+        WorkspaceTab[] tabs = [Table, new SqlTab(Workspace, "SQL 1"), focused];
 
         Assert.All(ShellActions.InPalette, d => Assert.Contains(tabs, tab => ShellActions.Unavailable(d.Action, all with { ActiveTab = tab }) is null));
     }

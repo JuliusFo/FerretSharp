@@ -1,0 +1,66 @@
+using FerretSharp.Core.Data;
+using FerretSharp.Core.Query;
+using FerretSharp.Core.Resources;
+using FerretSharp.Core.Schema;
+using FerretSharp.Core.Workspaces;
+using FerretSharp.UI.Resources;
+
+namespace FerretSharp.UI.State;
+
+/// <summary>Which rows have a history to show (WP-124) and what the dialog shows of it.</summary>
+public static class RowHistoryRows
+{
+    /// <summary>Why the row with <paramref name="key"/> has no history to show; null if it can have one.</summary>
+    public static string? Unavailable(TableDetails table, RowKey? key) =>
+        table.Table.Kind == TableKind.View ? GridText.RowHistory_NoViews
+        : !RowHistory.Offered(table) ? GridText.RowHistory_NoKey
+        : key is not RowKey.PrimaryKey ? GridText.RowHistory_NewRow
+        : null;
+
+    /// <summary>The same for the focused row of a table tab (the command palette).</summary>
+    public static string? Unavailable(TableTab tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        return tab.Mode != TabMode.Data ? ShellText.Palette_NotInThisTab
+            : tab.Focus.Row is FocusedTableRow { Table: var table, Row: var row } ? Unavailable(table, row.Loaded?.Key)
+            : GridText.RowHistory_NoRow;
+    }
+
+    /// <summary>
+    /// The columns in the grid's display order. With <paramref name="onlyChanged"/> those that changed in a version shown – all of them if none
+    /// did: a row only inserted or deleted has values to show, too.
+    /// </summary>
+    public static IReadOnlyList<int> Columns(RowHistory history, bool onlyChanged)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        var all = ColumnPinning.DisplayOrder(history.Table, []);
+        var changed = history.Entries.SelectMany(e => e.Changed).ToHashSet();
+        return onlyChanged && changed.Count > 0 ? [.. all.Where(changed.Contains)] : all;
+    }
+
+    /// <summary>Whether "only changed columns" makes a difference.</summary>
+    public static bool CanNarrow(RowHistory history) => Columns(history, onlyChanged: true).Count < history.Table.Columns.Count;
+
+    /// <summary>The key's values for the title; the row itself may have no version at all.</summary>
+    public static string KeyText(TableDetails table, RowKey.PrimaryKey key) => string.Join(" · ",
+        table.PrimaryKey.Select((name, i) => table.IndexOf(name) is >= 0 and var c ? CellFormatter.Format(table.Columns[c], key.Values[i]) ?? "NULL" : ""));
+
+    /// <summary>Columns of which only whether they hold a value is known (LONG, XMLTYPE, object types): a change of their value does not show.</summary>
+    public static IReadOnlyList<string> NotCompared(TableDetails table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return [.. table.Columns.Where(c => QueryBuilder.ProjectionOf(c) == Projection.NullMarker).Select(c => c.Name)];
+    }
+
+    /// <summary>Since when the history reads, and why not longer.</summary>
+    public static string Since(RowHistory history)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        return TextFormat.Format(history.Start switch
+        {
+            RowHistoryStart.Ddl => GridText.RowHistory_SinceDdl,
+            RowHistoryStart.Undo => GridText.RowHistory_SinceUndo,
+            _ => GridText.RowHistory_Since,
+        }, TimeText.Exact(history.From));
+    }
+}

@@ -1,0 +1,229 @@
+@* The history of one row without an audit table (WP-124, ADR 0079): its committed versions, the newest on top, as far back as the
+   undo reaches. Read when the dialog opens and with "Read again", never by itself. It says what it does not know: what was before,
+   who it was, and the workspace's own uncommitted changes. Belongs to the view it opens in, so it stays with a tab in its own window. *@
+@using FerretSharp.Core.Connections
+@using FerretSharp.Core.Data
+@using FerretSharp.Core.Schema
+@inherits FerretComponent
+@implements IDisposable
+
+@{
+    var presentation = Presentations.For(Table);
+    var title = TextFormat.Format(GridText.RowHistory_Title, Table.Table.DisplayName);
+}
+<ModalFrame Label="@title" Class="row-history-dialog" OnCancel="OnClose" CloseOnBackdrop="true">
+    <header>
+        <span>@title <span class="cr-key" title="@string.Join(", ", Table.PrimaryKey)">@RowHistoryRows.KeyText(Table, Key)</span></span>
+        @if (_history is { } shown && RowHistoryRows.CanNarrow(shown))
+        {
+            <label class="check"><input type="checkbox" checked="@_onlyChanged" @onchange="e => _onlyChanged = e.Value is true" /> @ShellText.DataDiff_OnlyChangedColumns</label>
+        }
+        <span class="spacer"></span>
+        <button class="icon-btn ghost" title="@CommonText.Close" @onclick="OnClose">@Icons.Close</button>
+    </header>
+    @if (_reading is not null)
+    {
+        <div class="detail-status"><span class="spinner"></span> @(_cancelling ? SqlEditorText.Run_Canceling : GridText.RowHistory_Reading)</div>
+    }
+    else if (_error is { } error)
+    {
+        <div class="diff-error">
+            <p>@error</p>
+            @if (_failure is { } failure)
+            {
+                <button class="link-btn" @onclick="() => Shell.ShowError(failure, Active.Profile?.MasksValues == true)">@CommonText.Details</button>
+            }
+        </div>
+    }
+    else if (_history is { } history)
+    {
+        <div class="diff-notice row-history-since">@RowHistoryRows.Since(history)</div>
+        @if (history.Truncated)
+        {
+            <div class="diff-notice warn">@TextFormat.Format(GridText.RowHistory_Truncated, RowHistory.MaxVersions)</div>
+        }
+        @if (history.HadAnotherKey)
+        {
+            <div class="diff-notice">@GridText.RowHistory_AnotherKey</div>
+        }
+        @if (RowHistoryRows.NotCompared(Table) is { Count: > 0 } notCompared)
+        {
+            <div class="diff-notice">@TextFormat.Format(GridText.RowHistory_NotCompared, string.Join(", ", notCompared))</div>
+        }
+        @if (history.Entries.Count == 0)
+        {
+            <p class="row-history-none">@TextFormat.Format(GridText.RowHistory_NoRowThen, TimeText.Exact(history.From))</p>
+        }
+        else
+        {
+            var columns = RowHistoryRows.Columns(history, _onlyChanged);
+            @if (!history.HasChanges)
+            {
+                <p class="row-history-none">@TextFormat.Format(GridText.RowHistory_Unchanged, TimeText.Exact(history.From))</p>
+            }
+            <div class="diff-grid">
+                <table class="diff">
+                    <thead>
+                        <tr>
+                            <th class="diff-status">@GridText.RowHistory_Version</th>
+                            @foreach (var c in columns)
+                            {
+                                var label = presentation.LabelOf(c);
+                                <th class="@NumClass(c)" title="@(label.AlternateName is { } other ? $"{label.Name} · {other}" : label.Name)">@label.Name</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in history.Entries)
+                        {
+                            <tr class="@KindClass(entry.Kind)">
+                                <td class="diff-status" title="@KindTitle(entry)">
+                                    <span class="row-history-at">@(entry.Version.At is { } at ? TimeText.Exact(at) : GridText.RowHistory_Before)</span>
+                                    <span class="change-kind @KindClass(entry.Kind)">@KindText(entry)</span>
+                                </td>
+                                @foreach (var c in columns)
+                                {
+                                    var text = presentation.Present(c, entry.Version.Row.Values[c]).Text;
+                                    if (entry.Changed.Contains(c))
+                                    {
+                                        <td class="cell-changed @NumClass(c)" title="@TextFormat.Format(GridText.RowHistory_BeforeValue, presentation.Present(c, entry.Before!.Values[c]).Text ?? "NULL")">@Cell(text)</td>
+                                    }
+                                    else
+                                    {
+                                        <td class="@NumClass(c)" title="@text">@Cell(text)</td>
+                                    }
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+    <footer>
+        <span class="muted">@GridText.RowHistory_Note</span>
+        <span class="spacer"></span>
+        @if (_reading is null)
+        {
+            <button class="btn" @onclick="ReadAsync">@GridText.RowHistory_ReadAgain</button>
+        }
+        else if (_cancelling)
+        {
+            <button class="btn danger" title="@ShellText.DataDiff_ResetReadsTitle" @onclick="() => Lifecycle.ResetReads(WorkspaceId)">@ShellText.DataDiff_ResetReads</button>
+        }
+        else
+        {
+            <button class="btn" @onclick="CancelRead">@CommonText.Cancel</button>
+        }
+        <button class="btn primary" @onclick="OnClose">@CommonText.Close</button>
+    </footer>
+</ModalFrame>
+
+@code {
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [CascadingParameter]
+    public WorkspaceLifecycle Lifecycle { get; set; } = null!;
+
+    [CascadingParameter]
+    public ActiveConnection Active { get; set; } = null!;
+
+    [CascadingParameter]
+    public PresentationService Presentations { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid WorkspaceId { get; set; }
+
+    [Parameter, EditorRequired]
+    public TableDetails Table { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public RowKey.PrimaryKey Key { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private RowHistory? _history;
+    private string? _error;
+    private DatabaseException? _failure;
+    private CancellationTokenSource? _reading;
+    private bool _cancelling;
+    private bool _onlyChanged = true;
+    private bool _disposed;
+
+    protected override Task OnInitializedAsync() => ReadAsync();
+
+    private async Task ReadAsync()
+    {
+        if (_reading is not null)
+        {
+            return;
+        }
+
+        using var reading = new CancellationTokenSource();
+        (_reading, _cancelling, _error, _failure, _history) = (reading, false, null, null, null);
+        var read = await Lifecycle.ReadRowHistoryAsync(WorkspaceId, Table, Key, reading.Token);
+        _reading = null;
+        if (_disposed)
+        {
+            return;
+        }
+
+        _history = read.Value;
+        if (read.Error is { } error)
+        {
+            _error = DataDiffErrors.ExplainHistory(error, Table.Table.Ref) ?? error.Display;
+            _failure = read.IsRefusal ? null : error;
+        }
+        else if (read.Cancelled)
+        {
+            _error = GridText.RowHistory_Cancelled;
+        }
+    }
+
+    private void CancelRead()
+    {
+        _cancelling = true;
+        CancelOffThread.Run(_reading);
+    }
+
+    private string NumClass(int column) => ColumnCategories.Of(Table.Columns[column]) == ColumnCategory.Number ? "num" : "";
+
+    private static RenderFragment Cell(string? text) => text is null ? @<i class="null">NULL</i> : @<text>@text</text>;
+
+    private static string KindClass(RowVersionKind kind) => kind switch
+    {
+        RowVersionKind.Inserted => "new",
+        RowVersionKind.Changed => "changed",
+        RowVersionKind.Deleted => "deleted",
+        _ => "",
+    };
+
+    private static string KindText(RowHistoryEntry entry) => entry.Kind switch
+    {
+        RowVersionKind.Inserted => GridText.RowHistory_Inserted,
+        RowVersionKind.Changed when entry.NothingChanged => GridText.RowHistory_SameValues,
+        RowVersionKind.Changed => GridText.RowHistory_Changed,
+        RowVersionKind.Deleted => GridText.RowHistory_Deleted,
+        _ => GridText.RowHistory_Existing,
+    };
+
+    private static string? KindTitle(RowHistoryEntry entry)
+    {
+        var why = entry.Kind switch
+        {
+            RowVersionKind.Existing => GridText.RowHistory_ExistingTitle,
+            RowVersionKind.Deleted => GridText.RowHistory_DeletedTitle,
+            _ when entry.NothingChanged => GridText.RowHistory_SameValuesTitle,
+            _ => null,
+        };
+        return entry.Version.Scn is { } scn ? string.Join("\n", new[] { why, $"SCN {scn}" }.OfType<string>()) : why;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        CancelOffThread.Run(_reading);
+    }
+}
