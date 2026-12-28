@@ -37,3 +37,14 @@ Teil A bis D des Gesamt-Reviews (`docs/reviews/review-3.86.0.md`) in **einem** P
 
 ## Teil D – Doku
 Wie vorgeschlagen. Neu ist ein Test: Jede `ShortcutAction` steht in der Tastentabelle von `docs/architecture.md`.
+
+## Nachtrag: Code-Review (2026-12-29)
+Ein eigener Reviewer am Stand `c7f1b356`: 0 S, 1 M, 3 K. Der Nutzer: „Alle vier“.
+- **M, behoben: Ein Passwort blieb im Text eines gescheiterten Schätzplans** (`EXPLAIN PLAN … FOR SELECT f(p_password => 'x')`), auch im Fehlerdialog auf Prod; ebenso bei einer Abfrage in Klammern und hinter einem Datenbank-Link (`f@link('x')`). `SqlRedaction` geht jetzt durch alle Arten außer DDL und PL/SQL-Objekten.
+- **K, behoben:** Der Summary-Wächter sucht auch in `tests` und fand neben der gemeldeten Stelle drei ältere.
+- **K, behoben:** Ein Verlust, den die Schema-Prüfung findet, steht nicht mehr unter dem Namen des Keep-alive im Log.
+- **K, behoben:** zwei Kommentare gelöschter Parameter.
+
+Durchgang 2 am Stand `bcceb626`: keine neuen Befunde.
+
+Ein echter Publish (`-c Release -r win-x64`) enthält keine XML-Dateien der Kommentare.
