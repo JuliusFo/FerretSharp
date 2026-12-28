@@ -1,23 +1,29 @@
-using System.IO.Compression;
-using System.Text;
 using FerretSharp.Core.ClrModel;
-using FerretSharp.Core.Connections;
 using FerretSharp.Core.Connections.Transfer;
+using FerretSharp.Core.Connections;
 using FerretSharp.Testing;
 using NSubstitute;
+using System.IO.Compression;
+using System.Text;
 using static FerretSharp.Core.Tests.Connections.Transfer.ImportSamples;
 
 namespace FerretSharp.Core.Tests.Connections.Transfer;
 
-/// <summary>The findings of the review of WP-35, each pinned by a test.</summary>
-public class ImportReviewTests
+/// <summary>What an import takes over, and what of a saved connection it leaves: duplicates, protection, local paths (WP-35 and its reviews).</summary>
+public class ImportOverwriteTests
 {
+    private static readonly ConnectionProfile Saved = new(
+        Guid.NewGuid(), "ERP", ConnectionKind.Test, new HostPortAddress("db01", 1521, "ERP", null), "erp_app", "ERP", ReadOnly: false);
+
     /// <summary>erp-test of <see cref="ImportSamples.DbeaverDataSources"/>, saved already (as Prod, read-only, with own settings).</summary>
     private static readonly ConnectionProfile SavedProd = new(
         Guid.NewGuid(), "ERP (gespeichert)", ConnectionKind.Prod, new HostPortAddress("db-test.example.com", 1532, "ERPT.example.com", null),
         "erp_app", "ERP", true, "Eigene", new ClrProjectLink(@"C:\mein\Erp.Data.csproj"), @"C:\mein\sql", "erp-prod");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static ConnectionImportPlan PlanOf(ConnectionProfile colleague, params ConnectionProfile[] existing) =>
+        new(ConnectionImportReader.Read(Utf8(FerretSharpConnections.Export([colleague with { Id = Guid.NewGuid() }], includeLocalPaths: true)), Ct), existing);
 
     [Fact]
     public void Select_all_leaves_out_duplicates_and_repeats_none_clears_everything()
@@ -49,6 +55,14 @@ public class ImportReviewTests
         Assert.Same(existing, kasse.Duplicate);
         Assert.False(kasse.Selected);
     }
+
+    /// <summary>OI13: two users apart only in quotes were one, one user written both ways was two.</summary>
+    [Theory]
+    [InlineData("\"App_a\"", "\"APP_A\"", false)]
+    [InlineData("app_a", "\"APP_A\"", true)]
+    [InlineData("app_a", "APP_A", true)]
+    public void A_duplicate_has_the_same_user_as_Oracle_sees_it(string existing, string imported, bool duplicate) =>
+        Assert.Equal(duplicate, Assert.Single(PlanOf(Saved with { User = imported }, Saved with { User = existing }).Rows).Duplicate is not null);
 
     [Fact]
     public void Two_rows_overwriting_the_same_connection_block_the_import()
@@ -105,6 +119,18 @@ public class ImportReviewTests
         Assert.False(row.ReadOnly);
     }
 
+    /// <summary>OI4: a colleague's default schema replaced the own one; one the saved connection has not is filled in.</summary>
+    [Theory]
+    [InlineData("ERP", "ERP")]
+    [InlineData(null, "ERP_TEST")]
+    public void Overwriting_keeps_the_own_default_schema(string? own, string expected)
+    {
+        var plan = PlanOf(Saved with { DefaultSchema = "ERP_TEST" }, Saved with { DefaultSchema = own });
+        Assert.Single(plan.Rows).Selected = true;
+
+        Assert.Equal(expected, Assert.Single(plan.Build()).DefaultSchema);
+    }
+
     /// <summary>Review 3.31.0, A5: overwriting made a saved Prod connection Dev – only "read-only" was kept.</summary>
     [Theory]
     [InlineData(true)]
@@ -122,6 +148,18 @@ public class ImportReviewTests
         Assert.Equal(ConnectionKind.Test, row.Kind);
         Assert.True(row.ReadOnly); // still never loosened
         Assert.Equal(ConnectionKind.Test, Assert.Single(plan.Build()).Kind);
+    }
+
+    [Fact]
+    public void A_guessed_kind_can_be_confirmed_as_it_is()
+    {
+        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(SqlDeveloperExport), Ct), []);
+        var row = Assert.Single(plan.Rows);
+
+        row.SetKind(row.Kind);
+
+        Assert.False(row.KindGuessed);
+        Assert.False(row.ReadOnly);
     }
 
     /// <summary>Review 3.31.0, A4: an import took the C# project, script folder and TNS_ADMIN of the source's computer unseen.</summary>
@@ -206,206 +244,6 @@ public class ImportReviewTests
         Assert.Equal(@"C:\mein\audit.json", saved.AuditTemplatePath);
     }
 
-    [Fact]
-    public void A_guessed_kind_can_be_confirmed_as_it_is()
-    {
-        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(SqlDeveloperExport), Ct), []);
-        var row = Assert.Single(plan.Rows);
-
-        row.SetKind(row.Kind);
-
-        Assert.False(row.KindGuessed);
-        Assert.False(row.ReadOnly);
-    }
-
-    [Fact]
-    public void Values_FerretSharp_does_not_accept_show_in_the_preview_instead_of_failing_the_save()
-    {
-        const string File = """
-            { "connections": [ { "info": { "OracleConnectionType": "BASIC", "hostname": "db01", "port": "99999", "serviceName": "S", "user": "u" }, "name": "Falscher Port" } ] }
-            """;
-        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(File), Ct), []);
-        var row = Assert.Single(plan.Rows);
-
-        Assert.False(row.CanImport);
-        Assert.False(row.Selected);
-        Assert.Equal("Port muss zwischen 1 und 65535 liegen.", row.Unsupported);
-    }
-
-    [Fact]
-    public void Credentials_in_a_JDBC_URL_are_never_shown()
-    {
-        const string File = """
-            { "connections": [
-              { "info": { "OracleConnectionType": "TNS", "customUrl": "jdbc:oracle:thin:scott/tiger@REPDB", "user": "scott" }, "name": "TNS" },
-              { "info": { "OracleConnectionType": "CUSTOM", "customUrl": "jdbc:oracle:thin:scott/tiger@(DESCRIPTION=(ADDRESS=(HOST=db01)))", "user": "scott" }, "name": "Descriptor" } ] }
-            """;
-
-        var file = ConnectionImportReader.Read(Utf8(File), Ct);
-
-        Assert.Equal("TNS: REPDB", file.Named("TNS").Address);
-        Assert.Equal("jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(HOST=db01)))", file.Named("Descriptor").Address);
-        Assert.All(file.Candidates, c => Assert.DoesNotContain("tiger", c.Address));
-        Assert.Equal("jdbc:oracle:thin:@//db01:1521/S", JdbcUrl.ForDisplay("jdbc:oracle:thin:a/b@//db01:1521/S"));
-        Assert.Equal("jdbc:mysql://web", JdbcUrl.ForDisplay("jdbc:mysql://web"));
-        Assert.Equal("jdbc:oracle:thin:@//db01:1521/S", JdbcUrl.ForDisplay("jdbc:oracle:thin:scott/p@ss@//db01:1521/S")); // A42
-        Assert.Equal("jdbc:oracle:oci:@REPDB", JdbcUrl.ForDisplay("jdbc:oracle:oci:scott/tiger@REPDB"));
-    }
-
-    /// <summary>Review 3.31.0, A45: a data-sources file whose root is no object ended the import with a technical error.</summary>
-    [Fact]
-    public void A_project_export_with_a_damaged_data_sources_file_is_reported_as_unknown()
-    {
-        using var buffer = new MemoryStream();
-        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            zip.CreateEntry("projects/General/");
-            using var stream = zip.CreateEntry("projects/General/.dbeaver/data-sources.json").Open();
-            stream.Write(Utf8("[ 1, 2 ]"));
-        }
-
-        var error = Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(buffer.ToArray(), Ct));
-
-        Assert.DoesNotContain("InvalidOperation", error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void A_file_with_a_byte_order_mark_is_read()
-    {
-        byte[] content = [0xef, 0xbb, 0xbf, .. Utf8(SqlDeveloperExport)];
-
-        Assert.Single(ConnectionImportReader.Read(content, Ct).Candidates);
-    }
-
-    [Fact]
-    public void A_FerretSharp_file_with_a_broken_address_or_a_newer_format_is_refused_with_a_message()
-    {
-        const string NoType = """{ "format": "ferretsharp-connections", "version": 1, "connections": [ { "name": "X", "kind": "dev", "address": { "alias": "A" }, "user": "u" } ] }""";
-        const string Newer = """{ "format": "ferretsharp-connections", "version": 4, "connections": [ { "name": "X", "kind": "dev", "address": { "type": "ldap", "url": "x" }, "user": "u" } ] }""";
-
-        var broken = Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(Utf8(NoType), Ct));
-        var newer = Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(Utf8(Newer), Ct));
-
-        Assert.StartsWith("Die Datei ist kein gültiges JSON:", broken.Message);
-        Assert.Equal("Die Datei stammt aus einer neueren Version von FerretSharp (Format 4).", newer.Message);
-    }
-
-    [Fact]
-    public void A_damaged_project_export_and_one_with_too_many_entries_are_refused()
-    {
-        var export = DbeaverExport("General");
-        var truncated = export[..(export.Length / 2)];
-
-        var damaged = Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(truncated, Ct));
-        var many = Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(ZipWithEntries(10_001), Ct));
-
-        Assert.StartsWith("Die Datei ließ sich nicht lesen:", damaged.Message);
-        Assert.Equal("Die Datei ist zu groß für eine Verbindungsdatei (mehr als 16 MB).", many.Message);
-    }
-
-    /// <summary>
-    /// Review 3.83.0, A14: a small file with thousands of connections held every window of the app – each was compared with all the
-    /// others, on every render.
-    /// </summary>
-    [Theory]
-    [InlineData(0, false)]
-    [InlineData(1, true)]
-    public void More_connections_than_anyone_keeps_are_refused(int beyond, bool refused)
-    {
-        var connections = Enumerable.Range(1, ImportLimits.MaxConnections + beyond).Select(i =>
-            $$$"""{"name":"c{{{i}}}","type":"jdbc","info":{"OracleConnectionType":"BASIC","RaptorConnectionType":"Oracle","serviceName":"S{{{i}}}","hostname":"db","port":"1521","user":"u"}}""");
-        var file = Encoding.UTF8.GetBytes("{\"connections\":[" + string.Join(",", connections) + "]}");
-
-        var error = Record.Exception(() => ConnectionImportReader.Read(file, Ct));
-
-        Assert.Equal(refused ? typeof(ConnectionImportException) : null, error?.GetType());
-        Assert.StartsWith(refused ? "Die Datei enthält mehr als " : "", error?.Message ?? "", StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// Review 3.54.0, C2: the limits against another person's file had no test – one entry beyond 16 MB (a few KB packed),
-    /// entries beyond 64 MB together, a file beyond 16 MB on disk. Simplified to "read it all", any of them took the app
-    /// down with a zip bomb.
-    /// </summary>
-    [Fact]
-    public async Task A_huge_entry_entries_beyond_the_zip_limit_and_a_huge_file_are_refused()
-    {
-        const string TooLarge = "Die Datei ist zu groß für eine Verbindungsdatei (mehr als 16 MB).";
-        var huge = ZipWith(("projects/P/.dbeaver/data-sources.json", ImportLimits.MaxFileBytes + 1));
-        var many = ZipWith([.. Enumerable.Range(1, 5).Select(i => ($"projects/P/.dbeaver/data-sources-{i}.json", 15L * 1024 * 1024))]);
-        using var folder = new TestFolder();
-        var file = folder.Combine("connections.json");
-        using (var stream = File.Create(file))
-        {
-            stream.SetLength(ImportLimits.MaxFileBytes + 1);
-        }
-
-        Assert.Equal(TooLarge, Assert.Throws<ConnectionImportException>(() => DbeaverConnections.ReadExport(huge, Ct)).Message);
-        Assert.Equal(TooLarge, Assert.Throws<ConnectionImportException>(() => DbeaverConnections.ReadExport(many, Ct)).Message);
-        Assert.Equal(TooLarge, (await Assert.ThrowsAsync<ConnectionImportException>(() => ConnectionImportReader.ReadFileAsync(file, Ct))).Message);
-    }
-
-    /// <summary>A zip whose entries hold DBeaver's data sources without a connection, padded with blanks to the given lengths (packed to a few KB each).</summary>
-    private static byte[] ZipWith(params (string Name, long Length)[] entries)
-    {
-        using var buffer = new MemoryStream();
-        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            var block = new byte[1024 * 1024];
-            Array.Fill(block, (byte)' ');
-            foreach (var (name, length) in entries)
-            {
-                using var entry = zip.CreateEntry(name, CompressionLevel.Fastest).Open();
-                var head = "{\"connections\":{}"u8.ToArray();
-                entry.Write(head);
-                for (var left = length - head.Length - 1; left > 0; left -= block.Length)
-                {
-                    entry.Write(block, 0, (int)Math.Min(left, block.Length));
-                }
-
-                entry.WriteByte((byte)'}');
-            }
-        }
-
-        return buffer.ToArray();
-    }
-
-    [Fact]
-    public void Reading_a_project_export_can_be_canceled()
-    {
-        using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
-
-        Assert.Throws<OperationCanceledException>(() => ConnectionImportReader.Read(DbeaverExport("General"), canceled.Token));
-    }
-
-    [Fact]
-    public async Task The_connection_dialog_sees_only_saved_passwords()
-    {
-        var manager = new ConnectionManager(Substitute.For<IConnectionStore>(), new InMemorySecretStore());
-        var profile = TestProfiles.HostPort();
-        await manager.SaveAsync(profile, null, Ct);
-
-        manager.SetPassword(profile.Id, "nur-jetzt", remember: false);
-
-        Assert.Equal("nur-jetzt", manager.GetPassword(profile.Id));
-        Assert.Null(manager.GetStoredPassword(profile.Id));
-    }
-
-    private static byte[] ZipWithEntries(int count)
-    {
-        using var buffer = new MemoryStream();
-        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            for (var i = 0; i < count; i++)
-            {
-                zip.CreateEntry($"projects/P/{i}");
-            }
-        }
-
-        return buffer.ToArray();
-    }
-
     /// <summary>
     /// WP-64: the C# model is one setting – a project or a model file. An own one stays as a whole (never project and file
     /// at once); without one, the imported model file comes along like a project path.
@@ -427,5 +265,29 @@ public class ImportReviewTests
         Assert.Equal((null, colleague.ClrModelFile), (filled.ClrProject, filled.ClrModelFile));
         Assert.Contains(colleague.ClrModelFile, colleague.LocalPaths());
         Assert.Null(colleague.WithoutLocalPaths().ClrModelFile);
+    }
+
+    /// <summary>
+    /// OI10, MG: <c>"clrProject": {}</c> refused the whole file with a null reference, and a path that is not taken over made
+    /// its connection unsupported.
+    /// </summary>
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{ "projectFile": "C:\\x\\Erp.sln" }""")]
+    public void A_path_that_is_not_taken_does_not_refuse_the_connection(string project)
+    {
+        var file = $$"""
+            { "format": "ferretsharp-connections", "version": 1, "connections": [ { "name": "X", "kind": "dev",
+              "address": { "type": "hostPort", "host": "h", "port": 1521, "serviceName": "S" }, "user": "u", "readOnly": false, "clrProject": {{project}} } ] }
+            """;
+        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(file), Ct), []);
+
+        Assert.True(Assert.Single(plan.Rows).CanImport);
+        Assert.Null(Assert.Single(plan.Build()).ClrProject);
+
+        plan.TakeLocalPaths = true;
+        Assert.False(Assert.Single(plan.Rows).CanImport);
+        plan.TakeLocalPaths = false;
+        Assert.True(Assert.Single(plan.Rows).CanImport);
     }
 }

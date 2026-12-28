@@ -29,13 +29,6 @@ public static class DataDiffRows
     public static IReadOnlyList<string> OmittedNames(TableDiff diff) =>
         diff.Omitted.Order().Select(i => diff.Table.Columns[i].Name).ToList();
 
-    /// <summary>When the start point was set, as short as it is clear: the time today, else date and time.</summary>
-    public static string StartText(DateTimeOffset startedAt, DateTimeOffset now)
-    {
-        var local = startedAt.ToLocalTime();
-        return local.ToString(local.Date == now.ToLocalTime().Date ? "t" : "g", System.Globalization.CultureInfo.CurrentCulture);
-    }
-
     /// <summary>Active filter conditions of an entry; 0 compares the whole table.</summary>
     public static int FilterCount(DataDiffEntry entry) => FilterGroups.Active(entry.Filters).Count();
 }

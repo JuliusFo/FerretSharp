@@ -41,12 +41,7 @@ public static class RowComparison
     /// <summary>At most this many rows side by side; more get unreadable even with scrolling.</summary>
     public const int MaxRows = 20;
 
-    /// <summary>A table's rows, in the grid's display order (primary key, pinned columns, the rest in schema order).</summary>
-    public static IReadOnlyList<CompareField> Compare(
-        TableDetails table, TablePresentation presentation, IReadOnlyList<FormRow> rows, IReadOnlyList<string> pinned) =>
-        Compare(presentation, rows, ColumnPinning.DisplayOrder(table, pinned));
-
-    /// <summary>Rows in the given column order – a query result's own (WP-56).</summary>
+    /// <summary>Rows in the given column order: the grid's (<see cref="ColumnPinning.DisplayOrder"/>), a query result's own (WP-56).</summary>
     public static IReadOnlyList<CompareField> Compare(IColumnPresentation presentation, IReadOnlyList<FormRow> rows, IEnumerable<int> order) =>
         order
             .Select(i =>

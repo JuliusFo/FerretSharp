@@ -68,7 +68,7 @@ public sealed class SqlFormatCorpusTests
         Assert.True(failures.Count == 0, string.Join("\n\n", failures));
     }
 
-    /// <summary>sql-formatter through <c>sqlFormat.js</c> in Node, as the app's <see cref="SqlFormatting"/> runs it in the WebView.</summary>
+    /// <summary>sql-formatter through <c>sqlFormat.js</c> in Node, as the app's <c>SqlFormatting</c> runs it in the WebView.</summary>
     private sealed class NodeFormatter : ISqlFormatter
     {
         public async Task<IReadOnlyList<string?>> FormatAsync(IReadOnlyList<string> statements, SqlFormatOptions options, CancellationToken cancellationToken)

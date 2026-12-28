@@ -330,83 +330,6 @@ public static class SqlAnalysis
     }
 
     /// <summary>
-    /// The objects of the schema's structure a DDL statement changes itself (WP-120): the table of <see cref="DdlTableOf"/>, else what
-    /// <c>CREATE</c>, <c>ALTER</c> or <c>DROP</c> names, and for a rename the new name as well. Empty for anything else (GRANT, a sequence).
-    /// </summary>
-    internal static IReadOnlyList<Compare.OwnDdl> DdlObjectsOf(string statement)
-    {
-        var tokens = SqlTokenizer.Significant(statement);
-        if (tokens.Count < 3)
-        {
-            return [];
-        }
-
-        var found = new List<Compare.OwnDdl>();
-        void Take(Compare.OwnDdlKind kind, SqlTableReference? target)
-        {
-            if (target is not null)
-            {
-                found.Add(new(kind, target.Owner, target.Name) { Drops = tokens[0].IsWord("DROP") });
-            }
-        }
-
-        if (DdlTableOf(statement) is { } table)
-        {
-            Take(Compare.OwnDdlKind.Object, table);
-            var to = tokens[0].IsWord("RENAME") ? tokens.FindIndex(t => t.IsWord("TO"))
-                : tokens[0].IsWord("ALTER") || tokens[0].IsWord("FLASHBACK") ? tokens.FindIndex(t => t.IsWord("RENAME")) is var rename and > 0 && rename + 1 < tokens.Count && tokens[rename + 1].IsWord("TO") ? rename + 1 : -1
-                : -1;
-            if (to > 0 && DdlName(tokens, to + 1) is { } renamed)
-            {
-                found.Add(new(Compare.OwnDdlKind.Object, table.Owner, renamed));
-            }
-
-            return found;
-        }
-
-        if (tokens[0].IsWord("CREATE") || tokens[0].IsWord("ALTER") || tokens[0].IsWord("DROP"))
-        {
-            // Behind CREATE only OR REPLACE, NO FORCE, [NON]EDITIONABLE, GLOBAL TEMPORARY … come before the type; any other word ends the search.
-            for (var i = 1; i < tokens.Count - 1; i++)
-            {
-                var token = tokens[i];
-                if (token.IsWord("VIEW") && tokens[i + 1].IsWord("LOG") && i + 2 < tokens.Count && tokens[i + 2].IsWord("ON"))
-                {
-                    break; // a materialized view log: not in the structure
-                }
-
-                if (token.IsWord("TABLE") || token.IsWord("VIEW"))
-                {
-                    Take(Compare.OwnDdlKind.Object, DdlTargetAt(tokens, i + 1));
-                    break;
-                }
-
-                if (token.IsWord("INDEX"))
-                {
-                    Take(Compare.OwnDdlKind.Index, DdlTargetAt(tokens, i + 1));
-                    break;
-                }
-
-                if (token.IsWord("PACKAGE") || token.IsWord("PROCEDURE") || token.IsWord("FUNCTION") || token.IsWord("TRIGGER"))
-                {
-                    Take(Compare.OwnDdlKind.Unit, DdlTargetAt(tokens, tokens[i + 1].IsWord("BODY") ? i + 2 : i + 1));
-                    break;
-                }
-
-                if (!DdlModifiers.Any(token.IsWord))
-                {
-                    break; // SEQUENCE, SYNONYM, TYPE, USER …
-                }
-            }
-        }
-
-        return found;
-    }
-
-    private static readonly string[] DdlModifiers =
-        ["OR", "REPLACE", "NO", "FORCE", "EDITIONABLE", "NONEDITIONABLE", "EDITIONING", "GLOBAL", "PRIVATE", "TEMPORARY", "SHARDED", "DUPLICATED", "IMMUTABLE", "BLOCKCHAIN", "MATERIALIZED"];
-
-    /// <summary>
     /// The index of <c>ALTER INDEX [owner.]i … ONLINE</c> (review 3.70.0, A17): an online rebuild waits for every open
     /// transaction on its table, so the schema path takes that table first; null for anything else.
     /// </summary>
@@ -424,7 +347,7 @@ public static class SqlAnalysis
     /// query, a DDL target has no alias – every word is a name here (R4a: <c>ALTER TABLE log …</c> was not recognised, the
     /// table not taken first, and the ALTER could wait without a way to cancel it).
     /// </summary>
-    private static SqlTableReference? DdlTargetAt(List<SqlToken> tokens, int i)
+    internal static SqlTableReference? DdlTargetAt(List<SqlToken> tokens, int i)
     {
         if (i + 1 < tokens.Count && tokens[i].IsWord("IF"))
         {
@@ -442,7 +365,7 @@ public static class SqlAnalysis
     }
 
     /// <summary>A name in dictionary form, keywords included (see <see cref="DdlTargetAt"/>); null for anything else.</summary>
-    private static string? DdlName(List<SqlToken> tokens, int i) =>
+    internal static string? DdlName(List<SqlToken> tokens, int i) =>
         i < tokens.Count && tokens[i].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier ? Normalize(tokens[i]) : null;
 
     /// <summary><c>CREATE [UNIQUE | BITMAP | MULTIVALUE] INDEX [IF NOT EXISTS] name ON x</c>: the position of x.</summary>

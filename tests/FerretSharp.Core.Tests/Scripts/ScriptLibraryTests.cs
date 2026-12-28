@@ -248,10 +248,6 @@ public sealed class ScriptLibraryTests : IDisposable
     }
 
     /// <summary>
-    /// Review WP-77, K9: only the first 16 KB are read for the header; a UTF-8 character cut at that edge made the whole
-    /// head read as Windows-1252 ("AuftrÃ¤ge").
-    /// </summary>
-    /// <summary>
     /// Review 3.70.0, C4: a shared folder with a huge tree (a repository's node_modules) or thousands of scripts is listed
     /// only up to the limits, and says so (review fix M5 of WP-77 had no test).
     /// </summary>
@@ -276,6 +272,10 @@ public sealed class ScriptLibraryTests : IDisposable
         Assert.True(scan.Scripts.Count <= listed, $"{scan.Scripts.Count} listed");
     }
 
+    /// <summary>
+    /// Review WP-77, K9: only the first 16 KB are read for the header; a UTF-8 character cut at that edge made the whole
+    /// head read as Windows-1252 ("AuftrÃ¤ge").
+    /// </summary>
     [Fact]
     public async Task A_head_cut_inside_a_character_still_reads_as_utf8()
     {

@@ -25,7 +25,7 @@ public sealed class CodeChangeGuardTests : IDisposable
     public void Overlapping_changes_of_a_file_are_a_problem_and_the_file_is_not_written()
     {
         var file = Scanned("class Kunde { int Id; }");
-        var edits = new FileEdits(_clone.Path);
+        var edits = new FileEdits();
         edits.Replace(file, new TextSpan(14, 6), "long Id;");
         edits.Replace(file, new TextSpan(18, 4), "Nr;");
 
@@ -39,7 +39,7 @@ public sealed class CodeChangeGuardTests : IDisposable
     public void A_change_that_leaves_more_syntax_errors_than_before_is_a_problem()
     {
         var file = Scanned("class Kunde { int Id; }");
-        var edits = new FileEdits(_clone.Path);
+        var edits = new FileEdits();
         edits.Insert(file, 14, "int (");
 
         var (files, problems) = edits.Build();
@@ -51,7 +51,7 @@ public sealed class CodeChangeGuardTests : IDisposable
     [Fact]
     public void A_new_file_with_syntax_errors_is_a_problem()
     {
-        var edits = new FileEdits(_clone.Path);
+        var edits = new FileEdits();
         edits.Create(new FileChange(_clone.Combine("Neu.cs"), "Neu.cs", null, "class Neu {", CodeFileFormat.Default));
 
         Assert.Single(edits.Build().Problems);

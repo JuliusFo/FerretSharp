@@ -439,7 +439,7 @@ public static partial class ScriptHeaderHelp
 
     /// <summary>
     /// The line holding <paramref name="offset"/>, without splitting the whole text – up to <paramref name="offset"/> with
-    /// <paramref name="toOffset"/>. The separators are those of <see cref="Lines"/>.
+    /// <paramref name="toOffset"/>. The separators are those of <see cref="DirectiveLines"/>.
     /// </summary>
     private static string LineAround(string text, int offset, bool toOffset = false)
     {

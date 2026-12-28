@@ -18,7 +18,7 @@ public sealed record RestoreRead(IReadOnlyList<RestoreRow> Rows, int Gone, int T
 
 /// <summary>
 /// Reads the rows of a data diff to set back (WP-78, ADR 0048) whole: the values at the start point <c>AS OF SCN</c> on the read
-/// session (<paramref name="then"/>), the values now on the workspace's session (<paramref name="now"/>) – what the workspace
+/// session, the values now on the workspace's session – what the workspace
 /// sees is what its pending UPDATE and DELETE check against when written. The diff itself read LOBs only as preview and length.
 /// What happens to a row is decided by whether it was there then and is there now, not by the diff's status: with a filter a row
 /// that only moved into it counts as added, and was deleted instead of set back (review 3.83.0 copy-export-restore, A2).

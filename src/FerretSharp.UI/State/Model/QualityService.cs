@@ -2,6 +2,7 @@ using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Quality;
 using FerretSharp.Core.Schema;
+using FerretSharp.UI.Resources;
 using Microsoft.Extensions.Logging;
 
 namespace FerretSharp.UI.State;
@@ -208,6 +209,10 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
     public TimeSpan? Took { get; private set; }
 
     private object? _current;
+
+    /// <summary>What the step that runs is about, as its row names it: the row itself may not be shown (review 3.86.0, A5).</summary>
+    public string? CurrentName { get; private set; }
+
     private readonly HashSet<object> _waiting = [];
 
     public QualityProgress ProgressOf(CheckedRelation relation)
@@ -382,21 +387,28 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         try
         {
             await LoadCoreAsync(); // the numbers before are part of what a run shows
-            foreach (var (item, check) in items)
+            foreach (var (item, name, check) in items)
             {
-                if (run.IsCancellationRequested || !ReferenceEquals(active.Schema, schema) || active.Lost is not null)
+                if (run.IsCancellationRequested || Gone() || active.Lost is not null)
                 {
                     complete = false;
                     break;
                 }
 
                 using var step = _step = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
-                (Step, _current, StepStartedAt) = (Step + 1, item, _time.GetUtcNow());
+                (Step, _current, CurrentName, StepStartedAt) = (Step + 1, item, name, _time.GetUtcNow());
                 _waiting.Remove(item);
                 Changed?.Invoke();
 
                 var error = await check(shell, step.Token);
                 _step = null;
+                if (error is not null && Gone())
+                {
+                    // Refused while the connection is opened again: no error of this entry, nor of any after it (review 3.86.0, A1).
+                    complete = false;
+                    break;
+                }
+
                 if (error is null)
                 {
                     _errors.Remove(item);
@@ -422,11 +434,14 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         finally
         {
             Took = complete ? _time.GetUtcNow() - StartedAt : null;
-            (_run, _step, _current, StartedAt, StepStartedAt) = (null, null, null, null, null);
+            (_run, _step, _current, CurrentName, StartedAt, StepStartedAt) = (null, null, null, null, null, null);
             _waiting.Clear();
             await SaveAsync(profile, schema);
             Changed?.Invoke();
         }
+
+        // Connecting again: the schema stays until every session is closed, the reads are refused at once.
+        bool Gone() => !active.IsConnected || !ReferenceEquals(active.Schema, schema);
     }
 
     /// <summary>Ends the run; what it found until then stays.</summary>
@@ -435,19 +450,19 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
     /// <summary>Leaves the entry it is at and goes on with the next.</summary>
     public void Skip() => CancelOffThread.Run(_step);
 
-    /// <summary>The run's work: what it is about, and the check – null if it has a result, the error to show, or an empty text if it was cancelled.</summary>
-    private List<(object Item, Func<ShellState, CancellationToken, Task<string?>> Check)> Items()
+    /// <summary>The run's work: what it is about, its name, and the check – null if it has a result, the error to show, or an empty text if it was cancelled.</summary>
+    private List<(object Item, string Name, Func<ShellState, CancellationToken, Task<string?>> Check)> Items()
     {
-        var items = new List<(object, Func<ShellState, CancellationToken, Task<string?>>)>();
-        items.AddRange(Relations.All.Where(IsChosen).Select(r => ((object)r.Key, (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, r, ct)))));
+        var items = new List<(object, string, Func<ShellState, CancellationToken, Task<string?>>)>();
+        items.AddRange(Relations.All.Where(IsChosen).Select(r => ((object)r.Key, QualityRows.Describe(r.Relation), (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, r, ct)))));
         if (EnumsChosen)
         {
-            items.AddRange(Columns.Select(c => (ItemOf(c), (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, c, ct)))));
+            items.AddRange(Columns.Select(c => (ItemOf(c), $"{c.Table.DisplayName}.{c.Column.Name}", (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, c, ct)))));
         }
 
         if (SequencesChosen)
         {
-            items.Add((SequencesItem, CheckSequencesAsync));
+            items.Add((SequencesItem, ModelViewText.Quality_Sequences, CheckSequencesAsync));
         }
 
         return items;
@@ -498,11 +513,17 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
     /// Everything known, also what this run did not check or the model does not relate right now (it may not be loaded) – except of tables
     /// that are gone.
     /// </summary>
-    private Task SaveAsync(ConnectionProfile profile, SchemaCache schema) =>
-        store.SaveAsync(profile.Id, SchemaStateStore.SourceOf(profile), schema.Owner, new QualityState(
+    private async Task SaveAsync(ConnectionProfile profile, SchemaCache schema)
+    {
+        var saved = await store.SaveAsync(profile.Id, SchemaStateStore.SourceOf(profile), schema.Owner, new QualityState(
             [.. _counted.Values.Where(c => schema.Find(c.From) is not null)],
             [.. _enumResults.Where(e => schema.Find(e.Key.Table) is not null).Select(e => new EnumCount(e.Key.Table, e.Key.Column, e.Value.Unknown, e.Value.At))],
             Sequences is { } s ? new(s.Behind, s.At) : null), CancellationToken.None);
+        if (!saved)
+        {
+            logger.LogWarning("The results of the data quality check of {Connection} could not be saved", profile.Name); // after a restart the numbers before are back
+        }
+    }
 
     public void Dispose()
     {

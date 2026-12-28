@@ -540,7 +540,7 @@ changes, and a new build is picked up automatically:
   ORA-00001 – through an identity column, a default or the one trigger that fills the key; *Correct…* shows the DDL
   first. Oracle only tells the end of the block a sequence has cached, so one that is behind by less than its cache is not
   found. The check reads one table after the other on a session of its own, goes on while you work elsewhere, and
-  can be cancelled or skip a table. The numbers of the last check stay (no values), and the next one shows what changed.
+  can be cancelled or skip a table; the head of the section says which one it is at. The numbers of the last check stay (no values), and the next one shows what changed.
 - **Usage in the code**: per column, the methods of your solution that read or write its property or query the table,
   read from the compiled code – a click opens the line in Visual Studio. Properties no code uses are marked
   – "not checked" where the entity or its base class is outside the projects read –, and the designer warns before
@@ -671,7 +671,7 @@ enter them on the first connect. *⋯ › Export…* (or *Export group…* on a 
 Settings and workspaces live in `%APPDATA%\FerretSharp` (uninstalling keeps them); passwords are stored in the Windows
 Credential Manager, never in files. Caches live in `%LOCALAPPDATA%\FerretSharp\cache`: the schema of each connection as read
 last (production ones too), the C# model and the index of code use; switching off *Show the schema from last time at once* and
-*Changes since your last visit* in the settings stops keeping the schema there. The schema history lies with the settings; it holds names and definitions, no values of rows. On production connections the log holds neither bind values nor literals of a statement and the SQL history no bind values; of an Oracle error both keep only its codes (Oracle 23 puts values into the message); the workspace
+*Changes since your last visit* in the settings stops keeping the schema there. The schema history lies with the settings; it holds names and definitions, no values of rows. On production connections the log holds neither bind values nor text literals of a statement (a number written into it stays) and the SQL history no bind values; what looks like a password handed to a call is masked in both on every connection; of an Oracle error both keep only its codes (Oracle 23 puts values into the message); the workspace
 files keep what you work on – SQL text, filter and variable values – like an open document. One FerretSharp runs per data folder: starting it again brings the open window to
 the front.
 

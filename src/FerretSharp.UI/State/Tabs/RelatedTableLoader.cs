@@ -115,10 +115,7 @@ public static class RelatedTableLoader
     /// Loads what is outdated before the tab reads (UI thread); at once done if nothing is, as nearly always. False if the wait was
     /// cancelled or the connection was lost: there is nothing to read then.
     /// </summary>
-    public static Task<bool> EnsureAsync(ShellState shell, ILogger logger, ActiveConnection active, TableTab tab, CancellationToken cancellationToken) =>
-        EnsureAsync(shell, logger, active, tab, Outdated(active, tab), cancellationToken);
-
-    /// <inheritdoc cref="EnsureAsync(ShellState, ILogger, ActiveConnection, TableTab, CancellationToken)"/>
+    /// <param name="tables">What <see cref="Outdated"/> found.</param>
     public static async Task<bool> EnsureAsync(
         ShellState shell, ILogger logger, ActiveConnection active, TableTab tab, IReadOnlyList<TableRef> tables, CancellationToken cancellationToken)
     {

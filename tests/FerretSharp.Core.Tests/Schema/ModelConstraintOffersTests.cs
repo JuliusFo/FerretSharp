@@ -1,7 +1,6 @@
 using FerretSharp.Core.Schema;
-using FerretSharp.UI.State;
 
-namespace FerretSharp.UI.Tests.State;
+namespace FerretSharp.Core.Tests.Schema;
 
 /// <summary>"Create constraint" at a relationship of the C# model: offered between tables, with a note where the target is no primary key.</summary>
 public sealed class ModelConstraintOffersTests
@@ -21,6 +20,7 @@ public sealed class ModelConstraintOffersTests
     [InlineData("AUFTRAG", "KUNDE", "MANDANT,ID", ModelConstraintOffer.Ready)]
     [InlineData("AUFTRAG", "KUNDE", "NUMMER", ModelConstraintOffer.NotPrimaryKey)]
     [InlineData("AUFTRAG", "KUNDE", "ID", ModelConstraintOffer.NotPrimaryKey)]
+    [InlineData("AUFTRAG", "KUNDE", "MANDANT,ID,NUMMER", ModelConstraintOffer.NotPrimaryKey)]
     [InlineData("AUFTRAG", "V_KUNDE", "MANDANT,ID", ModelConstraintOffer.NotTables)]
     [InlineData("V_KUNDE", "KUNDE", "MANDANT,ID", ModelConstraintOffer.NotTables)]
     [InlineData("AUFTRAG", "OTHER.KUNDE", "MANDANT,ID", ModelConstraintOffer.NotTables)]

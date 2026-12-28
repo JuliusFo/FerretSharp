@@ -168,7 +168,8 @@ public sealed class DataDiffTests : IAsyncDisposable
         var tab = _app.WorkspaceOf(scope).Tabs.OfType<DataDiffTab>().Single();
         _app.CurrentScn = 4800;
         var runningAtScn = true;
-        _app.ScnRead = () => runningAtScn = query is not { IsCompleted: true };
+        // Waits behind the query as the session does; the cancel gets there on another thread (red under load, review 3.86.0, C7).
+        _app.ScnRead = () => runningAtScn = !SpinWait.SpinUntil(() => query is { IsCompleted: true }, TimeSpan.FromSeconds(10));
         await Lifecycle.StartDataDiffAsync(id);
         await comparing;
 

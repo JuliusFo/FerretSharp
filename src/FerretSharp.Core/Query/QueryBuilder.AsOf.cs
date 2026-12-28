@@ -12,7 +12,7 @@ public static partial class QueryBuilder
     internal const string AsOfBind = "p_asof";
 
     /// <summary>
-    /// The SCN of a time <paramref name="back"/> before now on the database's clock (WP-78), with the database the SCN belongs
+    /// The SCN of a time some seconds (<c>:p_back</c>) before now on the database's clock (WP-78), with the database the SCN belongs
     /// to (<see cref="Data.DatabasePoint"/>). The time is an interval back from <c>SYSTIMESTAMP</c>, not a time bound with a zone:
     /// the server's time zone never matters (decision of the user, 2026-11-09). That time comes along, on the same clock
     /// (<see cref="Data.DatabasePoint.At"/>). Too far back for Oracle's mapping: ORA-08180.

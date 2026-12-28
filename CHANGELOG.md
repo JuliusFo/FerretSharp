@@ -5,6 +5,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Security
+- Passwords handed to further calls are masked in the SQL history and the log, too: `UTL_HTTP.SET_WALLET`, `UTL_SMTP.AUTH`, `DBMS_LDAP.SIMPLE_BIND_S`, and names with `PWD`, `PASSWORT` or `KENNWORT`; in queries and DML the arguments of such calls. An entry with one no longer runs as it was. Older entries stay as they are.
+- Answers to agents mark every invisible character, not only format characters, so text hidden in a value of the database is visible to the model.
+
+### Changed
+- *Data quality*: the head of the section names the relationship, column or sequences being checked, with its time and *Skip* – also when its row is not shown.
+- *Create constraint* on the report page is no longer offered for a table reached through a synonym, as in the *Constraints* view; it could not be created there.
+- *History of the row*: the columns stand as in the grid, pinned ones in front, with the mark of an invisible one; the tooltip of a changed value holds both values, and values can be selected and copied.
+- The search of the schema history finds every word in any order, like the explorer (`kunde adr` finds `KUNDE_ADRESSE`). With *Changes since your last visit* switched off, the dialog says that nothing is recorded.
+
+### Fixed
+- Connecting again while a data quality check ran marked everything not checked yet as failed and hid the numbers of the last check.
+- The C# model of a project on EF Core 11 did not load. Columns used by the named query filters of EF Core 10 count as needed.
+- The hint that a script file is gone could vanish, and *Save* asked whether to replace a file that is not there.
+- A write without the right on the table says so with a newer Oracle 23, too (ORA-41900).
+- When the check of the schema in the background finds the connection lost, the banner appears at once, also with the keep-alive switched off.
+- Escape and Tab no longer leave a dialog when the button just pressed goes away.
+- *New since …* names nested and generic classes as the report does.
+- The labels of inserted rows, unique keys and synonyms are easier to read in the light theme.
+- The history of a row of a wide table reads in two round trips instead of dozens.
+
+### Internal
+- The compiler checks every reference in documentation comments. A later .NET SDK that reports .NET 8 as out of support no longer breaks the build.
+
 ## [3.86.0] - 2026-12-28
 
 ### Added

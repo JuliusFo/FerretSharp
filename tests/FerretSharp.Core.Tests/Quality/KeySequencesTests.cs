@@ -47,6 +47,11 @@ public sealed class KeySequencesTests
         Assert.Equal("TRG_C", found[2].Targets[0].Trigger);
     }
 
+    /// <summary>Review 3.86.0, C9: the trigger uses the sequence of the same name in another schema; the own one would be set by its keys.</summary>
+    [Fact]
+    public void A_sequence_of_the_same_name_in_another_schema_is_not_the_own_one() =>
+        Assert.Empty(Of([Sequence("SEQ_A")], [Key("A")], new TriggerSequence("A", "TRG_A", "ID", "OTHER", "SEQ_A"))[0].Targets);
+
     [Fact]
     public void A_trigger_only_guesses_for_the_primary_key_and_a_key_named_twice_counts_once()
     {
@@ -70,23 +75,15 @@ public sealed class KeySequencesTests
     }
 
     [Theory]
-    [InlineData(-1, false)]
-    [InlineData(1, true)]
-    public void A_descending_or_cycling_sequence_is_not_compared(int by, bool cycles)
+    [InlineData(-1, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(1, false, true)] // its numbers have a prefix LAST_NUMBER does not have: every scalable one looked far behind (review WP-43, 4)
+    public void A_descending_cycling_or_scalable_sequence_is_not_compared(int by, bool cycles, bool scalable)
     {
-        var sequence = Of([Sequence("SEQ_A", by: by, cycles: cycles)], [Key("A", "SEQ_A.NEXTVAL")])[0];
+        var sequence = Of([Sequence("SEQ_A", by: by, cycles: cycles) with { IsScalable = scalable }], [Key("A", "SEQ_A.NEXTVAL")])[0];
 
         Assert.False(sequence.IsComparable);
         Assert.False(new SequenceFinding(sequence, 500, sequence.Targets[0]).IsBehind);
-    }
-
-    /// <summary>Its numbers have a prefix LAST_NUMBER does not have: every scalable sequence looked far behind (review WP-43, 4).</summary>
-    [Fact]
-    public void A_scalable_sequence_is_not_compared()
-    {
-        var sequence = Of([Sequence("SEQ_A") with { IsScalable = true }], [Key("A", "SEQ_A.NEXTVAL")])[0];
-
-        Assert.False(new SequenceFinding(sequence, 1011770000000000000000000001m, sequence.Targets[0]).IsBehind);
     }
 
     /// <summary>Two sites hand out odd and even numbers: the odd one goes on with odd ones, whatever the highest key is (review WP-43, 5).</summary>

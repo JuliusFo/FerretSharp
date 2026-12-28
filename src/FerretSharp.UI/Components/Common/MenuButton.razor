@@ -5,7 +5,7 @@
 @inject IJSRuntime JS
 
 <button @ref="_button" type="button" class="@(IsOpen && OpenClass is not null ? $"{Class} {OpenClass}" : Class)" title="@Title" aria-label="@AriaLabel"
-        disabled="@Disabled" @onclick="OpenAsync" @onclick:stopPropagation="StopPropagation">@Label</button>
+        @onclick="OpenAsync" @onclick:stopPropagation="StopPropagation">@Label</button>
 
 @if (_at is { } at)
 {
@@ -36,9 +36,6 @@
 
     [Parameter]
     public string? AriaLabel { get; set; }
-
-    [Parameter]
-    public bool Disabled { get; set; }
 
     /// <summary>
     /// The menu opens below the button, from its left edge – a picker that looks like a field –, not at the mouse; also when

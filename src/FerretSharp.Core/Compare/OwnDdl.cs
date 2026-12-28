@@ -27,14 +27,82 @@ public sealed record OwnDdl(OwnDdlKind Kind, string? Owner, string Name)
     public bool Drops { get; init; }
 
     /// <summary>
-    /// The objects <paramref name="statement"/> changes itself: two for a rename, none for what the history does not know (a
-    /// sequence, GRANT). Not what it only refers to (the parent of a foreign key), nor what becomes invalid by it – that is news.
+    /// The objects <paramref name="statement"/> changes itself: the table of <see cref="SqlAnalysis.DdlTableOf"/>, else what <c>CREATE</c>,
+    /// <c>ALTER</c> or <c>DROP</c> names; two for a rename, none for what the history does not know (a sequence, GRANT). Not what it only refers to (the parent of a foreign key), nor what becomes invalid by it – that is news.
     /// </summary>
     public static IReadOnlyList<OwnDdl> Of(string statement)
     {
         ArgumentNullException.ThrowIfNull(statement);
-        return SqlAnalysis.DdlObjectsOf(statement);
+        var tokens = SqlTokenizer.Significant(statement);
+        if (tokens.Count < 3)
+        {
+            return [];
+        }
+
+        var found = new List<OwnDdl>();
+        void Take(OwnDdlKind kind, SqlTableReference? target)
+        {
+            if (target is not null)
+            {
+                found.Add(new(kind, target.Owner, target.Name) { Drops = tokens[0].IsWord("DROP") });
+            }
+        }
+
+        if (SqlAnalysis.DdlTableOf(statement) is { } table)
+        {
+            Take(OwnDdlKind.Object, table);
+            var to = tokens[0].IsWord("RENAME") ? tokens.FindIndex(t => t.IsWord("TO"))
+                : tokens[0].IsWord("ALTER") || tokens[0].IsWord("FLASHBACK") ? tokens.FindIndex(t => t.IsWord("RENAME")) is var rename and > 0 && rename + 1 < tokens.Count && tokens[rename + 1].IsWord("TO") ? rename + 1 : -1
+                : -1;
+            if (to > 0 && SqlAnalysis.DdlName(tokens, to + 1) is { } renamed)
+            {
+                found.Add(new(OwnDdlKind.Object, table.Owner, renamed));
+            }
+
+            return found;
+        }
+
+        if (tokens[0].IsWord("CREATE") || tokens[0].IsWord("ALTER") || tokens[0].IsWord("DROP"))
+        {
+            // Behind CREATE only OR REPLACE, NO FORCE, [NON]EDITIONABLE, GLOBAL TEMPORARY … come before the type; any other word ends the search.
+            for (var i = 1; i < tokens.Count - 1; i++)
+            {
+                var token = tokens[i];
+                if (token.IsWord("VIEW") && tokens[i + 1].IsWord("LOG") && i + 2 < tokens.Count && tokens[i + 2].IsWord("ON"))
+                {
+                    break; // a materialized view log: not in the structure
+                }
+
+                if (token.IsWord("TABLE") || token.IsWord("VIEW"))
+                {
+                    Take(OwnDdlKind.Object, SqlAnalysis.DdlTargetAt(tokens, i + 1));
+                    break;
+                }
+
+                if (token.IsWord("INDEX"))
+                {
+                    Take(OwnDdlKind.Index, SqlAnalysis.DdlTargetAt(tokens, i + 1));
+                    break;
+                }
+
+                if (token.IsWord("PACKAGE") || token.IsWord("PROCEDURE") || token.IsWord("FUNCTION") || token.IsWord("TRIGGER"))
+                {
+                    Take(OwnDdlKind.Unit, SqlAnalysis.DdlTargetAt(tokens, tokens[i + 1].IsWord("BODY") ? i + 2 : i + 1));
+                    break;
+                }
+
+                if (!Modifiers.Any(token.IsWord))
+                {
+                    break; // SEQUENCE, SYNONYM, TYPE, USER …
+                }
+            }
+        }
+
+        return found;
     }
+
+    private static readonly string[] Modifiers =
+        ["OR", "REPLACE", "NO", "FORCE", "EDITIONABLE", "NONEDITIONABLE", "EDITIONING", "GLOBAL", "PRIVATE", "TEMPORARY", "SHARDED", "DUPLICATED", "IMMUTABLE", "BLOCKCHAIN", "MATERIALIZED"];
 }
 
 /// <summary>Finds the user's own changes among those of a check; pure.</summary>

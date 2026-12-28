@@ -16,6 +16,12 @@
     {
         <button class="btn" @onclick="Quality.Cancel">@ModelViewText.Quality_CancelRun</button>
         <span class="quality-run" role="status"><span class="spinner small"></span> @TextFormat.Format(ModelViewText.Quality_Progress, Quality.Step, Quality.Steps, Since(Quality.StartedAt))</span>
+        @* The row of what runs may be behind "show all", in a closed group or filtered out. *@
+        @if (Quality.CurrentName is { } current)
+        {
+            <span class="quality-current"><span class="mono" title="@current">@current</span> <span class="muted">@Since(Quality.StepStartedAt)</span></span>
+            <button class="report-act quiet" @onclick="Quality.Skip">@ModelViewText.Quality_Skip</button>
+        }
     }
     else
     {
@@ -264,7 +270,7 @@ else
                 }
                 @if (result is not null && progress != QualityProgress.Running && Quality.ErrorOf(relation) is null)
                 {
-                    <span title="@TextFormat.Format(ModelViewText.Quality_CheckedAt, QualityRows.Time(result.At))">
+                    <span title="@TextFormat.Format(ModelViewText.Quality_CheckedAt, TimeText.Short(result.At, DateTimeOffset.Now))">
                         <b class="quality-number @(result.Rows > 0 ? "bad" : "ok")">@result.Rows.ToString("N0", CultureInfo.CurrentCulture)</b>
                         @if (result.Values > 1 && result.Values != result.Rows)
                         {
@@ -286,7 +292,7 @@ else
             <span class="acts">
                 @if (progress == QualityProgress.Running)
                 {
-                    <button class="report-act quiet" @onclick="Quality.Skip">@ModelViewText.Quality_Skip</button>
+                    // Skipped in the head of the section.
                 }
                 else if (result is { Rows: > 0 })
                 {
@@ -328,7 +334,7 @@ else
             }
             else if (result.Unknown == 0)
             {
-                <span class="muted" title="@TextFormat.Format(ModelViewText.Quality_CheckedAt, QualityRows.Time(result.At))">@ModelViewText.Quality_AllKnown</span>
+                <span class="muted" title="@TextFormat.Format(ModelViewText.Quality_CheckedAt, TimeText.Short(result.At, DateTimeOffset.Now))">@ModelViewText.Quality_AllKnown</span>
             }
             else if (result.Values is { } values)
             {
@@ -344,11 +350,7 @@ else
             }
         </td>
         <td class="acts">
-            @if (progress == QualityProgress.Running)
-            {
-                <button class="report-act quiet" @onclick="Quality.Skip">@ModelViewText.Quality_Skip</button>
-            }
-            else if (result?.Values is { Values: { Count: > 0 } filter })
+            @if (progress != QualityProgress.Running && result?.Values is { Values: { Count: > 0 } filter })
             {
                 <button class="report-act" title="@ModelViewText.Quality_ShowRowsTitle"
                         @onclick="() => OnShowRows.InvokeAsync((column.Table.Ref, QualityFilters.Values(column.Column.Name, filter)))">@ModelViewText.Quality_ShowRows</button>
@@ -367,7 +369,6 @@ else
                 @if (Quality.SequencesProgress == QualityProgress.Running)
                 {
                     <span class="spinner small"></span> @TextFormat.Format(ModelViewText.Quality_Reading, Since(Quality.StepStartedAt))
-                    <button class="report-act quiet" @onclick="Quality.Skip">@ModelViewText.Quality_Skip</button>
                 }
                 else
                 {
@@ -389,7 +390,7 @@ else
         }
         else if (sequences.Findings is not { } findings)
         {
-            <div class="report-empty" title="@TextFormat.Format(ModelViewText.Quality_CheckedAt, QualityRows.Time(sequences.At))">
+            <div class="report-empty" title="@TextFormat.Format(ModelViewText.Quality_CheckedAt, TimeText.Short(sequences.At, DateTimeOffset.Now))">
                 @(sequences.Behind.Count == 0
                     ? ModelViewText.Quality_SequencesInOrder
                     : TextFormat.Plural(sequences.Behind.Count, ModelViewText.Quality_SequencesBehindOne, ModelViewText.Quality_SequencesBehindOther, string.Join(", ", sequences.Behind)))

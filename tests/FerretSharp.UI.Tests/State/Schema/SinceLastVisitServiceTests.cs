@@ -782,6 +782,25 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.True(service.ReportOf(_profile.Id, schema)!.Seen);
     }
 
+    /// <summary>Review 3.86.0, A11: a connection found gone stood in the log alone; without the keep-alive the banner came with the next click.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task A_check_that_finds_the_connection_gone_says_so(bool gone, int told)
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        var lost = new List<(ActiveConnection, string?)>();
+        service.ConnectionLost += (active, error) => lost.Add((active, error.ErrorCode));
+        _app.OnStamps = _ => throw new DatabaseException("no", "ORA-03113") { IsConnectionLost = gone };
+
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(Enumerable.Repeat((scope.Active, (string?)"ORA-03113"), told), lost);
+    }
+
     /// <summary>
     /// Decision of the user, 2026-12-28: what DDL in FerretSharp changed is in the history as the user's own and does not count in the
     /// status bar; what others changed in the same check does. After a restart it is no news either.
@@ -815,6 +834,40 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         _time.Advance(SinceLastVisitService.BetweenReads);
         await service.CheckAgainAsync(scope, schema, Ct);
         Assert.Equal(["MEINE", "FREMD MEINE*"], await EntriesAsync());
+    }
+
+    /// <summary>Review 3.86.0, C3: the same decision for a trigger, which the schema path runs (WP-26) – also changed, invalid by it, or dropped here.</summary>
+    [Fact]
+    public async Task A_trigger_changed_here_does_not_count_either()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        var before = _app.PlSqlObjects;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        async Task RunAsync(string statement, int moved, params PlSqlObjectSummary[] units)
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+            service.NoteOwnDdl(_profile.Id, statement);
+            _time.Advance(TimeSpan.FromSeconds(1));
+            _app.PlSqlObjects = [.. before, .. units];
+            _app.Stamps = [_app.Stamps[0], .. units.Select(u => new ObjectStamp(u.Name, "TRIGGER", u.Status, DateTime.UnixEpoch.AddMinutes(moved)))];
+            await service.CheckAgainAsync(scope, schema, Ct);
+        }
+
+        PlSqlObjectSummary Trigger(string name, string status) => new(schema.Owner, name, PlSqlKind.Trigger, status);
+        await RunAsync("CREATE OR REPLACE TRIGGER meiner BEFORE INSERT ON kunden FOR EACH ROW BEGIN x; END;", 1, Trigger("FREMDER", "VALID"), Trigger("MEINER", "INVALID"));
+
+        Assert.Equal(["FREMDER MEINER*"], await EntriesAsync());
+        Assert.Equal(["FREMDER"], service.ReportOf(_profile.Id, schema)!.Changes.PlSql.Select(u => u.Unit.Name));
+        var restarted = await ServiceAsync();
+        await restarted.CheckAsync(scope, schema, Ct);
+        Assert.Equal(["FREMDER"], restarted.ReportOf(_profile.Id, schema)!.Changes.PlSql.Select(u => u.Unit.Name));
+
+        await RunAsync("DROP TRIGGER meiner", 1, Trigger("FREMDER", "VALID"));
+        Assert.Equal(["MEINER*", "FREMDER MEINER*"], await EntriesAsync());
+        Assert.Equal(["FREMDER"], service.ReportOf(_profile.Id, schema)!.Changes.PlSql.Select(u => u.Unit.Name));
     }
 
     /// <summary>The dialog shows what was found when it opened; a check that found more meanwhile must not count that as looked at.</summary>

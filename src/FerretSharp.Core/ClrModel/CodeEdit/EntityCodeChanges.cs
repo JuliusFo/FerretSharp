@@ -87,7 +87,7 @@ public static partial class EntityCodeChanges
         }
 
         var style = ProjectStyle.Of(scan, mapping.Model, Path.GetDirectoryName(types[0].File.Path)!) with { ColumnAttributes = NamesColumnsByAttribute(types, sites) };
-        var context = new Context(scan, entityMapping, types, sites, others, new FileEdits(scan.Root), notes, problems, style)
+        var context = new Context(scan, entityMapping, types, sites, others, new FileEdits(), notes, problems, style)
         {
             // Their column names are those of before: a new column may take one of them.
             Leaving = changes.Where(c => c.Kind is ColumnChangeKind.Dropped or ColumnChangeKind.Renamed)

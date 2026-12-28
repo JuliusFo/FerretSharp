@@ -276,7 +276,7 @@ public sealed class AuditTests(OracleContainerFixture oracle) : IAsyncLifetime
         Assert.DoesNotContain(schema.IncomingOf(new TableRef(schema.Owner, "AUD_LIEFERANT")), f => f.From == auditRef);
 
         var audit = await schema.GetDetailsAsync(schema.Find(auditRef)!, Ct);
-        var view = AuditView.Of(audit, baseTable, schema.PrimaryKeyOf(baseTable), AuditTemplates.Default)!;
+        var view = AuditView.Of(audit, schema.PrimaryKeyOf(baseTable), AuditTemplates.Default)!;
         var rows = (await connection.Data.ReadPageAsync(audit, [], [new SortSpec("AUDIT_ID", false)], new PageSpec(0, 100), Ct)).Rows;
         string Changes(IReadOnlyList<AuditRowChange> changes, RowData row) =>
             changes.Single(c => c.Key == row.Key) is var change && change.First

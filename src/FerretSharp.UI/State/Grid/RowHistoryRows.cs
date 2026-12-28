@@ -27,19 +27,23 @@ public static class RowHistoryRows
     }
 
     /// <summary>
-    /// The columns in the grid's display order. With <paramref name="onlyChanged"/> those that changed in a version shown – all of them if none
+    /// The columns in <paramref name="order"/>, the grid's. With <paramref name="onlyChanged"/> those that changed in a version shown – all of them if none
     /// did: a row only inserted or deleted has values to show, too.
     /// </summary>
-    public static IReadOnlyList<int> Columns(RowHistory history, bool onlyChanged)
+    public static IReadOnlyList<int> Columns(RowHistory history, IReadOnlyList<int> order, bool onlyChanged)
     {
         ArgumentNullException.ThrowIfNull(history);
-        var all = ColumnPinning.DisplayOrder(history.Table, []);
         var changed = history.Entries.SelectMany(e => e.Changed).ToHashSet();
-        return onlyChanged && changed.Count > 0 ? [.. all.Where(changed.Contains)] : all;
+        return onlyChanged && changed.Count > 0 ? [.. order.Where(changed.Contains)] : order;
     }
 
     /// <summary>Whether "only changed columns" makes a difference.</summary>
-    public static bool CanNarrow(RowHistory history) => Columns(history, onlyChanged: true).Count < history.Table.Columns.Count;
+    public static bool CanNarrow(RowHistory history)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        var changed = history.Entries.SelectMany(e => e.Changed).Distinct().Count();
+        return changed > 0 && changed < history.Table.Columns.Count;
+    }
 
     /// <summary>The key for the title ("KUNDE_ID 7"); the row itself may have no version at all.</summary>
     public static string KeyText(TableDetails table, RowKey.PrimaryKey key) => string.Join(" · ",

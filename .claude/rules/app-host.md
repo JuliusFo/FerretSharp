@@ -2,6 +2,7 @@
 paths:
   - "src/FerretSharp.App/**"
   - "src/FerretSharp.UI/State/Shell/ShellController.cs"
+  - "src/FerretSharp.UI/wwwroot/js/pageGuard.js"
 ---
 
 # WPF-Host (App)

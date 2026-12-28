@@ -22,8 +22,8 @@ public static partial class SqlRedaction
     /// literals: it looks for such a text (<c>LIKE '%IDENTIFIED BY%'</c>), and the history runs it again.
     /// Review 3.83.0 SQL run: a password typed without the quotes it needs (<c>2024Winter</c>, <c>a!b</c>) is masked up to the next
     /// blank, comma or <c>;</c> – just such a statement fails and is logged (A16). A block or CALL that hands over credentials loses
-    /// its other literals too (A17, decision of the user): the history no longer runs it as it was. A trigger loses those it hands over
-    /// (proposal, not confirmed).
+    /// its other literals too (A17, decision of the user): the history no longer runs it as it was. A trigger (proposal, not confirmed), a
+    /// query, its explain plan and DML (review 3.86.0, A2, decision of the user) lose only those they hand over.
     /// </remarks>
     public static string Redact(string sql)
     {
@@ -88,8 +88,10 @@ public static partial class SqlRedaction
         {
             secrets.AddRange(tokens.Where(t => t.Kind == SqlTokenKind.Text && !HasIdentifiedBy(sql, t)).Select(t => (t.Start, t.Length)));
         }
-        else if (tokens.Count > 0 && SqlClassifier.KindOf(tokens) is SqlStatementKind.Trigger or SqlStatementKind.SystemTrigger)
+        else if (tokens.Count > 0 && SqlClassifier.KindOf(tokens) is not (SqlStatementKind.Ddl or SqlStatementKind.PlSqlObject))
         {
+            // Also EXPLAIN PLAN … FOR a query, whose failure is shown and logged with its text, and a query in parentheses (code review R36, 1).
+            // Not DDL: a table APP_PASSWORDS (…) looks like such a call.
             secrets.AddRange(HandedOver(tokens).Where(t => !HasIdentifiedBy(sql, t)).Select(t => (t.Start, t.Length)));
         }
 
@@ -118,13 +120,17 @@ public static partial class SqlRedaction
     /// </summary>
     private static bool HandsOverCredentials(string sql, List<SqlToken> tokens) =>
         tokens.Count > 0 && SqlClassifier.KindOf(tokens) is SqlStatementKind.PlSql or SqlStatementKind.Call
-        && tokens.Any(t => t.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier ? CredentialNames().IsMatch(t.Value)
-            : t.Kind == SqlTokenKind.Text && HasIdentifiedBy(sql, t));
+        && tokens.Index().Any(t => t.Item.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier ? NamesCredentials(tokens, t.Index)
+            : t.Item.Kind == SqlTokenKind.Text && HasIdentifiedBy(sql, t.Item));
+
+    /// <summary>A name for credentials; <c>AUTH</c> only of <c>UTL_SMTP</c>, alone it is too common a word.</summary>
+    private static bool NamesCredentials(List<SqlToken> tokens, int i) => CredentialNames().IsMatch(tokens[i].Value)
+        || (i >= 2 && tokens[i].IsWord("AUTH") && tokens[i - 1].IsSymbol(".") && tokens[i - 2].IsWord("UTL_SMTP"));
 
     /// <summary>
     /// The literals in the arguments of the calls that hand over credentials, by the name of the call (<c>utl_http.set_authentication(…)</c>)
-    /// or of an argument (<c>p_password => …</c>). For a trigger, where <see cref="HandsOverCredentials"/> masked too much: one that
-    /// audits a table with a column <c>PASSWORD_HASH</c> would stand in the history without any of its literals.
+    /// or of an argument (<c>p_password => …</c>). Where <see cref="HandsOverCredentials"/> masked too much: a trigger that audits a
+    /// table with a column <c>PASSWORD_HASH</c>, or a query with <c>LIKE '%PASSWORD%'</c>, would stand in the history without its literals.
     /// </summary>
     private static IEnumerable<SqlToken> HandedOver(List<SqlToken> tokens)
     {
@@ -137,12 +143,12 @@ public static partial class SqlRedaction
                 open.Push(i);
                 for (var name = i - 1; name >= 0 && tokens[name].Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier; name -= 2)
                 {
-                    if (CredentialNames().IsMatch(tokens[name].Value))
+                    if (NamesCredentials(tokens, name))
                     {
                         calls.Add(i);
                     }
 
-                    if (name == 0 || !tokens[name - 1].IsSymbol("."))
+                    if (name == 0 || !(tokens[name - 1].IsSymbol(".") || tokens[name - 1].IsSymbol("@"))) // behind @ the database link
                     {
                         break;
                     }
@@ -152,7 +158,7 @@ public static partial class SqlRedaction
             {
                 open.TryPop(out _);
             }
-            else if (tokens[i].IsSymbol("=>") && open.TryPeek(out var list) && CredentialNames().IsMatch(tokens[i - 1].Value))
+            else if (tokens[i].IsSymbol("=>") && open.TryPeek(out var list) && NamesCredentials(tokens, i - 1))
             {
                 calls.Add(list);
             }
@@ -179,13 +185,13 @@ public static partial class SqlRedaction
 
     private static bool HasIdentifiedBy(string sql, SqlToken token) => IdentifiedBy().Match(sql, token.Start, token.Length).Success;
 
-    [GeneratedRegex("IDENTIFIED|" + CredentialPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex("IDENTIFIED|UTL_SMTP|" + CredentialPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SecretWords();
 
     [GeneratedRegex(CredentialPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CredentialNames();
 
-    private const string CredentialPattern = "CREDENTIAL|PASSWORD|PASSWD|SET_AUTHENTICATION";
+    private const string CredentialPattern = "CREDENTIAL|PASSWORD|PASSWORT|PASSWD|KENNWORT|PWD|SET_AUTHENTICATION|SET_WALLET|SIMPLE_BIND";
 
     /// <summary>What follows <c>IDENTIFIED BY</c> inside comments and, unless it is a query, inside literals.</summary>
     private static IEnumerable<(int Start, int Length)> InsideTexts(string sql, bool isQuery)

@@ -532,7 +532,7 @@ public partial class App : Application
                 start.ArgumentList.Add(argument);
             }
 
-            _logger?.LogInformation("Restarting after the display failed");
+            _logger?.LogInformation("Starting FerretSharp again");
             Process.Start(start)?.Dispose();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)

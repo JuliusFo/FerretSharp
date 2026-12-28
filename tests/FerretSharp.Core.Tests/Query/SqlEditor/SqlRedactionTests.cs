@@ -36,6 +36,23 @@ public class SqlRedactionTests
     [InlineData("DECLARE pw VARCHAR2(30) := 'geheim'; BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY ' || pw; END;",
         "DECLARE pw VARCHAR2(30) := ***; BEGIN EXECUTE IMMEDIATE 'ALTER USER a IDENTIFIED BY ***' || pw; END;")]
     [InlineData("BEGIN v_password := 'geheim'; END;", "BEGIN v_password := ***; END;")]
+    // Review 3.86.0, A2: names the list did not have, and AUTH only of UTL_SMTP.
+    [InlineData("BEGIN utl_http.set_wallet('file:/w', 'geheim'); END;", "BEGIN utl_http.set_wallet(***, ***); END;")]
+    [InlineData("BEGIN r := dbms_ldap.simple_bind_s(s, 'cn=app', 'geheim'); END;", "BEGIN r := dbms_ldap.simple_bind_s(s, ***, ***); END;")]
+    [InlineData("BEGIN utl_smtp.auth(c, 'app', 'geheim'); END;", "BEGIN utl_smtp.auth(c, ***, ***); END;")]
+    [InlineData("BEGIN v_passwort := 'geheim'; END;", "BEGIN v_passwort := ***; END;")]
+    [InlineData("BEGIN v_kennwort := 'geheim'; END;", "BEGIN v_kennwort := ***; END;")]
+    [InlineData("BEGIN anmelden(p_pwd => 'geheim'); END;", "BEGIN anmelden(p_pwd => ***); END;")]
+    // A query and DML lose only what they hand over.
+    [InlineData("SELECT f(p_password => 'geheim', p_user => 'app') FROM dual WHERE x = 'a'", "SELECT f(p_password => ***, p_user => ***) FROM dual WHERE x = 'a'")]
+    [InlineData("WITH q AS (SELECT pkg.check_pwd('geheim') r FROM dual) SELECT * FROM q WHERE r = 'J'", "WITH q AS (SELECT pkg.check_pwd(***) r FROM dual) SELECT * FROM q WHERE r = 'J'")]
+    [InlineData("INSERT INTO t (a, b) VALUES (hash_password('geheim'), 'x')", "INSERT INTO t (a, b) VALUES (hash_password(***), 'x')")]
+    [InlineData("UPDATE t SET h = hash_password('geheim') WHERE n = 'x'", "UPDATE t SET h = hash_password(***) WHERE n = 'x'")]
+    // Code review R36, 1: the explain plan of a query, a query in parentheses, a function behind a database link.
+    [InlineData("EXPLAIN PLAN SET STATEMENT_ID = 'FS1' INTO SYS.PLAN_TABLE$ FOR SELECT f(p_password => 'geheim') FROM dual WHERE x = 'a'",
+        "EXPLAIN PLAN SET STATEMENT_ID = 'FS1' INTO SYS.PLAN_TABLE$ FOR SELECT f(p_password => ***) FROM dual WHERE x = 'a'")]
+    [InlineData("(SELECT f(p_pwd => 'geheim') FROM dual)", "(SELECT f(p_pwd => ***) FROM dual)")]
+    [InlineData("SELECT pkg.check_password@erp.world('geheim') FROM dual WHERE x = 'a'", "SELECT pkg.check_password@erp.world(***) FROM dual WHERE x = 'a'")]
     // A trigger loses only what it hands over: it is DDL the history has to keep, and an audit trigger may name a column PASSWORD.
     [InlineData("CREATE TRIGGER t AFTER INSERT ON k BEGIN utl_http.set_authentication(r, 'app', NVL('geheim', x)); INSERT INTO log VALUES ('I'); END;",
         "CREATE TRIGGER t AFTER INSERT ON k BEGIN utl_http.set_authentication(r, ***, NVL(***, x)); INSERT INTO log VALUES ('I'); END;")]
@@ -72,6 +89,10 @@ public class SqlRedactionTests
     [InlineData("UPDATE t SET c = :p0 WHERE id = 1")]
     [InlineData("ALTER USER app IDENTIFIED BY")]
     [InlineData("SELECT password FROM users WHERE name = 'a'")] // a query is found and run again from the history
+    [InlineData("SELECT * FROM t WHERE name LIKE '%PASSWORD%' OR pwd IN ('a', 'b')")]
+    [InlineData("INSERT INTO passwords (name) VALUES ('a')")]
+    [InlineData("CREATE TABLE app_passwords (art VARCHAR2(1) DEFAULT 'a')")]
+    [InlineData("BEGIN auth.check_user('app'); mail.auth('x'); utl_smtp.helo(c, 'host'); END;")]
     [InlineData("BEGIN x := 'a'; END;")]
     [InlineData("CREATE TRIGGER t_password AFTER UPDATE OF password ON k FOR EACH ROW BEGIN IF UPDATING('PASSWORD') AND :new.password >= 'a' THEN "
         + "INSERT INTO password_log (password, art) VALUES (:old.password, 'U'); END IF; END;")]

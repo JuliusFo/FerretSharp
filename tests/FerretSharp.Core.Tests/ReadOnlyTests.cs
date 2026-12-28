@@ -467,7 +467,7 @@ public class ReadOnlyTests
     }
 
     /// <summary>
-    /// Every query text of the Oracle layer – constants and static fields of any type there that start with SELECT or WITH
+    /// Every query text of the Oracle layer and of the query builders (review 3.86.0, C10) – constants and static fields of any type there that start with SELECT or WITH
     /// (data dictionary, plans, V$ views, the schema snapshot) – must pass the guard. Not only fields named …Sql of one
     /// class: before R3b the plan statements and the snapshot's built statement were not checked.
     /// </summary>
@@ -475,7 +475,7 @@ public class ReadOnlyTests
     public void Oracle_layer_query_texts_are_plain_queries()
     {
         var statements = typeof(OracleSession).Assembly.GetTypes()
-            .Where(t => t.Namespace == typeof(OracleSession).Namespace)
+            .Where(t => (t.Namespace == typeof(OracleSession).Namespace || t.Namespace == typeof(QueryBuilder).Namespace) && !t.ContainsGenericParameters)
             .SelectMany(t => t.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
                 .Where(f => f.FieldType == typeof(string))
                 .Select(f => (Name: $"{t.Name}.{f.Name}", Sql: (string?)f.GetValue(null))))
@@ -487,6 +487,7 @@ public class ReadOnlyTests
         Assert.Contains(statements, s => s.Name == "OraclePlans.CursorFigures");
         Assert.Contains(statements, s => s.Name == "OracleSession.PlanTableSql");
         Assert.Contains(statements, s => s.Name == "OracleSchemaReader.SchemaColumnsSql");
+        Assert.Contains(statements, s => s.Name == "QueryBuilder.SinceDdlSql");
         Assert.All(statements, s => Assert.True(OracleSession.IsReadOnlyStatement(s.Sql!), s.Name));
     }
 

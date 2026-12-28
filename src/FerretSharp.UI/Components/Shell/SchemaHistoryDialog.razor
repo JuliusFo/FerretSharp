@@ -59,6 +59,10 @@
                 }
             </section>
         }
+        @if (!Visits.IsOn)
+        {
+            <p class="visit-off">@TextFormat.Format(ShellText.History_Off, SettingsViewText.Settings_SinceLastVisit) <button class="link-btn" @onclick="OpenSetting">@ShellText.History_OpenSetting</button></p>
+        }
         @if (!_known)
         {
             <p class="warn-text">@Icons.Warning @ShellText.History_NotReadable</p>
@@ -95,7 +99,7 @@
             {
                 <button class="btn ghost" @onclick="() => _limit += PerPage">@ShellText.History_Older</button>
             }
-            @if (found.Count == 0 && (_known || Query.Length > 0) && (_new is null || Query.Length > 0 && NewObjects.Count + NewUnits.Count + NewIssues.Count == 0))
+            @if (found.Count == 0 && (_known && Visits.IsOn || Query.Length > 0) && (_new is null || Query.Length > 0 && NewObjects.Count + NewUnits.Count + NewIssues.Count == 0))
             {
                 <p class="muted">@(Query.Length > 0 ? ShellText.History_NothingFound : ShellText.History_Empty)</p>
             }
@@ -154,7 +158,7 @@
     private IReadOnlyList<VisitUnitRow> NewUnits => SchemaHistoryView.Search(_newUnits, Query);
 
     private IReadOnlyList<ModelIssue> NewIssues =>
-        _new is null ? [] : Query.Length == 0 ? _new.Changes.ModelIssues : [.. _new.Changes.ModelIssues.Where(i => i.Subject.Contains(Query.Trim(), StringComparison.OrdinalIgnoreCase))];
+        _new is null ? [] : Query.Length == 0 ? _new.Changes.ModelIssues : [.. _new.Changes.ModelIssues.Where(i => new Core.Query.TextSearch(Query).Matches(i.Subject))];
 
     /// <summary>With a search all entries: "what happened to this table?" wants the times, too.</summary>
     private IReadOnlyList<SchemaHistoryEntry> Found => Query.Length > 0
@@ -195,6 +199,12 @@
     {
         Close();
         Shell.RequestSchemaReload();
+    }
+
+    private void OpenSetting()
+    {
+        Close();
+        Shell.ShowSettings(SettingsPart.Connection);
     }
 
     private void OpenTable(TableSummary table)

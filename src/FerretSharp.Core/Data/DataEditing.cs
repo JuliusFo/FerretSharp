@@ -201,7 +201,7 @@ public sealed class WriteFailedException(PendingOperation operation, DatabaseExc
         "ORA-01400" or "ORA-01407" => DataText.WriteFailedNotNull,
         "ORA-12899" => DataText.WriteFailedValueTooLong,
         "ORA-01438" => DataText.WriteFailedNumberTooLarge,
-        "ORA-01031" => DataText.WriteFailedNoPrivilege,
+        "ORA-01031" or "ORA-41900" => DataText.WriteFailedNoPrivilege,
         "ORA-01456" => OracleText.ConnectionReadOnly,
         _ => DataText.WriteFailedOther,
     } + " " + error.Display;

@@ -71,6 +71,24 @@ export function returnFocus(box) {
 }
 
 /**
+ * The button pressed in a dialog goes or is disabled (a dialog that reads anew, the end of a list): the focus fell on the page, where
+ * Escape and Tab do not reach the dialog (review 3.86.0, A13). The box takes it – only what the dialog had, and only once a dialog closed in
+ * the same render has given it back (`returnFocus`): the confirmation inside it returns to the button that asked.
+ */
+export function keepFocus(box) {
+  const backdrop = box.parentElement;
+  let held = false;
+  backdrop.addEventListener('focusin', () => { held = true; });
+  backdrop.addEventListener('focusout', e => { held = !e.relatedTarget || backdrop.contains(e.relatedTarget); });
+  new MutationObserver(() => queueMicrotask(() => {
+    const active = document.activeElement;
+    if (held && box.isConnected && (!active || active === document.body || active.disabled)) {
+      box.focus({ preventScroll: true });
+    }
+  })).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+}
+
+/**
  * The key that closed the box is still down: its repeats would go to the element that has the focus again – Enter pressed "Write"
  * once more, and with it the question just closed (code review R25, K1). Only keys that close something; they end with the key,
  * or with another one.

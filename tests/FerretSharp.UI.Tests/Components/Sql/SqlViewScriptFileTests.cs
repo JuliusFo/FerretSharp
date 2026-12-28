@@ -249,6 +249,27 @@ public sealed class SqlViewScriptFileTests : ComponentTest
         await view.WaitForAssertionAsync(() => Assert.Empty(view.FindAll(".script-notice")));
     }
 
+    /// <summary>Review 3.86.0, A4: an older check that ended last took the notice away, and "Save" asked whether to replace a file that is gone.</summary>
+    [Fact]
+    public async Task A_check_overtaken_by_a_newer_one_does_not_decide()
+    {
+        var (tab, view) = await OpenAsync(Original);
+        var older = new TaskCompletionSource<string?>(); // its continuation runs on the view's thread, before what is invoked next
+        var asked = 0;
+        await view.InvokeAsync(() => view.Instance.ReadFileHash = (_, _, _) => asked++ == 0 ? older.Task : Task.FromResult<string?>(null));
+        await OverwriteAsync("\n");
+        await _library.RefreshAsync(Ct);
+        await view.WaitForAssertionAsync(() => Assert.Equal(1, asked));
+        System.IO.File.Delete(File);
+        await _library.RefreshAsync(Ct);
+        await view.WaitForAssertionAsync(() => Assert.Contains(TextFormat.Format(ScriptViewText.Notice_Missing, Path), view.Find(".script-notice").TextContent, StringComparison.Ordinal));
+
+        await view.InvokeAsync(() => older.SetResult(tab.Script!.FileHash));
+        await view.InvokeAsync(() => Task.CompletedTask);
+
+        Assert.Contains(TextFormat.Format(ScriptViewText.Notice_Missing, Path), view.Find(".script-notice").TextContent, StringComparison.Ordinal);
+    }
+
     /// <summary>Code review of R31, 8: the personal folder is made by the first save – gone, the bar said "folder missing" and saving asked about a change.</summary>
     [Fact]
     public async Task Saving_makes_the_personal_folder_again()

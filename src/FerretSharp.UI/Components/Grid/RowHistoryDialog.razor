@@ -24,7 +24,7 @@
     </header>
     @if (_reading is not null)
     {
-        <div class="detail-status"><span class="spinner"></span> @(_cancelling ? SqlEditorText.Run_Canceling : GridText.RowHistory_Reading)</div>
+        <div class="detail-status"><span class="spinner"></span> @GridText.RowHistory_Reading</div>
     }
     else if (_error is { } error)
     {
@@ -60,7 +60,7 @@
         }
         else
         {
-            var columns = RowHistoryRows.Columns(history, _onlyChanged);
+            var columns = RowHistoryRows.Columns(history, Order, _onlyChanged);
             @if (!history.HasChanges)
             {
                 <p class="row-history-none">@TextFormat.Format(GridText.RowHistory_Unchanged, TimeText.Exact(history.From))</p>
@@ -73,7 +73,7 @@
                             @foreach (var c in columns)
                             {
                                 var label = presentation.LabelOf(c);
-                                <th class="@NumClass(c)" title="@(label.AlternateName is { } other ? $"{label.Name} · {other}" : label.Name)">@label.Name</th>
+                                <th class="@NumClass(c)" title="@ColumnTitle.Of(Table.Columns[c], label)">@label.Name<InvisibleBadge Column="Table.Columns[c]" /></th>
                             }
                         </tr>
                     </thead>
@@ -90,7 +90,7 @@
                                     var text = presentation.Present(c, entry.Version.Row.Values[c]).Text;
                                     if (entry.Changed.Contains(c))
                                     {
-                                        <td class="cell-changed @NumClass(c)" title="@TextFormat.Format(GridText.RowHistory_BeforeValue, presentation.Present(c, entry.Before!.Values[c]).Text ?? "NULL")">@Cell(text)</td>
+                                        <td class="cell-changed @NumClass(c)" title="@($"{text ?? "NULL"}\n{TextFormat.Format(GridText.RowHistory_BeforeValue, presentation.Present(c, entry.Before!.Values[c]).Text ?? "NULL")}")">@Cell(text)</td>
                                     }
                                     else
                                     {
@@ -110,10 +110,6 @@
         @if (_reading is null)
         {
             <button class="btn" @onclick="ReadAsync">@GridText.RowHistory_ReadAgain</button>
-        }
-        else if (_cancelling)
-        {
-            <button class="btn danger" title="@ShellText.DataDiff_ResetReadsTitle" @onclick="() => Lifecycle.ResetReads(WorkspaceId)">@ShellText.DataDiff_ResetReads</button>
         }
         else
         {
@@ -145,6 +141,10 @@
     [Parameter, EditorRequired]
     public RowKey.PrimaryKey Key { get; set; } = null!;
 
+    /// <summary>The columns as the grid shows them: key and pinned ones first.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<int> Order { get; set; } = [];
+
     [Parameter]
     public EventCallback OnClose { get; set; }
 
@@ -152,7 +152,6 @@
     private string? _error;
     private DatabaseException? _failure;
     private CancellationTokenSource? _reading;
-    private bool _cancelling;
     private bool _onlyChanged = true;
     private bool _disposed;
 
@@ -166,7 +165,7 @@
         }
 
         using var reading = new CancellationTokenSource();
-        (_reading, _cancelling, _error, _failure, _history) = (reading, false, null, null, null);
+        (_reading, _error, _failure, _history) = (reading, null, null, null);
         var read = await Lifecycle.ReadRowHistoryAsync(WorkspaceId, Table, Key, reading.Token);
         _reading = null;
         if (_disposed)
@@ -186,11 +185,8 @@
         }
     }
 
-    private void CancelRead()
-    {
-        _cancelling = true;
-        CancelOffThread.Run(_reading);
-    }
+    /// <summary>Ends the wait at once; a read the database does not answer gives its session up by itself (<see cref="ReadSession"/>).</summary>
+    private void CancelRead() => CancelOffThread.Run(_reading);
 
     private string NumClass(int column) => ColumnCategories.Of(Table.Columns[column]) == ColumnCategory.Number ? "num" : "";
 

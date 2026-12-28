@@ -6,6 +6,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
+| [3.86.0](review-3.86.0.md) | 2026-12-28 | Gesamt, acht Agenten nach Themen | [R36](../work-packages/r36-review-3.86.md) | – |
 | [3.84.0-schema-objects](review-3.84.0-schema-objects.md) | 2026-12-27 | Tiefen-Review Schemaobjekte (Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten), vier Agenten nach Blickwinkel | [R29](../work-packages/r29-review-schema-objects.md) | 3.85.0 |
 | [3.84.0-relations](review-3.84.0-relations.md) | 2026-12-27 | Tiefen-Review Beziehungen (Diagramme, Wege, Abfrage-Designer, Anzeigenamen), drei Agenten nach Blickwinkel | [R30](../work-packages/r30-review-relations.md) | 3.85.0 |
 | [3.84.0-sql-tools](review-3.84.0-sql-tools.md) | 2026-12-27 | Tiefen-Review SQL-Werkzeuge (Skriptdateien, Hilfe im Editor, Formatieren, Pläne), zwei Agenten nach Bereich | [R31](../work-packages/r31-review-sql-tools.md) | 3.85.0 |

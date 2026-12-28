@@ -124,11 +124,6 @@ public sealed class TimeTravelTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// Review 3.70.0, A1: the lookup of the point hung on a silent read session with no way out. Past its limit it ends with a
-    /// notice, and the read session is given up once the cancel stays unanswered – the workspace's session and its transaction
-    /// are not touched.
-    /// </summary>
-    /// <summary>
     /// The point takes a while over the VPN; a SQL condition applied meanwhile has no rows to take along, and the new tab showed the
     /// whole table (deep review 3.83.0 read path, A26).
     /// </summary>
@@ -150,6 +145,11 @@ public sealed class TimeTravelTests : IAsyncDisposable
         Assert.Equal([Open], Assert.IsType<TableTab>(_app.WorkspaceOf(scope).ActiveTab).AppliedFilters);
     }
 
+    /// <summary>
+    /// Review 3.70.0, A1: the lookup of the point hung on a silent read session with no way out. Past its limit it ends with a
+    /// notice, and the read session is given up once the cancel stays unanswered – the workspace's session and its transaction
+    /// are not touched.
+    /// </summary>
     [Fact]
     public async Task A_point_lookup_past_its_limit_gives_up_only_the_read_session()
     {

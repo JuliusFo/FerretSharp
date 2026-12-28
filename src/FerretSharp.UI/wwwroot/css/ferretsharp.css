@@ -20,6 +20,7 @@
   --prod: #e5484d;
   --test: #30a46c;
   --dev: #8e7cf0;
+  --dev-text: #6249cf;        /* text on a fill of --dev: unique keys, synonyms (review 3.86.0, A15) */
   /* Colors of environments (WP-103): the palette the user picks from. No red – red is production only. No dark variants
      (review 3.75.0, A28): they only fill dots and swatches, never text or a surface, and read on both backgrounds. */
   --env-1: var(--dev);
@@ -80,6 +81,7 @@
     --danger-text: #1d0b0b;
     --danger-weak: rgba(255, 107, 107, 0.12);
     --clr: #a898f0;
+    --dev-text: #a899f6;
     --clr-weak: rgba(168, 152, 240, 0.14);
     --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
     --grid-header: #202127;
@@ -421,7 +423,7 @@ kbd { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 4px; border: 
 .import-paths.skipped { color: var(--faint); text-decoration: line-through; }
 .import-paths-option { margin-top: 8px; }
 .import-tag { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 11.5px; font-weight: 600; }
-.import-tag.new { background: color-mix(in srgb, var(--test) 15%, transparent); color: var(--test); }
+.import-tag.new { background: color-mix(in srgb, var(--test) 15%, transparent); color: var(--green-text); }
 .import-tag.exists { background: var(--surface-2); color: var(--muted); }
 .import-lock { margin-left: 6px; font-size: 12px; }
 .import-options { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -549,7 +551,7 @@ span.env-swatch { cursor: default; }
 .ctx-head .kind-badge, .ctx-key { flex: none; }
 /* A group's menu has up to five actions: one row. */
 .group-menu-bar .quick-bar.with-captions { grid-template-columns: repeat(5, 1fr); }
-.connected-tag { margin-left: 8px; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, var(--test) 15%, transparent); color: var(--test); vertical-align: 1px; }
+.connected-tag { margin-left: 8px; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, var(--test) 15%, transparent); color: var(--green-text); vertical-align: 1px; }
 .switcher-name { font-weight: 500; }
 /* The group in front of the name (ConnectionLabel): subdued, cut with "…" so a long group does not push the badge away. */
 .switcher-group { max-width: 160px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
@@ -635,7 +637,7 @@ span.env-swatch { cursor: default; }
 .fav-toggle.fav-on { color: var(--accent); }
 .fav-toggle.fav-on svg, .quick-btn.fav-action.active svg { fill: currentColor; } /* the heart of a favorite, also in the object menu (review WP-91, 5) */
 .favorites { margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
-.kind-tag.syn, .chip.syn { border-color: color-mix(in srgb, var(--dev) 50%, transparent); color: var(--dev); }
+.kind-tag.syn, .chip.syn { border-color: color-mix(in srgb, var(--dev) 50%, transparent); color: var(--dev-text); }
 
 /* ---------- table structure ---------- */
 .structure { --structure-top: 22px; position: absolute; inset: 0; overflow: auto; padding: var(--structure-top) 28px 40px; user-select: text; }
@@ -710,7 +712,7 @@ table.columns .default { color: var(--muted); max-width: 260px; overflow: hidden
 
 .fs-badge { display: inline-block; margin-left: 6px; font: 700 9px system-ui, sans-serif; padding: 1px 4px; border-radius: 4px; letter-spacing: .03em; vertical-align: 1px; }
 .fs-badge.pk { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--key); }
-.fs-badge.uk { background: color-mix(in srgb, var(--dev) 16%, transparent); color: var(--dev); }
+.fs-badge.uk { background: color-mix(in srgb, var(--dev) 16%, transparent); color: var(--dev-text); }
 .fs-badge.fk { background: var(--accent-weak); color: var(--accent); }
 /* Code usage (WP-40): unused columns, uses in tests and mapping code. */
 .fs-badge.unused { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--key); }
@@ -914,7 +916,7 @@ table.constraints td:nth-child(4) { white-space: normal; }
 table.conflict-values td + td { white-space: normal; overflow-wrap: anywhere; }
 .con-type { font: 700 9.5px system-ui, sans-serif; letter-spacing: .04em; padding: 2px 6px; border-radius: 4px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .con-type.pk { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--key); }
-.con-type.uk { background: color-mix(in srgb, var(--dev) 16%, transparent); color: var(--dev); }
+.con-type.uk { background: color-mix(in srgb, var(--dev) 16%, transparent); color: var(--dev-text); }
 .con-type.fk { background: var(--accent-weak); color: var(--accent); }
 code.condition { font: 12px var(--mono); white-space: pre-wrap; }
 .expression { color: var(--accent); }
@@ -1584,6 +1586,8 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
 .quality-tools .search { width: 200px; }
 .quality-tools select { height: 28px; max-width: 200px; }
 .quality-run { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.quality-current { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.quality-current .mono { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; }
 .quality-row { display: grid; grid-template-columns: 15px minmax(0, 11fr) minmax(0, 5fr) minmax(0, 4fr) minmax(110px, auto); gap: 4px 12px; align-items: center; padding: 6px 16px; border-bottom: 1px solid var(--grid-border); font-size: 12.5px; }
 .quality-row > span { min-width: 0; overflow-wrap: anywhere; }
 .quality-row > span:not(.quality-examples, .acts) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
@@ -2109,7 +2113,7 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .change-row-head { display: flex; align-items: center; gap: 6px; min-height: 24px; }
 .change-kind { flex: none; padding: 0 6px; border-radius: 5px; font-size: 10.5px; font-weight: 600; line-height: 16px; }
 .change-kind.changed { background: color-mix(in srgb, var(--yellow) 22%, transparent); color: var(--warn); }
-.change-kind.new { background: color-mix(in srgb, var(--test) 16%, transparent); color: var(--test); }
+.change-kind.new { background: color-mix(in srgb, var(--test) 16%, transparent); color: var(--green-text); }
 .change-kind.deleted { background: var(--danger-weak); color: var(--danger); }
 .change-key { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--mono); }
 .icon-btn.small { width: 22px; height: 22px; flex: none; border-color: transparent; font-size: 11px; }
@@ -2713,8 +2717,8 @@ table.parameters td { overflow: hidden; text-overflow: ellipsis; }
 .diff-notice { flex: none; padding: 6px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .diff-notice.warn { color: var(--warn-text); background: color-mix(in srgb, var(--warn) 14%, transparent); }
 .diff-error { padding: 16px; max-width: 760px; color: var(--danger); }
-.diff-error p { margin: 0 0 8px; white-space: pre-wrap; }
-.diff-grid { flex: 1; min-height: 0; overflow: auto; background: var(--surface); }
+.diff-error p { margin: 0 0 8px; white-space: pre-wrap; user-select: text; }
+.diff-grid { flex: 1; min-height: 0; overflow: auto; background: var(--surface); user-select: text; }
 table.diff { border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
 table.diff th { position: sticky; top: 0; z-index: 1; text-align: left; font-weight: 600; font-size: 11.5px; color: var(--muted); padding: 6px 10px; background: var(--grid-header); border-bottom: 1px solid var(--grid-border); border-right: 1px solid var(--grid-border); white-space: nowrap; }
 table.diff td { height: 26px; padding: 0 10px; border-bottom: 1px solid var(--grid-border); border-right: 1px solid var(--grid-border); white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12px; }
@@ -2722,6 +2726,7 @@ table.diff td.diff-status, table.diff th.diff-status { position: sticky; left: 0
 table.diff th.diff-status { z-index: 2; background: var(--grid-header); }
 table.diff tr.deleted td:not(.diff-status) { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
 table.diff td.cell-changed { background: color-mix(in srgb, var(--yellow) 22%, transparent); }
+table.diff th .fs-badge { margin-left: 6px; }
 table.diff i.null { color: var(--faint); font-style: italic; }
 /* In line with the status: the virtualized rows are 27 px high, a button on a line of its own made them higher. */
 .icon-btn.diff-history { display: inline-grid; width: 20px; height: 20px; margin-left: 4px; vertical-align: middle; opacity: 0; }

@@ -49,6 +49,19 @@ public sealed class TimeTextTests
         }
     }
 
+    /// <summary>Review 3.86.0, B2: five copies of "the time for today, otherwise date and time".</summary>
+    [Fact]
+    public void Short_is_the_time_alone_only_for_today()
+    {
+        var local = new DateTime(2026, 10, 12, 0, 5, 7);
+        var at = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+
+        Assert.Equal(TimeText.ShortTime(at), TimeText.Short(at, at.AddHours(23)));
+        Assert.Equal(TimeText.TimeOfDay(at), TimeText.Short(at, at.AddHours(23), seconds: true));
+        Assert.Equal(TimeText.DateAndTime(at), TimeText.Short(at, at.AddDays(1)));
+        Assert.Equal(TimeText.DateAndTime(at), TimeText.Short(at, at.AddMinutes(-10), seconds: true)); // from yesterday, said shortly before midnight
+    }
+
     [Theory]
     [InlineData(7, "0:07")]
     [InlineData(3599, "59:59")]

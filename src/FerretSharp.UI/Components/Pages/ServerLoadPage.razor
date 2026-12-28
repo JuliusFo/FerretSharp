@@ -400,7 +400,7 @@
             }
             else if (view.Mode == ServerLoadMode.SinceLoad && !loading && view.SinceLoadAt is { } readAt)
             {
-                <p class="hint load-read-at">@TextFormat.Format(ServerLoadText.ServerLoad_ListReadAt, readAt.ToLocalTime().Date == DateTimeOffset.Now.Date ? TimeText.TimeOfDay(readAt) : TimeText.Exact(readAt))</p>
+                <p class="hint load-read-at">@TextFormat.Format(ServerLoadText.ServerLoad_ListReadAt, TimeText.Short(readAt, DateTimeOffset.Now, seconds: true))</p>
             }
             @if (loading)
             {

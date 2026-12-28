@@ -220,7 +220,7 @@ public sealed record GridPage(IReadOnlyList<Dictionary<string, object?>> Rows, i
     /// </summary>
     public int? MovedFrom { get; init; }
 
-    /// <summary><see cref="RowBlocks.Moves"/> with these rows: grid.js sends it along when it names a row by its index.</summary>
+    /// <summary><c>RowBlocks.Moves</c> with these rows: grid.js sends it along when it names a row by its index.</summary>
     public int Moves { get; init; }
 
     public static readonly GridPage Failure = new([], -1, true);

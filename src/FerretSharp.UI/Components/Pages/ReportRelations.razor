@@ -30,7 +30,7 @@
                         var relation = row.Relation;
                         <tr @key="relation">
                             <td>
-                                <div class="mono">@Describe(relation)</div>
+                                <div class="mono">@QualityRows.Describe(relation)</div>
                                 <span class="report-tag clr">@relation.Name</span>
                             </td>
                             <td class="acts">
@@ -65,7 +65,7 @@
                         var fk = row.ForeignKey;
                         <tr @key="fk">
                             <td>
-                                <div class="mono" title="@fk.Name">@Describe(fk)</div>
+                                <div class="mono" title="@fk.Name">@QualityRows.Describe(fk)</div>
                                 <div class="muted">
                                     @if (row.Reason == DbOnlyReason.TableWithoutEntity)
                                     {
@@ -112,11 +112,4 @@
 
     [Parameter]
     public EventCallback<TableRef> OnOpenRef { get; set; }
-
-    /// <summary><c>AUFTRAG.KUNDE_ID → KUNDE</c>; the referenced columns too if they are not the ones of the same name.</summary>
-    private static string Describe(ForeignKeyInfo fk)
-    {
-        var to = fk.ToColumns.SequenceEqual(fk.FromColumns, StringComparer.Ordinal) ? fk.To.Name : $"{fk.To.Name}({string.Join(", ", fk.ToColumns)})";
-        return $"{fk.From.Name}.{string.Join(", ", fk.FromColumns)} → {to}";
-    }
 }

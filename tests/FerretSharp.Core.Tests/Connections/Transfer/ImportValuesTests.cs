@@ -1,14 +1,16 @@
+using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Connections.Transfer;
+using FerretSharp.Core.Connections;
+using FerretSharp.Testing;
+using NSubstitute;
 using System.IO.Compression;
 using System.Text;
-using FerretSharp.Core.ClrModel;
-using FerretSharp.Core.Connections;
-using FerretSharp.Core.Connections.Transfer;
 using static FerretSharp.Core.Tests.Connections.Transfer.ImportSamples;
 
 namespace FerretSharp.Core.Tests.Connections.Transfer;
 
-/// <summary>The findings of the deep review 3.84.0 outside-input (OI), each pinned by a test.</summary>
-public class ImportDeepReviewTests
+/// <summary>Values of another person's file: refused where they are not what they look like, shown in the preview, never with a password (WP-35 and its reviews).</summary>
+public class ImportValuesTests
 {
     private static readonly ConnectionProfile Saved = new(
         Guid.NewGuid(), "ERP", ConnectionKind.Test, new HostPortAddress("db01", 1521, "ERP", null), "erp_app", "ERP", ReadOnly: false);
@@ -17,18 +19,6 @@ public class ImportDeepReviewTests
 
     private static ConnectionImportPlan PlanOf(ConnectionProfile colleague, params ConnectionProfile[] existing) =>
         new(ConnectionImportReader.Read(Utf8(FerretSharpConnections.Export([colleague with { Id = Guid.NewGuid() }], includeLocalPaths: true)), Ct), existing);
-
-    /// <summary>OI4: a colleague's default schema replaced the own one; one the saved connection has not is filled in.</summary>
-    [Theory]
-    [InlineData("ERP", "ERP")]
-    [InlineData(null, "ERP_TEST")]
-    public void Overwriting_keeps_the_own_default_schema(string? own, string expected)
-    {
-        var plan = PlanOf(Saved with { DefaultSchema = "ERP_TEST" }, Saved with { DefaultSchema = own });
-        Assert.Single(plan.Rows).Selected = true;
-
-        Assert.Equal(expected, Assert.Single(plan.Build()).DefaultSchema);
-    }
 
     /// <summary>
     /// OI5: a user with a character nobody sees looked like the saved one and was new; one that turns the direction changes what
@@ -141,116 +131,6 @@ public class ImportDeepReviewTests
         }
     }
 
-    /// <summary>OI6: one value that is no text (a lone surrogate) cost the whole file.</summary>
-    [Fact]
-    public void A_value_that_is_no_text_costs_only_itself()
-    {
-        const string File = """
-            { "connections": [
-              { "info": { "OracleConnectionType": "BASIC", "hostname": "db01", "serviceName": "S", "user": "\ud800" }, "name": "A" },
-              { "info": { "OracleConnectionType": "BASIC", "hostname": "db02", "serviceName": "S", "user": "b" }, "name": "B" } ] }
-            """;
-
-        var file = ConnectionImportReader.Read(Utf8(File), Ct);
-
-        Assert.Equal(["", "b"], file.Candidates.Select(c => c.Profile!.User));
-    }
-
-    /// <summary>OI6: a file saved as ANSI (Windows-1252) was refused as a whole for one umlaut.</summary>
-    [Fact]
-    public void A_file_saved_as_ANSI_is_read()
-    {
-        var ansi = Encoding.Latin1.GetBytes("""{ "connections": [ { "info": { "hostname": "db01", "serviceName": "S", "user": "u" }, "name": "Kasse Süd" } ] }""");
-
-        Assert.Equal("Kasse Süd", Assert.Single(ConnectionImportReader.Read(ansi, Ct).Candidates).Name);
-    }
-
-    /// <summary>OI6: a user that is no text threw instead of leaving the users empty.</summary>
-    [Fact]
-    public void Credentials_with_a_user_that_is_no_text_leave_the_users_empty() =>
-        Assert.Empty(DbeaverCredentials.ReadUsers(DbeaverCredentialsFile("""{"a":{"#connection":{"user":"\ud800"}}}""")));
-
-    /// <summary>OI6: the version as text threw an InvalidOperationException; it is read, and a newer one still refused.</summary>
-    [Fact]
-    public void A_version_that_is_text_is_read_like_the_number()
-    {
-        static ImportFile Read(string version) => ConnectionImportReader.Read(
-            Utf8($$"""{ "format": "ferretsharp-connections", "version": {{version}}, "connections": [] }"""), Ct);
-
-        Assert.Empty(Read("\"1\"").Candidates);
-        Assert.Contains("Format 99", Assert.Throws<ConnectionImportException>(() => Read("\"99\"")).Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>OI6: one damaged project of an installation kept the connections of all others out.</summary>
-    [Theory]
-    [InlineData("")]
-    [InlineData("{ broken")]
-    [InlineData("{}")]
-    public async Task A_damaged_project_does_not_keep_the_others_out(string damaged)
-    {
-        using var folder = new TestFolder();
-        foreach (var (project, content) in new[] { ("General", DbeaverDataSources), ("Alt", damaged) })
-        {
-            var dbeaver = Directory.CreateDirectory(folder.Combine(ConnectionInstallations.DbeaverWorkspace, project, ".dbeaver")).FullName;
-            await File.WriteAllTextAsync(Path.Combine(dbeaver, "data-sources.json"), content, Ct);
-        }
-
-        using var buffer = new MemoryStream();
-        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            foreach (var (project, content) in new[] { ("Alt", damaged), ("General", DbeaverDataSources) })
-            {
-                using var stream = zip.CreateEntry($"projects/{project}/.dbeaver/data-sources.json").Open();
-                stream.Write(Utf8(content));
-            }
-        }
-
-        var installed = await ConnectionInstallations.ReadAsync(Assert.Single(ConnectionInstallations.Find(folder.Path)), Ct);
-        var exported = ConnectionImportReader.Read(buffer.ToArray(), Ct);
-
-        Assert.Equal((4, 4), (installed.Candidates.Count, exported.Candidates.Count));
-        Assert.All([installed, exported], file => Assert.Equal("Alt", Assert.Single(file.Skipped!).Name));
-    }
-
-    /// <summary>
-    /// Code review R23, 9: each damaged entry counted as 16 MB unpacked, so the fifth refused the file. What really unpacks to too
-    /// much still does.
-    /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Many_damaged_entries_of_an_export_cost_only_themselves(bool tooLarge)
-    {
-        static string Entry(string project) => $"projects/{project}/.dbeaver/data-sources.json";
-        var projects = Enumerable.Range(1, 6).Select(i => $"Alt{i}").ToList();
-        using var buffer = new MemoryStream();
-        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            foreach (var project in projects.Append("General"))
-            {
-                using var stream = zip.CreateEntry(Entry(project)).Open();
-                stream.Write(project == "General" ? Utf8(DbeaverDataSources) : tooLarge ? new byte[ImportLimits.MaxFileBytes] : Utf8("{ }"));
-            }
-        }
-
-        var bytes = buffer.ToArray();
-        foreach (var name in tooLarge ? [] : projects.Select(p => Utf8(Entry(p))))
-        {
-            bytes[bytes.AsSpan().IndexOf(name) + name.Length] = 0x07; // behind the local header: a kind of block deflate does not have
-        }
-
-        if (tooLarge)
-        {
-            Assert.Throws<ConnectionImportException>(() => ConnectionImportReader.Read(bytes, Ct));
-            return;
-        }
-
-        var file = ConnectionImportReader.Read(bytes, Ct);
-
-        Assert.Equal(4, file.Candidates.Count);
-        Assert.Equal(projects, file.Skipped!.Select(s => s.Name));
-    }
-
     /// <summary>OI8: only the number of connections was limited – a name of megabytes went to the page and into every start.</summary>
     [Theory]
     [InlineData("name")]
@@ -272,6 +152,20 @@ public class ImportDeepReviewTests
 
         Assert.False(row.CanImport);
         Assert.InRange(row.Candidate.Name.Length + row.Candidate.Address.Length + row.User.Length + (row.Candidate.Profile?.Group?.Length ?? 0), 1, 2_000);
+    }
+
+    [Fact]
+    public void Values_FerretSharp_does_not_accept_show_in_the_preview_instead_of_failing_the_save()
+    {
+        const string File = """
+            { "connections": [ { "info": { "OracleConnectionType": "BASIC", "hostname": "db01", "port": "99999", "serviceName": "S", "user": "u" }, "name": "Falscher Port" } ] }
+            """;
+        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(File), Ct), []);
+        var row = Assert.Single(plan.Rows);
+
+        Assert.False(row.CanImport);
+        Assert.False(row.Selected);
+        Assert.Equal("Port muss zwischen 1 und 65535 liegen.", row.Unsupported);
     }
 
     /// <summary>OI9: the preview showed the credentials of a URL with a blank before it, and what stands behind the address.</summary>
@@ -299,35 +193,36 @@ public class ImportDeepReviewTests
     [InlineData("tiger", "…")]
     public void A_shown_URL_never_has_a_password(string url, string shown) => Assert.Equal(shown, JdbcUrl.ForDisplay(url));
 
-    /// <summary>
-    /// OI10, MG: <c>"clrProject": {}</c> refused the whole file with a null reference, and a path that is not taken over made
-    /// its connection unsupported.
-    /// </summary>
-    [Theory]
-    [InlineData("{}")]
-    [InlineData("""{ "projectFile": "C:\\x\\Erp.sln" }""")]
-    public void A_path_that_is_not_taken_does_not_refuse_the_connection(string project)
+    [Fact]
+    public void Credentials_in_a_JDBC_URL_are_never_shown()
     {
-        var file = $$"""
-            { "format": "ferretsharp-connections", "version": 1, "connections": [ { "name": "X", "kind": "dev",
-              "address": { "type": "hostPort", "host": "h", "port": 1521, "serviceName": "S" }, "user": "u", "readOnly": false, "clrProject": {{project}} } ] }
+        const string File = """
+            { "connections": [
+              { "info": { "OracleConnectionType": "TNS", "customUrl": "jdbc:oracle:thin:scott/tiger@REPDB", "user": "scott" }, "name": "TNS" },
+              { "info": { "OracleConnectionType": "CUSTOM", "customUrl": "jdbc:oracle:thin:scott/tiger@(DESCRIPTION=(ADDRESS=(HOST=db01)))", "user": "scott" }, "name": "Descriptor" } ] }
             """;
-        var plan = new ConnectionImportPlan(ConnectionImportReader.Read(Utf8(file), Ct), []);
 
-        Assert.True(Assert.Single(plan.Rows).CanImport);
-        Assert.Null(Assert.Single(plan.Build()).ClrProject);
+        var file = ConnectionImportReader.Read(Utf8(File), Ct);
 
-        plan.TakeLocalPaths = true;
-        Assert.False(Assert.Single(plan.Rows).CanImport);
-        plan.TakeLocalPaths = false;
-        Assert.True(Assert.Single(plan.Rows).CanImport);
+        Assert.Equal("TNS: REPDB", file.Named("TNS").Address);
+        Assert.Equal("jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(HOST=db01)))", file.Named("Descriptor").Address);
+        Assert.All(file.Candidates, c => Assert.DoesNotContain("tiger", c.Address));
+        Assert.Equal("jdbc:oracle:thin:@//db01:1521/S", JdbcUrl.ForDisplay("jdbc:oracle:thin:a/b@//db01:1521/S"));
+        Assert.Equal("jdbc:mysql://web", JdbcUrl.ForDisplay("jdbc:mysql://web"));
+        Assert.Equal("jdbc:oracle:thin:@//db01:1521/S", JdbcUrl.ForDisplay("jdbc:oracle:thin:scott/p@ss@//db01:1521/S")); // A42
+        Assert.Equal("jdbc:oracle:oci:@REPDB", JdbcUrl.ForDisplay("jdbc:oracle:oci:scott/tiger@REPDB"));
     }
 
-    /// <summary>OI13: two users apart only in quotes were one, one user written both ways was two.</summary>
-    [Theory]
-    [InlineData("\"App_a\"", "\"APP_A\"", false)]
-    [InlineData("app_a", "\"APP_A\"", true)]
-    [InlineData("app_a", "APP_A", true)]
-    public void A_duplicate_has_the_same_user_as_Oracle_sees_it(string existing, string imported, bool duplicate) =>
-        Assert.Equal(duplicate, Assert.Single(PlanOf(Saved with { User = imported }, Saved with { User = existing }).Rows).Duplicate is not null);
+    [Fact]
+    public async Task The_connection_dialog_sees_only_saved_passwords()
+    {
+        var manager = new ConnectionManager(Substitute.For<IConnectionStore>(), new InMemorySecretStore());
+        var profile = TestProfiles.HostPort();
+        await manager.SaveAsync(profile, null, Ct);
+
+        manager.SetPassword(profile.Id, "nur-jetzt", remember: false);
+
+        Assert.Equal("nur-jetzt", manager.GetPassword(profile.Id));
+        Assert.Null(manager.GetStoredPassword(profile.Id));
+    }
 }

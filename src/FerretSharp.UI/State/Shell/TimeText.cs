@@ -40,6 +40,11 @@ public static class TimeText
     /// <summary>Date and time without seconds in the user's culture and time zone ("12.10.2026 14:30").</summary>
     public static string DateAndTime(DateTimeOffset at) => at.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
 
+    /// <summary>As short as it is clear: the time of day for today, otherwise date and time.</summary>
+    /// <param name="seconds">With the seconds for today: what comes several times a minute.</param>
+    public static string Short(DateTimeOffset at, DateTimeOffset now, bool seconds = false) =>
+        at.ToLocalTime().Date != now.ToLocalTime().Date ? DateAndTime(at) : seconds ? TimeOfDay(at) : ShortTime(at);
+
     /// <summary>Date and time with seconds in the user's culture and time zone ("12.10.2026 14:30:05"), for a tooltip.</summary>
     public static string Exact(DateTimeOffset at) => at.ToLocalTime().ToString("G", CultureInfo.CurrentCulture);
 }

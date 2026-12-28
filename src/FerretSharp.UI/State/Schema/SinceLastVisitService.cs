@@ -78,6 +78,12 @@ public sealed class SinceLastVisitService(
     /// <summary>A report was found, changed, seen or gone; may fire on any thread.</summary>
     public event Action? Changed;
 
+    /// <summary>
+    /// A check found the connection gone; may fire on any thread. As <see cref="ConnectionKeepAlive.ConnectionLost"/>: only in the log, without
+    /// the keep-alive the banner came with the next click (review 3.86.0, A11).
+    /// </summary>
+    public event Action<ActiveConnection, DatabaseException>? ConnectionLost;
+
     /// <summary>Whether the setting is on (read at each use).</summary>
     public bool IsOn => store.UseSinceLastVisit;
 
@@ -138,12 +144,12 @@ public sealed class SinceLastVisitService(
         var (owner, source) = (schema.Owner, SchemaStateStore.SourceOf(profile));
         var began = _time.GetTimestamp();
         var at = _time.GetLocalNow();
-        var stamps = await StampsAsync(profile, schema, cancellationToken);
+        var stamps = await StampsAsync(scope.Active, profile, schema, cancellationToken);
         var units = SinceLastVisit.OwnUnits(schema.PlSqlObjects, owner);
         if (stamps is { Count: > 0 } && !ObjectStamps.Agree(stamps, units))
         {
             // Listed at another moment, on connecting or long before: what came in between is in the stamps and would never be missed.
-            if (await UnitsAsync(profile, schema, cancellationToken) is { } listed)
+            if (await UnitsAsync(scope.Active, profile, schema, cancellationToken) is { } listed)
             {
                 units = listed;
             }
@@ -277,7 +283,7 @@ public sealed class SinceLastVisitService(
         var before = entry.Now;
         var began = _time.GetTimestamp();
         var at = _time.GetLocalNow();
-        var stamps = await StampsAsync(profile, schema, cancellationToken);
+        var stamps = await StampsAsync(scope.Active, profile, schema, cancellationToken);
         if (stamps is not { Count: > 0 })
         {
             return; // not known: reading the structure every half an hour to find out would cost more than it is worth
@@ -314,7 +320,7 @@ public sealed class SinceLastVisitService(
             (structure, at) = (read, read.ReadAt);
         }
 
-        var units = move.Units ? await UnitsAsync(profile, schema, cancellationToken) : before.PlSqlObjects;
+        var units = move.Units ? await UnitsAsync(scope.Active, profile, schema, cancellationToken) : before.PlSqlObjects;
         if (units is null || !ReferenceEquals(scope.Active.Schema, schema))
         {
             return;
@@ -410,7 +416,7 @@ public sealed class SinceLastVisitService(
     }
 
     /// <summary>The units as they are now – not the list of the explorer, which stays until the user reloads it; null (logged) if they could not be read.</summary>
-    private async Task<IReadOnlyList<PlSqlObjectSummary>?> UnitsAsync(ConnectionProfile profile, SchemaCache schema, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<PlSqlObjectSummary>?> UnitsAsync(ActiveConnection active, ConnectionProfile profile, SchemaCache schema, CancellationToken cancellationToken)
     {
         try
         {
@@ -418,7 +424,7 @@ public sealed class SinceLastVisitService(
         }
         catch (Exception ex) when (ex is DatabaseException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            LogNotChecked(profile, ex);
+            NotChecked(active, profile, schema, ex);
             return null;
         }
     }
@@ -432,7 +438,7 @@ public sealed class SinceLastVisitService(
     }
 
     /// <summary>The cheap query; null (logged) if it failed – then nothing is known.</summary>
-    private async Task<IReadOnlyList<ObjectStamp>?> StampsAsync(ConnectionProfile profile, SchemaCache schema, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ObjectStamp>?> StampsAsync(ActiveConnection active, ConnectionProfile profile, SchemaCache schema, CancellationToken cancellationToken)
     {
         using var limit = new CancellationTokenSource(StampLimit, _time);
         using var asking = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
@@ -442,14 +448,20 @@ public sealed class SinceLastVisitService(
         }
         catch (Exception ex) when (ex is DatabaseException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            LogNotChecked(profile, ex);
+            NotChecked(active, profile, schema, ex);
             return null;
         }
     }
 
-    private void LogNotChecked(ConnectionProfile profile, Exception ex) =>
+    private void NotChecked(ActiveConnection active, ConnectionProfile profile, SchemaCache schema, Exception ex)
+    {
         logger.LogInformation("Whether the schema of {Connection} moved is not known: {Error}", profile.Name,
             ex is DatabaseException error ? error.LogText(profile.MasksValues) : "no answer in time, or disconnected");
+        if (ex is DatabaseException { IsConnectionLost: true } lost && ReferenceEquals(active.Schema, schema)) // not of a connect before
+        {
+            ConnectionLost?.Invoke(active, lost);
+        }
+    }
 
     /// <summary>DDL ran here, on the schema path (WP-22): what it changed is the user's own, no news.</summary>
     public void NoteOwnDdl(Guid connectionId, string statement)

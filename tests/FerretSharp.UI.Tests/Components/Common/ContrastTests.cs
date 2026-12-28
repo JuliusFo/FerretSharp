@@ -21,6 +21,7 @@ public sealed partial class ContrastTests
     [InlineData("--clr")]
     [InlineData("--warn")]
     [InlineData("--green-text")]
+    [InlineData("--dev-text")]
     public void Text_colors_read_on_the_surfaces_in_both_themes(string token)
     {
         foreach (var (theme, tokens) in Themes())
@@ -39,6 +40,8 @@ public sealed partial class ContrastTests
     [InlineData("--key", "--yellow", 0.18)]
     [InlineData("--green-text", "--green", 0.16)]
     [InlineData("--warn-text", "--warn", 0.14)]
+    [InlineData("--green-text", "--test", 0.16)]
+    [InlineData("--dev-text", "--dev", 0.16)]
     public void State_colors_read_on_their_fill_in_both_themes(string token, string fill, double share)
     {
         foreach (var (theme, tokens) in Themes())
@@ -47,6 +50,14 @@ public sealed partial class ContrastTests
             AssertReadable($"{token} on {fill} {share:P0} ({theme})", tokens[token], background);
         }
     }
+
+    /// <summary>Review 3.86.0, A15: badges took the color of their fill, 2.7:1 – the colors of environments are none for text.</summary>
+    [Fact]
+    public void The_colors_of_environments_are_no_text_colors() => FerretSharp.Testing.Findings.AssertNone([.. CssRules.Text().Split('\n')
+        .Where(line => EnvironmentAsText().IsMatch(line) && !line.Contains(" svg {", StringComparison.Ordinal)).Select(line => line.Trim())]);
+
+    [GeneratedRegex(@"[{;]\s*color:\s*var\(--(test|dev)\)")]
+    private static partial Regex EnvironmentAsText();
 
     private static void AssertReadable(string what, double[] text, double[] background)
     {

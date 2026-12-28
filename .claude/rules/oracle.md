@@ -3,6 +3,7 @@ paths:
   - "src/FerretSharp.Core/Oracle/**"
   - "src/FerretSharp.Core/Schema/**"
   - "src/FerretSharp.Core/Query/**"
+  - "src/FerretSharp.Core/Quality/**"
   - "src/FerretSharp.Core/Data/CellFormatter*"
   - "src/FerretSharp.Core/Data/DataModel*"
   - "src/FerretSharp.Core/Data/LobContent*"
@@ -51,6 +52,8 @@ Gilt für den Oracle-Layer und alles, was SQL, Typen und Werte anfasst. Domänen
 - Ganze Ergebnisse (Export aller Zeilen, WP-54, ADR 0029) über `ExecuteStreamingReaderAsync`: ein Cursor, Blöcke an den Aufrufer, Wiederholung im neuen Snapshot **nur vor dem ersten Block** (`NestedReader.HandingOn`; was schon in der Datei steht, ist nicht zurückzuholen – ORA-01555 danach wird gemeldet). Das Gate bleibt so lange belegt; weitere Abfragen während des offenen Cursors (Anzeigespalten nachschlagen) nur über die `NestedReader` des Aufrufs – ein normaler Aufruf der Session würde auf das eigene Gate warten. Sie übersetzt Oracle-Fehler selbst und setzt `_running` zurück, damit Trennen den Cursor abbricht.
 - Die Statement-Sperren (`StatementGuard`) nutzen nur Tokenizer und Classifier des SQL-Editors (`SqlTokenizer`, `SqlClassifier`); `SqlScript` ist eine Fassade über diese, `SqlSplitter` und `SqlAnalysis` (ein Test in `SqlScriptTests` prüft die Abhängigkeit).
 - Nutzer-SQL, das in ein gebautes Statement eingesetzt wird (SQL-Bedingung, `WhereCondition`), prüft vorher mindestens alles, was die Lesesperre ablehnt (`;` und `FOR UPDATE` auf jeder Ebene): Sie wirft `InvalidOperationException` (Programmierfehler) statt einer Meldung, der Tab landet in der ErrorBoundary, eine gespeicherte Eingabe nach jedem Start wieder. Ein Test baut das Statement für jede durchgelassene Eingabe und prüft `IsReadOnlyStatement` (Review WP-79).
+
+- **ORA-41900** (gemessen, Oracle 23.26, R36): Ein fehlendes Recht an einer fremden Tabelle (`UPDATE`, `DELETE`, `INSERT`, `AS OF`, `FOR UPDATE`) heißt dort so statt ORA-01031; GRANT und DDL ohne Recht bleiben bei ORA-01031, eine Tabelle ohne jedes Recht bei ORA-00942. Beide Codes abfragen (`OracleErrorCodes.MissingObjectPrivilege`).
 
 ## Code im Oracle-Layer
 - `OracleSchemaReader` ist nach Thema aufgeteilt (`.cs` Katalog und gemeinsame Select-Listen, `.ObjectDetails.cs`, `.Snapshot.cs`, `.Diagnostics.cs`). Statements für eine Tabelle und für das ganze Schema entstehen aus **derselben** Select-Liste plus WHERE/ORDER – nie eine Spaltenliste von Hand kopieren (`ReadColumn` liest nach Position).

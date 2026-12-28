@@ -2,7 +2,7 @@
 // (UI.Tests, JsTests) through `node --test`; on its own: node --test tests/js
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { install, neighbor, returnFocus, topDialog, uninstall } from '../../src/FerretSharp.UI/wwwroot/js/keyboard.js';
+import { install, keepFocus, neighbor, returnFocus, topDialog, uninstall } from '../../src/FerretSharp.UI/wwwroot/js/keyboard.js';
 
 /** An element as far as keyboard.js looks at it. `inside` names the selectors `closest` answers. */
 class FakeElement {
@@ -79,6 +79,61 @@ test('the focus goes back to where it was when the box closes', async () => {
   await close(box);
 
   assert.equal(page.activeElement, cell);
+});
+
+/** A dialog that keeps the focus, with the events its backdrop gets. */
+function keeping() {
+  const [backdrop, box, button] = [new FakeElement(), new FakeElement(), new FakeElement()];
+  const events = {};
+  backdrop.addEventListener = (type, f) => { events[type] = f; };
+  backdrop.children.push(box, button);
+  box.children.push(button);
+  box.parentElement = backdrop;
+  keepFocus(box);
+  return { box, button, press: () => { focus(button); events.focusin(); }, left: to => events.focusout({ relatedTarget: to }) };
+}
+
+for (const disabled of [false, true]) {
+  test(`a dialog takes the focus back when the button pressed ${disabled ? 'is disabled' : 'goes'}`, async () => {
+    const { box, button, press } = keeping();
+    press();
+    if (disabled) button.disabled = true;
+    else {
+      button.isConnected = false;
+      page.activeElement = page.body;
+    }
+
+    drawn();
+    await null;
+
+    assert.equal(page.activeElement, box);
+  });
+}
+
+test('a dialog that lost the focus to another place does not take it from there', async () => {
+  const { press, left } = keeping();
+  const elsewhere = new FakeElement();
+  press();
+  left(elsewhere);
+  page.activeElement = page.body;
+
+  drawn();
+  await null;
+
+  assert.equal(page.activeElement, page.body);
+});
+
+test('a confirmation inside the dialog gives the focus back to the button that asked', async () => {
+  const { box, button, press } = keeping();
+  press();
+  const question = new FakeElement();
+  box.children.push(question);
+  returnFocus(question);
+  focus(question);
+
+  await close(question);
+
+  assert.equal(page.activeElement, button);
 });
 
 test('a field of the dialog that had the focus first is not taken for the opener', async () => {

@@ -1,8 +1,6 @@
-using FerretSharp.Core.Schema;
+namespace FerretSharp.Core.Schema;
 
-namespace FerretSharp.UI.State;
-
-/// <summary>Whether a relationship of the C# model can become a foreign key constraint ("Create constraint" in the "Constraints" view).</summary>
+/// <summary>Whether a relationship without a constraint can get one ("Create constraint").</summary>
 public enum ModelConstraintOffer
 {
     /// <summary>Both sides are tables, the referenced columns are the primary key.</summary>
@@ -18,8 +16,19 @@ public enum ModelConstraintOffer
     NotTables,
 }
 
+/// <summary>
+/// The one rule for the "Constraints" view, the report, the data quality check and the agents: two copies of it did not look for synonyms
+/// and offered what the designer cannot do (review 3.86.0, A6).
+/// </summary>
 public static class ModelConstraintOffers
 {
+    /// <summary>A constraint can be created as it is.</summary>
+    public static bool IsReady(ForeignKeyInfo relation, SchemaCache schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        return Of(relation, schema.Find, schema.PrimaryKeyOf) == ModelConstraintOffer.Ready;
+    }
+
     /// <summary>
     /// What "Create constraint" does for <paramref name="relation"/>: both sides must be tables of the schema the designer
     /// offers to reference (no view, no synonym). The primary key is known without a round trip, unique keys are not.

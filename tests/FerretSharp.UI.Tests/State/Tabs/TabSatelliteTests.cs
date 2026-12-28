@@ -585,6 +585,9 @@ public sealed class TabSatelliteTests : IAsyncDisposable
     [InlineData("redo")]
     [InlineData("redo undone")]
     [InlineData("problem")]
+    [InlineData("undo")] // these three: review 3.86.0, C4
+    [InlineData("undo to")]
+    [InlineData("redo grid")]
     public async Task Nothing_else_reads_the_grids_anew_while_a_value_is_typed_in_another_window(string way)
     {
         var (scope, _, _, _) = await ThreeTabsAsync();
@@ -592,7 +595,7 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         var id = workspace.WorkspaceId;
         var editor = (FakeDataEditor)await scope.Workspaces.GetEditorAsync(id, Ct);
         var statement = await _app.WriteAsync(scope);
-        if (way.StartsWith("redo", StringComparison.Ordinal))
+        if (way is "redo" or "redo undone")
         {
             await _app.Editing.UndoLastAsync(workspace);
             await _app.Lifecycle.RequestRedo(workspace, _app.Editing.SummaryOf(workspace).Undone[0]);
@@ -611,6 +614,12 @@ public sealed class TabSatelliteTests : IAsyncDisposable
             await _app.Editing.FlushAsync(workspace);
         }
 
+        if (way == "redo grid")
+        {
+            await _app.Editing.FlushAsync(workspace);
+            await _app.Editing.UndoLastAsync(workspace);
+        }
+
         _app.Shell.ShowInOwnWindow(table)!.Typing = () => Task.FromResult(typing);
         var ran = new List<DdlRunResult>();
         Task RunAsync() => way switch
@@ -618,6 +627,9 @@ public sealed class TabSatelliteTests : IAsyncDisposable
             "ddl" => DdlAsync(),
             "redo" => _app.Lifecycle.RedoConfirmedAsync(),
             "redo undone" => _app.Lifecycle.ResolveRedoRowsAsync(keep: false),
+            "undo" => _app.Lifecycle.UndoLastAsync(workspace, statement.Id),
+            "undo to" => _app.Lifecycle.UndoToAsync(workspace, statement.Id, statement.Id),
+            "redo grid" => _app.Lifecycle.RequestRedo(workspace, _app.Editing.SummaryOf(workspace).Undone[0]),
             _ => _app.Lifecycle.ResolveProblemAsync(ProblemChoice.Overwrite),
         };
         async Task DdlAsync() => ran.Add(await _app.Lifecycle.Statements.RunDdlAsync(

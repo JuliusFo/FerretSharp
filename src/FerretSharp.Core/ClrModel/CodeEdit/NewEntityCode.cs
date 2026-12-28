@@ -56,7 +56,7 @@ public static class NewEntityCode
         var notes = suggestion.Notes.Where(n => n != TextFormat.Format(ClrModelText.EntityDbSet, name)).ToList();
         notes.AddRange(scan.Unreadable.Select(f => TextFormat.Format(CodeEditText.Note_Unreadable, f))); // the context may be in there (GW-7)
         var problems = new List<string>();
-        var edits = new FileEdits(scan.Root);
+        var edits = new FileEdits();
 
         // Where the project keeps its entities: the folder most of the model's entity classes are declared in.
         var entitySites = model.Entities.Where(e => !e.IsOwned)

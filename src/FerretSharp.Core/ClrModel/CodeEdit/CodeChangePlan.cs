@@ -42,7 +42,7 @@ public sealed record NewEntityPlaces(IReadOnlyList<string> EntityFolders, string
 /// The text changes collected for the files of a plan: insertions and removals at positions of the text as read. A change
 /// keeps everything else of the file as it is – Roslyn finds the places, the text around them is not printed anew.
 /// </summary>
-internal sealed class FileEdits(string root)
+internal sealed class FileEdits
 {
     private readonly Dictionary<ScannedFile, List<TextChange>> _changes = [];
 
@@ -52,8 +52,6 @@ internal sealed class FileEdits(string root)
     /// <summary>Nodes that go and share their line with another member or statement (<see cref="RemoveLines"/>), settled then too.</summary>
     private readonly Dictionary<ScannedFile, List<TextSpan>> _shared = [];
     private readonly List<FileChange> _created = [];
-
-    public string Root => root;
 
     public void Insert(ScannedFile file, int position, string text) => Add(file, new TextChange(new TextSpan(position, 0), text));
 

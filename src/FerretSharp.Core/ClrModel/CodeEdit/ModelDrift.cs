@@ -73,8 +73,6 @@ public sealed class ModelDrift
 
     public EntityMapping Entity { get; }
 
-    public TableRef Table => Entity.Table.Ref;
-
     /// <summary>Columns of the table no property of any of its entities maps, in their order.</summary>
     public IReadOnlyList<ColumnInfo> Unmapped { get; }
 

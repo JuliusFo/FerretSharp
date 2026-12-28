@@ -122,6 +122,26 @@ public sealed class RowHistoryTests(OracleContainerFixture oracle) : IAsyncLifet
         Assert.Equal([RowVersionKind.Changed, RowVersionKind.Existing], read.Select(e => e.Kind));
     }
 
+    /// <summary>Review 3.86.0, C8: cut at the limit, and said so – without the word the history looks complete.</summary>
+    [Fact]
+    public async Task More_versions_than_the_limit_are_cut_and_said()
+    {
+        await CreateAsync("RH_MANY", "ID NUMBER(10) PRIMARY KEY, N NUMBER", "INSERT INTO RH_MANY VALUES (1, 0)");
+        var table = await DetailsAsync("RH_MANY");
+        var from = await ReadableScnAsync("RH_MANY");
+        await using (var connection = new OracleConnection(oracle.RequireConnectionString()))
+        {
+            await connection.OpenAsync(Ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"BEGIN FOR i IN 1..{RowHistory.MaxVersions + 1} LOOP UPDATE RH_MANY SET N = i WHERE ID = 1; COMMIT; END LOOP; END;";
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        var read = await _data.ReadRowVersionsAsync(table, new([1m]), from, Ct);
+
+        Assert.Equal((RowHistory.MaxVersions, true), (read.Versions.Count, read.More));
+    }
+
     private async Task RunAsync(params string[] statements)
     {
         await using var connection = new OracleConnection(oracle.RequireConnectionString());

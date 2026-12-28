@@ -348,7 +348,9 @@ public sealed class LinqFilterTests
                 public Guid ExternId { get; set; }
             }
             public class Auftrag { public Kunde Kunde { get; set; } = null!; }
-            public static class Query { public static readonly Expression<Func<Auftrag, bool>> Where = a => {0}; }
+            public static class Query { public static readonly Expression<Func<Auftrag, bool>>[] Where = [
+            {0}
+            ]; }
             """;
         var mapping = await CodeGenerationModel.MappingAsync(kunde: e => e with { Properties = [.. e.Properties.Select(p => p with { Nullable = false })] });
         var table = CodeGenerationModel.Kunden with { Columns = [.. CodeGenerationModel.Kunden.Columns.Select(c => c with { Nullable = true })] };
@@ -362,16 +364,19 @@ public sealed class LinqFilterTests
         var conditions = filters.Select(f => Assert.Single(LinqFilter.Terms(TablePresentation.Create(table, mapping, ClrNameDisplay.Beside), [f],
             property => LinqFilter.Member("a.Kunde!", property), "a.Kunde", null).Conditions)).ToList();
 
-        string[] Warnings(string condition) =>
-        [
-            .. CSharpCompilation.Create("Query", [CSharpSyntaxTree.ParseText(code.Replace("{0}", condition, StringComparison.Ordinal), cancellationToken: TestContext.Current.CancellationToken)],
-                    ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)),
-                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: nullableReferences ? NullableContextOptions.Enable : NullableContextOptions.Disable))
-                .GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity >= DiagnosticSeverity.Warning).Select(d => d.Id),
-        ];
+        // All in one compilation, each in a line of its own: one for each took ten seconds (review 3.86.0, C12).
+        List<string> written = ["(decimal?)a.Kunde!.Umsatz != null", .. conditions];
+        Assert.DoesNotContain(written, w => w.Contains('\n', StringComparison.Ordinal));
+        var text = code.Replace("{0}", string.Join('\n', written.Select(w => $"a => {w},")), StringComparison.Ordinal);
+        var firstLine = text[..text.IndexOf("a => ", StringComparison.Ordinal)].Count(ch => ch == '\n');
+        var warnings = CSharpCompilation.Create("Query", [CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken)],
+                ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p)),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: nullableReferences ? NullableContextOptions.Enable : NullableContextOptions.Disable))
+            .GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity >= DiagnosticSeverity.Warning)
+            .Select(d => (d.Id, Line: d.Location.GetLineSpan().StartLinePosition.Line - firstLine)).ToList();
 
-        Assert.Contains("CS0472", Warnings("(decimal?)a.Kunde!.Umsatz != null")); // the compiler is asked, and it does warn
-        FerretSharp.Testing.Findings.AssertNone([.. conditions.SelectMany(c => Warnings(c), (c, id) => $"{id}: {c}")]);
+        Assert.Contains(("CS0472", 0), warnings); // the compiler is asked, and it does warn
+        FerretSharp.Testing.Findings.AssertNone([.. warnings.Where(w => w.Line != 0).Select(w => $"{w.Id}: {written.ElementAtOrDefault(w.Line) ?? "elsewhere"}")]);
     }
 
     /// <summary>GD4: the same as a parameter.</summary>

@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Query;
@@ -96,6 +98,41 @@ public sealed class RoundTripTests(OracleContainerFixture oracle) : IAsyncLifeti
             () => data.ReadPageAsync(table, RowFilter.None, [], new PageSpec(0, 500), Ct));
 
         Assert.Equal((500L, 2, 2), (use.Rows, use.RoundTrips, counted));
+    }
+
+    /// <summary>The history of a row reads whole rows too: 200 versions of the wide table took 16 round trips with the default fetch size (review 3.86.0, A9).</summary>
+    [Fact]
+    public async Task The_history_of_a_row_of_a_wide_table_takes_two_round_trips()
+    {
+        var table = await new OracleSchemaReader(_session!).GetDetailsAsync(new TableSummary(Owner, WideTable, TableKind.Table), Ct);
+        var data = new OracleDataAccess(_session!);
+        var from = 0L;
+        for (var watch = Stopwatch.StartNew(); from == 0;)
+        {
+            var scn = (await data.CurrentPointAsync(exact: false, Ct)).Scn;
+            try
+            {
+                await data.ReadRowVersionsAsync(table, new([1m]), scn, Ct);
+                from = scn;
+            }
+            catch (DatabaseException) when (watch.Elapsed < TimeSpan.FromSeconds(20))
+            {
+                await Task.Delay(250, Ct); // right after CREATE TABLE no point is readable yet (ORA-01466)
+            }
+        }
+
+        await using (var connection = new OracleConnection(oracle.RequireConnectionString()))
+        {
+            await connection.OpenAsync(Ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"BEGIN FOR i IN 1..200 LOOP UPDATE {WideTable} SET C4 = 'v' || i WHERE ID = 1; COMMIT; END LOOP; END;";
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        var (use, counted) = await MeasureAsync(DbAction.Rows, () => data.ReadRowVersionsAsync(table, new([1m]), from, Ct));
+
+        Assert.InRange(use.Rows, 200, 202); // and the row as it was at the start
+        Assert.Equal((2, 2), (use.RoundTrips, counted));
     }
 
     /// <summary>

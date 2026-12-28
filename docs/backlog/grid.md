@@ -59,6 +59,11 @@ Vom Nutzer zurückgestellt oder nur sinnvoll, wenn im Alltag etwas stört. Zuord
 
 Fortsetzungen gebauter Pakete, am ehesten nebenbei.
 
+- Fortsetzung von WP-124 (Verlauf einer Zeile, ADR 0079):
+  - Eine Zeile auf eine ihrer Versionen zurücksetzen, über `DataRestore` als ausstehende Änderung (zweite Stufe laut Planung).
+  - Ohne Recht auf `V$UNDOSTAT` nach dem ersten lesbaren Zeitraum einmal zwischen ihm und dem letzten abgelehnten nachfragen: Heute zeigt der Dialog mindestens die Hälfte dessen, was ginge.
+  - Einstieg auch im Detailbereich unter dem Grid und in Ergebnissen des SQL-Editors, deren Herkunft bekannt ist (`SqlResultSources`).
+  - Auf 19c nachmessen: DDL, Fehlernummern, Cluster.
 - Geänderte Primärschlüssel (Fortsetzung von `small-pk-edit`): verweisende Zeilen mitziehen – Oracle kennt kein `ON UPDATE CASCADE`, also neue Zeile einfügen, Kinder umhängen, alte löschen (Trigger, Unique-Constraints, LOBs, Identity beachten), oder bei `DEFERRABLE`-Constraints aufgeschoben. Heute nur zählen und warnen. Außerdem: Schlüssel zweier Zeilen tauschen geht nur über einen Zwischenwert (ORA-00001, die Updates laufen nacheinander).
 - Basistabellen (Fortsetzung von `small-fk-jumps-base-tables`): „Verweist auf“ der Basistabelle auch in der Erweiterung (z. B. `FAHRZEUG.HERSTELLER_ID` in einer `PKW`-Zeile) – die Werte stehen nur in der Basiszeile, es bräuchte eine Abfrage beim Öffnen des Menüs; Geschwister bei Bedarf als eigene Gruppe „Andere Ausprägungen“ einblendbar (vom Nutzer erst einmal ausgeblendet gewünscht).
 - Seltene Oracle-Typen (zusammengelegt am 2026-12-25 aus WP-09, R16 und der FK-Navigation):

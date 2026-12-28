@@ -23,21 +23,19 @@ public sealed record AuditRowChange(RowKey Key, bool First, IReadOnlySet<int> Ch
 /// What the grid of an audit table shows besides its values (WP-63): the columns changed against the version before and the
 /// action of each row – from the connection's template and the base table's key.
 /// </summary>
-/// <param name="BaseTable">The table the audit table records.</param>
 /// <param name="Versions">How versions are compared; null without <c>@version-order</c>, without a base key or without a column to compare.</param>
 /// <param name="ActionColumn">The <c>@action</c> column in the audit table; -1 without.</param>
 /// <param name="Action">What its values stand for; null without.</param>
-public sealed record AuditView(TableRef BaseTable, AuditVersions? Versions, int ActionColumn, AuditAction? Action)
+public sealed record AuditView(AuditVersions? Versions, int ActionColumn, AuditAction? Action)
 {
     /// <summary>What the row's action column says; null without one or for a value the template does not name.</summary>
     public AuditActionKind? ActionOf(IReadOnlyList<object?> values) =>
         ActionColumn >= 0 && ActionColumn < values.Count ? Action?.KindOf(values[ActionColumn]) : null;
 
     /// <summary>
-    /// The view of <paramref name="audit"/>, the audit table of <paramref name="baseTable"/> with the primary key
-    /// <paramref name="baseKey"/>. Null if it shows nothing: no version order to compare by and no action column.
+    /// The view of <paramref name="audit"/>, the audit table of a table with the primary key <paramref name="baseKey"/>. Null if it shows nothing: no version order to compare by and no action column.
     /// </summary>
-    public static AuditView? Of(TableDetails audit, TableRef baseTable, IReadOnlyList<string> baseKey, AuditTemplate template)
+    public static AuditView? Of(TableDetails audit, IReadOnlyList<string> baseKey, AuditTemplate template)
     {
         ArgumentNullException.ThrowIfNull(audit);
         ArgumentNullException.ThrowIfNull(baseKey);
@@ -46,7 +44,7 @@ public sealed record AuditView(TableRef BaseTable, AuditVersions? Versions, int 
         var versions = VersionsOf(audit, baseKey, template);
         return versions is null && actionColumn < 0
             ? null
-            : new AuditView(baseTable, versions, actionColumn, actionColumn < 0 ? null : template.Action);
+            : new AuditView(versions, actionColumn, actionColumn < 0 ? null : template.Action);
     }
 
     private static AuditVersions? VersionsOf(TableDetails audit, IReadOnlyList<string> baseKey, AuditTemplate template)

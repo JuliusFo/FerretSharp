@@ -106,6 +106,32 @@ public sealed class ReportQualityTests : ComponentTest
         Assert.Equal(RelationMatch.HasNone, filters[1].Relation!.Match);
     }
 
+    /// <summary>Review 3.86.0, C1: the values found, and the tab with exactly their rows.</summary>
+    [Fact]
+    public async Task Unknown_enum_values_open_the_table_with_the_filter_that_finds_them()
+    {
+        ColumnInfo Column(string name) => new(name, "NUMBER", null, false, 10, 0, false, false, null, 1);
+        App.OtherDetails["AUFTRAG"] = new(App.Tables[0], [Column("ID"), Column("ART")], ["ID"], [], false);
+        var read = App.ReadSql;
+        App.ReadSql = (query, ct) => query.Sql.Contains("DISTINCT", StringComparison.Ordinal)
+            ? Task.FromResult(new SqlPage([new("ART", Column("ART"))], [[1m], [7m], [9m]], IsLastPage: true, TimeSpan.Zero))
+            : read(query, ct);
+        var scope = await App.OpenWithProjectAsync(new Core.ClrModel.ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
+            [new("Shop.Auftrag", "Shop.Auftrag", false, null, "AUFTRAG", null, null, null,
+                [new("Id", "int", false, false, "ID", null, null, null, false, null), new("Art", "Shop.Auftragsart", false, false, "ART", null, null, null, false, [new("Kauf", "1", "1")])], ["Id"], [])]));
+        var section = Render<ReportQuality>(p => p
+            .AddCascadingValue(App.Shell).AddCascadingValue(scope.Active).AddCascadingValue(scope.Models).AddCascadingValue(scope.Quality)
+            .Add(q => q.View, new ReportView()).Add(q => q.OnShowRows, _shown.Add));
+        await CheckAsync(section);
+        Assert.Equal("7, 9", section.Find(".quality-unknown").TextContent);
+
+        await FireAsync(section, ".quality-enums .report-act", b => b.ClickAsync(new()));
+
+        var (table, filters) = Assert.Single(_shown);
+        Assert.Equal("AUFTRAG", table.Name);
+        Assert.Equal(("ART", FilterOperator.In, "7, 9"), (Assert.Single(filters).Column, filters[0].Op, string.Join(", ", filters[0].Values)));
+    }
+
     /// <summary>A trigger only suggests which column the sequence fills: the dialog says so before anything runs.</summary>
     [Fact]
     public async Task A_guessed_sequence_is_corrected_with_a_warning_and_a_free_one_not_at_all()
@@ -135,6 +161,35 @@ public sealed class ReportQualityTests : ComponentTest
 
         Assert.Equal(["AUFTRAG.KUNDE_ID → KUNDEN(ID)"], section.FindAll(".quality-row .mono:not(.quality-examples)").Select(m => m.TextContent));
         Assert.Single(section.FindAll(".quality-sequences tbody tr"));
+    }
+
+    /// <summary>Review 3.86.0, A5: with more than 25 relationships in a group, a closed group or a filter, what ran was not to be seen nor to be skipped.</summary>
+    [Fact]
+    public async Task What_is_checked_right_now_stands_in_the_head_with_skip_also_when_its_row_is_hidden()
+    {
+        var read = App.ReadSql;
+        App.ReadSql = async (query, ct) =>
+        {
+            if (query.Sql.Contains("\"BELEG\" t", StringComparison.Ordinal))
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+
+            return await read(query, ct);
+        };
+        _orphans["AUFTRAG"] = 47;
+        var (section, scope) = await ShowAsync();
+        await FireAsync(section, ".quality-tools .report-chip", b => b.ClickAsync(new())); // findings only: no row at all yet
+
+        var run = FireAsync(section, ".btn.primary", b => b.ClickAsync(new())); // done with the run
+        await section.WaitForAssertionAsync(() => Assert.Equal("BELEG.KD → KUNDEN(ID)", section.Find(".quality-current .mono").TextContent));
+        Assert.Empty(section.FindAll(".quality-table .quality-row:not(.quality-cols)"));
+
+        await FireAsync(section, ".quality-tools .report-act", b => b.ClickAsync(new()));
+
+        await run.WaitAsync(Wait.Limit, Ct);
+        await section.WaitForAssertionAsync(() => Assert.Empty(section.FindAll(".quality-current")));
+        Assert.Equal((1, 0, 1), scope.Quality.Findings); // went on with the next
     }
 
     /// <summary>The whole page after a check that found SEQ_KUNDEN behind; its dialog without the DDL panel, whose parts have tests of their own.</summary>
@@ -190,6 +245,7 @@ public sealed class ReportQualityTests : ComponentTest
         Assert.Null(App.Shell.Notice);
         Assert.Empty(page.FindComponents<QualityFixDialog>());
         Assert.NotEmpty(page.FindAll(".quality-sequences .report-act")); // still behind, as the check found it
+        Assert.Null(page.FindComponent<ReportQuality>().Instance.Quality.Rechecking);
     }
 
     /// <summary>Second pass of the review: numbers handed out while the dialog stood open; the statement of then is shown anew, not run.</summary>

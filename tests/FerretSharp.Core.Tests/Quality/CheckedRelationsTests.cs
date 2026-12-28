@@ -66,7 +66,7 @@ public sealed class CheckedRelationsTests
         var relations = CheckedRelations.Of(schema);
 
         Assert.Empty(relations.All);
-        Assert.Equal(schema.AuditBaseOf(AuditAuftrag) is null ? 0 : 1, relations.AuditTables);
+        Assert.NotNull(schema.AuditBaseOf(AuditAuftrag));
         Assert.Equal(1, relations.AuditTables);
     }
 

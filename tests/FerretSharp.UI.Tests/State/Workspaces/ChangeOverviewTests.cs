@@ -125,6 +125,30 @@ public sealed class ChangeOverviewTests : IAsyncDisposable
         Assert.Same(tab, _app.Editing.SourceOf(workspace, again));
     }
 
+    /// <summary>Review 3.86.0, C2: ↷ of a written delete.</summary>
+    [Fact]
+    public async Task Redo_of_a_written_delete_deletes_the_row_again()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var (workspace, tab) = AddTab(scope);
+        tab.Changes!.Delete(Row(12, "Weg"));
+        Assert.True(await _app.Editing.FlushAsync(workspace));
+        Assert.True(await _app.Editing.UndoLastAsync(workspace));
+        Assert.Equal(1, tab.Changes.PendingCount);
+        IReadOnlyList<PendingOperation> written = [];
+        (await EditorAsync(scope)).FailFlush = operations =>
+        {
+            written = [.. operations];
+            return null;
+        };
+
+        Assert.True(await _app.Editing.RedoGridAsync(workspace, _app.Editing.SummaryOf(workspace).Undone[0].Id));
+
+        var operation = Assert.Single(written);
+        Assert.Equal((OperationKind.Delete, (RowKey)new RowKey.PrimaryKey([12m])), (operation.Kind, operation.Key));
+        Assert.Equal(0, tab.Changes.PendingCount);
+    }
+
     [Fact]
     public async Task Redo_of_a_grid_write_is_blocked_while_its_rows_were_edited_since()
     {

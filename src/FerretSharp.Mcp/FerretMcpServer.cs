@@ -257,37 +257,14 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     }
 
     /// <summary>
-    /// A tool's answer as the JSON text the agent reads. The relaxed encoder lets invisible format characters through (Unicode
-    /// category Cf: zero width, bidi overrides and isolates, soft hyphen); the client does not decode the text, so the model
-    /// would get the character itself instead of its visible escape, and text hidden or reversed in a value of the database
-    /// would no longer be marked – for the model nor for a human reading the tool's output. They are written as
-    /// <c>\uXXXX</c> (code review WP-100, decision of the user 2026-12-15); outside of JSON strings they never occur.
+    /// A tool's answer as the JSON text the agent reads. The relaxed encoder lets invisible characters through (zero width, bidi
+    /// overrides, fillers and variation selectors: <see cref="VisibleText.IsHidden"/>); the client does not decode the text, so the model
+    /// would get the character itself instead of its visible escape, and text hidden or reversed in a value of the database would no
+    /// longer be marked – for the model nor for a human reading the tool's output. They are written as <c>\uXXXX</c> (code review
+    /// WP-100, decision of the user 2026-12-15; all of them, not only the format characters: 2026-12-28, review 3.86.0, A10 – an emoji
+    /// drawn by a variation selector shows it, too).
     /// </summary>
-    internal static string AnswerText(object result)
-    {
-        var json = JsonSerializer.Serialize(result, result.GetType(), Json);
-        if (!json.Any(IsFormat))
-        {
-            return json;
-        }
-
-        var text = new System.Text.StringBuilder(json.Length + 32);
-        foreach (var c in json)
-        {
-            if (IsFormat(c))
-            {
-                text.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                text.Append(c);
-            }
-        }
-
-        return text.ToString();
-
-        static bool IsFormat(char c) => char.GetUnicodeCategory(c) == UnicodeCategory.Format;
-    }
+    internal static string AnswerText(object result) => VisibleText.Escaped(JsonSerializer.Serialize(result, result.GetType(), Json), keep: "\n\r\t");
 
     /// <summary>
     /// The error with invisible characters as <c>\uXXXX</c>, as in an answer (<see cref="AnswerText"/>): a text of the database

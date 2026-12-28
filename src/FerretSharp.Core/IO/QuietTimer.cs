@@ -10,8 +10,6 @@ public sealed class QuietTimer(TimeSpan quiet, Action elapsed, TimeProvider? tim
 {
     private readonly ITimer _timer = (time ?? TimeProvider.System).CreateTimer(_ => elapsed(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 
-    public TimeSpan Quiet => quiet;
-
     /// <summary>(Re)starts the quiet period.</summary>
     public void Touch()
     {

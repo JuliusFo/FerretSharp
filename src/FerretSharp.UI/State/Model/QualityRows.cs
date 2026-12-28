@@ -25,9 +25,6 @@ public static class QualityRows
         return $"{from} → {to}({string.Join(", ", relation.ToColumns)})";
     }
 
-    /// <summary>The time for today, otherwise date and time.</summary>
-    public static string Time(DateTimeOffset at) => at.LocalDateTime.Date == DateTime.Today ? TimeText.ShortTime(at) : TimeText.DateAndTime(at);
-
     /// <summary>What a count was before; null if there is nothing to compare with.</summary>
     public static string? Before(RelationResult result)
     {
@@ -43,7 +40,7 @@ public static class QualityRows
         ArgumentNullException.ThrowIfNull(relation);
         return relation.Kind != CheckedRelationKind.NotEnforced || !relation.FromTable || result is not { Rows: 0 } ? null
             : new(relation.Relation.Name, TextFormat.Format(ModelViewText.Quality_EnableDialog, relation.Relation.Name),
-                TextFormat.Format(ModelViewText.Quality_EnableIntro, Describe(relation.Relation), Time(result.At)),
+                TextFormat.Format(ModelViewText.Quality_EnableIntro, Describe(relation.Relation), TimeText.Short(result.At, DateTimeOffset.Now)),
                 [ModelViewText.Quality_EnableNote], QualityDdl.Enable(relation.Relation),
                 TextFormat.Format(ModelViewText.Quality_Enabled, relation.Relation.Name));
     }
@@ -60,7 +57,7 @@ public static class QualityRows
 
         var name = finding.Sequence.Sequence.Name;
         return new(name, TextFormat.Format(ModelViewText.Quality_RestartDialog, name),
-            TextFormat.Format(ModelViewText.Quality_RestartIntro, finding.Sequence.Sequence.LastNumber, $"{target.Key.Table}.{target.Key.Column}", finding.Highest, Time(at)),
+            TextFormat.Format(ModelViewText.Quality_RestartIntro, finding.Sequence.Sequence.LastNumber, $"{target.Key.Table}.{target.Key.Column}", finding.Highest, TimeText.Short(at, DateTimeOffset.Now)),
             target.Link switch
             {
                 SequenceLink.Trigger => [TextFormat.Format(ModelViewText.Quality_RestartGuess, target.Trigger)],

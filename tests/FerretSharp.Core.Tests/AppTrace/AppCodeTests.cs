@@ -167,6 +167,35 @@ public sealed class AppCodeTests : IDisposable
         Assert.Equal(["SaveChanges", "Repository"], Read([Frame(Tests, unrelated), caller]).Frames.Select(f => f.Method)); // no DbContext
     }
 
+    /// <summary>
+    /// Review 3.86.0, C9: a base class whose assembly is named like a path is not looked up – an app attached to must not have files outside
+    /// its folder read. No compiler writes such a name, so it is patched in.
+    /// </summary>
+    [Theory]
+    [InlineData("sevenxx", "Repository")] // beside the app: a DbContext, its override is skipped
+    [InlineData("../evil", "SaveChanges")]
+    public void The_base_class_is_not_looked_up_outside_the_folder_of_the_app(string assembly, string expected)
+    {
+        using var folder = new TestFolder();
+        var app = Directory.CreateDirectory(folder.Combine("app")).FullName;
+        var core = Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        Microsoft.CodeAnalysis.CSharp.CSharpCompilation Compile(string name, string code, params Microsoft.CodeAnalysis.MetadataReference[] references) =>
+            Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(name, [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken)], [core, .. references],
+                new(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+        using var library = new MemoryStream();
+        var middle = Compile("sevenxx", "public class ShopDbContext { } public class Middle : ShopDbContext { }");
+        Assert.True(middle.Emit(library, cancellationToken: TestContext.Current.CancellationToken).Success);
+        File.WriteAllBytes(Path.GetFullPath(Path.Combine(app, assembly + ".dll")), library.ToArray());
+        using var image = new MemoryStream();
+        Assert.True(Compile("App", "public class Ctx : Middle { public int SaveChanges() { return 1; } }", middle.ToMetadataReference()).Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
+        var bytes = image.ToArray();
+        System.Text.Encoding.ASCII.GetBytes(assembly).CopyTo(bytes, bytes.AsSpan().IndexOf("sevenxx"u8));
+        File.WriteAllBytes(Path.Combine(app, "App.dll"), bytes);
+        File.WriteAllText(Path.Combine(app, "App.pdb"), "");
+
+        Assert.Equal(expected, Read([Frame(Path.Combine(app, "App.dll"), 0x06000001), Service().Stack[0]]).Frames[0].Method);
+    }
+
     [Fact]
     public void A_missing_assembly_or_unknown_token_names_nothing()
     {
@@ -190,115 +219,4 @@ public sealed class AppCodeTests : IDisposable
     {
         public int SaveChanges() => 1;
     }
-}
-
-/// <summary>WP-45: stacks as addresses, before and after the app has listed its methods, and after the end of the trace.</summary>
-public sealed class StackResolverTests
-{
-    private const int OwnMethod = 0x1000;
-    private static readonly string Tests = typeof(StackResolverTests).Assembly.Location;
-
-    private readonly List<Exception> _failed = [];
-    private readonly StackResolver _resolver;
-
-    public StackResolverTests()
-    {
-        _resolver = new StackResolver(_failed.Add);
-        _resolver.AddModule(1, Tests);
-    }
-
-    private static JitMethod Method(string name, ulong start = OwnMethod) =>
-        new(start, 0x40, 1, typeof(StackResolverTests).GetMethod(name)!.MetadataToken, false, null);
-
-    private static string? Place(CallStack stack) => stack.Code!.Frames.FirstOrDefault()?.Method;
-
-    [Fact]
-    public void A_stack_waits_for_the_listed_methods_and_later_ones_are_resolved_at_once()
-    {
-        var early = _resolver.Resolve([OwnMethod + 5]);
-        Assert.Null(early.Code);
-
-        _resolver.AddListed(Method(nameof(A_stack_waits_for_the_listed_methods_and_later_ones_are_resolved_at_once)));
-        _resolver.Ready(complete: true);
-
-        Assert.Equal(nameof(A_stack_waits_for_the_listed_methods_and_later_ones_are_resolved_at_once), Place(early));
-        Assert.Equal(Place(early), Place(_resolver.Resolve([0x9999, OwnMethod + 5]))); // an address of .NET itself is skipped
-        Assert.Empty(_failed);
-    }
-
-    [Fact]
-    public void A_method_compiled_since_stays_over_the_listed_one_at_its_address()
-    {
-        _resolver.Add(Method(nameof(A_method_compiled_since_stays_over_the_listed_one_at_its_address)));
-        _resolver.AddListed(Method(nameof(Without_the_listed_methods_an_unknown_address_leaves_no_place)));
-        _resolver.Ready(complete: true);
-
-        Assert.Equal(nameof(A_method_compiled_since_stays_over_the_listed_one_at_its_address), Place(_resolver.Resolve([OwnMethod + 5])));
-    }
-
-    [Fact]
-    public void Without_the_listed_methods_an_unknown_address_leaves_no_place()
-    {
-        _resolver.Add(Method(nameof(Without_the_listed_methods_an_unknown_address_leaves_no_place)));
-        var early = _resolver.Resolve([0x9999, OwnMethod + 5]);
-        _resolver.Ready(complete: false);
-
-        Assert.Same(StackCode.Unknown, early.Code);
-        Assert.NotNull(Place(_resolver.Resolve([OwnMethod + 5]))); // nothing unknown before it
-    }
-
-    /// <summary>Code review: read after the files were freed, the metadata ended the whole process.</summary>
-    [Fact]
-    public void After_the_end_of_the_trace_nothing_is_read_any_more()
-    {
-        _resolver.Add(Method(nameof(After_the_end_of_the_trace_nothing_is_read_any_more)));
-        _resolver.Ready(complete: true);
-        Assert.NotNull(Place(_resolver.Resolve([OwnMethod + 5]))); // the assembly is open now
-
-        _resolver.Dispose();
-
-        Assert.Same(StackCode.Unknown, _resolver.Resolve([OwnMethod + 5]).Code);
-        using var assembly = AssemblyMethods.TryOpen(Tests)!;
-        assembly.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => assembly.Find(0x06000001, 0));
-    }
-}
-
-/// <summary>WP-45: from the addresses of a stack to methods and IL offsets.</summary>
-public sealed class JitMethodsTests
-{
-    private readonly JitMethods _methods = new();
-
-    [Fact]
-    public void A_return_address_finds_the_call_before_it()
-    {
-        // Calls at native 0x10–0x15 (IL 8) and from 0x15 on the next statement (IL 13): the call returns to 0x15.
-        _methods.Add(new JitMethod(0x1000, 0x40, 1, 7, false, JitMethods.Map([(0x15, 13), (0x10, 8), (0, -2), (0x3E, -3)])));
-
-        Assert.Equal((7, 8), Found(0x1015));
-        Assert.Equal((7, 13), Found(0x1016));
-        Assert.Equal((7, -1), Found(0x1004)); // the prolog: no instruction
-        Assert.Equal((7, 13), Found(0x1040)); // a call at the very end returns behind the method
-        Assert.Null(_methods.Find(0x1000)); // the instruction before is another method's
-        Assert.Null(_methods.Find(0x1041));
-        Assert.Null(_methods.Find(0));
-    }
-
-    [Fact]
-    public void Large_methods_span_pages_and_a_method_at_a_used_address_replaces_the_old_one()
-    {
-        _methods.Add(new JitMethod(0x1F00, 0x3000, 1, 7, false, null));
-        Assert.Equal((7, -1), Found(0x4E00));
-
-        _methods.Add(new JitMethod(0x1F00, 0x10, 1, 8, false, null));
-
-        Assert.Null(_methods.Find(0x4E00));
-        Assert.Equal((8, -1), Found(0x1F08));
-        _methods.SetMap(0x1F00, [(0, 3)]);
-        _methods.SetMap(0x9999, [(0, 3)]); // not known: nothing
-        Assert.Equal((8, 3), Found(0x1F08));
-        Assert.Equal(1, _methods.Count);
-    }
-
-    private (int Token, int Il)? Found(ulong address) => _methods.Find(address) is { } found ? (found.Method.Token, found.IlOffset) : null;
 }

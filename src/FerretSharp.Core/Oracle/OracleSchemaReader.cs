@@ -122,7 +122,7 @@ public sealed partial class OracleSchemaReader(OracleSession session) : ISchemaR
         return (string.Format(CultureInfo.InvariantCulture, sql, string.Join(", ", parameters.Select(p => ":" + p.Name))), parameters);
     }
 
-    // ---- shared select lists: one owner, narrowed to one table with ByTable (…TableOrdinal is the table name) ----
+    // ---- shared select lists: one owner, narrowed to one table by the WHERE of the caller (…TableOrdinal is the table name) ----
 
     /// <summary>
     /// The column list of <see cref="ColumnsSelect"/>; the light variant of the snapshot replaces two of them. The identity

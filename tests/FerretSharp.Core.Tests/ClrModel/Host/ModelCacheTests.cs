@@ -59,6 +59,27 @@ public sealed class ModelCacheTests : IDisposable
         Assert.Single(Directory.GetFiles(_folder.Combine("cache"))); // no temp file left
     }
 
+    /// <summary>
+    /// Review 3.86.0, C9: an export given up without a word (disconnected) does not pass on how the one before it failed – "Reload" after a
+    /// failure would have shown the old error.
+    /// </summary>
+    [Fact]
+    public async Task Who_waited_for_an_export_given_up_does_not_get_an_older_failure()
+    {
+        var cache = Cache();
+        var first = await cache.EnterAsync(_link, () => Assert.Fail("nobody reads yet"), Ct);
+        first.Ended("build", new ModelHostError(ClrModelErrorKind.Timeout, "hangs"));
+        first.Dispose();
+        var again = await cache.EnterAsync(_link, () => Assert.Fail("it is over"), Ct);
+        Assert.Null(again.FailureOf("build")); // asked for later: tried again
+        again.Started();
+        var waiting = cache.EnterAsync(_link, () => { }, Ct);
+        again.Dispose();
+
+        using var waited = await waiting;
+        Assert.Null(waited.FailureOf("build"));
+    }
+
     [Fact]
     public async Task Nothing_cached_means_no_model() => Assert.Null(await Cache().TryLoadAsync(_link, _output, Ct));
 
