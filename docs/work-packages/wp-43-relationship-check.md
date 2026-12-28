@@ -24,6 +24,7 @@ Bericht je Verbindung mit drei Blöcken: verwaiste Werte je Beziehung, unbekannt
 - **Zählen ohne neues SQL:** `IDataAccess.CountAsync` mit dem Beziehungsfilter „hat keine“ (WP-80, ADR 0076) und „ist nicht NULL“ auf allen Spalten des FK – ein FK mit NULL zählt beim Filter als „hat keine“. Dazu einige Beispielwerte.
 - **„Zeilen zeigen“** öffnet einen Tab mit denselben Filtern (`ShellState.OpenFiltered`), ohne Grenze.
 - **„Constraint anlegen“** bei 0 Verwaisten: Der Knopf steht für Beziehungen des Modells schon auf der Berichtsseite („Beziehungen nur im Modell“, `ReportPage.CreateConstraint` → `TableTab.RequestForeignKey`, `small-model-fk-constraint.md`), der Bericht nimmt denselben Weg. Er erkennt nur den Primärschlüssel als Gegenseite; Unique Keys liest der Schema-Cache nicht für das ganze Schema, sie bräuchten die Details der Zieltabelle. Nicht bei Views.
+- **„Aktivieren …“** bei einem nicht garantierten FK mit 0 Verwaisten (Entscheidung des Nutzers, 2026-12-28, zum Mockup): `ALTER TABLE … ENABLE VALIDATE CONSTRAINT …`, neu in `OracleDdl`, über den Schemaweg mit Vorschau und Bestätigung wie die Sequenz-Korrektur. Oracle prüft dabei alle Zeilen noch einmal; ist inzwischen eine verwaiste dazugekommen, scheitert es (ORA-02298) und der FK bleibt, wie er war – die Bestätigung sagt es.
 
 ### Unbekannte Enum-Werte
 - Die verschiedenen Werte der Spalte gegen `ValueTable` des Modells prüfen. Kombinationen eines Flags-Enums sind gültig, nicht nur seine einzelnen Werte; NULL ist kein Befund.
