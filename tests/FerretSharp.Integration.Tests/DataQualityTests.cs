@@ -20,8 +20,8 @@ public sealed class DataQualityTests(OracleContainerFixture oracle) : IAsyncLife
     private static readonly string[] Setup =
     [
         "CREATE TABLE DQ_POSITION (AUFTRAG_ID NUMBER(10), POS_NR NUMBER(4), PRIMARY KEY (AUFTRAG_ID, POS_NR))",
-        "CREATE TABLE DQ_LIEFERUNG (ID NUMBER(10) PRIMARY KEY, AUFTRAG_ID NUMBER(10), POS_NR NUMBER(4), KUERZEL VARCHAR2(5))",
-        "CREATE TABLE DQ_LAND (KUERZEL CHAR(3) PRIMARY KEY)",
+        "CREATE TABLE DQ_LIEFERUNG (ID NUMBER(10) PRIMARY KEY, AUFTRAG_ID NUMBER(10), POS_NR NUMBER(4), DQ_KUERZEL VARCHAR2(5))",
+        "CREATE TABLE DQ_LAND (DQ_KUERZEL CHAR(3) PRIMARY KEY)", // no key name another test's table has a column of: that would be an inferred relationship there
         "INSERT INTO DQ_POSITION VALUES (1, 1)",
         "INSERT INTO DQ_LAND VALUES ('DE')",
         "INSERT INTO DQ_LIEFERUNG VALUES (1, 1, 1, 'DE')",
@@ -88,7 +88,7 @@ public sealed class DataQualityTests(OracleContainerFixture oracle) : IAsyncLife
     /// <summary>"Show rows" filters by "has none" and IS NOT NULL: other rows than counted would send the user looking for a difference.</summary>
     [Theory]
     [InlineData("AUFTRAG_ID,POS_NR", "DQ_POSITION", "AUFTRAG_ID,POS_NR", 3, 2)]
-    [InlineData("KUERZEL", "DQ_LAND", "KUERZEL", 4, 2)] // VARCHAR2 against CHAR(3): 'DE' finds no 'DE ' – in both
+    [InlineData("DQ_KUERZEL", "DQ_LAND", "DQ_KUERZEL", 4, 2)] // VARCHAR2 against CHAR(3): 'DE' finds no 'DE ' – in both
     public async Task The_number_is_that_of_the_filter_that_shows_the_rows(string from, string to, string toColumns, int rows, int values)
     {
         var relation = new ForeignKeyInfo("R", new(_owner, "DQ_LIEFERUNG"), from.Split(','), new(_owner, to), toColumns.Split(','), FkSource.ClrModel);
