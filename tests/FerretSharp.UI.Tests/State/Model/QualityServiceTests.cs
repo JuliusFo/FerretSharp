@@ -6,6 +6,7 @@ using FerretSharp.Core.Schema;
 using FerretSharp.Testing;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace FerretSharp.UI.Tests.State;
@@ -208,6 +209,47 @@ public sealed class QualityServiceTests : IAsyncLifetime
         await quality.StartAsync(_app.Shell);
 
         Assert.Empty(_asked);
+    }
+
+    /// <summary>
+    /// Review 3.86.0, A1: "Connect again" while a check ran marked every entry left as failed – the schema is still there while the sessions
+    /// close, the reads are refused at once – and the numbers before were gone until the next check.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the statement running ends with an error of the closing session
+    public async Task Connecting_again_ends_the_run_without_an_error_at_any_entry(bool fails)
+    {
+        var (scope, quality) = await OpenAsync();
+        (_orphans["AUFTRAG"], _orphans["BELEG"]) = (5, 7);
+        await quality.StartAsync(_app.Shell);
+        _on = (_, _) =>
+        {
+            scope.Active.BeginReconnect();
+            return fails ? throw new DatabaseException("closed", "ORA-01012") : Task.CompletedTask;
+        };
+
+        await quality.StartAsync(_app.Shell).WaitAsync(Wait.Limit, Ct);
+
+        Assert.False(quality.Running);
+        Assert.Null(quality.Took);
+        Assert.All(quality.Relations.All, r => Assert.Null(quality.ErrorOf(r)));
+        Assert.Equal((5L, 7L), (quality.ResultOf(Of(quality, "FK_AUFTRAG"))!.Rows, quality.ResultOf(Of(quality, "FK_BELEG"))!.Rows));
+    }
+
+    /// <summary>Review 3.86.0, A12: nobody learned of it, and after a restart the numbers before were back.</summary>
+    [Fact]
+    public async Task Results_that_cannot_be_saved_are_in_the_log()
+    {
+        var (scope, _) = await OpenAsync();
+        var log = new ListLogger();
+        var folder = _app.Services.GetRequiredService<QualityStore>().Directory;
+        await File.WriteAllTextAsync(folder, "in the way", Ct); // a file where the folder would be
+        using var service = new QualityService(scope.Active, scope.Models, _app.Services.GetRequiredService<QualityStore>(), new ListLoggerFactory(log).CreateLogger<QualityService>());
+
+        await service.StartAsync(_app.Shell);
+
+        Assert.Contains(log.Lines, m => m.Contains("could not be saved", StringComparison.Ordinal));
     }
 
     [Fact]

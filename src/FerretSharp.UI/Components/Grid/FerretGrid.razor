@@ -427,7 +427,7 @@
         // Not in a time travel tab (WP-78): the versions before would be read as they are now.
         if (!Settings.Current.HighlightAuditChanges || Tab.TimeTravel is not null || Active.Schema is not { } schema || schema.AuditBaseOf(Details.Table.Ref) is not { } baseTable
             || schema.AuditTemplate is not { } template
-            || AuditView.Of(Details, baseTable, schema.PrimaryKeyOf(baseTable), template) is not { } view)
+            || AuditView.Of(Details, schema.PrimaryKeyOf(baseTable), template) is not { } view)
         {
             return null;
         }
@@ -785,7 +785,7 @@
         /// right after a write the grid still holds it under the key of before (code review R24, 3).</summary>
         public long Shown { get; init; } = ChangeTracker.Now;
 
-        /// <summary>When the editor read the value from the database, for <see cref="ChangeTracker.LobsWrittenAt"/>.</summary>
+        /// <summary>When the editor read the value from the database, for <see cref="ChangeTracker.TryFollowLob"/>.</summary>
         public long ReadAt { get; set; } = ChangeTracker.Now;
     }
 

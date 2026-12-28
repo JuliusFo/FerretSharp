@@ -129,9 +129,6 @@
 @code {
     /// <summary>The window this component is in (WP-112): which connection it shows.</summary>
     [CascadingParameter]
-    public ShellWindow Window { get; set; } = null!;
-
-    [CascadingParameter]
     public ActiveConnection Active { get; set; } = null!;
 
     private const int RecentCount = 3;

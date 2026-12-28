@@ -1362,12 +1362,6 @@
   <data name="DataDiff_Comparing" xml:space="preserve">
     <value>Comparing …</value>
   </data>
-  <data name="DataDiff_ResetReads" xml:space="preserve">
-    <value>Disconnect read session</value>
-  </data>
-  <data name="DataDiff_ResetReadsTitle" xml:space="preserve">
-    <value>The read does not end (silent VPN?): give up the read session the diff reads on. The workspace’s session and its changes stay.</value>
-  </data>
   <data name="DataDiff_Compare" xml:space="preserve">
     <value>Compare</value>
     <comment>Button</comment>
@@ -2002,6 +1996,14 @@
   </data>
   <data name="History_Empty" xml:space="preserve">
     <value>No changes recorded yet. FerretSharp notes what differs from one check to the next.</value>
+  </data>
+  <data name="History_Off" xml:space="preserve">
+    <value>Off: with “{0}” switched off, FerretSharp does not check the schema and records nothing.</value>
+    <comment>{0} = the name of the setting</comment>
+  </data>
+  <data name="History_OpenSetting" xml:space="preserve">
+    <value>To the setting</value>
+    <comment>Link</comment>
   </data>
   <data name="History_NotReadable" xml:space="preserve">
     <value>The history of this connection cannot be read now: another program holds its file, or a newer FerretSharp wrote it. It stays as it is; what is found meanwhile is kept until FerretSharp closes.</value>

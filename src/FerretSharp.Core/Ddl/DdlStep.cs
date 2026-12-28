@@ -72,7 +72,7 @@ public enum DdlStepKind
     /// <summary>ALTER TABLE … ENABLE VALIDATE CONSTRAINT (WP-43).</summary>
     EnableConstraint,
 
-    /// <summary>ALTER SEQUENCE … RESTART, or the identity column set to its highest value (WP-43).</summary>
+    /// <summary>ALTER SEQUENCE … RESTART, or the start of the identity column set behind its highest value (WP-43).</summary>
     RestartSequence,
 
     /// <summary>A note for the user, no statement (a different organization, the definition of a view …); never runs.</summary>

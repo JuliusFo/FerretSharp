@@ -137,6 +137,35 @@ public sealed class ReportQualityTests : ComponentTest
         Assert.Single(section.FindAll(".quality-sequences tbody tr"));
     }
 
+    /// <summary>Review 3.86.0, A5: with more than 25 relationships in a group, a closed group or a filter, what ran was not to be seen nor to be skipped.</summary>
+    [Fact]
+    public async Task What_is_checked_right_now_stands_in_the_head_with_skip_also_when_its_row_is_hidden()
+    {
+        var read = App.ReadSql;
+        App.ReadSql = async (query, ct) =>
+        {
+            if (query.Sql.Contains("\"BELEG\" t", StringComparison.Ordinal))
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+
+            return await read(query, ct);
+        };
+        _orphans["AUFTRAG"] = 47;
+        var (section, scope) = await ShowAsync();
+        await FireAsync(section, ".quality-tools .report-chip", b => b.ClickAsync(new())); // findings only: no row at all yet
+
+        var run = FireAsync(section, ".btn.primary", b => b.ClickAsync(new())); // done with the run
+        await section.WaitForAssertionAsync(() => Assert.Equal("BELEG.KD → KUNDEN(ID)", section.Find(".quality-current .mono").TextContent));
+        Assert.Empty(section.FindAll(".quality-table .quality-row:not(.quality-cols)"));
+
+        await FireAsync(section, ".quality-tools .report-act", b => b.ClickAsync(new()));
+
+        await run.WaitAsync(Wait.Limit, Ct);
+        await section.WaitForAssertionAsync(() => Assert.Empty(section.FindAll(".quality-current")));
+        Assert.Equal((1, 0, 1), scope.Quality.Findings); // went on with the next
+    }
+
     /// <summary>The whole page after a check that found SEQ_KUNDEN behind; its dialog without the DDL panel, whose parts have tests of their own.</summary>
     private async Task<IRenderedComponent<ReportPage>> CheckedPageAsync()
     {

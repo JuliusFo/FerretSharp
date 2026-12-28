@@ -11,6 +11,12 @@
     <!-- Only the UI languages: no satellite folders of other cultures from packages (13 of Roslyn in the model host, WPF,
          WebView2; review 3.40.0, B14). -->
     <SatelliteResourceLanguages>en;de</SatelliteResourceLanguages>
+    <!-- The compiler checks every cref and paramref (review 3.86.0, B5: five named what no longer exists). The files themselves are
+         not shipped. Not wanted: a comment on everything public (CS1591), on every parameter (CS1573, CS1712), and which of several
+         overloads a cref means (CS0419). -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573;CS1712;CS0419</NoWarn>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
     <Version>3.86.0</Version>
     <!-- A self-contained publish carries the runtime of the SDK that builds it; below this version it lacks security fixes
          (10.0.14: Brotli; 10.0.15: 16 CVEs, review 3.75.0, A6). The publish stops instead of shipping it (review 3.70.0, A14, decision of the user: global.json

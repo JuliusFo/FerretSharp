@@ -15,7 +15,7 @@ public static class DataDiffErrors
     /// <c>AS OF</c> on another owner's table needs <c>FLASHBACK</c> on it: insufficient privileges (ORA-01031), in a newer Oracle 23
     /// the missing privilege by its name (ORA-41900, measured with WP-124).
     /// </summary>
-    private static readonly IReadOnlySet<int> NoFlashbackRight = new HashSet<int> { OracleErrorCodes.InsufficientPrivileges, 41900 };
+    private static readonly IReadOnlySet<int> NoFlashbackRight = new HashSet<int> { OracleErrorCodes.InsufficientPrivileges, OracleErrorCodes.MissingObjectPrivilege };
 
     /// <summary>ORA-01466: DDL on the table since the time asked for.</summary>
     internal static readonly IReadOnlySet<int> TableChanged = new HashSet<int> { OracleErrorCodes.DefinitionChanged };

@@ -1171,4 +1171,11 @@ public class EditingTests
 
         Assert.Equal("Anfang ab", Assert.Single(tracker.PendingOperations()).Expected[column]);
     }
+
+    /// <summary>Review 3.86.0, A19: Oracle 23 since 23.26 names the missing privilege; it read as "Oracle refused the change".</summary>
+    [Theory]
+    [InlineData("ORA-01031")]
+    [InlineData("ORA-41900")]
+    public void A_write_without_the_right_says_so(string code) => Assert.StartsWith(
+        FerretSharp.Core.Resources.DataText.WriteFailedNoPrivilege, WriteFailedException.Describe(new FerretSharp.Core.Connections.DatabaseException("missing", code)), StringComparison.Ordinal);
 }

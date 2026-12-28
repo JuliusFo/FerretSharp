@@ -29,7 +29,11 @@ public enum MappingIssueKind
 }
 
 /// <param name="Entity">Entity name (CLR full name) if the issue belongs to one.</param>
-public sealed record MappingIssue(MappingIssueKind Kind, string? Entity, string? Property, TableRef? Table, string? Column, string Message);
+public sealed record MappingIssue(MappingIssueKind Kind, string? Entity, string? Property, TableRef? Table, string? Column, string Message)
+{
+    /// <summary>The entity's CLR type, for its short name: <see cref="Entity"/> writes generic and owned types in EF Core's own way.</summary>
+    public string? ClrType { get; init; }
+}
 
 /// <summary>An entity and the table (or view) it maps to; <see cref="Properties"/> by column name.</summary>
 public sealed record EntityMapping(EntityExport Entity, TableSummary Table, IReadOnlyDictionary<string, PropertyExport> Properties);
@@ -242,7 +246,7 @@ public sealed class ClrModelMapping
             if (exists)
             {
                 issues.Add(new MappingIssue(MappingIssueKind.EntityNotListed, entity.Name, null, name, null,
-                    TextFormat.Format(ClrModelText.EntityNotListed, ShortName(entity.ClrType), Qualified(name, defaultOwner))));
+                    TextFormat.Format(ClrModelText.EntityNotListed, ShortName(entity.ClrType), Qualified(name, defaultOwner))) { ClrType = entity.ClrType });
                 return null;
             }
 
@@ -251,13 +255,13 @@ public sealed class ClrModelMapping
                 var sameOwner = table.Owner == name.Owner; // else the names may be the same (MD14)
                 issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, null, table.Ref, null,
                     TextFormat.Format(isView ? ClrModelText.ViewCaseMismatch : ClrModelText.TableCaseMismatch, ShortName(entity.ClrType),
-                        sameOwner ? name.Name : name.ToString(), sameOwner ? table.Name : table.Ref.ToString())));
+                        sameOwner ? name.Name : name.ToString(), sameOwner ? table.Name : table.Ref.ToString())) { ClrType = entity.ClrType });
                 return table;
             }
 
             issues.Add(new MappingIssue(MappingIssueKind.EntityWithoutTable, entity.Name, null, name, null,
                 TextFormat.Format(isView ? ClrModelText.EntityWithoutView : ClrModelText.EntityWithoutTable,
-                    ShortName(entity.ClrType), Qualified(name, defaultOwner))));
+                    ShortName(entity.ClrType), Qualified(name, defaultOwner))) { ClrType = entity.ClrType });
             return null;
         }
 
@@ -309,7 +313,7 @@ public sealed class ClrModelMapping
                         if (!known)
                         {
                             issues.Add(new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, property.Name, table.Ref, caseOnly.Name,
-                                TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), property.Name, modelColumn, caseOnly.Name)));
+                                TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), property.Name, modelColumn, caseOnly.Name)) { ClrType = entity.ClrType });
                         }
 
                         column = caseOnly;
@@ -320,7 +324,7 @@ public sealed class ClrModelMapping
                         if (!known)
                         {
                             issues.Add(new MappingIssue(MappingIssueKind.PropertyWithoutColumn, entity.Name, property.Name, table.Ref, modelColumn,
-                                TextFormat.Format(ClrModelText.PropertyWithoutColumn, ShortName(entity.ClrType), property.Name, table.DisplayName, modelColumn)));
+                                TextFormat.Format(ClrModelText.PropertyWithoutColumn, ShortName(entity.ClrType), property.Name, table.DisplayName, modelColumn)) { ClrType = entity.ClrType });
                         }
 
                         continue;
@@ -353,9 +357,9 @@ public sealed class ClrModelMapping
                     {
                         issues.Add(column is null
                             ? new MappingIssue(MappingIssueKind.PropertyWithoutColumn, entity.Name, other.Path, table.Ref, name,
-                                TextFormat.Format(ClrModelText.PropertyWithoutColumn, ShortName(entity.ClrType), other.Path, table.DisplayName, name))
+                                TextFormat.Format(ClrModelText.PropertyWithoutColumn, ShortName(entity.ClrType), other.Path, table.DisplayName, name)) { ClrType = entity.ClrType }
                             : new MappingIssue(MappingIssueKind.CaseMismatch, entity.Name, other.Path, table.Ref, column.Name,
-                                TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), other.Path, name, column.Name)));
+                                TextFormat.Format(ClrModelText.ColumnCaseMismatch, ShortName(entity.ClrType), other.Path, name, column.Name)) { ClrType = entity.ClrType });
                     }
                 }
 
@@ -368,7 +372,7 @@ public sealed class ClrModelMapping
                 && (!c.IsInvisible || (table.Kind == TableKind.Table && c.NeedsValue))).Select(c => c.Name))
             {
                 issues.Add(new MappingIssue(MappingIssueKind.ColumnWithoutProperty, group[0].Entity.Name, null, table.Ref, column,
-                    TextFormat.Format(ClrModelText.ColumnWithoutProperty, table.DisplayName, column, string.Join(", ", group.Select(g => ShortName(g.Entity.ClrType))))));
+                    TextFormat.Format(ClrModelText.ColumnWithoutProperty, table.DisplayName, column, string.Join(", ", group.Select(g => ShortName(g.Entity.ClrType))))) { ClrType = group[0].Entity.ClrType });
             }
         }
 

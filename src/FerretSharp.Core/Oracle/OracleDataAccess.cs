@@ -388,6 +388,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         var query = QueryBuilder.BuildRowVersions(table, key, fromScn, RowHistory.MaxVersions + 1);
         return await session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
         {
+            OracleReading.FetchRows(reader, RowHistory.MaxVersions + 1); // WP-86, as a block of the grid (review 3.86.0, A9)
             var oracle = OracleReading.Oracle(reader);
             var versions = new List<RowVersion>();
             while (await reader.ReadAsync(ct))

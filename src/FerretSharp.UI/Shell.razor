@@ -376,7 +376,8 @@
         _state.RestoreDock(Settings.Current.ShownDock);
         _state.DockChanged += OnDockChanged;
         Connections.Changed += OnChanged;
-        KeepAlive.ConnectionLost += OnKeepAliveLost;
+        KeepAlive.ConnectionLost += OnLostInBackground;
+        SinceLastVisit.ConnectionLost += OnLostInBackground;
         Shortcuts.Changed += OnShortcutsChanged;
         Settings.Changed += OnSettingsChanged;
         _window.Typing = TypingAsync;
@@ -610,14 +611,14 @@
             Settings.UpdateAsync(s => s with { Dock = panel, ChangesPanelOpen = panel == DockPanel.Changes }, CancellationToken.None)));
 
     /// <summary>
-    /// The keep-alive found a session gone: the same banner as a failed query, without waiting for the next click (a
+    /// The keep-alive or the check of the schema found a session gone: the same banner as a failed query, without waiting for the next click (a
     /// connection in the background is marked in the switcher and shows the banner once it is shown).
     /// </summary>
-    private void OnKeepAliveLost(ActiveConnection connection, DatabaseException error) => Run(() =>
+    private void OnLostInBackground(ActiveConnection connection, DatabaseException error) => Run(() =>
     {
         if (connection.ReportLost(error))
         {
-            QueryErrorLog.Log(LoggerFactory.CreateLogger<ConnectionKeepAlive>(), error, connection.Profile); // the ping's error went nowhere else
+            QueryErrorLog.Log(LoggerFactory.CreateLogger<ConnectionKeepAlive>(), error, connection.Profile); // the error went nowhere else
             StateHasChanged();
         }
     });
@@ -701,7 +702,8 @@
         Work.Changed -= OnWorkChanged;
         _state.DockChanged -= OnDockChanged;
         Connections.Changed -= OnChanged;
-        KeepAlive.ConnectionLost -= OnKeepAliveLost;
+        KeepAlive.ConnectionLost -= OnLostInBackground;
+        SinceLastVisit.ConnectionLost -= OnLostInBackground;
         Shortcuts.Changed -= OnShortcutsChanged;
         Settings.Changed -= OnSettingsChanged;
         Links.Received -= OnLinkReceived;

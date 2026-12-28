@@ -509,8 +509,6 @@ public sealed record TableLink(
     /// <summary>The address as text <see cref="OracleAddress.Parse"/> reads back (<see cref="OracleAddress.ToDataSource"/>).</summary>
     private static string DataSource(OracleAddress address) => address.ToDataSource() ?? address.Display;
 
-    private static void Add(StringBuilder uri, string key, string value) => Add(uri, key, [value]);
-
     private static void Add(StringBuilder uri, string key, IEnumerable<string> parts) =>
         uri.Append('&').Append(key).Append('=').AppendJoin(',', parts.Select(Uri.EscapeDataString));
 

@@ -8,7 +8,7 @@ public sealed partial class OracleSession
 {
     /// <summary>
     /// A query whose rows are handed on while it reads (the export of all rows, WP-54). Like
-    /// <see cref="ExecuteReaderAsync{T}(string, IReadOnlyList{QueryParameter}, Func{DbDataReader, CancellationToken, Task{T}}, int, CancellationToken)"/>
+    /// <see cref="ExecuteReaderAsync{T}"/>
     /// it is repeated in a new snapshot when the snapshot cannot serve it – but only until <paramref name="read"/> has passed
     /// rows on (<see cref="NestedReader.HandingOn"/>): those cannot be taken back, so an unusable snapshot after that
     /// (ORA-01555 after a long read) is reported. Meanwhile <paramref name="read"/> may run further queries on the same
@@ -44,7 +44,7 @@ public sealed partial class OracleSession
         /// <summary>Called right before the caller passes rows on (<see cref="HandedOn"/>).</summary>
         public void HandingOn() => HandedOn = true;
 
-        /// <exception cref="DatabaseException">The query failed (translated here: the gate translates only what leaves it).</exception>
+        /// <exception cref="Connections.DatabaseException">The query failed (translated here: the gate translates only what leaves it).</exception>
         public async Task<T> ReadAsync<T>(
             string sql, IReadOnlyList<QueryParameter> parameters, Func<DbDataReader, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
         {

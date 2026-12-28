@@ -17,7 +17,7 @@ public sealed class GridAuditChangesTests
     private static readonly TableDetails AuditKunde = new(new TableSummary("APP", "AUDIT_KUNDE", TableKind.Table),
         [Col("AUDIT_ID", "NUMBER"), Col("AUDIT_TRANS", "CHAR"), Col("KUNDE_ID", "NUMBER"), Col("NAME", "VARCHAR2")], [], [], false);
 
-    private static readonly AuditView View = new(new TableRef("APP", "KUNDE"), new AuditVersions([2], 0, [3]), 1, new AuditAction("AUDIT_TRANS", "I", "U", "D"));
+    private static readonly AuditView View = new(new AuditVersions([2], 0, [3]), 1, new AuditAction("AUDIT_TRANS", "I", "U", "D"));
 
     private static RowData Row(string rowId, string action, decimal kunde) => new(new RowKey.RowId(rowId), [1m, action, kunde, "x"]);
 

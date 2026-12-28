@@ -45,7 +45,6 @@ public sealed class RelationDiagram
 
     public TableRef Focus { get; }
 
-    public DiagramOptions Options => _options;
 
     /// <summary>The tables shown, in the order they came in (the middle first).</summary>
     public IReadOnlyList<DiagramTable> Tables => [.. _order.Select(t => new DiagramTable(t, _layers[t]))];

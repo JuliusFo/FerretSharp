@@ -488,7 +488,7 @@ export function dragTab(bar, pointerId, startX, startY, sourceId) {
 }
 
 /** Puts the focus on the dialog box only when it was lost – on the page or on a button that was just disabled. */
-export function focusIfLost(box) {
+function focusIfLost(box) {
   const active = document.activeElement;
   if (box?.isConnected && (!active || active === document.body || active.disabled)) {
     box.focus();
@@ -541,6 +541,16 @@ export function trapFocus(box) {
 
     pressedInBox = false;
   });
+  // The button pressed goes or is disabled (a dialog that reads anew, the end of a list): the focus fell on the page, where Escape and
+  // Tab do not reach the dialog (review 3.86.0, A13). Only one the dialog had: not over a dialog above it, nor out of a field elsewhere.
+  let held = false;
+  backdrop.addEventListener('focusin', () => { held = true; });
+  backdrop.addEventListener('focusout', e => { held = !e.relatedTarget || backdrop.contains(e.relatedTarget); });
+  new MutationObserver(() => {
+    if (held) {
+      focusIfLost(box);
+    }
+  }).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
   backdrop.addEventListener('keydown', e => {
     if (e.key !== 'Tab' || e.defaultPrevented || e.target.closest?.('.monaco-editor')) {
       return;

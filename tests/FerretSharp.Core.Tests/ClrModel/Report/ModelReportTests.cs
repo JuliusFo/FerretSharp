@@ -163,7 +163,7 @@ public sealed class ModelReportTests
 
     /// <summary>
     /// Entities on tables of another schema bring that schema into the report. A view takes no insert and no constraint, and a
-    /// relationship over more columns than the primary key has cannot become one as it is.
+    /// table reached through a synonym none either: the designer cannot reference it (review 3.86.0, A6).
     /// </summary>
     [Fact]
     public async Task Other_schemas_count_and_views_need_neither_a_value_nor_a_constraint()
@@ -189,7 +189,7 @@ public sealed class ModelReportTests
         Assert.Equal([Owner, "STAMM"], report.Owners);
         Assert.Equal([new TableRef("STAMM", "REGION")], report.Tables.Select(t => t.Table.Ref));
         Assert.Equal([("NAME", false)], report.Columns.Select(c => (c.Column.Name, c.RequiredWithoutDefault)));
-        Assert.Equal([("Kunde.Land", true), ("Kunde.LandDesMandanten", false), ("Sicht.Land", false)], report.ModelOnly.Select(r => (r.Relation.Name, r.ConstraintPossible)));
+        Assert.Equal([("Kunde.Land", false), ("Kunde.LandDesMandanten", false), ("Sicht.Land", false)], report.ModelOnly.Select(r => (r.Relation.Name, r.ConstraintPossible)));
         Assert.Equal([(MappingIssueKind.EntityNotListed, "Shop.Fern")], report.ModelWithoutMatch.Select(i => (i.Kind, i.Entity)));
     }
 
@@ -262,6 +262,24 @@ public sealed class ModelReportTests
         Assert.Contains("builder.Property(x => x.Auftrag2).HasColumnName(\"AUFTRAG\")", clash, StringComparison.Ordinal);
         Assert.StartsWith("// Auftrag\npublic int Nummer { get; set; }\n\n// AuftragConfiguration\n", elsewhere, StringComparison.Ordinal);
         Assert.Matches(";\n// .*NUMMER", elsewhere); // the notes of the suggestion as comments
+    }
+
+    /// <summary>Review 3.86.0, A18: "new since …" named a generic or nested class otherwise than the report beside it.</summary>
+    [Theory]
+    [InlineData("Shop.Entry<int>", "Shop.Entry`1[[System.Int32]]", "Entry")]
+    [InlineData("Shop.Order+Line", "Shop.Order+Line", "Line")]
+    [InlineData("Shop.Kunde", "Shop.Kunde", "Kunde")]
+    public async Task An_entity_is_named_as_in_the_report(string name, string clrType, string expected)
+    {
+        _columns["KUNDE"] = [Column("ID", 1)];
+        var schema = await SchemaAsync([new(Owner, "KUNDE", TableKind.Table)], [], []);
+        _reader.GetExistingAsync(Arg.Any<IReadOnlyCollection<TableRef>>(), Arg.Any<CancellationToken>()).Returns([]);
+        var mapped = Entity("Kunde", "KUNDE", [Prop("Id", "ID"), Prop("Weg", "WEG")]) with { Name = name, ClrType = clrType };
+        var model = new ModelExport(4, "8.0.11", "Shop.ShopContext", "options", null, [mapped]);
+
+        var report = ModelReport.Build(await ClrModelMapping.BuildAsync(model, schema, Ct), schema, ReportExceptions.Empty);
+
+        Assert.Equal(expected + ".Weg", Assert.Single(ModelReportIssues.Of(report)).Subject);
     }
 
     /// <summary>

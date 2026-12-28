@@ -782,6 +782,25 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.True(service.ReportOf(_profile.Id, schema)!.Seen);
     }
 
+    /// <summary>Review 3.86.0, A11: a connection found gone stood in the log alone; without the keep-alive the banner came with the next click.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task A_check_that_finds_the_connection_gone_says_so(bool gone, int told)
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        var lost = new List<(ActiveConnection, string?)>();
+        service.ConnectionLost += (active, error) => lost.Add((active, error.ErrorCode));
+        _app.OnStamps = _ => throw new DatabaseException("no", "ORA-03113") { IsConnectionLost = gone };
+
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(Enumerable.Repeat((scope.Active, (string?)"ORA-03113"), told), lost);
+    }
+
     /// <summary>
     /// Decision of the user, 2026-12-28: what DDL in FerretSharp changed is in the history as the user's own and does not count in the
     /// status bar; what others changed in the same check does. After a restart it is no news either.

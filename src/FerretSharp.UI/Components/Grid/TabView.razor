@@ -228,7 +228,7 @@ else if (_dockShown == DockPanel.Inspector)
 
 @if (_history is { } historyKey && _details is not null)
 {
-    <RowHistoryDialog @key="historyKey" WorkspaceId="Tab.WorkspaceId" Table="_details" Key="historyKey" OnClose="() => _history = null" />
+    <RowHistoryDialog @key="historyKey" WorkspaceId="Tab.WorkspaceId" Table="_details" Key="historyKey" Order="ColumnPinning.DisplayOrder(_details, Tab.PinnedColumns)" OnClose="() => _history = null" />
 }
 
 @if (_scriptStart is { } scriptStart)

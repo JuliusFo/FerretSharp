@@ -1,4 +1,5 @@
 using FerretSharp.Core.Compare;
+using FerretSharp.Core.Query;
 
 namespace FerretSharp.UI.State;
 
@@ -30,7 +31,7 @@ public static class SchemaHistoryView
             !row.Own && objects.GetValueOrDefault(row.Name) is { } above && above.Change == row.Change && row.Lines.All(above.Lines.Contains);
     }
 
-    /// <summary>Only the changes whose object or part has <paramref name="query"/> in its name; entries without one are left out.</summary>
+    /// <summary>Only the changes whose object, with its parts, the search finds (<see cref="TextSearch"/>); entries without one are left out.</summary>
     public static IReadOnlyList<SchemaHistoryEntry> Search(IReadOnlyList<SchemaHistoryEntry> entries, string query)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -40,12 +41,10 @@ public static class SchemaHistoryView
     }
 
     public static IReadOnlyList<VisitObjectRow> Search(IReadOnlyList<VisitObjectRow> objects, string query) =>
-        string.IsNullOrWhiteSpace(query) ? objects : [.. objects.Where(o => Has(o.Name, query) || o.Lines.Any(l => Has(l.Name, query)))];
+        string.IsNullOrWhiteSpace(query) ? objects : [.. objects.Where(o => new TextSearch(query).Matches([o.Name, .. o.Lines.Select(l => l.Name)]))];
 
     public static IReadOnlyList<VisitUnitRow> Search(IReadOnlyList<VisitUnitRow> units, string query) =>
-        string.IsNullOrWhiteSpace(query) ? units : [.. units.Where(u => Has(u.Unit.Name, query))];
-
-    private static bool Has(string name, string query) => name.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
+        string.IsNullOrWhiteSpace(query) ? units : [.. units.Where(u => new TextSearch(query).Matches(u.Unit.Name))];
 
     /// <summary>By the day the changes were found, newest first, in the time zone here.</summary>
     public static IReadOnlyList<SchemaHistoryDay> ByDay(IEnumerable<SchemaHistoryEntry> entries) =>

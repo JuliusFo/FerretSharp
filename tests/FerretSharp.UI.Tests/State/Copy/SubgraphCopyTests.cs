@@ -27,10 +27,10 @@ public sealed class SubgraphCopyTests : IAsyncDisposable
     private static readonly ForeignKeyInfo PositionAuftrag = new("FK_POSITION_AUFTRAG", Position.Table.Ref, ["AUFTRAG_ID"], Auftrag.Table.Ref, ["ID"], FkSource.Declared);
     private static readonly RelationGraph Relations = new([AuftragKunde, PositionAuftrag]);
 
-    /// <summary>The source has customer 1 with order 10 and its position 100; the target has the same tables, empty.</summary>
-    /// <param name="targetError">What reading in the target throws; null: nothing.</param>
     private IDataAccess _sourceOfDraft = null!;
 
+    /// <summary>The source has customer 1 with order 10 and its position 100; the target has the same tables, empty.</summary>
+    /// <param name="targetError">What reading in the target throws; null: nothing.</param>
     private async Task<SubgraphCopyDraft> DraftAsync(bool writable = true, Exception? targetError = null)
     {
         var rows = new Dictionary<TableRef, RowData[]>

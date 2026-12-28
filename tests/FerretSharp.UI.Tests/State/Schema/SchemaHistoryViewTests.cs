@@ -42,6 +42,8 @@ public class SchemaHistoryViewTests
     [Theory]
     [InlineData("neu", "NEU")]
     [InlineData(" ALT_i ", "ALT")] // a column says what happened to its table
+    [InlineData("id alt", "ALT")] // every word, in any order and part, as in the explorer (review 3.86.0, A7)
+    [InlineData("alt neu", "")]
     [InlineData("xyz", "")]
     [InlineData("", "ALT NEU")]
     public void A_search_leaves_the_objects_it_means(string query, string expected) =>
@@ -50,7 +52,10 @@ public class SchemaHistoryViewTests
     [Fact]
     public void Entries_are_grouped_by_the_day_they_were_found()
     {
-        var days = SchemaHistoryView.ByDay([Entry(25, "A"), Entry(24, "B"), Entry(0, "C")]);
+        var noon = new DateTimeOffset(new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Local)); // by the day here: the time zone of the machine decides
+        SchemaHistoryEntry At(int hours, string table) => Entry(0, table) with { From = noon.AddHours(hours - 1), To = noon.AddHours(hours) };
+
+        var days = SchemaHistoryView.ByDay([At(25, "A"), At(24, "B"), At(0, "C")]);
 
         Assert.Equal([2, 1], days.Select(d => d.Entries.Count));
     }

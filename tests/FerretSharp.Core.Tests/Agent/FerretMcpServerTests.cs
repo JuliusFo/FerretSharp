@@ -101,6 +101,9 @@ public sealed class FerretMcpServerTests
         var text = FerretMcpServer.AnswerText(new { Comment = "Kunde für O'Brien <A+B> & \"C\"\n\u202Eabc\u200B" });
 
         Assert.Equal("{\"comment\":\"Kunde für O'Brien <A+B> & \\\"C\\\"\\n\\u202Eabc\\u200B\"}", text);
+
+        // Review 3.86.0, A10: what shows as nothing or as a blank, as in an error – a filler, the empty Braille pattern, tags, a variation selector.
+        Assert.Equal("{\"comment\":\"a\\u3164b\\u2800c\\uDB40\\uDC41 \\uD83D\\uDE00 ❤\\uFE0F\"}", FerretMcpServer.AnswerText(new { Comment = "a\u3164b\u2800c\U000E0041 😀 ❤\uFE0F" }));
     }
 
     [Theory]

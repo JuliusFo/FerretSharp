@@ -3,6 +3,7 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Forms;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.Core.Settings;
 using FerretSharp.Core.Tests.ClrModel;
 
@@ -29,7 +30,7 @@ public sealed class RowComparisonTests
             new(Row(22, "Meyer", 2, [1, 2]), null),
         ];
 
-        var fields = RowComparison.Compare(Kunden, presentation, rows, []);
+        var fields = RowComparison.Compare(presentation, rows, ColumnPinning.DisplayOrder(Kunden, []));
 
         Assert.True(Field(fields, "KUNDE_ID").Differs);
         Assert.True(Field(fields, "NAME").Differs);
@@ -55,7 +56,7 @@ public sealed class RowComparisonTests
         var second = Row(15, "Meier", 2);
         tracker.SetValue(second, CodeGenerationModel.Index("NAME"), "Meyer");
 
-        var name = RowComparison.Compare(Kunden, TablePresentation.Plain(Kunden), [new(first, null), new(second, tracker.Find(second.Key))], [])
+        var name = RowComparison.Compare(TablePresentation.Plain(Kunden), [new(first, null), new(second, tracker.Find(second.Key))], ColumnPinning.DisplayOrder(Kunden, []))
             .Single(f => f.Info.Name == "NAME");
 
         Assert.True(name.Differs);
@@ -81,7 +82,7 @@ public sealed class RowComparisonTests
     public async Task Only_differences_and_hiding_columns_null_everywhere()
     {
         var presentation = await CodeGenerationModel.PresentationAsync();
-        var fields = RowComparison.Compare(Kunden, presentation, [new(Row(8, "Meier", 2, notiz: null), null), new(Row(15, "Meyer", 2), null)], []);
+        var fields = RowComparison.Compare(presentation, [new(Row(8, "Meier", 2, notiz: null), null), new(Row(15, "Meyer", 2), null)], ColumnPinning.DisplayOrder(Kunden, []));
 
         var differences = RowComparison.Visible(fields, presentation, new CompareFilter(OnlyDifferences: true));
         Assert.Equal(["KUNDE_ID", "NAME", "NOTIZ"], differences.Fields.Select(f => f.Info.Name));

@@ -34,9 +34,6 @@ public sealed class ReportExceptions
         _patterns = [.. tables.Where(t => t.Key.Contains('*', StringComparison.Ordinal)).Select(t => new ReportException(t.Key, t.Value))];
     }
 
-    /// <summary>Every entry, sorted by name (as written to the file).</summary>
-    public IReadOnlyList<ReportException> Tables => [.. _tables.Select(t => new ReportException(t.Key, t.Value))];
-
     public int Count => _tables.Count;
 
     /// <summary>Entries of the file left out: blank or too long, a pattern with too many <c>*</c>, beyond <see cref="MaxEntries"/>.</summary>

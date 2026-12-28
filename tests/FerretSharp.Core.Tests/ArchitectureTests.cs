@@ -57,7 +57,7 @@ public class ArchitectureTests
     public void Times_in_the_ui_are_written_by_TimeText()
     {
         var root = FerretSharp.Testing.Repository.Root;
-        var format = new System.Text.RegularExpressions.Regex("ToString\\(\"(?:[gGtTdDfF]|[^\"]*(?:HH|hh|yyyy)[^\"]*)\"");
+        var format = new System.Text.RegularExpressions.Regex("\\? \"[gGtT]\" :|ToString\\(\"(?:[gGtTdDfF]|[^\"]*(?:HH|hh|yyyy)[^\"]*)\"");
         var found = Directory.EnumerateFiles(Path.Combine(root, "src", "FerretSharp.UI"), "*.*", SearchOption.AllDirectories)
             .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal))
             .Select(f => (File: f, Relative: Path.GetRelativePath(root, f).Replace('\\', '/')))

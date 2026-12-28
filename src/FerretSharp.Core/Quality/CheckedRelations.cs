@@ -17,7 +17,7 @@ public enum CheckedRelationKind
 
 /// <summary>A relationship whose rows the check looks at.</summary>
 /// <param name="FromTable">Its rows are of a table; those of a view may cost a lot to read and never get a constraint.</param>
-/// <param name="ConstraintPossible">Two tables, and the referenced columns are the primary key: a foreign key can be created as it is.</param>
+/// <param name="ConstraintPossible">A foreign key can be created as it is (<see cref="ModelConstraintOffers"/>).</param>
 public sealed record CheckedRelation(ForeignKeyInfo Relation, CheckedRelationKind Kind, bool FromTable, bool ConstraintPossible)
 {
     /// <summary>What it connects, whatever it is called or known from: a relationship of the model that got a constraint is the same one.</summary>
@@ -44,13 +44,11 @@ public sealed record CheckedRelations(IReadOnlyList<CheckedRelation> All, int Au
                 continue; // not listed: nothing to open its rows with
             }
 
-            var key = schema.PrimaryKeyOf(relation.To);
             var kind = relation.IsInferred ? CheckedRelationKind.Inferred
                 : relation.Source == FkSource.Declared ? CheckedRelationKind.NotEnforced
                 : CheckedRelationKind.Model;
             checkedOnes.Add(new(relation, kind, from.Kind == TableKind.Table,
-                kind != CheckedRelationKind.NotEnforced && from.Kind == TableKind.Table && schema.Find(relation.To)?.Kind == TableKind.Table
-                && key.Count > 0 && key.Count == relation.ToColumns.Count && !key.Except(relation.ToColumns, StringComparer.Ordinal).Any()));
+                kind != CheckedRelationKind.NotEnforced && ModelConstraintOffers.IsReady(relation, schema)));
         }
 
         return new(

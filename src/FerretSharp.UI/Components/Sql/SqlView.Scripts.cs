@@ -463,6 +463,15 @@ public partial class SqlView
     private int _checkRetries;
 
     /// <summary>
+    /// The number of the newest check: opening and every change of the library start one beside the others. An older one that ended last
+    /// decided on the file of before – the notice that it is gone vanished, and "Save" asked whether to replace it (review 3.86.0, A4).
+    /// </summary>
+    private int _scriptCheck;
+
+    /// <summary>Reads the file's hash; tests hold it.</summary>
+    internal Func<string, string, CancellationToken, Task<string?>> ReadFileHash { get; set; } = ScriptFiles.FileHashAsync;
+
+    /// <summary>
     /// Looks whether the linked file changed on disk (a <c>git pull</c>): without changes of the tab's own it is reloaded
     /// quietly, otherwise the bar asks "Reload / Keep" (decision of the user, 2026-11-08). A file that is gone is said so;
     /// "Save" creates it again.
@@ -487,10 +496,16 @@ public partial class SqlView
             return;
         }
 
+        var check = ++_scriptCheck;
+        bool Overtaken() => check != _scriptCheck || Tab.Script != link; // or saved or relinked meanwhile
         string? hash;
         try
         {
-            hash = await ScriptFiles.FileHashAsync(root.Path, link.Path, CancellationToken.None);
+            hash = await ReadFileHash(root.Path, link.Path, CancellationToken.None);
+        }
+        catch (RefusedException) when (Overtaken())
+        {
+            return;
         }
         catch (RefusedException ex)
         {
@@ -501,9 +516,9 @@ public partial class SqlView
             return;
         }
 
-        if (Tab.Script != link)
+        if (Overtaken())
         {
-            return; // saved or relinked meanwhile
+            return;
         }
 
         if (_checkRetries > 0)
@@ -516,7 +531,13 @@ public partial class SqlView
         _checkedStamp = stamp;
         if (hash is null)
         {
-            _scriptNotice = root.Kind == ScriptRootKind.Personal || await ScriptFiles.FolderExistsAsync(root.Path) // the first save creates the personal one
+            var folder = root.Kind == ScriptRootKind.Personal || await ScriptFiles.FolderExistsAsync(root.Path); // the first save creates the personal one
+            if (Overtaken())
+            {
+                return;
+            }
+
+            _scriptNotice = folder
                 ? new(ScriptNoticeKind.Missing, TextFormat.Format(ScriptViewText.Notice_Missing, link.Path))
                 : new(ScriptNoticeKind.Error, TextFormat.Format(ScriptText.FolderMissing, root.Path));
             _checkedStamp = null;
@@ -538,7 +559,7 @@ public partial class SqlView
 
         // The editor reports typing only after a pause: decide on its text now (review WP-77, M3).
         var decidedOn = await CurrentTextAsync();
-        if (Tab.Script != link)
+        if (Overtaken())
         {
             return;
         }

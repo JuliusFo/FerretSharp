@@ -4,7 +4,7 @@ namespace FerretSharp.UI.State;
 
 /// <summary>
 /// Which held rows a grid draws again, as updates for grid.js (review 3.76.0 structure, A15: four variants in the two grids).
-/// <paramref name="draw"/> turns a held row into what grid.js shows (<c>GridRows.Build</c>, <c>SqlResultPresentation.Row</c>).
+/// <c>draw</c> turns a held row into what grid.js shows (<c>GridRows.Build</c>, <c>SqlResultPresentation.Row</c>).
 /// </summary>
 public static class GridRedraw
 {

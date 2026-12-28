@@ -3,6 +3,7 @@ using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Resources;
 using FerretSharp.Core.Schema;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.Components.Grid;
 using FerretSharp.UI.Resources;
 using FerretSharp.UI.State;
@@ -20,13 +21,15 @@ public sealed class RowHistoryDialogTests : ComponentTest
     private static RowVersion Version(RowVersionKind kind, long? scn, string name) =>
         new(kind, scn, scn is null ? null : DateTimeOffset.Now, new RowData(Key, [7m, name, "Ulm", null, null]));
 
-    private async Task<IRenderedComponent<RowHistoryDialog>> RenderAsync(Func<CancellationToken, Task<RowVersionsRead>> read, bool prod = false)
+    private async Task<IRenderedComponent<RowHistoryDialog>> RenderAsync(Func<CancellationToken, Task<RowVersionsRead>> read, bool prod = false, TableDetails? table = null, params string[] pinned)
     {
         App.ReadRowVersions = (_, _, token) => read(token);
         var scope = await App.OpenAsync(prod ? TestApp.Profile("Prod", ConnectionKind.Prod) : TestApp.Profile("Test"));
+        table ??= Kunden;
         return Render<RowHistoryDialog>(p => p
             .AddCascadingValue(scope.Active).AddCascadingValue(scope.Presentations).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle)
-            .Add(d => d.WorkspaceId, scope.Workspaces.Active!.Id).Add(d => d.Table, Kunden).Add(d => d.Key, Key));
+            .Add(d => d.WorkspaceId, scope.Workspaces.Active!.Id).Add(d => d.Table, table).Add(d => d.Key, Key)
+            .Add(d => d.Order, ColumnPinning.DisplayOrder(table, pinned)));
     }
 
     private static Func<CancellationToken, Task<RowVersionsRead>> Versions(params RowVersion[] versions) => _ => Task.FromResult(new RowVersionsRead(versions, false));
@@ -40,12 +43,34 @@ public sealed class RowHistoryDialogTests : ComponentTest
             dialog.FindAll("tbody .change-kind").Select(e => e.TextContent)));
         Assert.Equal("ID 7", dialog.Find(".row-history-key").TextContent);
         Assert.Equal([GridText.RowHistory_Version, "NAME"], dialog.FindAll("th").Select(e => e.TextContent));
-        Assert.Equal(TextFormat.Format(GridText.RowHistory_BeforeValue, "alt"), dialog.Find("td.cell-changed").GetAttribute("title"));
+        Assert.Equal("neu\n" + TextFormat.Format(GridText.RowHistory_BeforeValue, "alt"), dialog.Find("td.cell-changed").GetAttribute("title"));
         Assert.Equal([TextFormat.Format(GridText.RowHistory_NotCompared, "ALT"), TextFormat.Format(GridText.RowHistory_PartlyCompared, "TEXT")],
             dialog.FindAll(".diff-notice:not(.row-history-since)").Select(e => e.TextContent));
 
         await FireAsync(dialog, "input[type=checkbox]", e => e.ChangeAsync(false));
         Assert.Equal([GridText.RowHistory_Version, "ID", "NAME", "ORT", "ALT", "TEXT"], dialog.FindAll("th").Select(e => e.TextContent));
+    }
+
+    /// <summary>Review 3.86.0, A17: the columns as in "Compare rows" – the pinned ones in front, the badge of an invisible one, its comment.</summary>
+    [Fact]
+    public async Task The_columns_stand_as_in_the_grid()
+    {
+        var table = Kunden with { Columns = [.. Kunden.Columns.Select(c => c.Name == "ORT" ? c with { IsInvisible = true, Comment = "Wohnort" } : c)] };
+        var dialog = await RenderAsync(Versions(Version(RowVersionKind.Existing, null, "alt")), table: table, pinned: "ORT");
+
+        await dialog.WaitForAssertionAsync(() => Assert.Equal([GridText.RowHistory_Version, "ID", "ORT", "NAME", "ALT", "TEXT"],
+            dialog.FindAll("th").Select(e => e.ChildNodes[0].TextContent.Trim())));
+        Assert.NotEmpty(dialog.FindAll("th")[2].QuerySelectorAll(".fs-badge.invisible"));
+        Assert.Equal("ORT\nWohnort", dialog.FindAll("th")[2].GetAttribute("title"));
+    }
+
+    /// <summary>Review 3.86.0, C8: without the word the history looked complete.</summary>
+    [Fact]
+    public async Task More_versions_than_are_read_are_said()
+    {
+        var dialog = await RenderAsync(_ => Task.FromResult(new RowVersionsRead([Version(RowVersionKind.Changed, 9, "neu"), Version(RowVersionKind.Changed, 8, "alt")], More: true)));
+
+        await dialog.WaitForAssertionAsync(() => Assert.Equal(TextFormat.Format(GridText.RowHistory_Truncated, RowHistory.MaxVersions), dialog.Find(".diff-notice.warn").TextContent));
     }
 
     /// <summary>Review of WP-124, 6: "changed" stood there without a marked cell and without a word.</summary>

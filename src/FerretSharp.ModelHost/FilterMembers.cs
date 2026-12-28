@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Linq.Expressions;
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -12,6 +14,29 @@ internal sealed class FilterMembers : ExpressionVisitor
 {
     private readonly HashSet<(Type, string)> _found = [];
 
+    /// <summary>
+    /// The filters of an entity, looked up by name: <c>GetDeclaredQueryFilters()</c> since EF Core 10, which has several of them with names,
+    /// <c>GetQueryFilter()</c> before – EF Core 11 no longer has it, and called directly no model of a project on it loaded (review 3.86.0,
+    /// A3; as <c>ModelReader.FindDiscriminator</c>).
+    /// </summary>
+    private static readonly MethodInfo? Declared = Method("GetDeclaredQueryFilters");
+
+    private static readonly MethodInfo? Single = Method("GetQueryFilter");
+
+    private static MethodInfo? Method(string name) => typeof(IReadOnlyEntityType).GetInterfaces().Prepend(typeof(IReadOnlyEntityType))
+        .Select(i => i.GetMethod(name, Type.EmptyTypes)).FirstOrDefault(m => m is not null);
+
+    private static IEnumerable<Expression?> FiltersOf(IReadOnlyEntityType entity)
+    {
+        if (Declared is null)
+        {
+            return [Single?.Invoke(entity, null) as Expression];
+        }
+
+        var expression = Declared.ReturnType.GetGenericArguments().FirstOrDefault()?.GetProperty("Expression");
+        return Declared.Invoke(entity, null) is IEnumerable filters ? filters.Cast<object>().Select(f => expression?.GetValue(f) as Expression).ToList() : [];
+    }
+
     public static IReadOnlyCollection<(Type Type, string Member)> Of(IModel model)
     {
         var visitor = new FilterMembers();
@@ -19,7 +44,10 @@ internal sealed class FilterMembers : ExpressionVisitor
         {
             try
             {
-                visitor.Visit(entity.GetQueryFilter());
+                foreach (var filter in FiltersOf(entity))
+                {
+                    visitor.Visit(filter);
+                }
             }
             catch (Exception)
             {

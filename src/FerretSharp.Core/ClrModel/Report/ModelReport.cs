@@ -22,7 +22,7 @@ public sealed record ColumnWithoutProperty(EntityMapping Entity, ColumnInfo Colu
 
 /// <summary>A relationship of the C# model without a declared foreign key over the same columns.</summary>
 /// <param name="ConstraintPossible">
-/// Both ends are tables and the referenced columns are the primary key: a constraint could be created as it is (unique keys
+/// Both ends are tables of the schema (<see cref="ModelConstraintOffers"/>) and the referenced columns are the primary key: a constraint could be created as it is (unique keys
 /// are not loaded for the whole schema, so a reference to one is not marked).
 /// </param>
 public sealed record ModelOnlyRelation(ForeignKeyInfo Relation, bool ConstraintPossible);
@@ -167,10 +167,7 @@ public sealed class ModelReport
         var result = new List<ModelOnlyRelation>();
         foreach (var relation in mapping.ForeignKeys.Where(f => !covered.Contains(SchemaCache.PairsOf(f))))
         {
-            var key = schema.PrimaryKeyOf(relation.To);
-            var possible = schema.Find(relation.From)?.Kind == TableKind.Table && schema.Find(relation.To)?.Kind == TableKind.Table
-                           && key.Count > 0 && key.Count == relation.ToColumns.Count && !key.Except(relation.ToColumns, StringComparer.Ordinal).Any();
-            result.Add(new ModelOnlyRelation(relation, possible));
+            result.Add(new ModelOnlyRelation(relation, ModelConstraintOffers.IsReady(relation, schema)));
         }
 
         return [.. result.OrderByDescending(r => r.ConstraintPossible).ThenBy(r => r.Relation.From.Name, StringComparer.Ordinal).ThenBy(r => r.Relation.Name, StringComparer.Ordinal)];

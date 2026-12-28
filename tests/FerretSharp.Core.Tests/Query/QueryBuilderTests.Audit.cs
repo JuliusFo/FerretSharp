@@ -37,10 +37,9 @@ public partial class QueryBuilderTests
     [Fact]
     public void The_audit_view_compares_the_copies_of_comparable_base_columns_by_the_templates_order()
     {
-        var view = AuditView.Of(AuditKunden, new TableRef("APP", "KUNDEN"), ["KUNDE_ID"], AuditTemplates.Default);
+        var view = AuditView.Of(AuditKunden, ["KUNDE_ID"], AuditTemplates.Default);
 
         Assert.NotNull(view);
-        Assert.Equal(new TableRef("APP", "KUNDEN"), view.BaseTable);
         Assert.Equal([5], view.Versions!.KeyColumns);
         Assert.Equal(0, view.Versions.OrderColumn);
         Assert.Equal([6, 8], view.Versions.Compared); // NAME, GEBURT – not the key, the CLOB or the template's own columns
@@ -54,15 +53,15 @@ public partial class QueryBuilderTests
         var withoutOrder = AuditTemplates.Parse(AuditTemplates.DefaultText.ReplaceLineEndings("\n").Replace("-- @version-order AUDIT_ID\n", "", StringComparison.Ordinal));
 
         Assert.Null(withoutOrder.VersionOrder);
-        Assert.Equal(new AuditView(new TableRef("APP", "KUNDEN"), null, 2, AuditTemplates.Default.Action),
-            AuditView.Of(AuditKunden, new TableRef("APP", "KUNDEN"), ["KUNDE_ID"], withoutOrder));
-        Assert.Null(AuditView.Of(AuditKunden, new TableRef("APP", "KUNDEN"), [], AuditTemplates.Default)!.Versions);
-        Assert.Null(AuditView.Of(AuditKunden, new TableRef("APP", "KUNDEN"), ["GONE_ID"], AuditTemplates.Default)!.Versions);
+        Assert.Equal(new AuditView(null, 2, AuditTemplates.Default.Action),
+            AuditView.Of(AuditKunden, ["KUNDE_ID"], withoutOrder));
+        Assert.Null(AuditView.Of(AuditKunden, [], AuditTemplates.Default)!.Versions);
+        Assert.Null(AuditView.Of(AuditKunden, ["GONE_ID"], AuditTemplates.Default)!.Versions);
     }
 
     [Fact]
     public void A_template_with_neither_directive_shows_nothing() =>
-        Assert.Null(AuditView.Of(AuditKunden, new TableRef("APP", "KUNDEN"), ["KUNDE_ID"],
+        Assert.Null(AuditView.Of(AuditKunden, ["KUNDE_ID"],
             AuditTemplates.Parse("-- @audit-table AUDIT_{table}\n-- @trigger T_{table}\n-- @base-columns nullable\n-- @trigger-source\nX")));
 
     [Fact]

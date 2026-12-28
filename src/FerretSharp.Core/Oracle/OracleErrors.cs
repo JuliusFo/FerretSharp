@@ -59,6 +59,12 @@ internal static class OracleErrorCodes
     /// <summary>ORA-01031: insufficient privileges.</summary>
     public const int InsufficientPrivileges = 1031;
 
+    /// <summary>
+    /// ORA-41900: missing … privilege on "…" – Oracle 23 since 23.26 names the privilege a SELECT, a write or <c>AS OF</c> on another owner's table
+    /// lacks (measured; GRANT and DDL without the right still get ORA-01031, a table the user may not read at all ORA-00942).
+    /// </summary>
+    public const int MissingObjectPrivilege = 41900;
+
     /// <summary>No rights on a dictionary view (V$…): table or view does not exist (ORA-00942), insufficient privileges (ORA-01031).</summary>
     public static readonly IReadOnlySet<int> MissingRights = new HashSet<int> { 942, InsufficientPrivileges };
 

@@ -182,10 +182,10 @@ public sealed class DisplayNamesTests
         var names = Names(KundeLink);
         var lookup = Assert.Single(names.Missing([Row(4711m), Row(4712m)]));
 
-        Assert.True(names.Touches(lookup, Row(4712m)));
-        Assert.True(names.Touches(lookup, Row(4712)));
-        Assert.False(names.Touches(lookup, Row(4713m)));
-        Assert.False(names.Touches(lookup, Row(null)));
+        Assert.True(names.TouchedBy(lookup)(Row(4712m)));
+        Assert.True(names.TouchedBy(lookup)(Row(4712)));
+        Assert.False(names.TouchedBy(lookup)(Row(4713m)));
+        Assert.False(names.TouchedBy(lookup)(Row(null)));
     }
 
     [Fact]
@@ -282,8 +282,8 @@ public sealed class DisplayNamesTests
         var deeper = Assert.Single(names.Missing([]));
         Assert.Equal((0, StaatLink), (deeper.Part, deeper.Source));
         Assert.Equal(["DE", "XX"], deeper.Keys); // each value once
-        Assert.True(names.Touches(deeper, Row(3m)));
-        Assert.False(names.Touches(deeper, Row(4m)));
+        Assert.True(names.TouchedBy(deeper)(Row(3m)));
+        Assert.False(names.TouchedBy(deeper)(Row(4m)));
 
         names.Found(deeper, [new LookupRow("DE", ["Deutschland", "D"])]);
 

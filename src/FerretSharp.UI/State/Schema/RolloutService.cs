@@ -127,7 +127,7 @@ public sealed record RolloutSource(Guid WorkspaceId, IReadOnlyList<DdlStep> Step
     Action<DdlRunResult>? Ended, Func<DdlRunResult, Task>? After, Func<bool>? Valid = null);
 
 /// <summary>One designer change on its way to other connections: the dialog's state.</summary>
-/// <param name="SourceSchema">The schema the connection of the change shows (<see cref="RolloutPlanner.TargetOf"/>).</param>
+/// <param name="sourceSchema">The schema the connection of the change shows (<see cref="RolloutPlanner.TargetOf"/>).</param>
 public sealed class RolloutSession(TableChange change, ConnectionProfile source, string sourceSchema, IReadOnlyList<RolloutTarget> targets)
 {
     /// <summary>The source going along before its first run (WP-118); null when the change ran there already.</summary>

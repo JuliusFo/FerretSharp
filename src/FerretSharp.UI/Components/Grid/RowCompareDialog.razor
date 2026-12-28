@@ -48,7 +48,7 @@
                 @foreach (var field in view.Fields)
                 {
                     <tr class="@(field.Differs ? "differs" : "")">
-                        <th class="cr-col" title="@ColumnTitle(field)">
+                        <th class="cr-col" title="@ColumnTitle.Of(field.Info, field.Label)">
                             <span class="cr-name">@field.Label.Name</span>
                             <InvisibleBadge Column="field.Info" />
                             @if (field.Label.AlternateName is { } alternate)
@@ -126,10 +126,4 @@
         ChangeStage.Flushed => "ff-flushed",
         _ => "",
     };
-
-    private static string ColumnTitle(CompareField field) => string.Join("\n", new[]
-    {
-        field.Info.Name + (field.Label.ClrType is { } type ? $" · {field.Label.AlternateName ?? field.Label.Name} · {type}" : ""),
-        field.Info.Comment,
-    }.OfType<string>());
 }

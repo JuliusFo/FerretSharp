@@ -10,7 +10,7 @@ public static partial class QueryBuilder
     /// <summary>
     /// The rows of <paramref name="relation"/> without a parent, by key: the key's columns, its rows, all rows and all keys found, the
     /// most frequent keys first. The same rows as the filter "has none" with every key column IS NOT NULL
-    /// (<see cref="RelationCondition"/>); the totals come from the same scan as the examples.
+    /// (<c>Builder.RelationCondition</c>); the totals come from the same scan as the examples.
     /// </summary>
     public static QuerySpec BuildOrphans(ForeignKeyInfo relation, int examples)
     {

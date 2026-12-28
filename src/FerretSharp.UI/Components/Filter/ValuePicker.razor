@@ -60,7 +60,7 @@
     [Parameter, EditorRequired]
     public ValueTable Values { get; set; } = null!;
 
-    /// <summary>The filter's database values (<see cref="FilterCondition.Values"/>); an empty one is none.</summary>
+    /// <summary>The filter's database values (<c>FilterCondition.Values</c>); an empty one is none.</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<string> Chosen { get; set; } = [];
 

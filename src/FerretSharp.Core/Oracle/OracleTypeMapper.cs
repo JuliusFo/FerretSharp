@@ -19,7 +19,7 @@ public sealed record ParsedValue(object? Value, string? Error)
 /// <summary>
 /// Editing rules per column (v2, WP-09): which columns can be edited, text → typed value with a localized message on
 /// invalid input, value → edit text, and value equality for "changed back to the original". No driver types: the
-/// session maps the values to Oracle parameters (<see cref="BindType"/>).
+/// session maps the values to Oracle parameters (<see cref="OracleTypes.BindTypeOf"/>).
 /// </summary>
 public static class OracleTypeMapper
 {

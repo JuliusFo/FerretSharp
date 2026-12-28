@@ -134,8 +134,6 @@ public static class FkNavigation
     /// <paramref name="rows"/> belong to an extension table of <c>reference.Via</c>; opens <c>fk.From</c> where its FK columns
     /// hold one of the rows' keys, taken from the extension table's columns that share the base table's key.
     /// </summary>
-    public static FkJump Inherited(TableDetails table, IReadOnlyList<RowData> rows, InheritedReference reference) => Inherited(table, rows, reference, []);
-
     private static FkJump Inherited(TableDetails table, IReadOnlyList<RowData> rows, InheritedReference reference, Dictionary<string, KeyFilter> known) =>
         Build(table, rows, reference.ForeignKey, JumpDirection.Incoming, reference.Columns, reference.ForeignKey.From, reference.ForeignKey.FromColumns, known)
             with { Inherited = reference };

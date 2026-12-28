@@ -665,10 +665,7 @@
     }
 
     /// <summary>The time for today, otherwise date and time – both in the format of the culture.</summary>
-    private static string Time(DateTimeOffset? at) =>
-        at is not { } time ? "–"
-        : time.LocalDateTime.Date == DateTime.Today ? TimeText.ShortTime(time)
-        : TimeText.DateAndTime(time);
+    private static string Time(DateTimeOffset? at) => at is { } time ? TimeText.Short(time, DateTimeOffset.Now) : "–";
 
     private void ShowConnection(ChangeEventArgs e)
     {

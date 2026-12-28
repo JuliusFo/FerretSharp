@@ -329,8 +329,6 @@ public sealed record LinqTabState(string Title, string Code, string Variables, i
 /// A named working context on one connection (e.g. "Bug 3711") with its own tabs. At runtime every open workspace
 /// has its own database session (<see cref="WorkspaceManager"/>); in v2 that session carries its own transaction.
 /// </summary>
-/// <param name="Order">Position in the workspace bar.</param>
-/// <param name="LastActive">When the workspace was last activated; the most recent open one is active after connecting.</param>
 public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
 {
     public const int MaxNameLength = 40;
@@ -354,8 +352,10 @@ public sealed record Workspace(Guid Id, Guid ConnectionId, string Name)
 
     public bool IsOpen { get; init; } = true;
 
+    /// <summary>Position in the workspace bar.</summary>
     public int Order { get; init; }
 
+    /// <summary>When the workspace was last activated; the most recent open one is active after connecting.</summary>
     public DateTimeOffset LastActive { get; init; }
 
     /// <summary>The start point of the data diff (WP-44) and what it compares; null if none is set.</summary>

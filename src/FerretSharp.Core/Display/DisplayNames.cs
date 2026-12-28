@@ -247,11 +247,8 @@ public sealed class DisplayNames
         }
     }
 
-    /// <summary>Whether a row (values in column order) shows one of the lookup's keys – it is redrawn when the names come.</summary>
-    public bool Touches(DisplayLookup lookup, IReadOnlyList<object?> values) => TouchedBy(lookup)(values);
-
     /// <summary>
-    /// <see cref="Touches"/> for many rows: the lookup's keys are gathered once. Each of 20 000 held rows went through up to 500 keys, on the
+    /// Whether a row (values in column order) shows one of the lookup's keys – it is redrawn when the names come. For many rows: the lookup's keys are gathered once. Each of 20 000 held rows went through up to 500 keys, on the
     /// UI thread and for each lookup (deep review 3.84.0 relations, A15).
     /// </summary>
     public Func<IReadOnlyList<object?>, bool> TouchedBy(DisplayLookup lookup)

@@ -19,18 +19,13 @@
         else
         {
             <span class="diff-start" title="@TextFormat.Format(ShellText.DataDiff_ScnTitle, state.Scn)">
-                @Icons.DataDiff @TextFormat.Format(ShellText.DataDiff_Since, DataDiffRows.StartText(state.StartedAt, DateTimeOffset.Now))
+                @Icons.DataDiff @TextFormat.Format(ShellText.DataDiff_Since, TimeText.Short(state.StartedAt, DateTimeOffset.Now))
             </span>
             @if (Tab.Running || Tab.Restoring)
             {
                 @if (Tab.Cancelling && Tab.Restoring)
                 {
                     <button class="btn danger" title="@ShellText.DataDiff_RestoreStuckTitle" @onclick="() => Lifecycle.RequestResetRestore(Tab.WorkspaceId)">@SqlEditorText.Run_DisconnectSessionAsk</button>
-                    <span class="muted">@SqlEditorText.Run_Canceling</span>
-                }
-                else if (Tab.Cancelling)
-                {
-                    <button class="btn danger" title="@ShellText.DataDiff_ResetReadsTitle" @onclick="() => Lifecycle.ResetReads(Tab.WorkspaceId)">@ShellText.DataDiff_ResetReads</button>
                     <span class="muted">@SqlEditorText.Run_Canceling</span>
                 }
                 else
@@ -159,7 +154,8 @@
 @if (_history is { } history)
 {
     @* WP-124: from here a deleted row has its history, too. *@
-    <FerretSharp.UI.Components.Grid.RowHistoryDialog @key="history.Key" WorkspaceId="Tab.WorkspaceId" Table="history.Table" Key="history.Key" OnClose="() => _history = null" />
+    <FerretSharp.UI.Components.Grid.RowHistoryDialog @key="history.Key" WorkspaceId="Tab.WorkspaceId" Table="history.Table" Key="history.Key"
+                                                        Order="ColumnPinning.DisplayOrder(history.Table, [])" OnClose="() => _history = null" />
 }
 
 @code {
@@ -325,7 +321,7 @@
             {
                 <button class="btn" disabled="@(restoreUnavailable is not null || _restoring || Tab.Running || Tab.Restoring)" title="@(restoreUnavailable ?? ShellText.DataDiff_RestoreTitle)"
                         @onclick="() => RestoreAsync(diff, picked)">
-                    @TextFormat.Format(ShellText.DataDiff_Restore, DataDiffRows.StartText(state.StartedAt, DateTimeOffset.Now), picked.Count)
+                    @TextFormat.Format(ShellText.DataDiff_Restore, TimeText.Short(state.StartedAt, DateTimeOffset.Now), picked.Count)
                 </button>
             }
         </div>

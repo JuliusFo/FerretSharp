@@ -118,7 +118,7 @@ public sealed class TableDesignerDraft
 
     /// <summary>
     /// Audit table and trigger go into the plan (WP-26): created, or brought up to date with the draft. Null until the view
-    /// knows whether the table has an audit table (<see cref="AuditAtStart"/>).
+    /// knows whether the table has an audit table.
     /// </summary>
     public bool? WithAudit { get; set; }
 

@@ -52,7 +52,8 @@ public static class ModelReportIssues
 
         foreach (var issue in report.ModelWithoutMatch)
         {
-            var subject = issue.Property is { } property ? $"{ShortName(issue.Entity)}.{property}" : ShortName(issue.Entity) ?? issue.Table?.Name ?? "";
+            var entity = (issue.ClrType ?? issue.Entity) is { } type ? ClrModelMapping.ShortName(type) : null;
+            var subject = issue.Property is { } property ? $"{entity}.{property}" : entity ?? issue.Table?.Name ?? "";
             issues.Add(new($"model|{issue.Kind}|{issue.Entity}|{issue.Property}|{issue.Table}|{issue.Column}", ModelIssueKind.ModelWithoutMatch,
                 subject, issue.Message, issue.Table));
         }
@@ -60,7 +61,7 @@ public static class ModelReportIssues
         foreach (var mismatch in report.Mismatches)
         {
             issues.Add(new($"mismatch|{mismatch.Kind}|{mismatch.Table.Ref}|{mismatch.Column.Name}|{mismatch.Entity.Name}.{mismatch.Property.Name}",
-                ModelIssueKind.Mismatch, $"{ShortName(mismatch.Entity.Name)}.{mismatch.Property.Name}", mismatch.Message, mismatch.Table.Ref));
+                ModelIssueKind.Mismatch, $"{ClrModelMapping.ShortName(mismatch.Entity.ClrType)}.{mismatch.Property.Name}", mismatch.Message, mismatch.Table.Ref));
         }
 
         foreach (var relation in report.ModelOnly)
@@ -81,7 +82,4 @@ public static class ModelReportIssues
     /// <summary><c>AUFTRAG (KUNDE_ID) → KUNDEN (ID)</c>.</summary>
     private static string Describe(ForeignKeyInfo fk) =>
         $"{fk.From.Name} ({string.Join(", ", fk.FromColumns)}) → {fk.To.Name} ({string.Join(", ", fk.ToColumns)})";
-
-    /// <summary>The class name of a CLR full name (<c>Shop.Model.Kunde</c> → <c>Kunde</c>).</summary>
-    private static string? ShortName(string? clrName) => clrName is null ? null : clrName[(clrName.LastIndexOf('.') + 1)..];
 }

@@ -1104,12 +1104,6 @@
   <data name="DataDiff_Comparing" xml:space="preserve">
     <value>Vergleiche …</value>
   </data>
-  <data name="DataDiff_ResetReads" xml:space="preserve">
-    <value>Lese-Session trennen</value>
-  </data>
-  <data name="DataDiff_ResetReadsTitle" xml:space="preserve">
-    <value>Das Lesen endet nicht (VPN still?): die Lese-Session aufgeben, auf der der Diff liest. Die Session des Workspaces und seine Änderungen bleiben.</value>
-  </data>
   <data name="DataDiff_Compare" xml:space="preserve">
     <value>Vergleichen</value>
   </data>
@@ -1646,6 +1640,12 @@
   </data>
   <data name="History_Empty" xml:space="preserve">
     <value>Noch keine Änderungen aufgezeichnet. FerretSharp hält fest, was sich von einer Prüfung zur nächsten unterscheidet.</value>
+  </data>
+  <data name="History_Off" xml:space="preserve">
+    <value>Ausgeschaltet: Ohne „{0}“ prüft FerretSharp das Schema nicht und zeichnet nichts auf.</value>
+  </data>
+  <data name="History_OpenSetting" xml:space="preserve">
+    <value>Zur Einstellung</value>
   </data>
   <data name="History_NotReadable" xml:space="preserve">
     <value>Der Verlauf dieser Verbindung ist gerade nicht lesbar: Ein anderes Programm hält die Datei, oder ein neueres FerretSharp hat sie geschrieben. Sie bleibt, wie sie ist; was inzwischen gefunden wird, bleibt bis zum Beenden von FerretSharp erhalten.</value>

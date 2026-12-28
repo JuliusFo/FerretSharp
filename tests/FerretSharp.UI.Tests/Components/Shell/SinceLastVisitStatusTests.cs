@@ -65,6 +65,25 @@ public sealed class SinceLastVisitStatusTests : ComponentTest
         await status.WaitForAssertionAsync(() => Assert.Empty(status.FindAll(".visit-status")));
     }
 
+    /// <summary>Review 3.86.0, A16: with the setting off the dialog promised to record what changes.</summary>
+    [Fact]
+    public async Task With_the_setting_off_the_dialog_says_that_nothing_is_recorded_and_leads_there()
+    {
+        await App.Settings.UpdateAsync(s => s with { SinceLastVisit = false }, Ct);
+        Services.AddSingleton(new SinceLastVisitService(new SchemaStateStore(_folder.Combine("schema"), App.Settings), new SchemaHistoryStore(_folder.Combine("history")),
+            new SchemaCompareLoader(App.Connections, Substitute.For<IDatabaseConnector>()), new ReportExceptionSource(App.Settings, _folder.Combine("report-exceptions.json")),
+            NullLogger<SinceLastVisitService>.Instance, App.Time));
+        var scope = await App.OpenAsync(TestApp.Profile("ERP Test"));
+
+        var dialog = Render<SchemaHistoryDialog>(p => p.Add(d => d.ConnectionId, scope.Id)
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell));
+
+        await dialog.WaitForAssertionAsync(() => Assert.Contains("zeichnet nichts auf", dialog.Find(".visit-off").TextContent, StringComparison.Ordinal));
+        Assert.DoesNotContain(FerretSharp.UI.Resources.ShellText.History_Empty, dialog.Markup, StringComparison.Ordinal);
+        await FireAsync(dialog, ".visit-off .link-btn", b => b.ClickAsync());
+        Assert.Equal((ShellPage.Settings, (Guid?)null), (App.Shell.Page, App.Shell.SchemaHistoryOf));
+    }
+
     protected override async ValueTask DisposeAsyncCore()
     {
         await base.DisposeAsyncCore();

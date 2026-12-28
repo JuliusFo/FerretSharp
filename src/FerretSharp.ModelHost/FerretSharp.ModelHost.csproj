@@ -5,6 +5,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
+    <!-- net8.0 on purpose: a later SDK reports it as out of support (NETSDK1138), an error with -warnaserror (review 3.86.0, A21). -->
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <RootNamespace>FerretSharp.ModelHost</RootNamespace>
   </PropertyGroup>
 

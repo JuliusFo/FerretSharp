@@ -94,7 +94,7 @@ internal sealed class SqlNames
         return -1;
     }
 
-    /// <summary>The index of the token that starts at <paramref name="start"/>; -1 if none does.</summary>
+    /// <summary>The index of the token that starts where <paramref name="token"/> does; -1 if none does.</summary>
     public int IndexOf(SqlToken token) => IndexAt(token.Start) is var i and >= 0 && Tokens[i].Start == token.Start ? i : -1;
 
     /// <summary>The token at <paramref name="i"/> is a name: a word that is no clause keyword, or a quoted name.</summary>

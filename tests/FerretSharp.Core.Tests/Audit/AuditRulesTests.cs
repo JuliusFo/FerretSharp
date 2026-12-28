@@ -253,6 +253,6 @@ public sealed class AuditRulesTests
     {
         IReadOnlyList<ColumnInfo> columns = [Column("ID", type, nullable: false), Column("N", position: 2)];
         var audit = StateOf(AuditTemplates.Default, Kunde, columns).AuditTable!;
-        Assert.Equal(compares, AuditView.Of(audit, Kunde, ["ID"], AuditTemplates.Default)!.Versions is not null);
+        Assert.Equal(compares, AuditView.Of(audit, ["ID"], AuditTemplates.Default)!.Versions is not null);
     }
 }
