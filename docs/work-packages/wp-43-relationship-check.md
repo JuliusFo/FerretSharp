@@ -1,4 +1,4 @@
-# WP-43 Datenqualität der Beziehungen (geplant)
+# WP-43 Datenqualität der Beziehungen
 
 Branch `wp/43-relationship-check`. Ausgewählt mit dem Nutzer am 2026-10-14 aus einer Ideensammlung, am 2026-12-28 mit ihm auf den Stand nach WP-80, WP-87 und WP-109 gebracht. Baut auf dem Beziehungsgraphen auf (WP-42, released); erscheint als Bereich der Berichtsseite (WP-72, released). Die ganze Planung ist entschieden: Der Nutzer hat am 2026-12-28 auch die Vorschläge in den Abschnitten unten bestätigt („Alle bestätigen“). Offen ist nur, was unter „Zuerst messen“ steht.
 
@@ -41,3 +41,27 @@ Bericht je Verbindung mit drei Blöcken: verwaiste Werte je Beziehung, unbekannt
 - **Kosten:** volle Scans großer Tabellen über das VPN – Auswahl der Schemas und Beziehungen, je Beziehung abbrechbar, Laufzeit sichtbar. Auf Prod erlaubt (nur lesend).
 - **Gespeichert** werden nur Zahlen und Zeitpunkte, keine Werte; die Beispielwerte gelten bis zum Schließen der App, danach zeigt sie „Zeilen zeigen“ oder ein neuer Lauf. Eine eigene Datei je Verbindung; sie bekommt eine Zeile in `docs/architecture.md` 1.7 und gehört nicht in den Cache-Ordner: Die vorige Zahl lässt sich nicht neu lesen. Löschen der Verbindung löscht sie.
 - Beim Bauen die Hinweise anpassen, dass WP-43 `Reads` übernimmt: Kommentar in `ReadSession.cs`, `docs/architecture.md` (Daten-Diff).
+
+## Bauplan (Nutzer, 2026-12-28: „Plan umsetzen“)
+Vor dem Start gemessen: `LAST_NUMBER` ist das Ende des Cache-Blocks, einen lesbaren Weg zum nächsten Wert gibt es nicht. Mit dem Plan bestätigt, abweichend von der Planung oben:
+- Ein eigenes Statement je Beziehung statt `CountAsync`: Zahl und Beispiele aus einem Scan.
+- Je ein Häkchen für den Enum- und den Sequenz-Block.
+- Umgewandelte Bools werden wie Enums geprüft.
+- Sequenzen nur im eigenen Schema; gemeldet wird nur ein sicherer Rückstand, der Hinweis auf den Cache steht unter der Liste.
+- „vorher 12“ gibt es bis zum Schließen der App, gespeichert ist nur der letzte Stand.
+
+## Gebaut (ADR 0077)
+- **Core `Quality/`:** `CheckedRelations` (welche Beziehungen, ohne garantierte und ohne Audit-Tabellen), `CheckedColumns` (Enum-Spalten der Tabellen), `KeySequences` mit `SequenceFacts` und `SequenceFinding` (Zuordnung, „sicher zurück“, neuer Startwert), `QualityReads` (die Abfragen), `QualityFilters` („Zeilen zeigen“), `QualityDdl`, `QualityStore`.
+- **Abfragen:** `QueryBuilder.Quality.cs` (`BuildOrphans`, `BuildDistinct`, `BuildMaxima` – bis 50 Tabellen je Statement, scheitert eines, Tabelle für Tabelle), `OracleSchemaReader.Sequences.cs` (`GetSequencesAsync`, drei Roundtrips).
+- **Session:** `ActiveConnection.CheckReads`, `ReadSession.ReadSchemaAsync`.
+- **DDL:** `OracleDdl.EnableConstraint`, `RestartSequence`, `RestartIdentity`; Schrittarten `EnableConstraint`, `RestartSequence`.
+- **UI:** `QualityService` (scoped: Auswahl, Lauf, Ergebnisse, Speichern spätestens alle 30 s), `QualityRows`, `ReportView` (Suche, Schema, „nur Befunde“, Gruppen), `ReportQuality`, `QualityFixDialog` mit `DdlDraftPanel`; auf der `ReportPage` fünfte Kachel und Bereich, auch ohne Modell. Einträge mit Befund stehen oben, während eines Laufs bleibt die Reihenfolge.
+- Abweichung vom Mockup: Ob ein FK abgeschaltet oder nur nie geprüft ist, steht nicht an der Zeile – der Schema-Cache kennt nur `Enforced`.
+
+## Tests
+- Core `CheckedRelationsTests`, `KeySequencesTests`, `QualityReadsTests`, `QualityStoreTests`; UI `QualityServiceTests`, `ReportQualityTests`; Integration `DataQualityTests` (die Zahl ist die des Filters – NULL im zusammengesetzten Schlüssel, `VARCHAR2` gegen `CHAR` –, Zuordnung samt Audit-Trigger, beide Korrekturen, Cache-Block).
+
+## E2E (2026-12-28)
+Eigene Instanz und eigener Container mit verknüpftem Beispielprojekt, dazu eine Verbindung ohne Modell und eine gesperrte als Prod.
+- Geändert nach dem Ansehen: Abstände in den Zeilen, Innenabstand des Dialogs, lange Wörter in den schmaleren Kacheln.
+- Nicht mit echter Windows-Eingabe geprüft (die Probe `Test-InjectedInput.ps1` scheiterte mit „Zugriff verweigert“), nur per CDP. Nicht geprüft: Lauf über ein echtes VPN, ein Schema mit Hunderten Beziehungen.

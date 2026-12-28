@@ -517,7 +517,17 @@ changes, and a new build is picked up automatically:
   Entities on tables that exist but are not in the connection's list have a group of their own, and the report says when
   the model or the code usage is out of date.
   With a linked project, the entries the preview can bring into it have *Into project…* next to them. Computed from what
-  is loaded: no query of its own.
+  is loaded: no query of its own – except for *Data quality*.
+- **Data quality**: a section of the report that looks at the rows, also without a C# model. *Check* counts orphaned values
+  – rows whose foreign key leads nowhere – for every relationship no enabled and validated constraint vouches for: those
+  only the C# model has, disabled or never validated foreign keys, and those inferred from a column name (views only if
+  you tick them; audit tables are left out). *Show rows* opens the table with the filter that finds them; without orphans,
+  *Create constraint* or *Enable…* makes it a guarantee. It also names values your enums have no member for (combinations
+  of flags count as known) and sequences whose next value is not above the highest key, before an `INSERT` fails with
+  ORA-00001 – through an identity column, a default or the one trigger that fills the key; *Correct…* shows the DDL
+  first. Oracle only tells the end of the block a sequence has cached, so one that is behind by less than its cache is not
+  found. The check reads one table after the other on a session of its own, goes on while you work elsewhere, and
+  can be cancelled or skip a table. The numbers of the last check stay (no values), and the next one shows what changed.
 - **Usage in the code**: per column, the methods of your solution that read or write its property or query the table,
   read from the compiled code – a click opens the line in Visual Studio. Properties no code uses are marked
   – "not checked" where the entity or its base class is outside the projects read –, and the designer warns before

@@ -6,7 +6,6 @@
 
 | Paket | Thema | Stand |
 |---|---|---|
-| [WP-43](work-packages/wp-43-relationship-check.md) | Datenqualität der Beziehungen: verwaiste Werte, unbekannte Enum-Werte, verletzte Fremdschlüssel, Sequenz-Drift | entschieden, `LAST_NUMBER` vorher messen |
 | [WP-94, Stufe 2](work-packages/wp-94-plsql-execute.md#stufe-2--prozedur-aufrufen-geplant) | Prozedur mit Parameter-Dialog aufrufen | Vorschlag |
 | [WP-117](work-packages/wp-117-template-propagation.md) | Änderungen einer Verbindungsvorlage an ihre Verbindungen geben | Kern entschieden |
 | [WP-120](work-packages/wp-120-schema-history.md) | Verlauf der Schema-Änderungen, auch im Hintergrund geprüft | Kern entschieden, vor Stufe 2 messen |
