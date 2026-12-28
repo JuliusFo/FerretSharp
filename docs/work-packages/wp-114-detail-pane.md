@@ -66,3 +66,11 @@ E2E nach den Fixes (2026-12-09, Testinstanz, echte Klicks; KUNDEN mit Bereich �
 - Punkt 10: Beziehung im Bereich eines Vorschau-Tabs (ADRESSE nach FK-Sprung) per Maus und Tastatur gewählt – der Titel ist sofort nicht mehr kursiv.
 - **Gefunden, vorher schon da:** Rollback nach einem SQL-Statement lädt kein Grid neu – auch der normale AUFTRAG-Tab zeigt den zurückgerollten Wert, nicht nur der Bereich (gezählt per CDP: kein `refreshInfiniteCache`). `WorkspaceEditing.Finish` lädt nur Tabs mit Tracker neu, Undo dagegen alle Tabellen-Tabs (`ReloadTableTabs`). Der Bereich folgt dem Host und damit diesem Weg.
 - Punkt 11 (einmal statt zweimal) nur im bUnit-Test; im Log 0 Warnungen/Fehler.
+
+## Nachtrag: Tooltip im Formular (`fix/form-detail-tooltip`, 2026-12-28)
+Beim Streichen von WP-93 gefunden: Unter „Referenziert von“ im Formular kündigte der Tooltip der Fußspuren immer einen verknüpften Tab an, auch wenn der Klick den Detailbereich öffnet – `FormPanelFrame` gab `ToDetail` nicht weiter. Behoben mit `FormPanelFrameTests` (Gegenprobe gemacht). In der laufenden App nicht geprüft.
+
+Code-Review (2026-12-28, Auto-Modus, unabhängiger Reviewer-Agent über `1b9b8dbd..a0dcd5a6`): kein S, kein M, drei K, alle behoben.
+1. (K) Der Backlog-Eintrag zu WP-93 nannte als Rest „Audit-Tabellen unter ‚Referenziert von‘ kennzeichnen“; auf eine Audit-Tabelle führt aber bewusst nichts (Wunsch des Nutzers, WP-63, ADR 0036) – gestrichen.
+2. (K) `LinkOpens` fehlte in `ShownSettings`: Stellte ein anderes Fenster die Einstellung um, nannten die Tooltips im Formular bis zum nächsten Rendern das alte Ziel (seit WP-114) – aufgenommen, Fall in `SatelliteShellTests` (Gegenprobe gemacht). Die Regel dazu steht schon in `ui-settings.md`.
+3. (K) Die offene Frage aus der Paketdatei von WP-93 (auch im Formular eines Ergebnisses?) fehlte im Backlog – ergänzt.
