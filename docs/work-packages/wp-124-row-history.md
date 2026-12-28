@@ -2,7 +2,7 @@
 
 Branch `wp/124-row-history`. Baut auf WP-44 (Daten-Diff, Lese-Session, ADR 0047) und WP-78 (Zeitreise, ADR 0048) auf, beide released.
 
-Als eigenes Paket eingeplant auf Wunsch des Nutzers (2026-12-28), vorher ein „Später“-Punkt der Audit-Tabellen im Backlog. Entschieden ist bisher nur das; alles unter „Vorschlag“ ist von Claude und nicht bestätigt.
+Als eigenes Paket eingeplant auf Wunsch des Nutzers (2026-12-28), vorher ein „Später“-Punkt der Audit-Tabellen im Backlog. Was der Nutzer entschieden hat, steht unter „Entschieden“; alles unter „Vorschlag“ ist von Claude und nicht bestätigt.
 
 ## Planung
 Ziel: zu einer Zeile alle committeten Versionen sehen, die das Undo noch hergibt – wann sie eingefügt, geändert oder gelöscht wurde und welche Werte sich dabei geändert haben. Oracle liefert das über `VERSIONS BETWEEN` (Flashback Version Query).
@@ -12,9 +12,12 @@ Abgrenzung zu dem, was es gibt:
 - Daten-Diff (WP-44): der Unterschied zwischen **zwei** Ständen, ohne die Schritte dazwischen.
 - Audit-Ansicht (WP-63): alle Versionen, aber nur mit Audit-Tabelle. Sie reicht weiter zurück und nennt, wer es war; für Tabellen mit Audit bringt dieses Paket wenig.
 
+**Entschieden (Nutzer, 2026-12-28):**
+- **Ein Dialog, der nur auf Klick liest.** Kein Panel im Dock, das der fokussierten Zeile folgt: Es läse bei jedem Zeilenwechsel über das VPN.
+
 **Vorschlag (nicht bestätigt):**
 - **Einstieg:** „Verlauf der Zeile…“ im Zellmenü eines Tabellen-Tabs und in der Befehlspalette, für die fokussierte Zeile. In den Zeilen des Daten-Diffs auch, damit gelöschte Zeilen erreichbar sind.
-- **Anzeige:** ein Dialog, je Version eine Zeile, die neueste oben: Zeit, Art (eingefügt, geändert, gelöscht), dann die Spalten. Geänderte Zellen gegenüber der Vorversion hervorgehoben wie in der Audit-Ansicht; Schalter „Nur geänderte Spalten“, Standard an. Werte und Spaltennamen über die Präsentationsschicht.
+- **Inhalt des Dialogs:** je Version eine Zeile, die neueste oben: Zeit, Art (eingefügt, geändert, gelöscht), dann die Spalten. Geänderte Zellen gegenüber der Vorversion hervorgehoben wie in der Audit-Ansicht; Schalter „Nur geänderte Spalten“, Standard an. Werte und Spaltennamen über die Präsentationsschicht.
 - **Lesen:** ein SELECT aus dem `QueryBuilder` mit dem Schlüssel als Bind, auf der Lese-Session aus WP-44. Kein neuer Leseweg, die Lesesperre bleibt, wie sie ist. Auf Prod erlaubt, weil nur lesend. Nie in einem neuen Snapshot wiederholen (`.claude/rules/flashback.md`).
 - **Nur Tabellen mit gültigem Primärschlüssel** in der ersten Stufe: Eine ROWID kann nach dem Löschen zu einer anderen Zeile gehören.
 - **Nur ansehen.** Eine Zeile auf eine ihrer Versionen zurücksetzen wäre eine zweite Stufe über `DataRestore`.
@@ -37,6 +40,5 @@ Abgrenzung zu dem, was es gibt:
 
 Lizenz: Die Abfrage gehört nach ADR 0048 (Flashback Query) zu keinem Pack. Ob Flashback **Version** Query in jeder Edition enthalten ist, beim Start im Licensing-Handbuch nachlesen; am 2026-12-28 war die Stelle nicht im Wortlaut zu lesen.
 
-Offen (Fragen an den Nutzer):
-- Dialog, oder ein Panel im Dock, das der fokussierten Zeile folgt? Das Panel läse bei jedem Zeilenwechsel über das VPN, deshalb der Vorschlag Dialog.
+Offen (Frage an den Nutzer):
 - Bei einer Tabelle mit Audit-Tabelle: denselben Eintrag zeigen, oder stattdessen zur Audit-Tabelle springen, gefiltert auf den Schlüssel? Der Sprung steht als eigener Punkt im Backlog (`docs/backlog/compare-designer-audit.md`, nach WP-63).

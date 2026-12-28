@@ -9,7 +9,7 @@
 | [WP-94, Stufe 2](work-packages/wp-94-plsql-execute.md#stufe-2--prozedur-aufrufen-geplant) | Prozedur mit Parameter-Dialog aufrufen | Vorschlag |
 | [WP-117](work-packages/wp-117-template-propagation.md) | Änderungen einer Verbindungsvorlage an ihre Verbindungen geben | Kern entschieden |
 | [WP-122](work-packages/wp-122-recording-data-changes.md) | Datenänderungen eines Mitschnitts über den Daten-Diff | Kern entschieden |
-| [WP-124](work-packages/wp-124-row-history.md) | Verlauf einer Zeile ohne Audit-Tabelle (Flashback) | Vorschlag |
+| [WP-124](work-packages/wp-124-row-history.md) | Verlauf einer Zeile ohne Audit-Tabelle (Flashback) | Dialog entschieden, Rest Vorschlag |
 
 Offene Abhängigkeiten: keine. Neue stehen als „braucht WP-NN“ in der Spalte „Stand“.
 
