@@ -109,10 +109,18 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
 - **Connect without waiting for the dictionary**: the explorer starts with the schema as read last time ("As of … ·
   being read again") and checks it against the database in the background – tables, filters and foreign-key jumps work
   at once; DDL waits until the check is done. *Settings › Connection* switches it off.
-- **Changes since your last visit**: after connecting (the structure is not read again when the connection was gone for less than an hour), the status bar says "3 changes since 1 Dec, 09:00" when tables,
-  views, columns, keys, indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or
-  went, or the C# model report has new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do
-  either they keep counting, also across restarts. Once looked at, they stay in the status bar, muted, until you hide them. Off in *Settings › Connection*.
+- **Changes since your last visit**: the status bar says "3 changes since 1 Dec, 09:00" when tables, views, columns, keys,
+  indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or went, or the C# model report has
+  new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do either they keep
+  counting, also across restarts. Once looked at, they stay in the status bar, muted, until you hide them. DDL you ran in
+  FerretSharp does not count. Off in *Settings › Connection*.
+- **Schema history**: every change found stays in the history of its connection, by day, with the time between the two checks
+  and what was there before and after; a search finds what happened to a table, column or PL/SQL unit. Open it from the
+  status bar, the command palette or the menu of the connection. While a connection is open, a short query asks about every
+  15 minutes whether something moved in the schema, and only then its structure is read again (at most every 30 minutes) –
+  the same after connecting. Explorer and tabs stay as they are until you reload the schema. Who made a change the database
+  does not say, except for your own from FerretSharp; changed PL/SQL source is not noticed. *Look for changes in the
+  background* in *Settings › Connection* turns the checks off while a connection is open.
 - **Message history**: a bell in the status bar keeps the app's last 50 messages with time and connection – exports,
   connections lost in the background, errors – and counts the warnings and errors you have not seen. Opening the list
   marks them as read. In memory only; on production connections without values.
@@ -658,7 +666,7 @@ enter them on the first connect. *⋯ › Export…* (or *Export group…* on a 
 Settings and workspaces live in `%APPDATA%\FerretSharp` (uninstalling keeps them); passwords are stored in the Windows
 Credential Manager, never in files. Caches live in `%LOCALAPPDATA%\FerretSharp\cache`: the schema of each connection as read
 last (production ones too), the C# model and the index of code use; switching off *Show the schema from last time at once* and
-*Changes since your last visit* in the settings stops keeping the schema there. On production connections the log holds neither bind values nor literals of a statement and the SQL history no bind values; of an Oracle error both keep only its codes (Oracle 23 puts values into the message); the workspace
+*Changes since your last visit* in the settings stops keeping the schema there. The schema history lies with the settings; it holds names and definitions, no values of rows. On production connections the log holds neither bind values nor literals of a statement and the SQL history no bind values; of an Oracle error both keep only its codes (Oracle 23 puts values into the message); the workspace
 files keep what you work on – SQL text, filter and variable values – like an open document. One FerretSharp runs per data folder: starting it again brings the open window to
 the front.
 

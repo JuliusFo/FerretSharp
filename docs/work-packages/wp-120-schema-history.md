@@ -1,6 +1,6 @@
-# WP-120 Verlauf der Schema-Änderungen (geplant)
+# WP-120 Verlauf der Schema-Änderungen
 
-Branch `wp/120-schema-history`. Größe: mittel (Schätzung von Claude). Baut auf WP-47 (ADR 0059) und dem Schema-Vergleich (WP-20) auf; beim Bauen ein eigenes ADR.
+Branch `wp/120-schema-history`, ADR 0078. Baut auf WP-47 (ADR 0059) und dem Schema-Vergleich (WP-20) auf.
 
 ## Planung
 Wunsch des Nutzers (2026-12-22): „Was ist neu seit dem letzten Mal“ ist gut, dazu aber ein Verlauf, in dem man immer sehen kann, was zuletzt passiert ist – möglichst auch im Hintergrund aktualisiert statt nur beim Neuverbinden.
@@ -16,7 +16,12 @@ Heute geht die Information verloren: Öffnen oder Wegklicken des Hinweises macht
   - Geänderter PL/SQL-Code fällt nicht auf, nur neue, entfernte und ungültig gewordene Einheiten.
 - **Beide Stufen zusammen in einem Release**, nicht der Verlauf vorab. Gebaut wird später.
 
-Alles Weitere ist Vorschlag (nicht bestätigt).
+**Entschieden (Nutzer, 2026-12-28, zum Start: „So umsetzen“):** der Bauplan mit beiden Stufen, dazu
+- **Beim Verbinden wird die Struktur nicht neu gelesen**, wenn die Vorabfrage seit dem letzten Lesen nichts Bewegtes meldet.
+- **Eigenes DDL** steht im Verlauf als „aus FerretSharp“ und zählt nicht im Chip der Statusleiste.
+- **Takt und Session** nach der Messung über sein VPN (387 ms bei 669 Objekten): Explorer-Session, etwa alle 15 min.
+
+Der Text der Stufen darunter ist die Planung; wo beim Bauen etwas anders wurde, steht es unter „Abweichungen“.
 
 ### Stufe 1 – Verlauf
 Kostet keine zusätzliche Abfrage: Der Snapshot je Verbinden wird schon gelesen.
@@ -42,10 +47,20 @@ Kostet keine zusätzliche Abfrage: Der Snapshot je Verbinden wird schon gelesen.
 - **Fehler** nur ins Log. Nach einer abgelehnten Anmeldung keine weiteren Versuche (`connections.md`).
 - **Einstellung** *Im Hintergrund auf Änderungen prüfen* unter Einstellungen › Verbindung, an; ohne *Änderungen seit dem letzten Besuch* ohne Wirkung.
 
-### Zuerst messen
-Vor Stufe 2, am Test-Container und über das VPN des Nutzers:
-1. Dauer der Vorabfrage über das VPN (Zeile im Log). Die Schema-Prüfung brauchte dort 12–21 s, fast alles auf dem Server (WP-86); ist die Vorabfrage nicht deutlich billiger, braucht sie einen längeren Takt oder entfällt.
-2. Was `LAST_DDL_TIME` bewegt: `ALTER TABLE`, Constraint, `CREATE INDEX`, `COMMENT ON`, `GRANT`, `TRUNCATE`, Rekompilieren. Belegt sind nur DDL samt Grants und Revokes (Oracle-Referenz zu `ALL_OBJECTS`). Was es nicht bewegt (vermutlich Kommentare), fällt erst beim nächsten Verbinden auf.
+### Gemessen (2026-12-28)
+Oracle 23 im Test-Container, die Dauer über das VPN vom Nutzer.
+
+| Was | `LAST_DDL_TIME` |
+|---|---|
+| Spalten, Constraints, Kommentare, `CREATE OR REPLACE VIEW` | bewegt sich |
+| Index anlegen, löschen, umbauen, verstecken | am Index immer; an der Tabelle nur, wenn sie schon ein Segment hat |
+| Trigger ein-/ausschalten | am Trigger und an seiner Tabelle |
+| Grant, Revoke, `TRUNCATE`, `MOVE`, Kompilieren | bewegt sich, ohne dass sich die Struktur ändert |
+| DML, Statistiken, vollständiger Refresh einer MView, `NEXTVAL` | bewegt sich nicht |
+| View, die durch DDL an ihrer Tabelle ungültig wird | bewegt sich nicht, nur `STATUS` |
+
+- Dauer: 10–40 ms lokal bei 1.500 Objekten, 387 ms über das VPN bei 669 Objekten (gemessen ohne Indizes, die erst danach dazukamen).
+- `ALL_OBJECTS.TIMESTAMP` bewegt sich bei neuem PL/SQL-Quelltext und nicht bei Grants, aber auch, wenn Oracle eine Einheit nach einer Änderung ihrer Tabelle still neu kompiliert.
 
 ### Tests
 - Core: Vergleich gegen den gelesenen statt den gesehenen Stand, kein doppelter Eintrag beim zweiten Verbinden, Grenze, Reihenfolge beim Schreiben, kaputte und neuere Datei, Versionswechsel, Vorabfrage (neu, weg, geändert, gleich).
@@ -53,12 +68,37 @@ Vor Stufe 2, am Test-Container und über das VPN des Nutzers:
 - Integration: die Vorabfrage gegen echtes DDL, mit der Liste aus „Zuerst messen“.
 - E2E: Änderung von außen, während die Verbindung offen ist; Neustart mit Verlauf.
 
-### Offen
-- Soll „Package X geändert“ doch erscheinen? Mit Stufe 2 liegt `LAST_DDL_TIME` vor, schlägt aber auch beim Rekompilieren und bei Grants an. Vorschlag: erst einmal nicht.
-
 ### Wer war es? (nicht Teil des Pakets)
 Frage des Nutzers (2026-12-22), ob Oracle den Rechnernamen mitschreibt. Im Dictionary nicht, nur dort, wo es jemand eingerichtet hat:
 - **Unified Audit Trail:** `UNIFIED_AUDIT_TRAIL` hat DB-User, OS-User (`OS_USERNAME`), Rechner (`USERHOST`), Programm und Zeit. Das hilft nur, wenn eine Audit-Policy normales DDL erfasst: Die vordefinierte `ORA_SECURECONFIG` nennt `CREATE/ALTER/DROP ANY TABLE`, nicht `CREATE TABLE` im eigenen Schema. Dazu braucht der User Leserechte.
 - **DDL-Trigger** (`AFTER DDL ON SCHEMA`), der `SYS_CONTEXT('USERENV', 'HOST')` und `OS_USER` in eine eigene Tabelle schreibt: legt etwas in der Datenbank an und wirkt erst ab dann.
 
 Als Idee im Backlog (`docs/backlog/compare-designer-audit.md`).
+
+## Gebaut
+
+- Core:
+  - `ObjectStamps` (`ObjectStamp`, `StampMove`) und `ISchemaReader.GetObjectStampsAsync`: die Vorabfrage und was sie bedeutet. Bei PL/SQL zählen nur neu, weg und ungültig geworden; Grants und Kompilieren lösen dort nichts aus.
+  - `LastReadState` in `SchemaStateStore` (`<id>.read.json`): der zuletzt gelesene Stand mit den Stempeln von kurz vor dem Lesen.
+  - `SchemaHistoryStore`/`SchemaHistoryEntry` (`schema-history\{id}.json`), Grenzen 500 Einträge, 20.000 Änderungen zusammen, 1.000 je Eintrag, 500 Zeichen je Definition. `HistoryFileStore.TryAddAsync` sagt, ob die Datei den Eintrag hat.
+  - `OwnDdl`/`OwnChanges`, `SqlAnalysis.DdlObjectsOf`: welches Objekt ein DDL ändert, die eigenen Änderungen markieren und in den gesehenen Stand übernehmen.
+  - `SinceLastVisitRows` aus der UI hierher: Verlauf und Dialog nehmen dieselben Zeilen.
+- UI:
+  - `SinceLastVisitService`: Vorabfrage beim Verbinden, Vergleich mit dem zuletzt gelesenen Stand, `CheckAgainAsync` für die offene Verbindung, `NoteOwnDdl` (von `StatementRunner.DdlAsync` über `WorkspaceLifecycle.DdlRan`).
+  - `SchemaWatch`: jede Minute höchstens eine Verbindung, jede etwa alle 15 min, die am längsten wartende zuerst.
+  - `SchemaHistoryDialog`, `SchemaChangeList`, `SchemaHistoryView`; geöffnet über den Chip, die Aktion „Schema-Verlauf“ und das Menü der Verbindung (`ShellState.SchemaHistoryOf`).
+  - Einstellung *Im Hintergrund auf Änderungen prüfen* (`AppSettings.WatchSchema`).
+
+## Abweichungen und Einzelheiten (Vorschlag, nicht bestätigt)
+
+- **Kein Eintrag „Package X geändert“**: Es gäbe einen Fehlalarm nach jeder Änderung an einer Tabelle, die das Package benutzt (siehe Messung).
+- **Der erste Verlauf beginnt mit dem gesehenen Stand**, wenn es noch keinen gelesenen gibt: Nach dem Update gehen gesammelte, noch nicht angesehene Änderungen nicht am Verlauf vorbei.
+- **Ein Eintrag, der ganz oben unter „Neu seit …“ steht, erscheint darunter nicht noch einmal.** Mit einer Suche zeigt der Dialog alle Einträge, mit Zeitraum.
+- **Eine Änderung eines anderen am selben Objekt in derselben Prüfung** wie ein eigenes DDL steht im Verlauf als eigene und fehlt im Chip: Auseinanderhalten lassen sie sich nicht. Hatte das Objekt schon ungesehene Änderungen, zählt es weiter.
+- **Nach dem Beenden der App** weiß sie nicht mehr, welches DDL seit der letzten Prüfung von hier kam; es zählt dann wie fremdes.
+- **Der Zeitraum beginnt nach einem Neustart bei der letzten Prüfung, die den Stand geschrieben hat** (Verbinden oder eine Bewegung), nicht bei der letzten Vorabfrage: Dafür müsste sie alle 15 min einige Megabyte schreiben.
+- **War die Verbindung weniger als eine Stunde weg** und hat sich etwas bewegt, liest nicht das Verbinden, sondern die Hintergrundprüfung, eine Verbindung nach der anderen (sonst wäre die Entscheidung LB3 aus R35 aufgehoben). Ist sie ausgeschaltet, erscheint die Änderung wie bisher nach der nächsten längeren Pause.
+
+## Fallen
+
+- `CREATE INDEX` auf einer Tabelle ohne Segment (nie eine Zeile) bewegt nur den Index, nicht die Tabelle. Die erste Messung hatte Zeilen in der Tabelle und zeigte das nicht; gefunden hat es `ObjectStampTests`, das jedes DDL mit dem echten Vergleich gegenprüft.

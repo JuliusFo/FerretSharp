@@ -286,6 +286,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [Fixes](fix-csharp-leftovers.md) | Reste zum C#-Modell: „Als C#“, neue FK-Spalten, `using`, Konfiguration, LINQ mit NULL | Core `CSharpRows`, `EntityCodeChanges`, `ConfigurationSites`, `LinqFilter`; `ModelReader`; UI `TableDesignerDraft` | 3.85.0 | (0009, 0050, 0076) |
 | [R26](r26-review-unreleased.md) | Fehler, Tests, Doku nach dem Review aller Änderungen seit 3.84.0 | Core `ChangeTracker.SeeAgain`, `SqlRedaction`; UI `FerretGrid.ReloadAfterTypingAsync`, `GridEditing`, `FilterBar` | 3.85.0 | – |
 | [WP-43](wp-43-relationship-check.md) | Datenqualität im Bericht: verwaiste Werte, unbekannte Enum-Werte, Sequenz-Rückstand | Core `Quality/`, `ActiveConnection.CheckReads`; UI `QualityService`, `ReportQuality` | – | 0077 |
+| [WP-120](wp-120-schema-history.md) | Verlauf der Schema-Änderungen je Verbindung, auch im Hintergrund geprüft | Core `ObjectStamps`, `SchemaHistoryStore`, `OwnDdl`; UI `SinceLastVisitService`, `SchemaWatch`, `SchemaHistoryDialog` | – | 0078 |
 
 ## Neues Protokoll
 

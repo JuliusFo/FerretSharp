@@ -10,6 +10,7 @@ paths:
   - "src/FerretSharp.Core/Oracle/OracleConnectionTester.cs"
   - "src/FerretSharp.UI/State/Schema/SchemaCompareService.cs"
   - "src/FerretSharp.UI/State/Schema/SinceLastVisitService.cs"
+  - "src/FerretSharp.UI/State/Schema/SchemaWatch.cs"
 ---
 
 # Sessions öffnen, halten, schließen (Verbindungen)
