@@ -83,6 +83,9 @@ public sealed class AppPaths
     /// <summary>The objects last opened, one file per connection (WP-91).</summary>
     public string RecentObjectsDirectory => Path.Combine(Root, "recent-objects");
 
+    /// <summary>What the data quality check found last, one file per connection (WP-43).</summary>
+    public string DataQualityDirectory => Path.Combine(Root, "data-quality");
+
     /// <summary>The favorites of the explorer, for all connections (WP-91).</summary>
     public string FavoritesFile => Path.Combine(Root, "favorites.json");
 

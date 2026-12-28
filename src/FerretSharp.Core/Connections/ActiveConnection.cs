@@ -140,6 +140,12 @@ public sealed class ActiveConnection(
     /// </summary>
     public ReadSession WatchReads { get; } = new(connections, connector, time, ReadSession.WatchAction);
 
+    /// <summary>
+    /// The session the data quality check reads on (WP-43, decision of the user): its scans take minutes, and a data diff or a time
+    /// travel tab on <see cref="Reads"/> would wait behind them. ACTION <see cref="ReadSession.CheckAction"/>; open while a check runs.
+    /// </summary>
+    public ReadSession CheckReads { get; } = new(connections, connector, time, ReadSession.CheckAction);
+
     /// <summary>The rows an agent may read, over <see cref="AgentReads"/>: the narrow read path of the agent tools.</summary>
     public Agent.IAgentRows AgentRows => _agentRows ??= new AgentRows(AgentReads);
 
@@ -299,6 +305,7 @@ public sealed class ActiveConnection(
             Reads.Attach(profile, () => LineGoneAsync(explorer));
             AgentReads.Attach(profile, () => LineGoneAsync(explorer));
             WatchReads.Attach(profile, () => LineGoneAsync(explorer));
+            CheckReads.Attach(profile, () => LineGoneAsync(explorer));
 
             Life = new ConnectLife(clock.GetUtcNow());
             Schema = schema;
@@ -436,7 +443,7 @@ public sealed class ActiveConnection(
     /// <summary>
     /// Keep-alive: pings the explorer session and the open workspace sessions that have been idle for at least
     /// <paramref name="idleFor"/>. Returns the error if a session turned out to be gone; other failures are left to
-    /// the next statement. A side session gone alone (<see cref="Reads"/>, <see cref="AgentReads"/>, <see cref="WatchReads"/>) is
+    /// the next statement. A side session gone alone (<see cref="Reads"/>, <see cref="AgentReads"/>, <see cref="WatchReads"/>, <see cref="CheckReads"/>) is
     /// only dropped (<see cref="LineGoneAsync"/>). Does nothing while connecting or disconnecting.
     /// </summary>
     public async Task<DatabaseException?> PingIdleSessionsAsync(TimeSpan idleFor, CancellationToken cancellationToken)
@@ -489,7 +496,7 @@ public sealed class ActiveConnection(
             }
         }
 
-        foreach (var side in new[] { Reads, AgentReads, WatchReads })
+        foreach (var side in new[] { Reads, AgentReads, WatchReads, CheckReads })
         {
             if (await side.PingIfIdleAsync(idleFor, cancellationToken) is { } lost && await LineGoneAsync(held))
             {
@@ -575,7 +582,7 @@ public sealed class ActiveConnection(
     private async Task CloseAsync()
     {
         await Task.WhenAll(
-            Reads.DetachAsync(), AgentReads.DetachAsync(), WatchReads.DetachAsync(), workspaces.DetachAsync(),
+            Reads.DetachAsync(), AgentReads.DetachAsync(), WatchReads.DetachAsync(), CheckReads.DetachAsync(), workspaces.DetachAsync(),
             _explorer?.DisposeAsync().AsTask() ?? Task.CompletedTask);
         _explorer = null;
         Schema = null;

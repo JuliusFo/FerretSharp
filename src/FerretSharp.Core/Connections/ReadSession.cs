@@ -7,7 +7,7 @@ namespace FerretSharp.Core.Connections;
 
 /// <summary>
 /// A session of the connection for reads of the committed state that must neither see a workspace's uncommitted work nor wait
-/// behind its statements (WP-44, ADR 0047: the data diff; meant for the relationship check of WP-43 too). Only the read path
+/// behind its statements (WP-44, ADR 0047: the data diff). Only the read path
 /// leaves it (<see cref="IDataAccess"/>). Opened on the first read through <see cref="SessionOpening"/>, closed after
 /// <see cref="IdleTimeout"/> without a read and when the connection closes; pinged by the keep-alive like the others while
 /// open. On a read-only profile it runs in read-only snapshots like a locked workspace. A session found lost is dropped, the
@@ -32,6 +32,9 @@ public sealed class ReadSession(
 
     /// <summary>ACTION of the session watched tabs read on (WP-109) in <c>V$SESSION</c>.</summary>
     public const string WatchAction = "Watch";
+
+    /// <summary>ACTION of the session the data quality check reads on (WP-43) in <c>V$SESSION</c>.</summary>
+    public const string CheckAction = "Check";
 
     /// <summary>The session closes after this long without a read: a diff is read now and then, not all day.</summary>
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
@@ -342,6 +345,16 @@ public sealed class ReadSession(
 
             return await read(connection.Data, ct);
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The data dictionary on this session (WP-43): a check reads it beside its scans, not on the explorer session, whose limit ends a
+    /// slow call.
+    /// </summary>
+    public Task<T> ReadSchemaAsync<T>(Func<Schema.ISchemaReader, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        return ReadOnSessionAsync((connection, ct) => read(connection.Schema, ct), cancellationToken);
     }
 
     /// <summary>

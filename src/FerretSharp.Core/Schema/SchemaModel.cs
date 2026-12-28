@@ -310,6 +310,12 @@ public interface ISchemaReader
     /// </summary>
     Task<IReadOnlyList<KeyNamedColumn>> GetKeyNamedColumnsAsync(string owner, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The sequences of <paramref name="owner"/>, its number columns that are a key on their own and the triggers that fill one from a sequence
+    /// (WP-43, <see cref="Quality.KeySequences"/>). Three round trips; without sequences one.
+    /// </summary>
+    Task<Quality.SequenceFacts> GetSequencesAsync(string owner, CancellationToken cancellationToken);
+
     Task<TableDetails> GetDetailsAsync(TableSummary table, CancellationToken cancellationToken);
 
     /// <summary>Status, dates, comment and statistics of one object.</summary>

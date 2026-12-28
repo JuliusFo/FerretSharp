@@ -69,6 +69,12 @@ public enum DdlStepKind
     /// <summary>COMMENT ON a view or materialized view the same script creates: after it, not with the table comments (WP-82).</summary>
     ViewComment,
 
+    /// <summary>ALTER TABLE … ENABLE VALIDATE CONSTRAINT (WP-43).</summary>
+    EnableConstraint,
+
+    /// <summary>ALTER SEQUENCE … RESTART, or the identity column set to its highest value (WP-43).</summary>
+    RestartSequence,
+
     /// <summary>A note for the user, no statement (a different organization, the definition of a view …); never runs.</summary>
     Hint,
 }
