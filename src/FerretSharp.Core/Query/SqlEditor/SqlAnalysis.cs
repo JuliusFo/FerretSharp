@@ -354,7 +354,7 @@ public static class SqlAnalysis
         {
             Take(Compare.OwnDdlKind.Object, table);
             var to = tokens[0].IsWord("RENAME") ? tokens.FindIndex(t => t.IsWord("TO"))
-                : tokens[0].IsWord("ALTER") ? tokens.FindIndex(t => t.IsWord("RENAME")) is var rename and > 0 && rename + 1 < tokens.Count && tokens[rename + 1].IsWord("TO") ? rename + 1 : -1
+                : tokens[0].IsWord("ALTER") || tokens[0].IsWord("FLASHBACK") ? tokens.FindIndex(t => t.IsWord("RENAME")) is var rename and > 0 && rename + 1 < tokens.Count && tokens[rename + 1].IsWord("TO") ? rename + 1 : -1
                 : -1;
             if (to > 0 && DdlName(tokens, to + 1) is { } renamed)
             {
@@ -366,8 +366,8 @@ public static class SqlAnalysis
 
         if (tokens[0].IsWord("CREATE") || tokens[0].IsWord("ALTER") || tokens[0].IsWord("DROP"))
         {
-            // Behind CREATE at most OR REPLACE, NO FORCE, [NON]EDITIONABLE, GLOBAL TEMPORARY … come before the type; a word further on is the object's text.
-            for (var i = 1; i < Math.Min(tokens.Count - 1, 7); i++)
+            // Behind CREATE only OR REPLACE, NO FORCE, [NON]EDITIONABLE, GLOBAL TEMPORARY … come before the type; any other word ends the search.
+            for (var i = 1; i < tokens.Count - 1; i++)
             {
                 var token = tokens[i];
                 if (token.IsWord("VIEW") && tokens[i + 1].IsWord("LOG") && i + 2 < tokens.Count && tokens[i + 2].IsWord("ON"))

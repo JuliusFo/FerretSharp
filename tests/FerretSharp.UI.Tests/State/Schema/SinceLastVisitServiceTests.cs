@@ -28,6 +28,9 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     private ConnectionProfile _profile = TestApp.Profile("ERP Test");
     private ConnectionManager _connections = null!;
 
+    /// <summary>The settings of the service created last.</summary>
+    private AppSettingsService _settings = null!;
+
     /// <summary>The tables the comparison session reads, by name.</summary>
     private IReadOnlyList<string> _tables = ["KUNDEN"];
 
@@ -81,7 +84,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
             _connector.OpenAsync(_profile, Arg.Any<string>(), SchemaCompareLoader.SessionAction, Arg.Any<CancellationToken>()).Returns(connection);
         }
 
-        var appSettings = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), settings ?? AppSettings.Default);
+        var appSettings = _settings = new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), settings ?? AppSettings.Default);
         return new SinceLastVisitService(Store(appSettings), History(), new SchemaCompareLoader(_connections, _connector),
             new ReportExceptionSource(appSettings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, _time);
     }
@@ -612,7 +615,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await File.WriteAllTextAsync(file, """{ "version": 99, "entries": [] }""", Ct); // as if held: not to be written
         var service = await ServiceAsync();
         await service.CheckAsync(scope, schema, Ct);
-        Assert.Equal("NEU", Assert.Single(await service.HistoryAsync(_profile.Id, Ct)).Objects.Single().Name); // shown all the same
+        Assert.Equal("NEU", Assert.Single((await service.HistoryAsync(_profile.Id, Ct)).Entries).Objects.Single().Name); // shown all the same
         Assert.DoesNotContain("NEU", await File.ReadAllTextAsync(Store().ReadPath(_profile.Id), Ct), StringComparison.Ordinal);
 
         File.Delete(file);
@@ -710,7 +713,14 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
         Assert.Empty(await EntriesAsync());
 
+        // Not at once: half an hour between two reads holds across connects – a VPN that drops every few minutes (review, K3).
         await watch.TickAsync();
+        Assert.Empty(await EntriesAsync());
+        for (var i = 0; i < SinceLastVisitService.BetweenReads / SchemaWatch.Tick; i++)
+        {
+            _time.AdjustTime(_time.GetUtcNow() + SchemaWatch.Tick);
+            await watch.TickAsync();
+        }
 
         Assert.Equal(["NEU"], await EntriesAsync());
         Assert.Equal(1, service.ReportOf(_profile.Id, scope.Active.Schema)!.Changes.Count);
@@ -871,5 +881,187 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         {
             Assert.Equal(0, await TickAsync(SchemaWatch.Tick));
         }
+    }
+
+    private static PlSqlObjectSummary Unit(string status) => new("APP_USER", "P", PlSqlKind.Procedure, status);
+
+    /// <summary>
+    /// Review, M1: Oracle compiles a broken unit silently on its next use. The line goes from a report not looked at, and broken once more it
+    /// is a change again – in the history and in the status bar, also if the user had looked at the first one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_unit_that_breaks_twice_is_told_twice(bool looked)
+    {
+        void Is(string status)
+        {
+            _app.PlSqlObjects = [Unit(status)];
+            _app.Stamps = [new("KUNDEN", "TABLE", "VALID", DateTime.UnixEpoch), new("P", "PROCEDURE", status, DateTime.UnixEpoch)];
+        }
+
+        Is("VALID");
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await service.CheckAsync(scope, schema, Ct);
+        int Count() => service.ReportOf(_profile.Id, schema)!.Changes.PlSql.Count;
+
+        Is("INVALID");
+        await service.CheckAgainAsync(scope, schema, Ct);
+        Assert.Equal(1, Count());
+        if (looked)
+        {
+            await service.MarkSeenAsync(_profile.Id);
+        }
+
+        Is("VALID");
+        await service.CheckAgainAsync(scope, schema, Ct);
+        Assert.Equal(looked ? 1 : 0, Count()); // looked at, it stays muted until it is put away
+
+        Is("INVALID");
+        await service.CheckAgainAsync(scope, schema, Ct);
+        Assert.Equal((1, false), (Count(), service.ReportOf(_profile.Id, schema)!.Seen));
+        Assert.Equal(["P", "P"], await EntriesAsync());
+    }
+
+    /// <summary>Review, K1: the check after connecting failed; the one that makes up for it later must not take the units listed back then.</summary>
+    [Fact]
+    public async Task A_check_that_makes_up_for_a_failed_one_reads_the_units_anew()
+    {
+        await (await ServiceAsync()).CheckAsync(await _app.OpenAsync(_profile), (await _app.OpenAsync(_profile)).Active.Schema!, Ct); // a visit before
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        _onRead = () => throw new DatabaseException("ORA-03113", "ORA-03113");
+        await service.CheckAsync(scope, schema, Ct);
+        Assert.Null(service.ReportOf(_profile.Id, schema));
+
+        _onRead = null;
+        _app.PlSqlObjects = [.. _app.PlSqlObjects, Unit("VALID")];
+        _app.Stamps = [new("KUNDEN", "TABLE", "VALID", DateTime.UnixEpoch), new("P", "PROCEDURE", "VALID", DateTime.UnixEpoch)];
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        await service.CheckAgainAsync(scope, schema, Ct);
+
+        Assert.Equal(["P"], await EntriesAsync());
+    }
+
+    /// <summary>Review, K2: switched on while connections are open, they are looked at without connecting again.</summary>
+    [Fact]
+    public async Task Switched_on_later_an_open_connection_gets_its_turn()
+    {
+        var service = await ServiceAsync(AppSettings.Default with { SinceLastVisit = false });
+        using var watch = new SchemaWatch(_app.Hub, service, _app.Settings, NullLogger<SchemaWatch>.Instance, _time);
+        watch.Start();
+        var scope = await _app.OpenAsync(_profile);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await watch.TickAsync();
+        Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
+
+        await _settings.UpdateAsync(s => s with { SinceLastVisit = true }, Ct);
+        await watch.TickAsync();
+
+        Assert.NotNull(service.ReportOf(_profile.Id, scope.Active.Schema));
+    }
+
+    /// <summary>Review, K5: a check that found only own DDL leaves a report without changes; a C# model that loads after it still has its entries counted.</summary>
+    [Fact]
+    public async Task A_report_without_changes_does_not_count_as_looked_at()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        service.NoteOwnDdl(_profile.Id, "CREATE TABLE meine (id NUMBER)");
+        _time.Advance(TimeSpan.FromSeconds(1));
+        _tables = ["KUNDEN", "MEINE"];
+        Stamp(("KUNDEN", 1), ("MEINE", 2));
+
+        await service.CheckAgainAsync(scope, schema, Ct);
+
+        Assert.Equal((0, false), (service.ReportOf(_profile.Id, schema)!.Changes.Count, service.ReportOf(_profile.Id, schema)!.Seen));
+    }
+
+    /// <summary>A click must not wait behind the watch: while a call runs on the explorer session, it asks nothing.</summary>
+    [Fact]
+    public async Task The_watch_leaves_a_busy_explorer_session_alone()
+    {
+        var service = await ServiceAsync();
+        using var watch = new SchemaWatch(_app.Hub, service, _app.Settings, NullLogger<SchemaWatch>.Instance, _time);
+        watch.Start();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        for (var i = 0; i < SchemaWatch.Every / SchemaWatch.Tick - 1; i++)
+        {
+            _time.AdjustTime(_time.GetUtcNow() + SchemaWatch.Tick);
+            await watch.TickAsync();
+        }
+
+        var asked = 0;
+        _app.OnStamps = _ => Task.FromResult(Interlocked.Increment(ref asked));
+        var click = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _app.OnDetails = () => click.Task;
+        var details = schema.GetDetailsAsync(TestApp.Kunden, Ct);
+        await Wait.UntilAsync(() => !scope.Active.ExplorerIsIdle, "the click reads");
+
+        _time.AdjustTime(_time.GetUtcNow() + SchemaWatch.Tick);
+        await watch.TickAsync();
+        Assert.Equal(0, asked);
+
+        click.SetResult();
+        await details;
+        await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle, "the click ended");
+        await watch.TickAsync();
+        Assert.Equal(1, asked);
+    }
+
+    /// <summary>Disconnected while the structure is read again: the check ends, and nothing half read is kept or told.</summary>
+    [Fact]
+    public async Task A_disconnect_ends_a_check_of_the_open_connection()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        var before = await File.ReadAllTextAsync(Store().ReadPath(_profile.Id), Ct);
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        Stamp(("KUNDEN", 2));
+        _hang = true;
+
+        var check = service.CheckAgainAsync(scope, schema, Ct);
+        await _reading.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await scope.Active.DisconnectAsync();
+        await check.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Null(service.ReportOf(_profile.Id, schema));
+        Assert.Equal(before, await File.ReadAllTextAsync(Store().ReadPath(_profile.Id), Ct));
+    }
+
+    /// <summary>A refused login locks the account after a few tries: the watch logs in once, however long the connection stays open.</summary>
+    [Fact]
+    public async Task After_a_refused_login_the_watch_does_not_log_in_again()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        _connector.ClearReceivedCalls();
+        _connector.OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IDatabaseConnection>(new DatabaseException("ORA-01017", "ORA-01017")));
+        Stamp(("KUNDEN", 2));
+
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(SinceLastVisitService.BetweenReads);
+            await service.CheckAgainAsync(scope, schema, Ct);
+        }
+
+        await _connector.ReceivedWithAnyArgs(1).OpenAsync(default!, default!, default!, Ct);
     }
 }

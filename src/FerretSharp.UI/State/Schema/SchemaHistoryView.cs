@@ -20,10 +20,14 @@ public static class SchemaHistoryView
             return entries;
         }
 
-        var objects = shown.Objects.Select(o => o.Name).ToHashSet(StringComparer.Ordinal);
-        var units = shown.PlSql.Select(u => u.Unit.Ref).ToHashSet();
+        var objects = SinceLastVisitRows.Of(shown.Objects, owner ?? "").Select(SchemaHistoryEntry.Limited).ToDictionary(o => o.Name, StringComparer.Ordinal);
+        var units = SinceLastVisitRows.Of(shown.PlSql).ToHashSet();
         return [.. entries.Where(e => e.To <= shown.Since || e.Owner != owner || e.Source != source || e.More > 0
-            || !e.Objects.All(o => objects.Contains(o.Name)) || !e.Units.All(u => units.Contains(u.Unit)))];
+            || !e.Objects.All(StandsAbove) || !e.Units.All(units.Contains))];
+
+        // With all it says: a column that came and went in between, or was changed twice, is not above (review WP-120, K4). An own change never is.
+        bool StandsAbove(VisitObjectRow row) =>
+            !row.Own && objects.GetValueOrDefault(row.Name) is { } above && above.Change == row.Change && row.Lines.All(above.Lines.Contains);
     }
 
     /// <summary>Only the changes whose object or part has <paramref name="query"/> in its name; entries without one are left out.</summary>

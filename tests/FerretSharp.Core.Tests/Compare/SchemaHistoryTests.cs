@@ -66,6 +66,7 @@ public sealed class SchemaHistoryTests : IDisposable
 
         Assert.Equal(entries, (await store.LoadAsync(Connection, Ct)).Count);
         Assert.Equal(entries == 1 ? ["B"] : [], (await store.LoadAsync(Connection, Ct)).SelectMany(e => e.Objects).Select(o => o.Name));
+        Assert.Equal(entries == 1, (await store.TryLoadAsync(Connection, Ct)).Known); // "not known" is not "none"
         Assert.Equal(entries == 1, await store.TryAddAsync(Connection, Entry(Row("NEU")), Ct));
     }
 
@@ -74,6 +75,8 @@ public sealed class SchemaHistoryTests : IDisposable
     [InlineData("ALTER TABLE app.\"Kunden\" RENAME TO neu", "Object APP.Kunden, Object APP.NEU")]
     [InlineData("ALTER TABLE kunden RENAME COLUMN a TO b", "Object KUNDEN")]
     [InlineData("RENAME kunden TO neu", "Object KUNDEN, Object NEU")]
+    [InlineData("FLASHBACK TABLE a TO BEFORE DROP RENAME TO b", "Object A, Object B")]
+    [InlineData("CREATE OR REPLACE NO FORCE NONEDITIONABLE EDITIONING VIEW v AS SELECT 1 FROM t", "Object V")]
     [InlineData("CREATE GLOBAL TEMPORARY TABLE t (id NUMBER)", "Object T")]
     [InlineData("CREATE TABLE kind (id NUMBER REFERENCES kunden)", "Object KIND")] // the parent is not changed
     [InlineData("CREATE OR REPLACE FORCE EDITIONABLE VIEW v AS SELECT * FROM kunden", "Object V")]
@@ -102,10 +105,35 @@ public sealed class SchemaHistoryTests : IDisposable
         var before = Snapshot(Owner, Table("KUNDEN", [Column("ID", "NUMBER")], indexes: [Index(Owner, "IX", On("ID"))]), Table("P", [Column("ID", "NUMBER")]), Table("FREMD", [Column("ID", "NUMBER")]));
         OwnDdl[] own = [new(OwnDdlKind.Index, null, "IX"), new(OwnDdlKind.Unit, "APP", "P"), new(OwnDdlKind.Object, "OTHER", "FREMD")];
 
-        var marked = OwnChanges.Mark(Entry(Row("FREMD"), Row("KUNDEN"), Row("P")) with { Units = [new(new(Owner, "P", PlSqlKind.Procedure), PlSqlChangeKind.Added)] }, own, Owner, before, before);
+        var marked = OwnChanges.Mark(Entry(Row("FREMD"), Row("KUNDEN"), Row("P")) with { Units = [new(new(Owner, "P", PlSqlKind.Procedure), PlSqlChangeKind.Added)] }, own, Owner, before, before, []);
 
         Assert.Equal([false, true, false], marked.Objects.Select(o => o.Own));
         Assert.True(marked.Units.Single().Own);
+    }
+
+    /// <summary>
+    /// Review, M2: with a dropped table go its triggers and the foreign keys to it; a renamed one leaves keys that name it anew. A table with
+    /// another change beside keeps it, a trigger of another table is someone else's, and what became invalid stays news (decision of the user).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_goes_with_an_own_table_is_own(bool renamed)
+    {
+        ColumnInfo[] columns = [Column("ID", "NUMBER"), Column("P_ID", "NUMBER")];
+        ConstraintInfo KeyTo(string table) => ForeignKey("FK_P", ["P_ID"], new TableRef(Owner, table), ["ID"]);
+        ConstraintInfo[] left = renamed ? [KeyTo("P2")] : [];
+        var before = Snapshot(Owner, Table("ELTERN", [columns[0]]), Table("KIND", columns, [KeyTo("ELTERN")]), Table("KIND2", columns, [KeyTo("ELTERN")]));
+        var now = Snapshot(Owner, [Table("KIND", columns, left), Table("KIND2", [.. columns, Column("NEU", "DATE")], left), .. renamed ? new[] { Table("P2", [columns[0]]) } : []]);
+        PlSqlObjectSummary Trigger(string name, string on) => new(Owner, name, PlSqlKind.Trigger, "VALID") { TriggerOn = new TableRef(Owner, on) };
+        PlSqlObjectSummary[] units = [Trigger("TR", "ELTERN"), Trigger("TR_KIND", "KIND"), new(Owner, "PK", PlSqlKind.Package, "VALID")];
+        var entry = new SchemaHistoryEntry(Owner, "APP@db", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, SinceLastVisitRows.Of(SinceLastVisit.ObjectChanges(before, now), Owner),
+            SinceLastVisitRows.Of(SinceLastVisit.PlSqlChanges(units, [units[2] with { Status = "INVALID" }])));
+
+        var marked = OwnChanges.Mark(entry, OwnDdl.Of(renamed ? "ALTER TABLE eltern RENAME TO p2" : "DROP TABLE eltern CASCADE CONSTRAINTS"), Owner, before, now, units);
+
+        Assert.Equal(renamed ? ["ELTERN*", "KIND*", "KIND2", "P2*"] : ["ELTERN*", "KIND*", "KIND2"], marked.Objects.Select(o => o.Name + (o.Own ? "*" : "")));
+        Assert.Equal(["PK", "TR*", "TR_KIND"], marked.Units.Select(u => u.Unit.Name + (u.Own ? "*" : "")));
     }
 
     /// <summary>

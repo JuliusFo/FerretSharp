@@ -1647,6 +1647,9 @@
   <data name="History_Empty" xml:space="preserve">
     <value>Noch keine Änderungen aufgezeichnet. FerretSharp hält fest, was sich von einer Prüfung zur nächsten unterscheidet.</value>
   </data>
+  <data name="History_NotReadable" xml:space="preserve">
+    <value>Der Verlauf dieser Verbindung ist gerade nicht lesbar: Ein anderes Programm hält die Datei, oder ein neueres FerretSharp hat sie geschrieben. Sie bleibt, wie sie ist; was inzwischen gefunden wird, bleibt bis zum Beenden von FerretSharp erhalten.</value>
+  </data>
   <data name="History_NothingFound" xml:space="preserve">
     <value>Nichts gefunden.</value>
   </data>

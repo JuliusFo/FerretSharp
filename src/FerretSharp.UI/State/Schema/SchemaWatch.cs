@@ -75,7 +75,7 @@ public sealed class SchemaWatch(ConnectionHub hub, SinceLastVisitService visits,
     private ConnectionScope? NextDue() =>
         hub.Open
             .Where(s => s.Active is { IsConnected: true, Lost: null, ExplorerIsIdle: true, Schema: { IsFromCache: false } })
-            .Select(s => (Scope: s, Since: visits.SinceAsked(s.Active.Schema!)))
+            .Select(s => (Scope: s, Since: visits.SinceAsked(s.Id, s.Active.Schema!)))
             .Where(s => s.Since >= Every)
             .OrderByDescending(s => s.Since)
             .Select(s => s.Scope)

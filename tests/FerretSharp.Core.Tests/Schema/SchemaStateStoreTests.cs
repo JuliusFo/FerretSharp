@@ -46,7 +46,7 @@ public sealed class SchemaStateStoreTests : IDisposable
     public async Task The_structure_read_last_comes_back_with_its_stamps()
     {
         var store = Store();
-        var last = Last(new ObjectStamp("KUNDEN", "TABLE", "VALID", new DateTime(2026, 11, 30, 14, 5, 59)), new ObjectStamp("V_KUNDEN", "VIEW", "INVALID", null));
+        var last = Last(new ObjectStamp("KUNDEN", "TABLE", "VALID", new DateTime(2026, 11, 30, 14, 5, 59)), new ObjectStamp("V_KUNDEN", "VIEW", "INVALID", new DateTime(2026, 11, 30)));
 
         Assert.True(await store.SaveLastAsync(Connection, last, Source, Ct));
         var read = await store.ReadLastAsync(Connection, Owner, Source, Ct);
@@ -264,11 +264,18 @@ public sealed class SchemaStateStoreTests : IDisposable
 
         await store.SaveLastAsync(Connection, Last(), Source, Ct);
 
-        store.Forget(Connection);
-        store.Forget(Connection); // nothing left: no error
+        await store.ForgetAsync(Connection);
+        await store.ForgetAsync(Connection); // nothing left: no error
 
         Assert.False(File.Exists(store.StatePath(Connection)));
         Assert.False(File.Exists(store.SeenPath(Connection)));
         Assert.False(File.Exists(store.ReadPath(Connection)));
+
+        // Review WP-120, K7: a check that was still comparing writes after it – until the connection is saved once more.
+        Assert.True(await store.SaveLastAsync(Connection, Last(), Source, Ct));
+        Assert.False(File.Exists(store.ReadPath(Connection)));
+        await store.AllowAsync(Connection);
+        await store.SaveLastAsync(Connection, Last(), Source, Ct);
+        Assert.True(File.Exists(store.ReadPath(Connection)));
     }
 }

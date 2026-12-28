@@ -59,6 +59,10 @@
                 }
             </section>
         }
+        @if (!_known)
+        {
+            <p class="warn-text">@Icons.Warning @ShellText.History_NotReadable</p>
+        }
         @if (_entries is not null)
         {
             var found = Found;
@@ -91,7 +95,7 @@
             {
                 <button class="btn ghost" @onclick="() => _limit += PerPage">@ShellText.History_Older</button>
             }
-            @if (found.Count == 0 && (_new is null || Query.Length > 0 && NewObjects.Count + NewUnits.Count + NewIssues.Count == 0))
+            @if (found.Count == 0 && (_known || Query.Length > 0) && (_new is null || Query.Length > 0 && NewObjects.Count + NewUnits.Count + NewIssues.Count == 0))
             {
                 <p class="muted">@(Query.Length > 0 ? ShellText.History_NothingFound : ShellText.History_Empty)</p>
             }
@@ -132,6 +136,7 @@
 
     /// <summary>Null until read.</summary>
     private IReadOnlyList<SchemaHistoryEntry>? _entries;
+    private bool _known = true;
     private int _limit = PerPage;
     private int _reads;
     private bool _disposed;
@@ -176,10 +181,10 @@
     private async Task LoadAsync()
     {
         var read = ++_reads;
-        var entries = await Visits.HistoryAsync(ConnectionId, CancellationToken.None);
+        var (entries, known) = await Visits.HistoryAsync(ConnectionId, CancellationToken.None);
         if (!_disposed && read == _reads)
         {
-            _entries = entries;
+            (_entries, _known) = (entries, known);
             StateHasChanged();
         }
     }

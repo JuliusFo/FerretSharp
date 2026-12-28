@@ -23,6 +23,8 @@ public class ObjectStampsTests
     [InlineData("mview invalid", false, false)] // any DML on its table does that
     [InlineData("unit compiled", false, false)]
     [InlineData("unit invalid", false, true)]
+    [InlineData("unit valid again", false, true)] // or becoming invalid once more would be no change (review, M1)
+    [InlineData("same second", true, false)] // a second DDL in it moves nothing (review, K6)
     [InlineData("unit new", false, true)]
     [InlineData("unit gone", false, true)]
     public void Only_what_can_be_a_change_moves(string what, bool structure, bool units)
@@ -43,7 +45,28 @@ public class ObjectStampsTests
             _ => [.. Before.Reverse()],
         };
 
-        Assert.Equal(new StampMove(true, structure, units), ObjectStamps.Compare(Before, now));
+        var before = what switch
+        {
+            "unit valid again" => [.. Before[..3], Stamp("P", "PROCEDURE", status: "INVALID"), Before[4]],
+            "same second" => [Before[0] with { Changed = null }, .. Before[1..]],
+            _ => Before,
+        };
+
+        Assert.Equal(new StampMove(true, structure, units), ObjectStamps.Compare(before, now));
+    }
+
+    /// <summary>Review, K1: a list of units read at another moment than the stamps.</summary>
+    [Fact]
+    public void A_list_of_units_agrees_only_with_the_same_units_and_statuses()
+    {
+        ObjectStamp[] stamps = [Stamp("KUNDEN", "TABLE"), Stamp("P", "PROCEDURE"), Stamp("PK", "PACKAGE"), Stamp("PK", "PACKAGE BODY", status: "INVALID")];
+        PlSqlObjectSummary[] units =
+            [new("APP", "P", PlSqlKind.Procedure, "VALID"), new("APP", "PK", PlSqlKind.Package, "VALID", "INVALID"), new("APP", "T", PlSqlKind.Trigger, PlSqlObjectSummary.HiddenStatus)];
+
+        Assert.True(ObjectStamps.Agree(stamps, units));
+        Assert.False(ObjectStamps.Agree(stamps, units[1..]));
+        Assert.False(ObjectStamps.Agree([.. stamps, Stamp("NEU", "FUNCTION")], units));
+        Assert.False(ObjectStamps.Agree(stamps, [units[0] with { Status = "INVALID" }, .. units[1..]]));
     }
 
     /// <summary>Not "nothing moved": the structure would never be read again.</summary>

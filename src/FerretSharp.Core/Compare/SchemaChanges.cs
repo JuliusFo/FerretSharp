@@ -88,6 +88,28 @@ public static class SinceLastVisit
             .ToList();
     }
 
+    /// <summary>
+    /// What the user saw, with the units and views valid now that were invalid then: becoming valid is no news, but becoming invalid once more
+    /// is – against the old state it was not (review WP-120, M1). The same object if there is none.
+    /// </summary>
+    public static SeenState WithRecovered(SeenState seen, SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> units)
+    {
+        ArgumentNullException.ThrowIfNull(seen);
+        ArgumentNullException.ThrowIfNull(now);
+        ArgumentNullException.ThrowIfNull(units);
+        var valid = units.Where(u => !u.IsInvalid && !u.StatusHidden).GroupBy(u => u.Ref).ToDictionary(g => g.Key, g => g.First());
+        var views = now.Objects.Where(o => o is { Kind: TableKind.View, Invalid: false }).Select(o => o.Name).ToHashSet(StringComparer.Ordinal);
+        bool Back(PlSqlObjectSummary unit) => unit.IsInvalid && valid.ContainsKey(unit.Ref);
+        bool ViewBack(ObjectSnapshot view) => view is { Kind: TableKind.View, Invalid: true } && views.Contains(view.Name);
+        return !seen.PlSqlObjects.Any(Back) && !seen.Snapshot.Objects.Any(ViewBack)
+            ? seen
+            : seen with
+            {
+                PlSqlObjects = [.. seen.PlSqlObjects.Select(u => Back(u) ? u with { Status = valid[u.Ref].Status, BodyStatus = valid[u.Ref].BodyStatus } : u)],
+                Snapshot = seen.Snapshot with { Objects = [.. seen.Snapshot.Objects.Select(o => ViewBack(o) ? o with { Invalid = false } : o)] },
+            };
+    }
+
     /// <summary>Entries of <paramref name="now"/> whose key <paramref name="seen"/> does not have; none if nothing was seen of a model.</summary>
     public static IReadOnlyList<ModelIssue> NewModelIssues(IReadOnlyCollection<string>? seen, IReadOnlyList<ModelIssue> now)
     {

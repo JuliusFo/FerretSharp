@@ -2003,6 +2003,9 @@
   <data name="History_Empty" xml:space="preserve">
     <value>No changes recorded yet. FerretSharp notes what differs from one check to the next.</value>
   </data>
+  <data name="History_NotReadable" xml:space="preserve">
+    <value>The history of this connection cannot be read now: another program holds its file, or a newer FerretSharp wrote it. It stays as it is; what is found meanwhile is kept until FerretSharp closes.</value>
+  </data>
   <data name="History_NothingFound" xml:space="preserve">
     <value>Nothing found.</value>
   </data>

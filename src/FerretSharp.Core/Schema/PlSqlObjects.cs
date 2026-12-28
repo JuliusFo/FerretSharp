@@ -52,6 +52,9 @@ public sealed record PlSqlObjectSummary(string Owner, string Name, PlSqlKind Kin
     /// <summary>A trigger switched off (<c>ALL_TRIGGERS.STATUS = 'DISABLED'</c>); false for everything else.</summary>
     public bool IsDisabled { get; init; }
 
+    /// <summary>The table or view a trigger is on: it goes with it (WP-120). Null for everything else, and in a file from before.</summary>
+    public TableRef? TriggerOn { get; init; }
+
     /// <summary>The <c>ALL_OBJECTS.OBJECT_TYPE</c> of a part, e.g. <c>PACKAGE BODY</c>.</summary>
     public string ObjectType(PlSqlPart part = PlSqlPart.Spec) => PlSqlKinds.ObjectType(Kind, part);
 }
@@ -202,6 +205,10 @@ public sealed record SourceHit(PlSqlRef Object, PlSqlPart Part, int Line, string
 /// <summary>A row of the object list: <c>OBJECT_NAME</c>, <c>OBJECT_TYPE</c>, <c>STATUS</c>.</summary>
 public sealed record PlSqlObjectRow(string Name, string ObjectType, string Status);
 
+/// <summary>A row of <c>ALL_TRIGGERS</c>.</summary>
+/// <param name="Table">The table or view it is on; null for a schema or database trigger.</param>
+public sealed record TriggerRow(string Name, bool Enabled, TableRef? Table = null);
+
 public static class PlSqlObjectList
 {
     /// <summary>
@@ -212,12 +219,13 @@ public static class PlSqlObjectList
     /// The triggers of <c>ALL_TRIGGERS</c>, switched on or off: one <paramref name="rows"/> does not hold is hidden there for want of
     /// rights – it is listed all the same, its status unknown.
     /// </param>
-    public static IReadOnlyList<PlSqlObjectSummary> Combine(string owner, IEnumerable<PlSqlObjectRow> rows, IReadOnlyCollection<(string Name, bool Enabled)> triggers)
+    public static IReadOnlyList<PlSqlObjectSummary> Combine(string owner, IEnumerable<PlSqlObjectRow> rows, IReadOnlyCollection<TriggerRow> triggers)
     {
         var list = rows.ToList();
         var known = list.Where(r => r.ObjectType == "TRIGGER").Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
         list.AddRange(triggers.Where(t => !known.Contains(t.Name)).Select(t => new PlSqlObjectRow(t.Name, "TRIGGER", "N/A")));
         var disabledTriggers = triggers.Where(t => !t.Enabled).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        var tables = triggers.GroupBy(t => t.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Table, StringComparer.Ordinal);
         var bodies = list.Where(r => r.ObjectType == "PACKAGE BODY").ToDictionary(r => r.Name, r => r.Status, StringComparer.Ordinal);
         return list
             .Select(r => (Row: r, Kind: PlSqlKinds.Of(r.ObjectType)))
@@ -226,6 +234,7 @@ public static class PlSqlObjectList
                 x.Kind.Value.Kind == PlSqlKind.Package ? bodies.GetValueOrDefault(x.Row.Name) : null)
             {
                 IsDisabled = x.Kind.Value.Kind == PlSqlKind.Trigger && disabledTriggers.Contains(x.Row.Name),
+                TriggerOn = x.Kind.Value.Kind == PlSqlKind.Trigger ? tables.GetValueOrDefault(x.Row.Name) : null,
             })
             .OrderBy(o => o.Name, StringComparer.Ordinal)
             .ThenBy(o => o.Kind)

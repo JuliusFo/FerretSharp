@@ -47,7 +47,7 @@ public sealed class ObjectStampTests(OracleContainerFixture oracle)
         await using (var system = new OracleConnection(new OracleConnectionStringBuilder(oracle.RequireConnectionString()) { UserID = "system" }.ConnectionString))
         {
             await system.OpenAsync(Ct);
-            foreach (var sql in new[] { $"CREATE USER OS_STAMPS IDENTIFIED BY \"{password}\" QUOTA UNLIMITED ON users", "GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW, CREATE PROCEDURE TO OS_STAMPS" })
+            foreach (var sql in new[] { $"CREATE USER OS_STAMPS IDENTIFIED BY \"{password}\" QUOTA UNLIMITED ON users", "GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW, CREATE PROCEDURE, CREATE TRIGGER TO OS_STAMPS" })
             {
                 await using var command = system.CreateCommand();
                 command.CommandText = sql;
@@ -81,7 +81,12 @@ public sealed class ObjectStampTests(OracleContainerFixture oracle)
         var structure = await reader.ReadSnapshotAsync(owner, null, Ct);
         foreach (var (sql, changes) in Steps)
         {
-            await Task.Delay(TimeSpan.FromSeconds(1.1), Ct); // LAST_DDL_TIME counts seconds
+            // LAST_DDL_TIME counts seconds: not in the second of the DDL before, whose object would count as moved anyway.
+            while ((stamps = await reader.GetObjectStampsAsync(owner, Ct)).Any(s => s.Changed is null))
+            {
+                await Task.Delay(100, Ct);
+            }
+
             await RunAsync(sql);
 
             var nextStamps = await reader.GetObjectStampsAsync(owner, Ct);
@@ -89,7 +94,7 @@ public sealed class ObjectStampTests(OracleContainerFixture oracle)
             var differs = SinceLastVisit.ObjectChanges(structure, next).Count > 0;
             Assert.True(changes == differs, $"{sql}: the comparison sees {(differs ? "a" : "no")} difference");
             Assert.True(ObjectStamps.Compare(stamps, nextStamps) is { Known: true, Structure: var moved } && (moved || !differs), $"{sql}: a change the stamps do not show");
-            (stamps, structure) = (nextStamps, next);
+            structure = next;
         }
 
         // A unit that breaks: its status moves, compiling it as it is does not count.
@@ -98,5 +103,9 @@ public sealed class ObjectStampTests(OracleContainerFixture oracle)
         Assert.Equal(new StampMove(true, false, false), ObjectStamps.Compare(before, await reader.GetObjectStampsAsync(owner, Ct)));
         await RunAsync("ALTER TABLE OS_A DROP COLUMN Y");
         Assert.Equal(new StampMove(true, true, true), ObjectStamps.Compare(before, await reader.GetObjectStampsAsync(owner, Ct)));
+
+        // A trigger goes with its table (review, M2): the list has to know which.
+        await RunAsync("CREATE TRIGGER OS_T BEFORE INSERT ON OS_B BEGIN NULL; END;");
+        Assert.Equal(new TableRef(owner, "OS_B"), (await reader.GetPlSqlObjectsAsync(owner, Ct)).Single(u => u.Name == "OS_T").TriggerOn);
     }
 }

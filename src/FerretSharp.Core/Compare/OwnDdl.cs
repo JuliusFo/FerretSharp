@@ -39,7 +39,13 @@ public static class OwnChanges
 {
     /// <param name="login">The schema a statement without owner means.</param>
     /// <param name="before">The structure of the check before and of this one: an index is known by its table there.</param>
-    public static SchemaHistoryEntry Mark(SchemaHistoryEntry entry, IReadOnlyCollection<OwnDdl> own, string login, SchemaSnapshot before, SchemaSnapshot now)
+    /// <param name="unitsBefore">The units of the check before: a trigger is known by its table there.</param>
+    /// <remarks>
+    /// What Oracle takes along with a dropped (or renamed) table is the user's own as well: its triggers, and the foreign keys to it. Not
+    /// what becomes invalid by it (decision of the user, 2026-12-28): a side effect easily missed.
+    /// </remarks>
+    public static SchemaHistoryEntry Mark(
+        SchemaHistoryEntry entry, IReadOnlyCollection<OwnDdl> own, string login, SchemaSnapshot before, SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> unitsBefore)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(own);
@@ -58,11 +64,28 @@ public static class OwnChanges
             objects.UnionWith(before.Objects.Concat(now.Objects).Where(o => o.Indexes.Any(i => indexes.Contains(i.Name))).Select(o => o.Name));
         }
 
+        var gone = entry.Objects.Where(o => o.Change == VisitChange.Removed && objects.Contains(o.Name)).Select(o => new TableRef(entry.Owner, o.Name)).ToHashSet();
+        var triggers = unitsBefore.Where(u => u.TriggerOn is { } table && gone.Contains(table)).Select(u => u.Ref).ToHashSet();
         return entry with
         {
-            Objects = [.. entry.Objects.Select(o => objects.Contains(o.Name) || objects.Contains(o.Table.Name) ? o with { Own = true } : o)],
-            Units = [.. entry.Units.Select(u => units.Contains(u.Unit.Name) ? u with { Own = true } : u)],
+            Objects = [.. entry.Objects.Select(o => objects.Contains(o.Name) || objects.Contains(o.Table.Name) || LostOnlyKeysTo(gone, o, before, now) ? o with { Own = true } : o)],
+            Units = [.. entry.Units.Select(u => units.Contains(u.Unit.Name) || (u.Change == PlSqlChangeKind.Removed && triggers.Contains(u.Unit)) ? u with { Own = true } : u)],
         };
+    }
+
+    /// <summary>Without the foreign keys that referenced one of <paramref name="gone"/>, the table did not change.</summary>
+    private static bool LostOnlyKeysTo(HashSet<TableRef> gone, VisitObjectRow row, SchemaSnapshot before, SchemaSnapshot now)
+    {
+        if (gone.Count == 0 || row.Change != VisitChange.Changed
+            || before.Objects.FirstOrDefault(o => o.Name == row.Name) is not { } then || now.Objects.FirstOrDefault(o => o.Name == row.Table.Name) is not { } after)
+        {
+            return false;
+        }
+
+        var keys = then.Constraints.Where(c => c.References is { } table && gone.Contains(table)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        return keys.Count > 0 && Same(now, Without(then), Without(after));
+
+        ObjectSnapshot Without(ObjectSnapshot table) => table with { Constraints = [.. table.Constraints.Where(c => !keys.Contains(c.Name))] };
     }
 
     /// <summary>

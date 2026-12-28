@@ -32,9 +32,16 @@ public sealed record SchemaHistoryEntry(
     /// <summary>The changes as they are kept: at most <see cref="MaxChanges"/>, long definitions cut.</summary>
     public SchemaHistoryEntry Limited()
     {
-        var objects = Objects.Take(MaxChanges).Select(o => o with { Lines = [.. o.Lines.Select(l => l with { Before = Cut(l.Before), After = Cut(l.After) })] }).ToList();
+        var objects = Objects.Take(MaxChanges).Select(Limited).ToList();
         var units = Units.Take(MaxChanges - objects.Count).ToList();
         return this with { Objects = objects, Units = units, More = More + Objects.Count + Units.Count - objects.Count - units.Count };
+    }
+
+    /// <summary>An object as the history keeps it.</summary>
+    public static VisitObjectRow Limited(VisitObjectRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row with { Lines = [.. row.Lines.Select(l => l with { Before = Cut(l.Before), After = Cut(l.After) })] };
     }
 
     private static string? Cut(string? text)

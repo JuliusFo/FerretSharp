@@ -53,6 +53,12 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
 {
     public const int CurrentVersion = 1;
 
+    /// <summary>Writing and forgetting, one after the other: a check that ends after its connection was deleted must not bring a file back.</summary>
+    private readonly FileGate _gate = new();
+
+    /// <summary>Connections deleted in this run. Used inside the gate.</summary>
+    private readonly HashSet<Guid> _deleted = [];
+
     /// <summary>
     /// The version of <see cref="SeenFile"/> and <see cref="ReadFile"/>, which hold the same structure: 2 since the structure holds INVISIBLE columns (WP-119), 3 since it holds NOT NULL
     /// rules the column does not show and leaves out materialized view logs (review 3.83.0 schema-compare-audit), 4 since it names its
@@ -153,7 +159,7 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
 
     /// <summary>Keeps <paramref name="state"/> for the next connect (only while <see cref="UseCache"/>); false if the file could not be written.</summary>
     public Task<bool> SaveAsync(Guid connection, SchemaState state, string source, CancellationToken cancellationToken) =>
-        UseCache ? WriteAsync(StatePath(connection), new StateFile(CurrentVersion, state, source), cancellationToken) : Task.FromResult(true);
+        UseCache ? WriteAsync(connection, StatePath(connection), new StateFile(CurrentVersion, state, source), cancellationToken) : Task.FromResult(true);
 
     /// <summary>What the user saw last of <paramref name="owner"/> on the connection; null if nothing (or the file cannot be used).</summary>
     /// <param name="source">The database and login it must be of (<see cref="SourceOf"/>).</param>
@@ -185,15 +191,16 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
 
     /// <summary>Keeps the structure read last; false if the file could not be written.</summary>
     public Task<bool> SaveLastAsync(Guid connection, LastReadState read, string source, CancellationToken cancellationToken) =>
-        WriteAsync(ReadPath(connection), new ReadFile(CurrentSeenVersion, read, source), cancellationToken);
+        WriteAsync(connection, ReadPath(connection), new ReadFile(CurrentSeenVersion, read, source), cancellationToken);
 
     /// <summary>Keeps what the user saw; false if the file could not be written.</summary>
     public Task<bool> SaveSeenAsync(Guid connection, SeenState seen, string source, CancellationToken cancellationToken) =>
-        WriteAsync(SeenPath(connection), new SeenFile(CurrentSeenVersion, seen, source), cancellationToken);
+        WriteAsync(connection, SeenPath(connection), new SeenFile(CurrentSeenVersion, seen, source), cancellationToken);
 
     /// <summary>Removes the files of a connection (it was deleted); a file that cannot be removed stays.</summary>
-    public void Forget(Guid connection)
+    public Task ForgetAsync(Guid connection) => _gate.SaveAsync(() =>
     {
+        _deleted.Add(connection);
         foreach (var path in new[] { StatePath(connection), SeenPath(connection), ReadPath(connection) })
         {
             try
@@ -205,7 +212,15 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
                 // A cache file: left for the next write, which replaces it.
             }
         }
-    }
+
+        return Task.CompletedTask;
+    }, CancellationToken.None);
+
+    /// <summary>The connection is there again (saved once more from another window), as <see cref="Workspaces.HistoryFileStore{TEntry}.AllowAsync"/>.</summary>
+    public Task AllowAsync(Guid connection) => _gate.ReadAsync(() => Task.FromResult(_deleted.Remove(connection)), CancellationToken.None);
+
+    private Task<bool> WriteAsync<T>(Guid connection, string path, T file, CancellationToken cancellationToken) =>
+        _gate.SaveAsync(() => _deleted.Contains(connection) ? Task.FromResult(true) : WriteAsync(path, file, cancellationToken), cancellationToken);
 
     private static async Task<bool> WriteAsync<T>(string path, T file, CancellationToken cancellationToken)
     {

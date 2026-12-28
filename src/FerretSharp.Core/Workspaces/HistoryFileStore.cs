@@ -25,6 +25,11 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
     public Task<IReadOnlyList<TEntry>> LoadAsync(Guid connectionId, CancellationToken cancellationToken) =>
         _gate.ReadAsync(async () => (await ReadAsync(connectionId, cancellationToken)).Entries, cancellationToken);
 
+    /// <summary>As <see cref="LoadAsync"/>, for who tells "none" from "not known" (review WP-120, K8).</summary>
+    /// <returns>Known is false if there is a file that cannot be read now, or a newer FerretSharp's.</returns>
+    public Task<(IReadOnlyList<TEntry> Entries, bool Known)> TryLoadAsync(Guid connectionId, CancellationToken cancellationToken) =>
+        _gate.ReadAsync(async () => await ReadAsync(connectionId, cancellationToken) is var (entries, write) ? (entries, write != Write.No) : default, cancellationToken);
+
     /// <param name="each">What every entry becomes before it is written, also those already there; null: they stay.</param>
     /// <returns>The history with the new entry, stored if the file allows it.</returns>
     public Task<IReadOnlyList<TEntry>> AddAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken, Func<TEntry, TEntry>? each = null)
