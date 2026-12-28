@@ -23,13 +23,14 @@ Zu einer Zeile will der Nutzer sehen, wann sie eingefügt, geändert oder gelös
 ## Vorschlag (nicht bestätigt)
 
 - **Zeiträume:** mit Recht auf `V$UNDOSTAT` zuerst dessen Wert, sonst 24 h, 12 h, 6 h, 3 h, 90, 45, 15, 5 und 1 Minute. Der freigegebene Plan nannte 24 h → Undo-Reichweite → 15 min; ohne das Recht wäre von einer Reichweite von fünf Stunden nur eine Viertelstunde übrig geblieben. Ohne Recht zeigt der Dialog so mindestens die Hälfte dessen, was ginge.
-- **Beginn nach DDL:** fünf Sekunden nach `ALL_OBJECTS.LAST_DDL_TIME`. Die Zeit rückt auch mit einem Grant oder Index nach vorn, die Flashback nicht stören; der Verlauf ist dann kürzer als möglich, nie falsch.
+- **Beginn nach DDL:** fünf Sekunden nach `ALL_OBJECTS.LAST_DDL_TIME`. Die Zeit rückt auch mit einem Grant oder Index nach vorn, die Flashback nicht stören; der Verlauf ist dann kürzer als möglich, und der Dialog sagt, dass auch sie zählen. Hilft die Zeit nicht (über eine Zeitumstellung ist der Abstand eine Stunde falsch), geht es mit den kürzeren Zeiträumen weiter.
 - **Gelöscht und in derselben Transaktion neu eingefügt** (auch: in eine andere Partition gewandert) steht als zwei Versionen da; die neue wird mit der gelöschten verglichen.
 
 ## Folgen
 
 - **Lizenz:** Die Licensing-Handbücher 19c und 23ai führen Flashback Table, Database, Transaction und Transaction Query als nur EE; Flashback Version Query nennen sie nicht. Dass sie in jeder Edition enthalten ist, folgt daraus nur mittelbar.
 - `VERSIONS_XID` führte nur über Flashback Transaction Query (EE) zum Benutzer: Wer es war, sagt der Dialog nicht.
+- Der genannte Beginn kommt wie die Zeiten der Versionen von der Uhr der Datenbank (`DatabasePoint.At`), nie von der des PCs (Entscheidung des Nutzers zu WP-78, hier im Code-Review nachgezogen).
 - Zeiten: `VERSIONS_STARTTIME` ist eine Serverzeit ohne Zone und auf etwa drei Sekunden genau. Sie bekommt den **jetzigen** Offset des Servers; über eine Zeitumstellung hinweg ist sie eine Stunde daneben.
 - Ein geänderter Primärschlüssel teilt den Verlauf: unter dem alten „gelöscht“, unter dem neuen eine Änderung ohne Vorversion. Der Dialog sagt beides.
 - LONG, XMLTYPE und Objekttypen liest der Leseweg nur als „da oder NULL“, ein CLOB über die ersten 200 Zeichen und die Länge, ein BLOB über die Länge: Eine Änderung darüber hinaus steht als „geschrieben, gleiche Werte“ da.

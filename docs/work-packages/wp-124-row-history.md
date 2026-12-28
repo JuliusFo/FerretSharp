@@ -47,3 +47,22 @@ Vor dem Bauen, je Frage der Planung:
 ## Offen
 - 19c ist nicht gemessen (kein Image im Zugriff): Verhalten von `VERSIONS` nach DDL und die Fehlernummern.
 - Fortsetzungen im Backlog (`docs/backlog/compare-designer-audit.md`).
+
+## Nachtrag: Code-Review (2026-12-28)
+Review per `/branch-code-review` (eigener Reviewer-Agent, Befunde nachgeprüft). Entscheidung des Nutzers: „Alle zwölf beheben – alle zwölf offenen Punkte mit Tests, zweiter Review-Durchgang, dann Push“.
+1. M „Seit …“ kam von der Uhr des PCs, die Versionen von der des Servers. **Behoben:** `PointBackAsync` liefert die Zeit mit (`DatabasePoint.At`); Test.
+2. M Bei einem Primärschlüssel mit `DISABLE`/`NOVALIDATE` stand „Die Zeile steht noch nicht in der Datenbank“. **Behoben:** `RowHistory.Offered` fragt `RowKeyOf` wie die Abfrage; Test.
+3. K Eine Änderung hinter dem Anfang eines CLOB blieb ohne Hinweis, sobald sich daneben etwas änderte. **Behoben:** LOB-Spalten stehen als nur teilweise verglichen da; Test.
+4. K „Früheres lässt sich nicht mehr lesen“ stimmte nach einem Grant oder Index nicht. **Behoben:** Der Text sagt, dass erst ab der letzten DDL gelesen wird und was dazu zählt.
+5. K Ein zweites ORA-01466 (Zeitumstellung) beendete das Lesen. **Behoben:** weiter mit dem nächstkürzeren Zeitraum; Test.
+6. K Eine Zeile, die den Schlüssel einer gelöschten übernahm, stand als „geändert“ ohne markierte Zelle da. **Behoben:** eigene Art „Schlüssel geändert“ mit Erklärung, statt des Hinweises nur für die älteste Version; Test.
+7. K Alle Versionen wurden auf einmal gezeichnet. **Behoben:** `Virtualize` wie im Daten-Diff (E2E mit über 500 Versionen).
+8. K Eine gesperrte Session erneuerte ihren Snapshot zweimal je Versuch. **Behoben:** nur mit dem Zeitpunkt.
+9. K Der Sortiertest bekam sortierte Daten, Daten-Diff und eigenes Fenster hatten keinen Test. **Behoben.**
+10. K Englischer Hinweis zum Kürzel falsch. **Behoben.**
+11. K `flashback.md` lud nicht bei den UI-Dateien. **Behoben** (`paths`).
+12. K Dasselbe Icon wie der Daten-Diff. **Behoben:** Lucide `file-clock`.
+
+- Verworfen, gemessen: Bei mehr als 500 Versionen fehlen die ältesten, nicht die neuesten (Oracle lieferte in zwei Aufbauten mit Löschen und Neueinfügen immer die neueste zuerst; zugesichert ist das nicht).
+- Vorher schon da, im Backlog (`docs/backlog/bugs.md`): Die Maskierung der Fehlerdetails hängt am Profil der Verbindung statt am Ergebnis.
+- Im Test gefunden: Der Test zum Abbrechen hing, wenn der Abbruch vor dem Lesen kam – die Attrappe meldet jetzt, dass sie erreicht ist.
