@@ -73,6 +73,7 @@ public sealed class SatelliteShellTests : ComponentTest
     /// </summary>
     [Theory]
     [InlineData("ddl", true)]
+    [InlineData("links", true)]
     [InlineData("key", true)]
     [InlineData("rows", false)]
     public async Task A_tab_window_renders_when_a_setting_it_shows_changes(string changed, bool renders)
@@ -84,6 +85,7 @@ public sealed class SatelliteShellTests : ComponentTest
         await (changed switch
         {
             "ddl" => App.Settings.UpdateAsync(s => s with { DdlWithoutOwner = !s.DdlWithoutOwner }, Ct),
+            "links" => App.Settings.UpdateAsync(s => s with { LinkOpens = LinkTarget.Tab }, Ct),
             "key" => App.Shortcuts.SetAsync(ShortcutAction.Refresh, KeyChord.Parse("f9")),
             _ => App.Settings.UpdateAsync(s => s with { LobWordWrap = !s.LobWordWrap }, Ct),
         });

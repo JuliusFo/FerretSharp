@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ## [Unreleased]
 
 ### Fixed
-- Form: the tooltip of the footprints below "Referenced by" announced a linked tab even when they open the detail pane under the grid.
+- Form: the tooltip of the footprints below "Referenced by" announced a linked tab even when they open the detail pane under the grid. All tooltips of the footprints follow at once when another window changes *Open linked in*.
 
 ## [3.85.0] - 2026-12-27
 
