@@ -9,7 +9,7 @@ Zweite von drei Stufen nach dem Feedback eines Kollegen (2026-12-09, `wp-113-lin
 - Entschieden (Nutzer, 2026-12-09, beim Start):
   - **„Per Option“** heißt: Die Einstellung **„Verknüpft öffnen in“** wählt, wohin „Verknüpft öffnen“ in einem Tabellen-Tab führt – **Detailbereich (Standard)** oder neuer Tab. Claude hatte zuerst einen Bereich gemeint, den man je Tab öffnet; die Idee des Nutzers war die Umschaltung zwischen Tab und Bereich. Auf Claudes Vorschlag ohne zweites Symbol am Sprung, der andere Weg bleibt erreichbar („Details“ im Kopf des Tabs, „Als Tab öffnen“ im Bereich). Standard „Detailbereich“ (Claude hatte „Neuer Tab“ vorgeschlagen).
   - **Ein** Detailbereich je Tab, Wechsel der Beziehung über die Auswahl im Kopf.
-  - **WP-93:** Die aufklappbare Liste unter „Referenziert von“ entfällt zugunsten von „Im Detailbereich zeigen“ (in der Roadmap unter WP-93 eingetragen, gebaut wird es dort).
+  - **WP-93:** Die aufklappbare Liste unter „Referenziert von“ entfällt zugunsten von „Im Detailbereich zeigen“ (WP-93 ist seit 2026-12-28 gestrichen, Rest in `docs/backlog/grid.md`).
   - **300 ms** nach dem letzten Fokuswechsel lesen.
 - Vorschlag (nicht bestätigt), so gebaut:
   - Ort: unter Grid und Fußzeile des Tabs, Höhe oben ziehbar, je Tab gespeichert; nicht im Dock.
@@ -66,3 +66,16 @@ E2E nach den Fixes (2026-12-09, Testinstanz, echte Klicks; KUNDEN mit Bereich �
 - Punkt 10: Beziehung im Bereich eines Vorschau-Tabs (ADRESSE nach FK-Sprung) per Maus und Tastatur gewählt – der Titel ist sofort nicht mehr kursiv.
 - **Gefunden, vorher schon da:** Rollback nach einem SQL-Statement lädt kein Grid neu – auch der normale AUFTRAG-Tab zeigt den zurückgerollten Wert, nicht nur der Bereich (gezählt per CDP: kein `refreshInfiniteCache`). `WorkspaceEditing.Finish` lädt nur Tabs mit Tracker neu, Undo dagegen alle Tabellen-Tabs (`ReloadTableTabs`). Der Bereich folgt dem Host und damit diesem Weg.
 - Punkt 11 (einmal statt zweimal) nur im bUnit-Test; im Log 0 Warnungen/Fehler.
+
+## Nachtrag: Tooltip im Formular (`fix/form-detail-tooltip`, 2026-12-28)
+Beim Streichen von WP-93 gefunden: Unter „Referenziert von“ im Formular kündigte der Tooltip der Fußspuren immer einen verknüpften Tab an, auch wenn der Klick den Detailbereich öffnet – `FormPanelFrame` gab `ToDetail` nicht weiter. Behoben mit `FormPanelFrameTests` (Gegenprobe gemacht). In der laufenden App nicht geprüft.
+
+Code-Review (2026-12-28, Auto-Modus, unabhängiger Reviewer-Agent über `1b9b8dbd..a0dcd5a6`): kein S, kein M, drei K, alle behoben.
+1. (K) Der Backlog-Eintrag zu WP-93 nannte als Rest „Audit-Tabellen unter ‚Referenziert von‘ kennzeichnen“; auf eine Audit-Tabelle führt aber bewusst nichts (Wunsch des Nutzers, WP-63, ADR 0036) – gestrichen.
+2. (K) `LinkOpens` fehlte in `ShownSettings`: Stellte ein anderes Fenster die Einstellung um, nannten die Tooltips im Formular bis zum nächsten Rendern das alte Ziel (seit WP-114) – aufgenommen, Fall in `SatelliteShellTests` (Gegenprobe gemacht). Die Regel dazu steht schon in `ui-settings.md`.
+3. (K) Die offene Frage aus der Paketdatei von WP-93 (auch im Formular eines Ergebnisses?) fehlte im Backlog – ergänzt.
+
+Zweiter Durchgang (`a0dcd5a6..8528c640`): alle drei gedeckt, ein neuer K-Punkt.
+4. (K) Der Backlog-Eintrag nannte die Audit-Tabelle im Mockup „seit WP-63 abgewählt“, das Mockup ist aber jünger als WP-63 – Wortlaut berichtigt (diesen letzten Fix hat niemand unabhängig geprüft).
+
+Entschieden (Nutzer, 2026-12-28): Die Kennzeichnung der Audit-Tabellen (Punkt 1) bleibt ganz gestrichen, auch für Audit-Tabellen mit eigenem FK, obwohl das Mockup von WP-93 eine zeigt.

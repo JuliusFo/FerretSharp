@@ -16,7 +16,7 @@ Ein verknüpfter Tab (WP-113) folgt der Fokus-Zeile seiner Quelle, aber Quelle u
 - **Per Option**: Die Einstellung „Verknüpft öffnen in“ wählt, wohin die Fußspuren am FK-Sprung und Shift+Klick in einem Tabellen-Tab führen – **Detailbereich (Standard)** oder neuer Tab. Aus einem SQL- oder LINQ-Ergebnis immer ein Tab. Kein zweites Symbol am Sprung; der andere Weg bleibt erreichbar („Details“ im Kopf des Tabs, „Als Tab öffnen“ im Bereich).
 - **Ein** Detailbereich je Tab, die Beziehung wechselt über eine Auswahl im Kopf.
 - Er liest **300 ms** nach dem letzten Fokuswechsel.
-- Abgleich mit WP-93: Die aufklappbare Liste unter „Referenziert von“ im Formular entfällt zugunsten von „Im Detailbereich zeigen“; Zahlen und „Als Tab öffnen“ bleiben (gebaut wird das in WP-93).
+- Abgleich mit WP-93: Die aufklappbare Liste unter „Referenziert von“ im Formular entfällt zugunsten von „Im Detailbereich zeigen“; Zahlen und „Als Tab öffnen“ bleiben. (WP-93 ist seit 2026-12-28 gestrichen, der Rest steht in `docs/backlog/grid.md`; „Im Detailbereich zeigen“ sind im Formular die Fußspuren am Sprung.)
 
 ### Vorschlag (nicht bestätigt) – so gebaut
 
