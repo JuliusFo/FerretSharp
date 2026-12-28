@@ -137,6 +137,22 @@ public sealed class SchemaHistoryTests : IDisposable
     }
 
     /// <summary>
+    /// Connected again right after an own DROP TABLE, only the units are compared at first: the trigger is known by the statement alone. After
+    /// another own DDL on the table it was dropped by someone else.
+    /// </summary>
+    [Theory]
+    [InlineData("DROP TABLE eltern", true)]
+    [InlineData("ALTER TABLE eltern ADD (neu DATE)", false)]
+    public void A_trigger_of_a_dropped_table_is_own_before_the_structure_is_read(string statement, bool own)
+    {
+        var structure = Snapshot(Owner, Table("ELTERN", [Column("ID", "NUMBER")]));
+        PlSqlObjectSummary[] units = [new(Owner, "TR", PlSqlKind.Trigger, "VALID") { TriggerOn = new TableRef(Owner, "ELTERN") }];
+        var entry = Entry() with { Units = SinceLastVisitRows.Of(SinceLastVisit.PlSqlChanges(units, [])) };
+
+        Assert.Equal(own, OwnChanges.Mark(entry, OwnDdl.Of(statement), Owner, structure, structure, units).Units.Single().Own);
+    }
+
+    /// <summary>
     /// Decision of the user, 2026-12-28: the foreign keys that go with an own <c>DROP PRIMARY KEY CASCADE</c> are own. One dropped while the
     /// user only added a column to the parent is someone else's, and so is a lost trigger of a view replaced here: easily missed, it stays news.
     /// </summary>

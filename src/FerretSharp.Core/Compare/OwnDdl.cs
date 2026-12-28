@@ -23,6 +23,9 @@ public enum OwnDdlKind
 /// <param name="Owner">Null if the statement names none: the schema of the login.</param>
 public sealed record OwnDdl(OwnDdlKind Kind, string? Owner, string Name)
 {
+    /// <summary>A <c>DROP</c>: what hangs on the object goes with it, known before the structure is read again.</summary>
+    public bool Drops { get; init; }
+
     /// <summary>
     /// The objects <paramref name="statement"/> changes itself: two for a rename, none for what the history does not know (a
     /// sequence, GRANT). Not what it only refers to (the parent of a foreign key), nor what becomes invalid by it – that is news.
@@ -68,6 +71,8 @@ public static class OwnChanges
         var gone = entry.Objects.Where(o => o.Change == VisitChange.Removed && objects.Contains(o.Name)).Select(o => new TableRef(entry.Owner, o.Name)).ToHashSet();
         var lostKey = entry.Objects.Where(o => o.Change == VisitChange.Changed && objects.Contains(o.Name)
             && o.Lines.Any(l => l.Kind is CompareKind.PrimaryKey or CompareKind.Unique && l.Change != VisitChange.Added)).Select(o => new TableRef(entry.Owner, o.Name)).ToHashSet();
+        // Right after connecting again only the units are compared, the structure later: the statement says that the table is gone.
+        gone.UnionWith(mine.Where(o => o is { Kind: OwnDdlKind.Object, Drops: true }).Select(o => new TableRef(entry.Owner, o.Name)));
         var triggers = unitsBefore.Where(u => u.TriggerOn is { } table && gone.Contains(table)).Select(u => u.Ref).ToHashSet();
         return entry with
         {

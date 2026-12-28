@@ -346,7 +346,7 @@ public static class SqlAnalysis
         {
             if (target is not null)
             {
-                found.Add(new(kind, target.Owner, target.Name));
+                found.Add(new(kind, target.Owner, target.Name) { Drops = tokens[0].IsWord("DROP") });
             }
         }
 
