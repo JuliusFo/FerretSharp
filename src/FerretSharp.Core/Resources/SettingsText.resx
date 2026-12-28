@@ -493,6 +493,13 @@
   <data name="HintReloadSchema" xml:space="preserve">
     <value>Reads tables, views and PL/SQL again, also the structure of open tabs – after a script or another tool changed the schema.</value>
   </data>
+  <data name="ActionSchemaHistory" xml:space="preserve">
+    <value>Schema history</value>
+    <comment>Shortcut action: the dialog with what changed in the schema (WP-120)</comment>
+  </data>
+  <data name="HintSchemaHistory" xml:space="preserve">
+    <value>What changed in the schema of the shown connection, by day, with a search for a table or unit.</value>
+  </data>
   <data name="ActionSchemaGrants" xml:space="preserve">
     <value>Privileges in the schema</value>
     <comment>Shortcut action (WP-71): opens the tab with the object privileges of the schema</comment>

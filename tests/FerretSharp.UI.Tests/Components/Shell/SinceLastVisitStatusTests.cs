@@ -34,7 +34,7 @@ public sealed class SinceLastVisitStatusTests : ComponentTest
         var connection = FakeDatabase.Connection(reader);
         var connector = Substitute.For<IDatabaseConnector>();
         connector.OpenAsync(profile, Arg.Any<string>(), SchemaCompareLoader.SessionAction, Arg.Any<CancellationToken>()).Returns(connection);
-        var visits = new SinceLastVisitService(new SchemaStateStore(_folder.Combine("schema"), App.Settings), new SchemaCompareLoader(connections, connector),
+        var visits = new SinceLastVisitService(new SchemaStateStore(_folder.Combine("schema"), App.Settings), new SchemaHistoryStore(_folder.Combine("history")), new SchemaCompareLoader(connections, connector),
             new ReportExceptionSource(App.Settings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, App.Time);
         Services.AddSingleton(visits);
         var scope = await App.OpenAsync(profile);
@@ -47,10 +47,19 @@ public sealed class SinceLastVisitStatusTests : ComponentTest
         Assert.DoesNotContain("muted", status.Find(".visit-status").ClassList);
 
         await FireAsync(status, ".visit-status .status-link", b => b.ClickAsync());
+        Assert.Equal(profile.Id, App.Shell.SchemaHistoryOf);
+        var dialog = Render<SchemaHistoryDialog>(p => p.Add(d => d.ConnectionId, profile.Id)
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell));
 
         await status.WaitForAssertionAsync(() => Assert.Contains("muted", status.Find(".visit-status").ClassList));
         Assert.True(visits.ReportOf(profile.Id, scope.Active.Schema)!.Seen);
-        Assert.Contains("2 weitere", status.Find(".visit-dialog").TextContent, StringComparison.Ordinal); // 302 new ones, 300 listed
+        await dialog.WaitForAssertionAsync(() => Assert.Contains("2 weitere", dialog.Find(".visit-new").TextContent, StringComparison.Ordinal)); // 302 new ones, 300 listed
+
+        // WP-120: they are not listed twice, but a search asks the history as well – and there it says when.
+        Assert.Empty(dialog.FindAll(".visit-entry"));
+        await FireAsync(dialog, ".visit-tools input", i => i.InputAsync("t30"));
+        await dialog.WaitForAssertionAsync(() => Assert.Equal(["T300", "T301", "T302", "T303"], dialog.FindAll(".visit-entry .visit-head .mono").Select(n => n.TextContent)));
+        Assert.Equal(4, dialog.FindAll(".visit-new .visit-head .mono").Count);
 
         await FireAsync(status, ".visit-status .icon-btn", b => b.ClickAsync());
         await status.WaitForAssertionAsync(() => Assert.Empty(status.FindAll(".visit-status")));

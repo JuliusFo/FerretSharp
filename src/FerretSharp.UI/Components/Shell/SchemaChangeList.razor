@@ -1,0 +1,175 @@
+@* The changed tables, views and PL/SQL units of the schema history dialog (WP-47, WP-120): the new ones above and each entry of the
+   history. A name opens its table or unit if the explorer knows it. *@
+@using FerretSharp.Core.Compare
+@using FerretSharp.Core.Schema
+
+@if (Objects.Count > 0)
+{
+    @if (Headings)
+    {
+        <h4>@ShellText.Visit_Objects</h4>
+    }
+    <ul class="visit-list">
+        @foreach (var row in Objects.Take(Max))
+        {
+            <li>
+                <div class="visit-head">
+                    <span class="visit-badge @Badge(row.Change)">@ChangeText(row.Change)</span>
+                    @Icons.For(TableKindOf(row.Kind))
+                    @if (row.Change != VisitChange.Removed && Schema?.Find(row.Table) is { } table)
+                    {
+                        <button class="link-btn mono" title="@ShellText.Visit_OpenTable" @onclick="() => OnOpenTable.InvokeAsync(table)">@row.Name</button>
+                    }
+                    else
+                    {
+                        <span class="mono">@row.Name</span>
+                    }
+                    @Own(row.Own)
+                </div>
+                @if (row.Lines.Count > 0)
+                {
+                    <ul class="visit-lines">
+                        @foreach (var line in row.Lines)
+                        {
+                            <li>
+                                <span class="visit-badge @Badge(line.Change)">@ChangeText(line.Change)</span>
+                                @if (KindText(line.Kind) is { } kind)
+                                {
+                                    <span class="muted">@kind</span>
+                                }
+                                <span class="mono">@line.Name</span>
+                                @if (line.Kind == CompareKind.Definition)
+                                {
+                                    <span class="muted">@ShellText.Visit_QueryChanged</span>
+                                }
+                                else if (line.Before is not null && line.After is not null)
+                                {
+                                    <span class="mono visit-def">@line.Before → @line.After</span>
+                                }
+                                else if ((line.After ?? line.Before) is { } definition)
+                                {
+                                    <span class="mono visit-def">@definition</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </li>
+        }
+    </ul>
+    @More(Objects.Count)
+}
+@if (Units.Count > 0)
+{
+    @if (Headings)
+    {
+        <h4>@ShellText.Visit_PlSql</h4>
+    }
+    <ul class="visit-list">
+        @foreach (var row in Units.Take(Max))
+        {
+            <li class="visit-head">
+                <span class="visit-badge @PlSqlBadge(row.Change)">@PlSqlText(row.Change)</span>
+                @Icons.For(row.Unit.Kind)
+                @if (row.Change != PlSqlChangeKind.Removed && Schema?.FindPlSql(row.Unit) is { } unit)
+                {
+                    <button class="link-btn mono" title="@ShellText.Visit_OpenUnit" @onclick="() => OnOpenUnit.InvokeAsync(unit)">@row.Unit.Name</button>
+                }
+                else
+                {
+                    <span class="mono">@row.Unit.Name</span>
+                }
+                <span class="muted">@ExplorerList.KindLabel(row.Unit.Kind)</span>
+                @Own(row.Own)
+            </li>
+        }
+    </ul>
+    @More(Units.Count)
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<VisitObjectRow> Objects { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<VisitUnitRow> Units { get; set; } = [];
+
+    /// <summary>The lists of the explorer, to open a name; null while not connected, or for changes of another schema or database.</summary>
+    [Parameter]
+    public SchemaCache? Schema { get; set; }
+
+    /// <summary>Listed per part: a delivery can change thousands of tables, and the dialog drew them all.</summary>
+    [Parameter]
+    public int Max { get; set; } = 300;
+
+    [Parameter]
+    public bool Headings { get; set; }
+
+    [Parameter]
+    public EventCallback<TableSummary> OnOpenTable { get; set; }
+
+    [Parameter]
+    public EventCallback<PlSqlObjectSummary> OnOpenUnit { get; set; }
+
+    private RenderFragment More(int count) => __builder =>
+    {
+        if (count > Max)
+        {
+            <p class="muted">@TextFormat.Format(ShellText.Visit_More, count - Max)</p>
+        }
+    };
+
+    private static RenderFragment Own(bool own) => __builder =>
+    {
+        if (own)
+        {
+            <span class="muted visit-own" title="@ShellText.Visit_OwnTitle">@ShellText.Visit_Own</span>
+        }
+    };
+
+    private static TableKind TableKindOf(CompareKind kind) => kind switch
+    {
+        CompareKind.View => TableKind.View,
+        CompareKind.MaterializedView => TableKind.MaterializedView,
+        _ => TableKind.Table,
+    };
+
+    private static string Badge(VisitChange change) => change switch
+    {
+        VisitChange.Added => "added",
+        VisitChange.Removed => "removed",
+        _ => "changed",
+    };
+
+    private static string ChangeText(VisitChange change) => change switch
+    {
+        VisitChange.Added => ShellText.Visit_New,
+        VisitChange.Removed => ShellText.Visit_Removed,
+        _ => ShellText.Visit_Changed,
+    };
+
+    private static string PlSqlBadge(PlSqlChangeKind kind) => kind switch
+    {
+        PlSqlChangeKind.Added => "added",
+        PlSqlChangeKind.Removed => "removed",
+        _ => "invalid",
+    };
+
+    private static string PlSqlText(PlSqlChangeKind kind) => kind switch
+    {
+        PlSqlChangeKind.Added => ShellText.Visit_New,
+        PlSqlChangeKind.Removed => ShellText.Visit_Removed,
+        _ => ShellText.Visit_NowInvalid,
+    };
+
+    private static string? KindText(CompareKind kind) => kind switch
+    {
+        CompareKind.Column => CompareViewText.Compare_KindColumn,
+        CompareKind.PrimaryKey => CompareViewText.Compare_KindPrimaryKey,
+        CompareKind.Unique => CompareViewText.Compare_KindUnique,
+        CompareKind.ForeignKey => CompareViewText.Compare_KindForeignKey,
+        CompareKind.Check => CompareViewText.Compare_KindCheck,
+        CompareKind.Index => CompareViewText.Compare_KindIndex,
+        _ => null, // the query and the status of a view: their name says it
+    };
+}

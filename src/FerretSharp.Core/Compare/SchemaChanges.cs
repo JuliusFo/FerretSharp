@@ -88,6 +88,38 @@ public static class SinceLastVisit
             .ToList();
     }
 
+    /// <summary>
+    /// What the user saw, with the units and views valid now that were invalid then: becoming valid is no news, but becoming invalid once more
+    /// is – against the old state it was not (review WP-120, M1). The same object if there is none.
+    /// </summary>
+    public static SeenState WithRecovered(SeenState seen, SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> units)
+    {
+        ArgumentNullException.ThrowIfNull(seen);
+        ArgumentNullException.ThrowIfNull(now);
+        ArgumentNullException.ThrowIfNull(units);
+        var valid = units.Where(u => !u.IsInvalid && !u.StatusHidden).GroupBy(u => u.Ref).ToDictionary(g => g.Key, g => g.First());
+        var views = now.Objects.Where(o => o is { Kind: TableKind.View, Invalid: false }).ToDictionary(o => o.Name, StringComparer.Ordinal);
+        bool Back(PlSqlObjectSummary unit) => unit.IsInvalid && valid.ContainsKey(unit.Ref);
+        bool ViewBack(ObjectSnapshot view) => view is { Kind: TableKind.View, Invalid: true } && views.ContainsKey(view.Name);
+        return !seen.PlSqlObjects.Any(Back) && !seen.Snapshot.Objects.Any(ViewBack)
+            ? seen
+            : seen with
+            {
+                PlSqlObjects = [.. seen.PlSqlObjects.Select(u => Back(u) ? u with { Status = valid[u.Ref].Status, BodyStatus = valid[u.Ref].BodyStatus } : u)],
+                Snapshot = seen.Snapshot with { Objects = [.. seen.Snapshot.Objects.Select(o => ViewBack(o) ? Valid(o, views[o.Name]) : o)] },
+            };
+    }
+
+    /// <summary>
+    /// The columns of an invalid view can have the type UNDEFINED, which counts as unknown only while it is invalid: they take the type of now,
+    /// or a view that is only valid again would show every column as changed (second pass, N1). What else differs stays a difference.
+    /// </summary>
+    private static ObjectSnapshot Valid(ObjectSnapshot view, ObjectSnapshot now) => view with
+    {
+        Invalid = false,
+        Columns = [.. view.Columns.Select(c => c.DataType == "UNDEFINED" && now.Columns.FirstOrDefault(n => n.Name == c.Name) is { } known ? known : c)],
+    };
+
     /// <summary>Entries of <paramref name="now"/> whose key <paramref name="seen"/> does not have; none if nothing was seen of a model.</summary>
     public static IReadOnlyList<ModelIssue> NewModelIssues(IReadOnlyCollection<string>? seen, IReadOnlyList<ModelIssue> now)
     {

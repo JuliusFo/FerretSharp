@@ -96,6 +96,12 @@ internal sealed class TestApp : IAsyncDisposable
     /// <summary>The tables of the fake schema; KUNDEN unless a test adds some before connecting.</summary>
     public IReadOnlyList<TableSummary> Tables { get; set; } = [Kunden];
 
+    /// <summary>What <c>ALL_OBJECTS</c> says of the schema's objects (WP-120); nothing unless a test says otherwise.</summary>
+    public IReadOnlyList<ObjectStamp> Stamps { get; set; } = [];
+
+    /// <summary>What asking for <see cref="Stamps"/> does first; completes at once unless a test holds it.</summary>
+    public Func<CancellationToken, Task>? OnStamps { get; set; }
+
     /// <summary>What the login may read beside <see cref="Tables"/> (a grant without synonym); nothing unless a test says otherwise.</summary>
     public IReadOnlyList<ExistingName> ExistingNames { get; set; } = [];
 
@@ -471,6 +477,15 @@ internal sealed class TestApp : IAsyncDisposable
             FailSchemaRead?.Invoke() is { } failure ? Task.FromException<IReadOnlyList<TableSummary>>(failure)
             : HoldTables is { } holdTables ? holdTables().ContinueWith(_ => Tables, TaskScheduler.Default) : Task.FromResult(Tables));
         reader.GetPlSqlObjectsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => PlSqlObjects);
+        reader.GetObjectStampsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            if (OnStamps is { } wait)
+            {
+                await wait(call.Arg<CancellationToken>());
+            }
+
+            return Stamps;
+        });
         reader.GetPlSqlInfoAsync(Arg.Any<PlSqlObjectSummary>(), Arg.Any<CancellationToken>()).Returns(call => PlSqlInfo(call.Arg<PlSqlObjectSummary>()));
         reader.GetTriggerColumnsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => TriggerColumns);
         reader.GetObjectInfoAsync(Arg.Any<TableSummary>(), Arg.Any<CancellationToken>()).Returns(_ => new ObjectInfo("VALID", null, null, TableComment, null, null, null, false, false));

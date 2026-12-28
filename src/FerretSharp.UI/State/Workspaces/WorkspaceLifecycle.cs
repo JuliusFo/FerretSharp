@@ -28,8 +28,12 @@ public sealed partial class WorkspaceLifecycle(
     TimeProvider? time = null,
     FerretSharp.Core.Schema.SchemaStateStore? schemaStates = null,
     Func<bool>? schemaRunRunning = null,
-    FerretSharp.Core.Quality.QualityStore? quality = null)
+    FerretSharp.Core.Quality.QualityStore? quality = null,
+    FerretSharp.Core.Compare.SchemaHistoryStore? schemaHistory = null)
 {
+    /// <summary>DDL ran on the connection (its id, the statement): the schema history tells it as the user's own (WP-120).</summary>
+    internal Action<Guid, string>? DdlRan { get; set; }
+
     /// <summary>The clock of time travel and diff points (review 3.70.0, C11: the tests computed with the real one).</summary>
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 

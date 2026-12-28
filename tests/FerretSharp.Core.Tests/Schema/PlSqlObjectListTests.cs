@@ -20,7 +20,7 @@ public class PlSqlObjectListTests
             new("AUFRAEUMEN", "PROCEDURE", "INVALID"),
         ];
 
-        var list = PlSqlObjectList.Combine("APP", rows, [("TRG_ALT", false)]);
+        var list = PlSqlObjectList.Combine("APP", rows, [new("TRG_ALT", false, new("APP", "ALT"))]);
 
         Assert.Equal(["AUFRAEUMEN", "BERECHNE_RABATT", "PKG_NUR_SPEC", "PKG_RECHNUNG", "TRG_ALT", "TRG_KUNDEN_HIST"], list.Select(o => o.Name));
         var package = list.Single(o => o.Name == "PKG_RECHNUNG");

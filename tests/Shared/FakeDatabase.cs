@@ -20,6 +20,7 @@ internal static class FakeDatabase
         reader.GetForeignKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
         reader.GetPrimaryKeysAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
         reader.GetPlSqlObjectsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([]);
+        reader.GetObjectStampsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([]); // says nothing: the structure is read
         return reader;
     }
 

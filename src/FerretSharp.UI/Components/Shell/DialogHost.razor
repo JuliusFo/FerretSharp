@@ -30,6 +30,11 @@
     <WorkCloneDialog OnClose="Shell.CloseWorkClones" />
 }
 
+@if (Shell.SchemaHistoryOf is { } historyOf && historyOf == Shell.CurrentConnection)
+{
+    <SchemaHistoryDialog @key="historyOf" ConnectionId="historyOf" />
+}
+
 @if (Shell.ExportRequest is { } exportRequest)
 {
     <ConnectionExportDialog @key="exportRequest" Request="exportRequest" />

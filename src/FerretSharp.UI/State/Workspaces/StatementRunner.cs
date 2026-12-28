@@ -251,9 +251,16 @@ public sealed class StatementRunner(
 
             // WP-26: a trigger that does not compile was created all the same (disabled) – the schema changed. So did it with one
             // whose status could not be read.
-            return ran.Error is TriggerCompileException or TriggerNotCheckedException ? failed with { SchemaChanged = true } : failed;
+            if (ran.Error is not (TriggerCompileException or TriggerNotCheckedException))
+            {
+                return failed;
+            }
+
+            lifecycle.DdlRan?.Invoke(scope.Id, statement);
+            return failed with { SchemaChanged = true };
         }
 
+        lifecycle.DdlRan?.Invoke(scope.Id, statement);
         var logged = await LogAsync(scope, log, at, DateTimeOffset.Now - at, ddl: true);
         return new StatementOutcome(at, DateTimeOffset.Now - at) { SchemaChanged = true, History = logged };
     }

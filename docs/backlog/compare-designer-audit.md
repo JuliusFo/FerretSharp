@@ -27,6 +27,7 @@ Für ein Paket oder ein kleines Thema geeignet. Auswahl von Claude (nicht bestä
   - Später: Verlauf ohne Historientabelle über Flashback (`VERSIONS BETWEEN`; braucht Rechte, reicht nur so weit wie das Undo).
   - „Audit anlegen/abgleichen…“ im Objektmenü einer Tabelle (Explorer und Tab-Kopf, seit WP-70 `TableMenuBody`) (WP-26 bietet es über die Zeile über den Spalten an; „Anlegen“ nur, wenn die Einstellung `CreateAuditTables` es erlaubt, wie Zeile und Designer). 
   - Mehrere Tabellen auf einmal abgleichen (z. B. nach einem Wechsel der Vorlage oder vielen Spaltenänderungen): Liste der veralteten Audit-Tabellen eines Schemas mit einem Skript.
+- Fortsetzung von WP-120 (Schema-Verlauf): geänderte PL/SQL-Einheiten zeigen („Package X geändert“). `ALL_OBJECTS.TIMESTAMP` schlägt auch an, wenn Oracle die Einheit nach einer Änderung ihrer Tabelle still neu kompiliert; sicher wäre nur ein Vergleich des Quelltexts (`ALL_SOURCE` über das ganze Schema, über das VPN teuer).
 - Schema-Verlauf: wer es war (Frage des Nutzers zu WP-120, 2026-12-22). DB-User, OS-User und Rechner zu einem Eintrag aus `UNIFIED_AUDIT_TRAIL` zeigen, wenn der User ihn lesen darf und eine Policy DDL erfasst. Vorher am echten Server prüfen, ob beides zutrifft (`AUDIT_UNIFIED_ENABLED_POLICIES`); sonst bliebe nur ein DDL-Trigger im Schema. Prüfen, was davon auf Prod ins Log darf (Rechner- und Benutzernamen).
 
 ## Nur bei Bedarf

@@ -120,6 +120,9 @@ public sealed class ActiveConnection(
     /// </summary>
     public DbAction? ExplorerHeldFor => _explorer?.Current?.HeldFor;
 
+    /// <inheritdoc cref="ExplorerSession.IsIdle"/>
+    public bool ExplorerIsIdle => _explorer?.IsIdle == true;
+
     public ConnectionError? Error { get; private set; }
 
     public bool IsConnected => Status == ConnectionStatus.Connected;

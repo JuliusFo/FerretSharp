@@ -726,7 +726,15 @@
     <comment>Setting label (WP-47).</comment>
   </data>
   <data name="Settings_SinceLastVisitHint" xml:space="preserve">
-    <value>After connecting, the structure of the schema (tables, views, columns, constraints, indexes, PL/SQL) is read in the background on a session of its own and compared with what you saw last. If something changed, the status bar shows how many changes there are; they count until you look at them. With a C# model, new entries of the model report count too. A connection that was gone for less than an hour is not read again.</value>
+    <value>After connecting, the structure of the schema (tables, views, columns, constraints, indexes, PL/SQL) is compared in the background with what you saw last. It is read on a session of its own, but only if a short query says that something moved since it was read last. If something changed, the status bar shows how many changes there are; they count until you look at them, except those made in FerretSharp. The schema history of the connection keeps them all. With a C# model, new entries of the model report count too. A connection that was gone for less than an hour is not read again at once.</value>
+  </data>
+  <data name="Settings_WatchSchema" xml:space="preserve">
+    <value>Look for changes in the background</value>
+    <comment>Setting label (WP-120).</comment>
+  </data>
+  <data name="Settings_WatchSchemaHint" xml:space="preserve">
+    <value>While a connection is open, a short query asks about every {0} minutes whether something moved in the schema. Only then its structure is read again, at most every {1} minutes. The status bar and the schema history show what changed; explorer and tabs stay as they are until you reload the schema. Does nothing without “Changes since your last visit”.</value>
+    <comment>{0} and {1} = minutes</comment>
   </data>
   <data name="Settings_LinkOpens" xml:space="preserve">
     <value>Open linked in</value>

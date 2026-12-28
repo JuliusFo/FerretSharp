@@ -1570,7 +1570,7 @@
     <value>Was sich im Schema dieser Verbindung geändert hat, seit du zuletzt nachgesehen hast: Tabellen, Views, Spalten, Constraints, Indizes, PL/SQL und neue Einträge im C#-Modellbericht. Ein Klick zeigt sie; danach gelten sie als gesehen.</value>
   </data>
   <data name="Visit_SeenTitle" xml:space="preserve">
-    <value>Die Änderungen, die du schon angesehen hast. Ein Klick zeigt sie noch einmal.</value>
+    <value>Die Änderungen, die du schon angesehen hast. Ein Klick zeigt sie noch einmal im Schema-Verlauf.</value>
   </data>
   <data name="Visit_Dismiss" xml:space="preserve">
     <value>Ausblenden: als gesehen zählen, ohne sie anzusehen</value>
@@ -1616,6 +1616,48 @@
   </data>
   <data name="Visit_OpenUnit" xml:space="preserve">
     <value>Einheit öffnen</value>
+  </data>
+  <data name="Visit_Own" xml:space="preserve">
+    <value>aus FerretSharp</value>
+  </data>
+  <data name="Visit_OwnTitle" xml:space="preserve">
+    <value>Ein DDL aus FerretSharp nannte dieses Objekt seit der vorigen Prüfung. Es zählt nicht als neu.</value>
+  </data>
+  <data name="History_Title" xml:space="preserve">
+    <value>Schema-Verlauf</value>
+  </data>
+  <data name="History_Search" xml:space="preserve">
+    <value>Tabelle, Spalte, PL/SQL suchen …</value>
+  </data>
+  <data name="History_Checked" xml:space="preserve">
+    <value>Zuletzt geprüft: {0}</value>
+  </data>
+  <data name="History_CheckedTitle" xml:space="preserve">
+    <value>Die letzte Prüfung, bei der die Struktur des Schemas bekannt war</value>
+  </data>
+  <data name="History_SpanTitle" xml:space="preserve">
+    <value>Zwischen diesen beiden Prüfungen geändert. Wer es war, sagt die Datenbank nicht.</value>
+  </data>
+  <data name="History_NotKept" xml:space="preserve">
+    <value>… und {0} weitere, nicht aufgehoben</value>
+  </data>
+  <data name="History_Older" xml:space="preserve">
+    <value>Ältere zeigen</value>
+  </data>
+  <data name="History_Empty" xml:space="preserve">
+    <value>Noch keine Änderungen aufgezeichnet. FerretSharp hält fest, was sich von einer Prüfung zur nächsten unterscheidet.</value>
+  </data>
+  <data name="History_NotReadable" xml:space="preserve">
+    <value>Der Verlauf dieser Verbindung ist gerade nicht lesbar: Ein anderes Programm hält die Datei, oder ein neueres FerretSharp hat sie geschrieben. Sie bleibt, wie sie ist; was inzwischen gefunden wird, bleibt bis zum Beenden von FerretSharp erhalten.</value>
+  </data>
+  <data name="History_NothingFound" xml:space="preserve">
+    <value>Nichts gefunden.</value>
+  </data>
+  <data name="History_Reload" xml:space="preserve">
+    <value>Schema neu laden</value>
+  </data>
+  <data name="History_ReloadTitle" xml:space="preserve">
+    <value>Explorer und offene Tabs zeigen das Schema, wie es zuletzt geladen wurde. Damit wird es neu gelesen.</value>
   </data>
   <data name="Visit_ModelTableWithoutEntity" xml:space="preserve">
     <value>Tabelle ohne Entity</value>

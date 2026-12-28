@@ -794,6 +794,13 @@ public sealed partial class ShellState
 
     public void CloseImport() => Set(() => ImportOpen = false);
 
+    /// <summary>The connection whose schema history is open in a dialog (WP-120): from the status bar, the command palette or the connection's menu.</summary>
+    public Guid? SchemaHistoryOf { get; private set; }
+
+    public void OpenSchemaHistory(Guid connectionId) => Set(() => SchemaHistoryOf = connectionId);
+
+    public void CloseSchemaHistory() => Set(() => SchemaHistoryOf = null);
+
     /// <summary>The work clone dialog is open (WP-40): from the status bar or the command palette.</summary>
     public bool WorkClonesOpen { get; private set; }
 

@@ -577,7 +577,16 @@ span.env-swatch { cursor: default; }
 .visit-status.muted { color: var(--faint); }
 .dialog.visit-dialog { width: min(760px, 92vw); }
 .visit-dialog .dialog-body { max-height: 70vh; }
+.visit-dialog h3 { margin: 0 0 6px; font-size: 14px; }
 .visit-dialog h4 { margin: 14px 0 6px; font-size: 13px; }
+.visit-dialog .muted, .visit-of { color: var(--muted); font-weight: 400; }
+.visit-tools { display: flex; align-items: center; gap: 12px; padding: 10px 16px 0; }
+.visit-tools .search { flex: 1 1 auto; min-width: 0; }
+.visit-new, .visit-day { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+.visit-dialog section:last-of-type { border-bottom: 0; }
+.visit-entry + .visit-entry { margin-top: 12px; }
+.visit-entry > .small { margin-bottom: 4px; }
+.visit-entry .visit-list + .visit-list { margin-top: 6px; }
 .visit-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .visit-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .visit-lines { list-style: none; margin: 4px 0 0 22px; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }

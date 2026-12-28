@@ -23,6 +23,8 @@
                     Value="Settings.Current.SchemaFromCache" OnChange="on => UpdateAsync(s => s with { SchemaFromCache = on })" />
     <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.SinceLastVisit" Options="SettingsOptions.OnOff"
                     Value="Settings.Current.SinceLastVisit" OnChange="on => UpdateAsync(s => s with { SinceLastVisit = on })" />
+    <SettingsChoice TValue="bool" Filter="Filter" Key="SettingKey.WatchSchema" Options="SettingsOptions.OnOff" Disabled="!Settings.Current.SinceLastVisit"
+                    Value="Settings.Current.WatchSchema" OnChange="on => UpdateAsync(s => s with { WatchSchema = on })" />
     <SettingsChoice TValue="int" Filter="Filter" Key="SettingKey.LockWait" Options="SettingsOptions.LockWaits"
                     Value="Settings.Current.LockWaitSeconds" OnChange="seconds => UpdateAsync(s => s with { LockWaitSeconds = seconds })">
         <Hint><Fmt Text="@SettingsViewText.Settings_LockWaitHint"><Arg0><code>@SettingsCatalog.LockWaitClause</code></Arg0></Fmt></Hint>

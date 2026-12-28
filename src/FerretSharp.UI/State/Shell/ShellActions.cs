@@ -107,6 +107,9 @@ public static class ShellActions
             [ShortcutAction.SchemaSynonyms] = InExplorerOnly(state => state.OpenSynonymList()),
             [ShortcutAction.SchemaGrants] = InExplorerOnly(state => state.OpenGrantList()),
             [ShortcutAction.ReloadSchema] = InExplorerOnly(state => state.RequestSchemaReload()),
+            [ShortcutAction.SchemaHistory] = new(
+                context => context.Connected ? null : WorkspaceText.NoActiveConnection,
+                (shell, _, _) => shell.State.OpenSchemaHistory(shell.Window.Shown.Id)),
             [ShortcutAction.ToggleChanges] = InExplorerOnly(state => state.ToggleChanges()),
             [ShortcutAction.ToggleInspector] = InExplorerOnly(state => state.ToggleDock(DockPanel.Inspector)),
             [ShortcutAction.ToggleWorkspaces] = InExplorerOnly(state => state.ToggleDock(DockPanel.Workspaces)),

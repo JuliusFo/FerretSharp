@@ -20,7 +20,17 @@ public sealed partial class OracleSchemaReader
 
     // Which triggers there are says ALL_TRIGGERS: a user with SELECT only sees those of another schema there, but not in ALL_OBJECTS
     // (measured in R19 and R29) – the list said the schema had none.
-    private const string TriggersSql = "SELECT trigger_name, status FROM all_triggers WHERE owner = :owner AND trigger_name NOT LIKE 'BIN$%'";
+    private const string TriggersSql = "SELECT trigger_name, status, table_owner, table_name FROM all_triggers WHERE owner = :owner AND trigger_name NOT LIKE 'BIN$%'";
+
+    // With the indexes: creating one on a table that has no segment yet (never had a row) does not move the time of the table (measured
+    // against Oracle 23, WP-120, ObjectStampTests). A time of this very second is left out: LAST_DDL_TIME counts seconds, a second DDL in it
+    // would show nothing.
+    private const string ObjectStampsSql = """
+        SELECT object_name, object_type, status, CASE WHEN last_ddl_time <> SYSDATE THEN last_ddl_time END FROM all_objects
+         WHERE owner = :owner
+           AND object_type IN ('TABLE', 'INDEX', 'VIEW', 'MATERIALIZED VIEW', 'PACKAGE', 'PACKAGE BODY', 'PROCEDURE', 'FUNCTION', 'TRIGGER')
+           AND object_name NOT LIKE 'BIN$%'
+        """;
 
     private const string PlSqlInfoSql = """
         SELECT object_type, status, created, last_ddl_time FROM all_objects
@@ -138,9 +148,14 @@ public sealed partial class OracleSchemaReader
         var rows = await session.ReadListAsync(PlSqlObjectsSql, [new("owner", owner)], reader =>
             new PlSqlObjectRow(reader.GetString(0), reader.GetString(1), reader.GetString(2)), cancellationToken, many: true);
         var triggers = await session.ReadListAsync(TriggersSql, [new("owner", owner)],
-            r => (Name: r.GetString(0), Enabled: Text(r, 1) != "DISABLED"), cancellationToken, many: true);
+            r => new TriggerRow(r.GetString(0), Text(r, 1) != "DISABLED", Text(r, 2) is { } tableOwner && Text(r, 3) is { } table ? new TableRef(tableOwner, table) : null),
+            cancellationToken, many: true);
         return PlSqlObjectList.Combine(owner, rows, triggers);
     }
+
+    public async Task<IReadOnlyList<ObjectStamp>> GetObjectStampsAsync(string owner, CancellationToken cancellationToken) =>
+        await session.ReadListAsync(ObjectStampsSql, [new("owner", owner)],
+            r => new ObjectStamp(r.GetString(0), r.GetString(1), Text(r, 2) ?? "", Date(r, 3)), cancellationToken, many: true);
 
     public async Task<PlSqlObjectInfo> GetPlSqlInfoAsync(PlSqlObjectSummary unit, CancellationToken cancellationToken)
     {

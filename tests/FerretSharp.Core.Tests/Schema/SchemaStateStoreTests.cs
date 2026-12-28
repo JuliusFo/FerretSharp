@@ -39,6 +39,25 @@ public sealed class SchemaStateStoreTests : IDisposable
         Owner, new DateTimeOffset(2026, 11, 29, 17, 0, 0, TimeSpan.FromHours(1)), Snapshot(),
         [new PlSqlObjectSummary(Owner, "PKG_AUFTRAG", PlSqlKind.Package, "VALID", "VALID")], modelIssues);
 
+    private static LastReadState Last(params ObjectStamp[] stamps) => new(Owner, new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(1)), Snapshot(), Seen().PlSqlObjects, stamps);
+
+    /// <summary>WP-120: the time of the last DDL comes back to the second as the server gave it, or every start would read the structure again.</summary>
+    [Fact]
+    public async Task The_structure_read_last_comes_back_with_its_stamps()
+    {
+        var store = Store();
+        var last = Last(new ObjectStamp("KUNDEN", "TABLE", "VALID", new DateTime(2026, 11, 30, 14, 5, 59)), new ObjectStamp("V_KUNDEN", "VIEW", "INVALID", new DateTime(2026, 11, 30)));
+
+        Assert.True(await store.SaveLastAsync(Connection, last, Source, Ct));
+        var read = await store.ReadLastAsync(Connection, Owner, Source, Ct);
+
+        Assert.NotNull(read);
+        Assert.Equal(last.CheckedAt, read.CheckedAt);
+        Assert.Equal(new StampMove(true, false, false), ObjectStamps.Compare(last.Stamps, read.Stamps));
+        Assert.Empty(SinceLastVisit.ObjectChanges(last.Snapshot, read.Snapshot));
+        Assert.Null(await store.ReadLastAsync(Connection, "OTHER", Source, Ct));
+    }
+
     private SchemaStateStore Store(AppSettings? settings = null) =>
         new(_folder.Combine("schema"), settings is null ? null : new AppSettingsService(new SettingsStore(_folder.Combine("settings.json")), settings));
 
@@ -185,7 +204,9 @@ public sealed class SchemaStateStoreTests : IDisposable
         var store = Store();
         await store.SaveAsync(Connection, State(), Source, Ct);
         await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
+        await store.SaveLastAsync(Connection, Last(), Source, Ct);
 
+        Assert.Null(await store.ReadLastAsync(Connection, Owner, "APP@db:1521/Y", Ct));
         Assert.Null(await store.ReadAsync(Connection, Owner, "APP@db:1521/Y", Ct));
         Assert.Null(await store.ReadSeenAsync(Connection, Owner, "APP@db:1521/Y", Ct));
         Assert.NotNull(await store.ReadAsync(Connection, Owner, Source, Ct));
@@ -213,10 +234,13 @@ public sealed class SchemaStateStoreTests : IDisposable
     {
         var store = Store();
         await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
+        await store.SaveLastAsync(Connection, Last(), Source, Ct);
 
         await using (File.Open(store.SeenPath(Connection), FileMode.Open, FileAccess.Read, FileShare.None))
+        await using (File.Open(store.ReadPath(Connection), FileMode.Open, FileAccess.Read, FileShare.None))
         {
             await Assert.ThrowsAsync<IOException>(() => store.ReadSeenAsync(Connection, Owner, Source, Ct));
+            await Assert.ThrowsAsync<IOException>(() => store.ReadLastAsync(Connection, Owner, Source, Ct)); // WP-120: the change since then would be lost
         }
 
         Assert.NotNull(await store.ReadSeenAsync(Connection, Owner, Source, Ct));
@@ -232,16 +256,26 @@ public sealed class SchemaStateStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Forgetting_a_connection_removes_both_files()
+    public async Task Forgetting_a_connection_removes_its_files()
     {
         var store = Store();
         await store.SaveAsync(Connection, State(), Source, Ct);
         await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
 
-        store.Forget(Connection);
-        store.Forget(Connection); // nothing left: no error
+        await store.SaveLastAsync(Connection, Last(), Source, Ct);
+
+        await store.ForgetAsync(Connection);
+        await store.ForgetAsync(Connection); // nothing left: no error
 
         Assert.False(File.Exists(store.StatePath(Connection)));
         Assert.False(File.Exists(store.SeenPath(Connection)));
+        Assert.False(File.Exists(store.ReadPath(Connection)));
+
+        // Review WP-120, K7: a check that was still comparing writes after it – until the connection is saved once more.
+        Assert.True(await store.SaveLastAsync(Connection, Last(), Source, Ct));
+        Assert.False(File.Exists(store.ReadPath(Connection)));
+        await store.AllowAsync(Connection);
+        await store.SaveLastAsync(Connection, Last(), Source, Ct);
+        Assert.True(File.Exists(store.ReadPath(Connection)));
     }
 }
