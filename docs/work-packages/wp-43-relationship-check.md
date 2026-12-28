@@ -92,3 +92,9 @@ Entscheidung des Nutzers: „Alle beheben – Alle sieben mit Tests, dann dritte
 - N5 (K) – Der Startwert alterte im offenen Dialog weiter: behoben, `DdlDraftPanel.BeforeRun` fragt nach der Bestätigung noch einmal; passt das Statement nicht mehr, läuft nichts, und der Dialog zeigt das neue.
 - N6 (K) – `MINVALUE`, `MAXVALUE` und `ORDER` einer Identity-Spalte: ausgeschrieben, wo sie vom Standard abweichen.
 - N7 (K) – ADR und Architektur nannten `Reads` nicht: ergänzt.
+
+### Dritter Durchgang (über N1–N7, drei Befunde, kein S oder M)
+Entscheidung des Nutzers: „Beheben und pushen – Alle drei mit Tests beheben, dann pushen und die CI bis grün begleiten“.
+- D1 (K) – Wer die Seite nach einer erfolgreichen Korrektur verließ, brach das Nachlesen ab, und die Sequenz stand weiter als zurück da: behoben, sie gilt mit dem Lauf als korrigiert (`QualityService.CorrectedAsync`), das Nachlesen frischt nur auf.
+- D2 (K) – „Prüfen“ blieb klickbar, während eine Sequenz gelesen wird, die dann hinter dem ersten Scan wartete: behoben, solange gesperrt.
+- D3 (K) – Schutzstellen ohne Test (geschlossener Dialog und gesperrter Workspace während `BeforeRun`, Abbruch beim Schließen und Verlassen): ergänzt.

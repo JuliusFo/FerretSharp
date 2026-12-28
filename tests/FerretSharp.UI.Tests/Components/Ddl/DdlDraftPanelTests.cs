@@ -24,9 +24,12 @@ public sealed class DdlDraftPanelTests : ComponentTest
 
     // As the table designer lays the panel out: the head with the actions, the script in the Body's DdlDraftMessages, which
     // get the owner only through the panel's cascade.
-    private async Task<IRenderedComponent<DdlDraftPanel>> RenderAsync(params DdlStep[] steps)
+    private Task<IRenderedComponent<DdlDraftPanel>> RenderAsync(params DdlStep[] steps) => RenderAsync(ConnectionKind.Test, steps);
+
+    private async Task<IRenderedComponent<DdlDraftPanel>> RenderAsync(ConnectionKind kind, params DdlStep[] steps)
     {
-        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var scope = await App.OpenAsync(TestApp.Profile("Test", kind));
+        await scope.Workspaces.UnlockAsync(scope.Workspaces.Active!.Id, Ct); // does nothing where nothing is locked
         return Render<DdlDraftPanel>(p => p
             .AddCascadingValue(scope.Active)
             .AddCascadingValue(scope.Workspaces)
@@ -66,6 +69,42 @@ public sealed class DdlDraftPanelTests : ComponentTest
         await panel.WaitForAssertionAsync(() => Assert.Equal(1, asked));
         await panel.WaitForAssertionAsync(() => Assert.False(panel.FindAll("button").First(b => b.TextContent.Trim() == "Ausführen").HasAttribute("disabled")));
         Assert.Equal(agrees ? [AddColumn.Sql] : [], App.RanDdl);
+    }
+
+    /// <summary>
+    /// Third pass of the review of WP-43: while the caller looks once more, the dialog may be closed or the workspace locked – no DDL runs out of a
+    /// dialog nobody sees, or in a locked workspace.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Nothing_runs_if_the_panel_went_away_or_the_workspace_was_locked_while_the_caller_was_asked(bool closed)
+    {
+        var (asked, answer) = (new TaskCompletionSource(), new TaskCompletionSource<bool>());
+        var panel = await RenderAsync(ConnectionKind.Prod, AddColumn); // only a read-only profile's workspace can be locked
+        var scope = App.Window.Shown;
+        panel.Render(p => p.Add(c => c.BeforeRun, () =>
+        {
+            asked.TrySetResult();
+            return answer.Task;
+        }));
+        await ClickAsync(panel, "Ausführen");
+        var running = FireAsync(panel, ".modal .btn.danger-solid, .modal .btn.primary", b => b.ClickAsync(new()));
+        await asked.Task.WaitAsync(Wait.Limit, Ct);
+
+        if (closed)
+        {
+            await DisposeComponentsAsync();
+        }
+        else
+        {
+            Assert.True(panel.FindAll("button").First(b => b.TextContent.Trim() == "Ausführen").HasAttribute("disabled")); // no second run beside it
+            await scope.Workspaces.LockAsync(scope.Workspaces.Active!.Id, Ct);
+        }
+
+        answer.SetResult(true);
+        await running.WaitAsync(Wait.Limit, Ct);
+        Assert.Empty(App.RanDdl);
     }
 
     private static Task ClickAsync(IRenderedComponent<DdlDraftPanel> panel, string text) =>

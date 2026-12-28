@@ -565,6 +565,7 @@
         Shell.Notify(done.Done, on: NoticeSource.Of(Active));
         if (done.Sequence is { } sequence)
         {
+            await Quality.CorrectedAsync(sequence);
             Shell.ShowFailure(await Quality.RecheckAsync(Shell, sequence));
         }
     }

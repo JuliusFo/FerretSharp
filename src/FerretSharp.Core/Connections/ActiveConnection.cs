@@ -142,7 +142,8 @@ public sealed class ActiveConnection(
 
     /// <summary>
     /// The session the data quality check reads on (WP-43, decision of the user): its scans take minutes, and a data diff or a time
-    /// travel tab on <see cref="Reads"/> would wait behind them. ACTION <see cref="ReadSession.CheckAction"/>; open while a check runs.
+    /// travel tab on <see cref="Reads"/> would wait behind them. ACTION <see cref="ReadSession.CheckAction"/>; open while a check runs or a sequence is
+    /// looked at again.
     /// </summary>
     public ReadSession CheckReads { get; } = new(connections, connector, time, ReadSession.CheckAction);
 

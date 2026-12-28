@@ -345,12 +345,27 @@ public sealed class QualityServiceTests : IAsyncLifetime
         await entered.Task.WaitAsync(Wait.Limit, Ct);
 
         Assert.Equal("SEQ_A", quality.Rechecking);
+        Assert.False(quality.CanStart); // its first scan would hold the session the look still needs
         Assert.Equal((true, false), (scope.Active.CheckReads.HasSession, scope.Active.Reads.HasSession));
         Assert.True((await quality.RecheckAsync(_app.Shell, "SEQ_B")).Cancelled); // one at a time
         quality.CancelRecheck();
         Assert.True((await look.WaitAsync(Wait.Limit, Ct)).Cancelled);
         Assert.Null(quality.Rechecking);
         Assert.Equal(["SEQ_A"], quality.Sequences!.Behind);
+    }
+
+    /// <summary>Third pass of the review: with the look after it given up, a corrected sequence stood as behind, after a restart too.</summary>
+    [Fact]
+    public async Task A_corrected_sequence_is_in_order_at_once_also_in_the_file()
+    {
+        var (scope, quality) = await BehindAsync();
+
+        await quality.CorrectedAsync("SEQ_A");
+
+        Assert.Empty(quality.Sequences!.Behind);
+        Assert.Equal(501, Assert.Single(quality.Sequences.Findings!).Sequence.Sequence.LastNumber);
+        var kept = await _app.Services.GetRequiredService<QualityStore>().ReadAsync(scope.Id, SchemaStateStore.SourceOf(scope.Active.Profile!), Owner, Ct);
+        Assert.Empty(kept.Sequences!.Behind);
     }
 
     /// <summary>Review WP-43, 6: Oracle keeps a foreign key of a view disabled for good.</summary>

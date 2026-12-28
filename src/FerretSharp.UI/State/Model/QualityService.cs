@@ -143,8 +143,8 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         Changed?.Invoke();
     }
 
-    /// <summary>Anything at all to check with what is chosen.</summary>
-    public bool CanStart => active.IsConnected && active.Lost is null && active.Schema is not null && Items().Count > 0;
+    /// <summary>Anything at all to check with what is chosen – not while a sequence is looked at: that would wait behind the first scan.</summary>
+    public bool CanStart => Rechecking is null && active.IsConnected && active.Lost is null && active.Schema is not null && Items().Count > 0;
 
     // ---- what was found ----
 
@@ -314,19 +314,38 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
             }
 
             var now = found.FirstOrDefault();
-            if (Sequences is { Findings: { } findings } known)
-            {
-                var updated = findings.Select(f => f.Sequence.Sequence.Name == sequence ? now : f).OfType<SequenceFinding>().ToList();
-                Sequences = known with { Findings = updated, Behind = BehindOf(updated) };
-                await SaveAsync(profile, schema);
-            }
-
+            await ReplaceAsync(sequence, now, profile, schema);
             return new(now, null, false);
         }
         finally
         {
             (_recheck, Rechecking) = (null, null);
             Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// The sequence was set anew: it stands at its new start from here on, without waiting for the next look – one given up, or the page left, kept
+    /// it behind although it was corrected (review WP-43, third pass).
+    /// </summary>
+    public async Task CorrectedAsync(string sequence)
+    {
+        if (active.Schema is { } schema && active.Profile is { } profile
+            && Sequences?.Findings?.FirstOrDefault(f => f.Sequence.Sequence.Name == sequence) is { StartWith: { } start } finding)
+        {
+            await ReplaceAsync(sequence, finding with { Sequence = finding.Sequence with { Sequence = finding.Sequence.Sequence with { LastNumber = start } } }, profile, schema);
+            Changed?.Invoke();
+        }
+    }
+
+    /// <param name="now">Null: the sequence is gone.</param>
+    private async Task ReplaceAsync(string sequence, SequenceFinding? now, ConnectionProfile profile, SchemaCache schema)
+    {
+        if (Sequences is { Findings: { } findings } known)
+        {
+            var updated = findings.Select(f => f.Sequence.Sequence.Name == sequence ? now : f).OfType<SequenceFinding>().ToList();
+            Sequences = known with { Findings = updated, Behind = BehindOf(updated) };
+            await SaveAsync(profile, schema);
         }
     }
 

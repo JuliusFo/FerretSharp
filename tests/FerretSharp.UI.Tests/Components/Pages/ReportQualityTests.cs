@@ -237,6 +237,39 @@ public sealed class ReportQualityTests : ComponentTest
         held.SetResult();
     }
 
+    /// <summary>Third pass of the review: closing the dialog or leaving the page ends a look nobody waits for.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Closing_the_dialog_or_leaving_the_page_ends_the_look(bool dialog)
+    {
+        var page = await CheckedPageAsync();
+        await CorrectAsync(page);
+        await page.WaitForAssertionAsync(() => Assert.Single(page.FindComponents<QualityFixDialog>()));
+        var entered = new TaskCompletionSource();
+        App.ReadSql = async (_, ct) =>
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException("not cancelled");
+        };
+        var fix = page.FindComponent<QualityFixDialog>().Instance;
+        var asking = page.InvokeAsync(fix.StillRight!);
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+
+        if (dialog)
+        {
+            await page.InvokeAsync(() => fix.OnClose.InvokeAsync());
+        }
+        else
+        {
+            await DisposeComponentsAsync();
+        }
+
+        Assert.False(await asking.WaitAsync(Wait.Limit, Ct));
+        Assert.Null(App.Window.Shown.Quality.Rechecking);
+    }
+
     [Fact]
     public async Task Unchecking_the_group_leaves_its_relationships_out()
     {
