@@ -13,7 +13,8 @@ public static partial class QueryBuilder
 
     /// <summary>
     /// How long ago a table was changed by DDL, in seconds on the database's clock (WP-124). <c>LAST_DDL_TIME</c> also moves with a
-    /// grant or an index, which would not stop a flashback query: later than needed, never too early.
+    /// grant or an index, which would not stop a flashback query: later than needed then. Both are wall clock times: across a change of the
+    /// clock the distance is an hour off, <see cref="RowHistory.ReadAsync"/> asks for shorter periods then.
     /// </summary>
     internal const string SinceDdlSql =
         "SELECT (SYSDATE - last_ddl_time) * 86400 FROM all_objects WHERE owner = :p_owner AND object_name = :p_table AND object_type = 'TABLE'";

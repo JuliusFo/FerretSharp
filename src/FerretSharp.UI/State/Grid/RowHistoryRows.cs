@@ -46,10 +46,15 @@ public static class RowHistoryRows
         table.PrimaryKey.Select((name, i) => $"{name} {(table.IndexOf(name) is >= 0 and var c ? CellFormatter.Format(table.Columns[c], key.Values[i]) : null) ?? "NULL"}"));
 
     /// <summary>Columns of which only whether they hold a value is known (LONG, XMLTYPE, object types): a change of their value does not show.</summary>
-    public static IReadOnlyList<string> NotCompared(TableDetails table)
+    public static IReadOnlyList<string> NotCompared(TableDetails table) => NamesOf(table, p => p == Projection.NullMarker);
+
+    /// <summary>LOB columns: compared as the grid shows them, a CLOB by its beginning and its length, a BLOB by its length.</summary>
+    public static IReadOnlyList<string> PartlyCompared(TableDetails table) => NamesOf(table, p => p is Projection.ClobPreview or Projection.BlobLength);
+
+    private static IReadOnlyList<string> NamesOf(TableDetails table, Func<Projection, bool> read)
     {
         ArgumentNullException.ThrowIfNull(table);
-        return [.. table.Columns.Where(c => QueryBuilder.ProjectionOf(c) == Projection.NullMarker).Select(c => c.Name)];
+        return [.. table.Columns.Where(c => read(QueryBuilder.ProjectionOf(c))).Select(c => c.Name)];
     }
 
     /// <summary>Since when the history reads, and why not longer.</summary>

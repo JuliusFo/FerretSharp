@@ -1,7 +1,6 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Schema;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace FerretSharp.Core.Tests.Data;
@@ -14,7 +13,7 @@ public sealed class RowHistoryTests
         [new("ID", "NUMBER", null, false, null, null, false, false, null, 1), new("STATUS", "VARCHAR2", null, false, null, null, true, false, null, 2)], ["ID"], [], false);
 
     private static readonly RowKey.PrimaryKey Key = new([1m]);
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero));
+    private static readonly DateTimeOffset ServerNow = new(2020, 1, 1, 12, 0, 0, TimeSpan.FromHours(5)); // far from the clock of the PC
     private readonly IDataAccess _data = Substitute.For<IDataAccess>();
     private readonly List<TimeSpan> _asked = [];
 
@@ -25,11 +24,10 @@ public sealed class RowHistoryTests
     [Fact]
     public void The_newest_version_comes_first_and_each_names_what_changed_against_the_one_before()
     {
-        // In the order Oracle returned them for a row deleted and inserted again: by row piece, not by time.
+        // Oracle promises no order (it returned the newest first in every measurement).
         var entries = RowHistory.Compare(new([
-            Version(RowVersionKind.Changed, 60, "again"), Version(RowVersionKind.Inserted, 50, "new"),
-            Version(RowVersionKind.Deleted, 40, "done"), Version(RowVersionKind.Changed, 30, "done"), Version(RowVersionKind.Changed, 20, "done"),
-            Version(RowVersionKind.Existing, null, "open")], false));
+            Version(RowVersionKind.Existing, null, "open"), Version(RowVersionKind.Changed, 30, "done"), Version(RowVersionKind.Changed, 60, "again"),
+            Version(RowVersionKind.Deleted, 40, "done"), Version(RowVersionKind.Changed, 20, "done"), Version(RowVersionKind.Inserted, 50, "new")], false));
 
         Assert.Equal([60L, 50L, 40L, 30L, 20L, null], entries.Select(e => e.Version.Scn));
         Assert.Equal([1], entries[0].Changed);
@@ -58,7 +56,19 @@ public sealed class RowHistoryTests
     {
         Answer(_ => new([Version(RowVersionKind.Changed, 20, "a")], more));
 
-        Assert.Equal(expected, (await ReadAsync()).HadAnotherKey);
+        var history = await ReadAsync();
+        Assert.Equal(expected, history.TookTheKey(history.Entries[^1]));
+    }
+
+    /// <summary>Review of WP-124, 6: a row took the key of a deleted one – in the middle, "changed" stood there without a marked cell.</summary>
+    [Fact]
+    public async Task A_row_that_took_the_key_of_a_deleted_one_is_told()
+    {
+        Answer(_ => new([Version(RowVersionKind.Changed, 30, "other"), Version(RowVersionKind.Deleted, 20, "a"), Version(RowVersionKind.Existing, null, "a")], true));
+
+        var history = await ReadAsync();
+
+        Assert.Equal([true, false, false], history.Entries.Select(history.TookTheKey));
     }
 
     /// <summary>With the right on V$UNDOSTAT the undo's reach is asked for first, without it the periods are halved – both end where Oracle answers.</summary>
@@ -74,7 +84,7 @@ public sealed class RowHistoryTests
         var history = await ReadAsync();
 
         Assert.Equal(asked, _asked.Select(a => (int)a.TotalMinutes));
-        Assert.Equal((start, _time.GetLocalNow() - _asked[^1]), (history.Start, history.From));
+        Assert.Equal((start, ServerNow - _asked[^1]), (history.Start, history.From));
         Assert.False(history.HasChanges);
     }
 
@@ -100,9 +110,27 @@ public sealed class RowHistoryTests
         Assert.Equal(RowHistoryStart.Ddl, history.Start);
     }
 
+    /// <summary>
+    /// Review of WP-124, 5: across a change of the clock the time since the DDL is an hour off, and the start behind it is refused again –
+    /// shorter periods still find the history.
+    /// </summary>
+    [Theory]
+    [InlineData(180)] // an hour too long
+    [InlineData(-10)] // an hour too short: nothing to go by
+    [InlineData(null)]
+    public async Task A_wrong_time_of_the_ddl_ends_in_a_shorter_period(int? told)
+    {
+        _data.SinceDdlAsync(Orders.Table.Ref, Ct).Returns(told is { } minutes ? TimeSpan.FromMinutes(minutes) : null);
+        Answer(back => back >= TimeSpan.FromMinutes(120) ? throw new DatabaseException("changed", "ORA-01466") : None);
+
+        var history = await ReadAsync();
+
+        Assert.Equal((TimeSpan.FromMinutes(90), RowHistoryStart.Ddl), (_asked[^1], history.Start));
+        await _data.Received(1).SinceDdlAsync(Orders.Table.Ref, Ct);
+    }
+
     [Theory]
     [InlineData("ORA-01466", 3)] // the DDL ran a moment ago
-    [InlineData("ORA-01466", 3600)] // still refused behind the DDL
     [InlineData("ORA-01555", null)]
     [InlineData("ORA-41900", null)]
     [InlineData("ORA-30051", null)] // a temporary table
@@ -119,7 +147,7 @@ public sealed class RowHistoryTests
 
     private static readonly RowVersionsRead None = new([Version(RowVersionKind.Existing, null, "open")], false);
 
-    private Task<RowHistory> ReadAsync() => RowHistory.ReadAsync(_data, Orders, Key, _time, Ct);
+    private Task<RowHistory> ReadAsync() => RowHistory.ReadAsync(_data, Orders, Key, Ct);
 
     /// <summary>The database answers by how far back it is asked; the SCN carries that in seconds.</summary>
     private void Answer(Func<TimeSpan, RowVersionsRead> versions)
@@ -127,7 +155,7 @@ public sealed class RowHistoryTests
         _data.PointBackAsync(default, Ct).ReturnsForAnyArgs(call =>
         {
             _asked.Add(call.Arg<TimeSpan>());
-            return new DatabasePoint((long)call.Arg<TimeSpan>().TotalSeconds, "DB");
+            return new DatabasePoint((long)call.Arg<TimeSpan>().TotalSeconds, "DB") { At = ServerNow - call.Arg<TimeSpan>() };
         });
         _data.ReadRowVersionsAsync(Orders, Key, 0, Ct).ReturnsForAnyArgs(call => versions(TimeSpan.FromSeconds(call.Arg<long>())));
     }

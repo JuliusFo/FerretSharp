@@ -22,11 +22,12 @@ public partial class QueryBuilderTests
     }
 
     [Theory]
-    [InlineData(TableKind.View, true)]
-    [InlineData(TableKind.Table, false)]
-    public void Without_a_primary_key_there_are_no_versions_to_read(TableKind kind, bool withKey)
+    [InlineData(TableKind.View, true, true)]
+    [InlineData(TableKind.Table, false, true)]
+    [InlineData(TableKind.Table, true, false)] // disabled or not validated: the rows are addressed by ROWID (review of WP-124, 2)
+    public void Without_a_primary_key_there_are_no_versions_to_read(TableKind kind, bool withKey, bool enforced)
     {
-        var table = Kunden with { Table = Kunden.Table with { Kind = kind }, PrimaryKey = withKey ? Kunden.PrimaryKey : [] };
+        var table = Kunden with { Table = Kunden.Table with { Kind = kind }, PrimaryKey = withKey ? Kunden.PrimaryKey : [], PrimaryKeyEnforced = enforced };
 
         Assert.False(RowHistory.Offered(table));
         Assert.Throws<ArgumentException>(() => QueryBuilder.BuildRowVersions(table, new RowKey.PrimaryKey([7m]), 4711, 501));

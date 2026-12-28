@@ -14,11 +14,11 @@ public sealed class RowHistoryDialogTests : ComponentTest
 {
     private static ColumnInfo Col(string name, string type) => new(name, type, 50, false, null, null, true, false, null, 1);
 
-    private static readonly TableDetails Kunden = new(TestApp.Kunden, [Col("ID", "NUMBER"), Col("NAME", "VARCHAR2"), Col("ORT", "VARCHAR2"), Col("ALT", "LONG")], ["ID"], [], false);
+    private static readonly TableDetails Kunden = new(TestApp.Kunden, [Col("ID", "NUMBER"), Col("NAME", "VARCHAR2"), Col("ORT", "VARCHAR2"), Col("ALT", "LONG"), Col("TEXT", "CLOB")], ["ID"], [], false);
     private static readonly RowKey.PrimaryKey Key = new([7m]);
 
     private static RowVersion Version(RowVersionKind kind, long? scn, string name) =>
-        new(kind, scn, scn is null ? null : DateTimeOffset.Now, new RowData(Key, [7m, name, "Ulm", null]));
+        new(kind, scn, scn is null ? null : DateTimeOffset.Now, new RowData(Key, [7m, name, "Ulm", null, null]));
 
     private async Task<IRenderedComponent<RowHistoryDialog>> RenderAsync(Func<CancellationToken, Task<RowVersionsRead>> read, bool prod = false)
     {
@@ -41,10 +41,11 @@ public sealed class RowHistoryDialogTests : ComponentTest
         Assert.Equal("ID 7", dialog.Find(".row-history-key").TextContent);
         Assert.Equal([GridText.RowHistory_Version, "NAME"], dialog.FindAll("th").Select(e => e.TextContent));
         Assert.Equal(TextFormat.Format(GridText.RowHistory_BeforeValue, "alt"), dialog.Find("td.cell-changed").GetAttribute("title"));
-        Assert.Contains(TextFormat.Format(GridText.RowHistory_NotCompared, "ALT"), dialog.Markup, StringComparison.Ordinal);
+        Assert.Equal([TextFormat.Format(GridText.RowHistory_NotCompared, "ALT"), TextFormat.Format(GridText.RowHistory_PartlyCompared, "TEXT")],
+            dialog.FindAll(".diff-notice:not(.row-history-since)").Select(e => e.TextContent));
 
         await FireAsync(dialog, "input[type=checkbox]", e => e.ChangeAsync(false));
-        Assert.Equal([GridText.RowHistory_Version, "ID", "NAME", "ORT", "ALT"], dialog.FindAll("th").Select(e => e.TextContent));
+        Assert.Equal([GridText.RowHistory_Version, "ID", "NAME", "ORT", "ALT", "TEXT"], dialog.FindAll("th").Select(e => e.TextContent));
     }
 
     /// <summary>Nothing happened: said for the period read, with the row as it is – never "not changed" without a time.</summary>
@@ -55,7 +56,7 @@ public sealed class RowHistoryDialogTests : ComponentTest
 
         var since = TimeText.Exact(App.Time.GetUtcNow() - RowHistory.Longest);
         await dialog.WaitForAssertionAsync(() => Assert.Equal(TextFormat.Format(GridText.RowHistory_Unchanged, since), dialog.Find(".row-history-none").TextContent));
-        Assert.Equal(5, dialog.FindAll("th").Count); // all columns, and no switch that would change nothing
+        Assert.Equal(6, dialog.FindAll("th").Count); // all columns, and no switch that would change nothing
         Assert.Empty(dialog.FindAll("input[type=checkbox]"));
     }
 

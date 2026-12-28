@@ -116,6 +116,7 @@ public sealed class RowHistoryTests(OracleContainerFixture oracle) : IAsyncLifet
         var since = await _data.SinceDdlAsync(table.Table.Ref, Ct);
         Assert.InRange(since!.Value, RowHistory.AfterDdl + TimeSpan.FromSeconds(3), TimeSpan.FromMinutes(2));
         var point = await _data.PointBackAsync(since.Value - RowHistory.AfterDdl, Ct);
+        Assert.InRange(point.At!.Value, DateTimeOffset.Now.AddMinutes(-3), DateTimeOffset.Now.AddMinutes(1)); // on the server's clock, here the same as the test's
         var read = RowHistory.Compare(await _data.ReadRowVersionsAsync(table, new([1m]), point.Scn, Ct));
 
         Assert.Equal([RowVersionKind.Changed, RowVersionKind.Existing], read.Select(e => e.Kind));

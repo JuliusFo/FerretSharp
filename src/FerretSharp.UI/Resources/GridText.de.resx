@@ -2042,7 +2042,7 @@
     <value>Eine View hat keine Versionen ihrer Zeilen – öffne die Tabelle dahinter.</value>
   </data>
   <data name="RowHistory_NoKey" xml:space="preserve">
-    <value>Ohne Primärschlüssel lassen sich die Versionen einer Zeile nicht von denen einer anderen unterscheiden.</value>
+    <value>Ohne aktiven und validierten Primärschlüssel lassen sich die Versionen einer Zeile nicht von denen einer anderen unterscheiden.</value>
   </data>
   <data name="RowHistory_NewRow" xml:space="preserve">
     <value>Die Zeile steht noch nicht in der Datenbank.</value>
@@ -2069,13 +2069,13 @@
     <value>Ab {0} – weiter reicht das Undo der Datenbank nicht zurück. Was davor war, ist nicht bekannt.</value>
   </data>
   <data name="RowHistory_SinceDdl" xml:space="preserve">
-    <value>Ab {0} – kurz davor wurde die Tabelle per DDL geändert, Früheres lässt sich nicht mehr lesen.</value>
+    <value>Ab {0} – davor lief DDL auf der Tabelle (auch ein Grant oder Index zählt), gelesen wird der Verlauf erst danach.</value>
   </data>
   <data name="RowHistory_Truncated" xml:space="preserve">
     <value>Nur {0:N0} Versionen werden gezeigt, es gibt mehr.</value>
   </data>
-  <data name="RowHistory_AnotherKey" xml:space="preserve">
-    <value>Die älteste Version ist eine Änderung ohne Vorversion: Bis dahin hatte die Zeile einen anderen Primärschlüssel. Ihr früherer Verlauf steht unter diesem Schlüssel.</value>
+  <data name="RowHistory_KeyChangedTitle" xml:space="preserve">
+    <value>Hier bekam die Zeile diesen Primärschlüssel: Bis dahin hatte sie einen anderen, ihr früherer Verlauf steht unter jenem Schlüssel.</value>
   </data>
   <data name="RowHistory_NotCompared" xml:space="preserve">
     <value>Von diesen Spalten ist nur bekannt, ob sie NULL sind, ein geänderter Wert fällt nicht auf: {0}</value>
@@ -2121,5 +2121,11 @@
   </data>
   <data name="RowHistory_Note" xml:space="preserve">
     <value>Nur Committetes, je Transaktion eine Version; Zeiten auf etwa drei Sekunden genau. Wer es war, sagt das Undo nicht.</value>
+  </data>
+  <data name="RowHistory_PartlyCompared" xml:space="preserve">
+    <value>Von diesen Spalten werden nur die Länge und bei Text der Anfang verglichen, eine andere Änderung fällt nicht auf: {0}</value>
+  </data>
+  <data name="RowHistory_KeyChanged" xml:space="preserve">
+    <value>Schlüssel geändert</value>
   </data>
 </root>

@@ -597,7 +597,7 @@ internal sealed class TestApp : IAsyncDisposable
             return new DatabasePoint(CurrentScn, CurrentDatabase);
         });
         data.PointBackAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(call =>
-            PointBack?.Invoke(call.Arg<TimeSpan>()) ?? new DatabasePoint(CurrentScn - (long)call.Arg<TimeSpan>().TotalSeconds, CurrentDatabase));
+            PointBack?.Invoke(call.Arg<TimeSpan>()) ?? new DatabasePoint(CurrentScn - (long)call.Arg<TimeSpan>().TotalSeconds, CurrentDatabase) { At = Time.GetUtcNow() - call.Arg<TimeSpan>() });
         data.UndoReachAsync(Arg.Any<CancellationToken>()).Returns(_ => UndoReach);
         data.ReadByKeysAsync(Arg.Any<TableDetails>(), Arg.Any<IReadOnlyList<int>?>(), Arg.Any<IReadOnlyList<IReadOnlyList<object>>>(), Arg.Any<bool>(),
                 Arg.Any<int?>(), Arg.Any<CancellationToken>())

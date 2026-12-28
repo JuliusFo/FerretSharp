@@ -13,6 +13,6 @@ public sealed partial class WorkspaceLifecycle
     {
         var active = ScopeOf(workspaceId).Active;
         return shell.RunDbAsync(logger, active,
-            () => active.Reads.ReadAsync((data, ct) => RowHistory.ReadAsync(data, table, key, _time, ct), cancellationToken), cancellationToken);
+            () => active.Reads.ReadAsync((data, ct) => RowHistory.ReadAsync(data, table, key, ct), cancellationToken), cancellationToken);
     }
 }

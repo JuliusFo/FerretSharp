@@ -322,6 +322,7 @@ public interface IDataAccess : IRowLookup
     /// <summary>
     /// The committed versions a row had since <paramref name="fromScn"/> (WP-124, <see cref="QueryBuilder.BuildRowVersions"/>), at most
     /// <see cref="RowHistory.MaxVersions"/>. Never the session's own uncommitted changes; <see cref="RowHistory.ReadAsync"/> chooses the start.
+    /// In a locked session up to its snapshot, which <see cref="PointBackAsync"/> – asked for the start just before – began anew.
     /// </summary>
     /// <exception cref="Connections.DatabaseException">As <see cref="ReadDiffAsync"/>; <see cref="DataDiffErrors.ExplainHistory"/> explains them.</exception>
     Task<RowVersionsRead> ReadRowVersionsAsync(TableDetails table, RowKey.PrimaryKey key, long fromScn, CancellationToken cancellationToken);
@@ -365,7 +366,14 @@ public sealed record LobRead(bool Found, object? Value);
 /// An SCN with the database it belongs to (WP-78): <c>DB_NAME/CON_NAME/CON_DBID</c>. A start point or time travel tab of another
 /// database – a profile switched to another one, a test database set up anew under the same name – is dropped.
 /// </summary>
-public sealed record DatabasePoint(long Scn, string Database);
+public sealed record DatabasePoint(long Scn, string Database)
+{
+    /// <summary>
+    /// The time asked for on the database's clock (<see cref="IDataAccess.PointBackAsync"/>); null for the point of now. What is told beside
+    /// times of the database is told on its clock, too: that of the PC may be minutes off (review of WP-124, 1).
+    /// </summary>
+    public DateTimeOffset? At { get; init; }
+}
 
 /// <summary>Sizes of whole LOB values FerretSharp handles (characters for CLOB, bytes for BLOB).</summary>
 public static class LobLimits

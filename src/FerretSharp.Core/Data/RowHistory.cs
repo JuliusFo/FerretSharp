@@ -1,5 +1,6 @@
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Oracle;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Data;
@@ -47,14 +48,14 @@ public enum RowHistoryStart
     /// <summary>The undo reaches no further.</summary>
     Undo,
 
-    /// <summary>The table was changed by DDL: what was before cannot be read any more.</summary>
+    /// <summary>DDL on the table: read from behind the last one, which may be a grant or an index.</summary>
     Ddl,
 }
 
 /// <summary>
 /// The history of one row without an audit table (WP-124, ADR 0079): its committed versions since <see cref="From"/>, the newest first.
 /// </summary>
-/// <param name="From">The start of the period; what was before is not known, and never claimed.</param>
+/// <param name="From">The start of the period on the database's clock, like the versions' times; what was before is not known, and never claimed.</param>
 /// <param name="Truncated">Only <see cref="MaxVersions"/> versions were read, there are more.</param>
 public sealed record RowHistory(
     TableDetails Table, RowKey.PrimaryKey Key, IReadOnlyList<RowHistoryEntry> Entries, DateTimeOffset From, RowHistoryStart Start, bool Truncated)
@@ -84,62 +85,71 @@ public sealed record RowHistory(
     internal static readonly TimeSpan AfterDdl = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// Whether the oldest version read is an update without the version before it: the row had another primary key until then, its earlier
-    /// versions stand under that one.
+    /// Whether <paramref name="entry"/> is an update without a version before it: the row had another primary key until then, its earlier
+    /// versions stand under that one. Also in the middle, where the row took the key of a deleted one (review of WP-124, 6).
     /// </summary>
-    public bool HadAnotherKey => !Truncated && Entries is [.., { Kind: RowVersionKind.Changed, Before: null }];
+    public bool TookTheKey(RowHistoryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return entry is { Kind: RowVersionKind.Changed, Before: null } && !(Truncated && ReferenceEquals(entry, Entries[^1]));
+    }
 
     /// <summary>Whether anything happened to the row in the period.</summary>
     public bool HasChanges => Entries.Any(e => e.Kind != RowVersionKind.Existing);
 
     /// <summary>
-    /// Whether rows of <paramref name="table"/> have a history to read: a table with a primary key. A ROWID may belong to another row
-    /// after a delete, a view has no versions.
+    /// Whether rows of <paramref name="table"/> have a history to read: a table that addresses them by its primary key (enabled and
+    /// validated). A ROWID may belong to another row after a delete, a view has no versions.
     /// </summary>
     public static bool Offered(TableDetails table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        return table.Table.Kind != TableKind.View && table.PrimaryKey.Count > 0;
+        return table.Table.Kind != TableKind.View && QueryBuilder.RowKeyOf(table) == RowKeyKind.PrimaryKey;
     }
 
     /// <summary>
     /// Reads the history as far back as the database allows, up to <see cref="Longest"/> or the undo's reach where that is known and
     /// longer: each refusal takes the next shorter one of <see cref="Periods"/> (the undo) or the time since the table's last DDL.
     /// </summary>
-    /// <param name="time">The clock <see cref="From"/> is told on.</param>
     /// <exception cref="DatabaseException">Even the shortest period was refused, or the right is missing (<see cref="DataDiffErrors.ExplainHistory"/>).</exception>
-    public static async Task<RowHistory> ReadAsync(
-        IDataAccess data, TableDetails table, RowKey.PrimaryKey key, TimeProvider time, CancellationToken cancellationToken)
+    public static async Task<RowHistory> ReadAsync(IDataAccess data, TableDetails table, RowKey.PrimaryKey key, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(data);
-        ArgumentNullException.ThrowIfNull(time);
         var periods = await data.UndoReachAsync(cancellationToken) is { } reach && reach > TimeSpan.Zero
             ? [reach, .. Periods.Where(p => p < reach)]
             : Periods.ToList();
         TimeSpan? sinceDdl = null;
+        var (askedForDdl, stoppedByDdl) = (false, false);
         for (var i = 0; ;)
         {
             var back = sinceDdl is { } ddl && ddl < periods[i] ? ddl : periods[i];
             try
             {
-                var from = time.GetLocalNow() - back;
                 var point = await data.PointBackAsync(back, cancellationToken);
                 var read = await data.ReadRowVersionsAsync(table, key, point.Scn, cancellationToken);
-                var start = back == sinceDdl ? RowHistoryStart.Ddl : back < Longest ? RowHistoryStart.Undo : RowHistoryStart.Asked;
+                var start = stoppedByDdl ? RowHistoryStart.Ddl : back < Longest ? RowHistoryStart.Undo : RowHistoryStart.Asked;
+                var from = point.At ?? throw new InvalidOperationException("A point back in time comes with its time.");
                 return new RowHistory(table, key, Compare(read), from, start, read.More);
             }
-            catch (DatabaseException ex) when (sinceDdl is null && ex.IsAny(DataDiffErrors.TableChanged))
+            catch (DatabaseException ex) when (ex.IsAny(DataDiffErrors.TableChanged) || ex.IsAny(DataDiffErrors.UndoTooShort))
             {
-                if (await data.SinceDdlAsync(table.Table.Ref, cancellationToken) is not { } since || since <= AfterDdl)
+                stoppedByDdl = ex.IsAny(DataDiffErrors.TableChanged);
+                if (stoppedByDdl && !askedForDdl)
+                {
+                    askedForDdl = true;
+                    if (await data.SinceDdlAsync(table.Table.Ref, cancellationToken) - AfterDdl is { } since && since > TimeSpan.Zero && since < back)
+                    {
+                        sinceDdl = since;
+                        continue;
+                    }
+                }
+
+                // Shorter, also after DDL whose time was no help: the clock changed since (review of WP-124, 5), or it ran a moment ago.
+                i = periods.FindIndex(p => p < back);
+                if (i < 0)
                 {
                     throw;
                 }
-
-                sinceDdl = since - AfterDdl;
-            }
-            catch (DatabaseException ex) when (ex.IsAny(DataDiffErrors.UndoTooShort) && periods.FindIndex(p => p < back) is >= 0 and var shorter)
-            {
-                i = shorter;
             }
         }
     }

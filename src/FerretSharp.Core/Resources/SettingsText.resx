@@ -601,6 +601,6 @@
     <comment>Shortcut action (WP-124)</comment>
   </data>
   <data name="HintRowHistory" xml:space="preserve">
-    <value>What was committed to the focused row since the undo reaches back: when it was inserted, changed or deleted, and which values changed.</value>
+    <value>What was committed to the focused row, as far back as the undo reaches: when it was inserted, changed or deleted, and which values changed.</value>
   </data>
 </root>

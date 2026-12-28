@@ -329,7 +329,10 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
     private static async Task<DatabasePoint> ReadPointAsync(DbDataReader reader, CancellationToken cancellationToken)
     {
         await reader.ReadAsync(cancellationToken);
-        return new DatabasePoint(Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture), reader.IsDBNull(1) ? "" : reader.GetString(1));
+        return new DatabasePoint(Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture), reader.IsDBNull(1) ? "" : reader.GetString(1))
+        {
+            At = reader.FieldCount > 2 ? OracleReading.Oracle(reader).GetDateTimeOffset(2) : null,
+        };
     }
 
     public async Task<TimeSpan?> UndoReachAsync(CancellationToken cancellationToken)
@@ -383,7 +386,6 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
     public async Task<RowVersionsRead> ReadRowVersionsAsync(TableDetails table, RowKey.PrimaryKey key, long fromScn, CancellationToken cancellationToken)
     {
         var query = QueryBuilder.BuildRowVersions(table, key, fromScn, RowHistory.MaxVersions + 1);
-        await session.RefreshSnapshotAsync(cancellationToken); // in a locked session: up to now, not to the start of its last snapshot
         return await session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
         {
             var oracle = OracleReading.Oracle(reader);
@@ -413,15 +415,12 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
         }, OracleSession.WholeLobs, cancellationToken, repeatInNewSnapshot: false);
     }
 
-    public async Task<TimeSpan?> SinceDdlAsync(TableRef table, CancellationToken cancellationToken)
-    {
-        await session.RefreshSnapshotAsync(cancellationToken);
-        return await session.ExecuteReaderAsync(QueryBuilder.SinceDdlSql,
+    public Task<TimeSpan?> SinceDdlAsync(TableRef table, CancellationToken cancellationToken) =>
+        session.ExecuteReaderAsync(QueryBuilder.SinceDdlSql,
             [new QueryParameter("p_owner", table.Owner, OracleTypeHint.Varchar2), new QueryParameter("p_table", table.Name, OracleTypeHint.Varchar2)],
             async (reader, ct) => await reader.ReadAsync(ct) && !reader.IsDBNull(0)
                 ? TimeSpan.FromSeconds(Convert.ToDouble(reader.GetValue(0), CultureInfo.InvariantCulture))
                 : (TimeSpan?)null, cancellationToken);
-    }
 
     public async Task<LobRead> ReadLobAsync(TableDetails table, RowKey key, int column, CancellationToken cancellationToken)
     {

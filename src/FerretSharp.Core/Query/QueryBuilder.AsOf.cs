@@ -14,10 +14,12 @@ public static partial class QueryBuilder
     /// <summary>
     /// The SCN of a time <paramref name="back"/> before now on the database's clock (WP-78), with the database the SCN belongs
     /// to (<see cref="Data.DatabasePoint"/>). The time is an interval back from <c>SYSTIMESTAMP</c>, not a time bound with a zone:
-    /// the server's time zone never matters (decision of the user, 2026-11-09). Too far back for Oracle's mapping: ORA-08180.
+    /// the server's time zone never matters (decision of the user, 2026-11-09). That time comes along, on the same clock
+    /// (<see cref="Data.DatabasePoint.At"/>). Too far back for Oracle's mapping: ORA-08180.
     /// </summary>
     public const string ScnBackSql =
-        "SELECT TIMESTAMP_TO_SCN(SYSTIMESTAMP - NUMTODSINTERVAL(:p_back, 'SECOND')), " + DatabaseSelect + " FROM dual";
+        "SELECT TIMESTAMP_TO_SCN(SYSTIMESTAMP - NUMTODSINTERVAL(:p_back, 'SECOND')), " + DatabaseSelect
+        + ", SYSTIMESTAMP - NUMTODSINTERVAL(:p_back, 'SECOND') FROM dual";
 
     /// <summary>
     /// The current SCN exactly (WP-78): needs SELECT on <c>V$DATABASE</c> (<c>SELECT_CATALOG_ROLE</c> or a grant), otherwise

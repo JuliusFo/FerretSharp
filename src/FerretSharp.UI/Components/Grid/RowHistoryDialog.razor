@@ -4,6 +4,7 @@
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Data
 @using FerretSharp.Core.Schema
+@using Microsoft.AspNetCore.Components.Web.Virtualization
 @inherits FerretComponent
 @implements IDisposable
 
@@ -42,13 +43,16 @@
         {
             <div class="diff-notice warn">@TextFormat.Format(GridText.RowHistory_Truncated, RowHistory.MaxVersions)</div>
         }
-        @if (history.HadAnotherKey)
+        @if (history.HasChanges)
         {
-            <div class="diff-notice">@GridText.RowHistory_AnotherKey</div>
-        }
-        @if (RowHistoryRows.NotCompared(Table) is { Count: > 0 } notCompared)
-        {
-            <div class="diff-notice">@TextFormat.Format(GridText.RowHistory_NotCompared, string.Join(", ", notCompared))</div>
+            @if (RowHistoryRows.NotCompared(Table) is { Count: > 0 } notCompared)
+            {
+                <div class="diff-notice">@TextFormat.Format(GridText.RowHistory_NotCompared, string.Join(", ", notCompared))</div>
+            }
+            @if (RowHistoryRows.PartlyCompared(Table) is { Count: > 0 } partly)
+            {
+                <div class="diff-notice">@TextFormat.Format(GridText.RowHistory_PartlyCompared, string.Join(", ", partly))</div>
+            }
         }
         @if (history.Entries.Count == 0)
         {
@@ -74,12 +78,12 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var entry in history.Entries)
-                        {
+                        @* 500 versions of a wide table at once would be tens of thousands of cells (review of WP-124, 7). *@
+                        <Virtualize TItem="RowHistoryEntry" Items="history.Entries.ToList()" ItemSize="27" SpacerElement="tr" Context="entry">
                             <tr class="@KindClass(entry.Kind)">
-                                <td class="diff-status" title="@KindTitle(entry)">
+                                <td class="diff-status" title="@KindTitle(history, entry)">
                                     <span class="row-history-at">@(entry.Version.At is { } at ? TimeText.Exact(at) : GridText.RowHistory_Before)</span>
-                                    <span class="change-kind @KindClass(entry.Kind)">@KindText(entry)</span>
+                                    <span class="change-kind @KindClass(entry.Kind)">@KindText(history, entry)</span>
                                 </td>
                                 @foreach (var c in columns)
                                 {
@@ -94,7 +98,7 @@
                                     }
                                 }
                             </tr>
-                        }
+                        </Virtualize>
                     </tbody>
                 </table>
             </div>
@@ -200,21 +204,23 @@
         _ => "",
     };
 
-    private static string KindText(RowHistoryEntry entry) => entry.Kind switch
+    private static string KindText(RowHistory history, RowHistoryEntry entry) => entry.Kind switch
     {
         RowVersionKind.Inserted => GridText.RowHistory_Inserted,
+        RowVersionKind.Changed when history.TookTheKey(entry) => GridText.RowHistory_KeyChanged,
         RowVersionKind.Changed when entry.NothingChanged => GridText.RowHistory_SameValues,
         RowVersionKind.Changed => GridText.RowHistory_Changed,
         RowVersionKind.Deleted => GridText.RowHistory_Deleted,
         _ => GridText.RowHistory_Existing,
     };
 
-    private static string? KindTitle(RowHistoryEntry entry)
+    private static string? KindTitle(RowHistory history, RowHistoryEntry entry)
     {
         var why = entry.Kind switch
         {
             RowVersionKind.Existing => GridText.RowHistory_ExistingTitle,
             RowVersionKind.Deleted => GridText.RowHistory_DeletedTitle,
+            _ when history.TookTheKey(entry) => GridText.RowHistory_KeyChangedTitle,
             _ when entry.NothingChanged => GridText.RowHistory_SameValuesTitle,
             _ => null,
         };

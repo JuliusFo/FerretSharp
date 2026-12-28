@@ -2588,7 +2588,7 @@
     <comment>Tooltip of the disabled entry</comment>
   </data>
   <data name="RowHistory_NoKey" xml:space="preserve">
-    <value>Without a primary key the versions of a row cannot be told apart from those of another one.</value>
+    <value>Without an enabled and validated primary key the versions of a row cannot be told apart from those of another one.</value>
     <comment>Tooltip of the disabled entry</comment>
   </data>
   <data name="RowHistory_NewRow" xml:space="preserve">
@@ -2622,15 +2622,16 @@
     <comment>{0} = date and time</comment>
   </data>
   <data name="RowHistory_SinceDdl" xml:space="preserve">
-    <value>Since {0} – the table was changed by DDL just before, and what was earlier can no longer be read.</value>
+    <value>Since {0} – DDL ran on the table before that (a grant or an index counts, too), the history is read only from behind it.</value>
     <comment>{0} = date and time</comment>
   </data>
   <data name="RowHistory_Truncated" xml:space="preserve">
     <value>Only {0:N0} versions are shown, there are more.</value>
     <comment>{0} = number</comment>
   </data>
-  <data name="RowHistory_AnotherKey" xml:space="preserve">
-    <value>The oldest version is a change without a version before it: until then the row had another primary key. Its earlier history is under that key.</value>
+  <data name="RowHistory_KeyChangedTitle" xml:space="preserve">
+    <value>The row took this primary key here: until then it had another one, its earlier history is under that key.</value>
+    <comment>Tooltip</comment>
   </data>
   <data name="RowHistory_NotCompared" xml:space="preserve">
     <value>Of these columns only NULL or not is known, a changed value does not show: {0}</value>
@@ -2691,5 +2692,13 @@
   <data name="RowHistory_Note" xml:space="preserve">
     <value>Only what was committed, one version per transaction; times are exact to about three seconds. Who it was, the undo does not say.</value>
     <comment>Footer</comment>
+  </data>
+  <data name="RowHistory_PartlyCompared" xml:space="preserve">
+    <value>Of these columns only the length and, for text, the beginning are compared, another change does not show: {0}</value>
+    <comment>{0} = names of LOB columns</comment>
+  </data>
+  <data name="RowHistory_KeyChanged" xml:space="preserve">
+    <value>key changed</value>
+    <comment>What made the version: the row took this primary key</comment>
   </data>
 </root>
