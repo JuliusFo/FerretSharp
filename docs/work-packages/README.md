@@ -12,7 +12,7 @@ Was in den Paketen gebaut und entschieden wurde, mit Nachträgen, Fallen und E2E
 | **v2 – Sandbox-Editing** (1.8–2.0) | Transaktionsmodell, Editieren, Commit/Rollback, Lock-Handling, Prod-Freischaltung | WP-08 … WP-10 |
 | **v3 – .NET-Integration** (2.1–3.0) | DbContext-Modell, Schema-Anreicherung, LINQ-Konsole, Explain-Plan, Code-Generierung | WP-11 … WP-15 |
 | **v4 – Komfort & SQL** (3.x) | Alles seit dem SQL-Editor: Skripte, Schema-Vergleich, Tabellen-Designer, Audit, Diagramme, Import, Code-Verwendung, Serverlast, Agenten (MCP), mehrere Fenster | WP-16 … WP-124 |
-| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R35 beides in einem Release) | R1 … R35 |
+| **Stabilisierung** | Fehlerbehebung und Struktur nach Reviews (a = Fehler, Patch-Release; b = Struktur; R7 bis R36 beides in einem Release) | R1 … R36 |
 
 - v4: Pakete aus dem Backlog, nach v3 mit dem Nutzer ausgewählt (2026-10-05). Versionen: Minor-Releases 3.x (nichts Inkompatibles).
 
@@ -288,6 +288,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [WP-43](wp-43-relationship-check.md) | Datenqualität im Bericht: verwaiste Werte, unbekannte Enum-Werte, Sequenz-Rückstand | Core `Quality/`, `ActiveConnection.CheckReads`; UI `QualityService`, `ReportQuality` | 3.86.0 | 0077 |
 | [WP-120](wp-120-schema-history.md) | Verlauf der Schema-Änderungen je Verbindung, auch im Hintergrund geprüft | Core `ObjectStamps`, `SchemaHistoryStore`, `OwnDdl`; UI `SinceLastVisitService`, `SchemaWatch`, `SchemaHistoryDialog` | 3.86.0 | 0078 |
 | [WP-124](wp-124-row-history.md) | Verlauf einer Zeile ohne Audit-Tabelle (Flashback Version Query) | Core `QueryBuilder.Versions`, `RowHistory`; UI `RowHistoryDialog`, `RowHistoryRows` | 3.86.0 | 0079 |
+| [R36](r36-review-3.86.md) | Fehler, Struktur, Tests, Doku nach dem Gesamt-Review 3.86.0 | Core `SqlRedaction`, `ModelConstraintOffers`, `OwnDdl`; ModelHost `FilterMembers`; UI `QualityService`, `SqlView.Scripts`, `keyboard.js keepFocus`, `TimeText.Short` | – | – |
 
 ## Neues Protokoll
 

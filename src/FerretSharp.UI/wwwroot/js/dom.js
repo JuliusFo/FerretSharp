@@ -1,7 +1,7 @@
 // Small DOM helpers that Blazor cannot do on its own.
 
 import { TypedText, optionsOf, pickTyped, typedCharOf } from './cellTyping.js';
-import { returnFocus } from './keyboard.js';
+import { keepFocus, returnFocus } from './keyboard.js';
 
 /** block: 'nearest' keeps the element just visible (keyboard navigation), 'start' jumps to it (letter index). */
 export function scrollIntoViewById(id, block = 'nearest') {
@@ -487,14 +487,6 @@ export function dragTab(bar, pointerId, startX, startY, sourceId) {
   });
 }
 
-/** Puts the focus on the dialog box only when it was lost – on the page or on a button that was just disabled. */
-function focusIfLost(box) {
-  const active = document.activeElement;
-  if (box?.isConnected && (!active || active === document.body || active.disabled)) {
-    box.focus();
-  }
-}
-
 /**
  * A dialog opened (ModalFrame): it lies above the ones already open – all have the same z-index, and one that opens by itself
  * went under the other and took the focus there –, Tab stays inside, the focus goes in unless a field of it has it already, and
@@ -541,16 +533,7 @@ export function trapFocus(box) {
 
     pressedInBox = false;
   });
-  // The button pressed goes or is disabled (a dialog that reads anew, the end of a list): the focus fell on the page, where Escape and
-  // Tab do not reach the dialog (review 3.86.0, A13). Only one the dialog had: not over a dialog above it, nor out of a field elsewhere.
-  let held = false;
-  backdrop.addEventListener('focusin', () => { held = true; });
-  backdrop.addEventListener('focusout', e => { held = !e.relatedTarget || backdrop.contains(e.relatedTarget); });
-  new MutationObserver(() => {
-    if (held) {
-      focusIfLost(box);
-    }
-  }).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+  keepFocus(box);
   backdrop.addEventListener('keydown', e => {
     if (e.key !== 'Tab' || e.defaultPrevented || e.target.closest?.('.monaco-editor')) {
       return;

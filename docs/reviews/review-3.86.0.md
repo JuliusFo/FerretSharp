@@ -6,7 +6,7 @@ Auftrag des Nutzers (2026-12-28): `/complete-code-review`, ohne eigenen Schwerpu
 
 Acht parallele Agenten nach Themen, nur lesend, auf `87e4c290` (Tag v3.86.0): DB-Zugriff (DB), Zustand/Nebenläufigkeit (ST), UI/JS/CSS (UI), Host/Prozesse/Build (PH), Sicherheit (SE), Wiederverwendung/toter Code (RE), Tests (TE), Doku (DO). Befunde aus `docs/reviews/review-3.83.0.md`, den Tiefen-Reviews seither und dem Backlog wurden nur gemeldet, wenn ihre Umsetzung fehlt oder fehlerhaft ist. Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgeprüft** = zusätzlich von Hand im Code bestätigt; sonst die Einschätzung des Agenten.
 
-**Stand:** entschieden, in Umsetzung als R36.
+**Stand:** umgesetzt mit R36 (Protokoll `docs/work-packages/r36-review-3.86.md`); D2, D7 und der Rest von C9 stehen in `docs/backlog/tests-tools.md`.
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
