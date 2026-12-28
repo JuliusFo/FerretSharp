@@ -48,6 +48,11 @@ public class SqlRedactionTests
     [InlineData("WITH q AS (SELECT pkg.check_pwd('geheim') r FROM dual) SELECT * FROM q WHERE r = 'J'", "WITH q AS (SELECT pkg.check_pwd(***) r FROM dual) SELECT * FROM q WHERE r = 'J'")]
     [InlineData("INSERT INTO t (a, b) VALUES (hash_password('geheim'), 'x')", "INSERT INTO t (a, b) VALUES (hash_password(***), 'x')")]
     [InlineData("UPDATE t SET h = hash_password('geheim') WHERE n = 'x'", "UPDATE t SET h = hash_password(***) WHERE n = 'x'")]
+    // Code review R36, 1: the explain plan of a query, a query in parentheses, a function behind a database link.
+    [InlineData("EXPLAIN PLAN SET STATEMENT_ID = 'FS1' INTO SYS.PLAN_TABLE$ FOR SELECT f(p_password => 'geheim') FROM dual WHERE x = 'a'",
+        "EXPLAIN PLAN SET STATEMENT_ID = 'FS1' INTO SYS.PLAN_TABLE$ FOR SELECT f(p_password => ***) FROM dual WHERE x = 'a'")]
+    [InlineData("(SELECT f(p_pwd => 'geheim') FROM dual)", "(SELECT f(p_pwd => ***) FROM dual)")]
+    [InlineData("SELECT pkg.check_password@erp.world('geheim') FROM dual WHERE x = 'a'", "SELECT pkg.check_password@erp.world(***) FROM dual WHERE x = 'a'")]
     // A trigger loses only what it hands over: it is DDL the history has to keep, and an audit trigger may name a column PASSWORD.
     [InlineData("CREATE TRIGGER t AFTER INSERT ON k BEGIN utl_http.set_authentication(r, 'app', NVL('geheim', x)); INSERT INTO log VALUES ('I'); END;",
         "CREATE TRIGGER t AFTER INSERT ON k BEGIN utl_http.set_authentication(r, ***, NVL(***, x)); INSERT INTO log VALUES ('I'); END;")]
@@ -86,6 +91,7 @@ public class SqlRedactionTests
     [InlineData("SELECT password FROM users WHERE name = 'a'")] // a query is found and run again from the history
     [InlineData("SELECT * FROM t WHERE name LIKE '%PASSWORD%' OR pwd IN ('a', 'b')")]
     [InlineData("INSERT INTO passwords (name) VALUES ('a')")]
+    [InlineData("CREATE TABLE app_passwords (art VARCHAR2(1) DEFAULT 'a')")]
     [InlineData("BEGIN auth.check_user('app'); mail.auth('x'); utl_smtp.helo(c, 'host'); END;")]
     [InlineData("BEGIN x := 'a'; END;")]
     [InlineData("CREATE TRIGGER t_password AFTER UPDATE OF password ON k FOR EACH ROW BEGIN IF UPDATING('PASSWORD') AND :new.password >= 'a' THEN "

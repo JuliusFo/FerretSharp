@@ -411,10 +411,10 @@ internal sealed class TestApp : IAsyncDisposable
         }
     }
 
-    /// <summary>What a query of the SQL editor or the LINQ console reads (its first page); a test may make it fail or wait.</summary>
     /// <summary>The whole value of a LOB cell.</summary>
     public Func<CancellationToken, Task<LobRead>> ReadLob { get; set; } = _ => Task.FromResult(new LobRead(true, null));
 
+    /// <summary>What a query of the SQL editor or the LINQ console reads (its first page); a test may make it fail or wait.</summary>
     public Func<QuerySpec, CancellationToken, Task<SqlPage>> ReadSql { get; set; } = (_, _) =>
         Task.FromResult(new SqlPage([new SqlColumn("ID", new ColumnInfo("ID", "NUMBER", null, false, null, null, false, false, null, 1))], [[1m]], IsLastPage: true, TimeSpan.FromMilliseconds(5)));
 

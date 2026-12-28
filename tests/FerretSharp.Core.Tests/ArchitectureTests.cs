@@ -31,7 +31,7 @@ public class ArchitectureTests
     public void No_member_has_the_summary_of_another_one_before_its_own()
     {
         var root = FerretSharp.Testing.Repository.Root;
-        var found = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.*", SearchOption.AllDirectories)
+        var found = new[] { "src", "tests" }.SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder), "*.*", SearchOption.AllDirectories))
             .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal))
             .Select(f => (File: f, Relative: Path.GetRelativePath(root, f).Replace('\\', '/')))
             .Where(f => !f.Relative.Contains("/obj/", StringComparison.Ordinal) && !f.Relative.Contains("/bin/", StringComparison.Ordinal))

@@ -618,7 +618,7 @@
     {
         if (connection.ReportLost(error))
         {
-            QueryErrorLog.Log(LoggerFactory.CreateLogger<ConnectionKeepAlive>(), error, connection.Profile); // the error went nowhere else
+            QueryErrorLog.Log(LoggerFactory.CreateLogger("FerretSharp.UI.Shell"), error, connection.Profile); // as an error, also what the keep-alive found: it logs nothing itself
             StateHasChanged();
         }
     });

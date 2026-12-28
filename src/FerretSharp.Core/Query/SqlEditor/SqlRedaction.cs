@@ -23,7 +23,7 @@ public static partial class SqlRedaction
     /// Review 3.83.0 SQL run: a password typed without the quotes it needs (<c>2024Winter</c>, <c>a!b</c>) is masked up to the next
     /// blank, comma or <c>;</c> – just such a statement fails and is logged (A16). A block or CALL that hands over credentials loses
     /// its other literals too (A17, decision of the user): the history no longer runs it as it was. A trigger (proposal, not confirmed), a
-    /// query and DML (review 3.86.0, A2, decision of the user) lose only those they hand over.
+    /// query, its explain plan and DML (review 3.86.0, A2, decision of the user) lose only those they hand over.
     /// </remarks>
     public static string Redact(string sql)
     {
@@ -88,9 +88,10 @@ public static partial class SqlRedaction
         {
             secrets.AddRange(tokens.Where(t => t.Kind == SqlTokenKind.Text && !HasIdentifiedBy(sql, t)).Select(t => (t.Start, t.Length)));
         }
-        else if (tokens.Count > 0 && SqlClassifier.KindOf(tokens) is SqlStatementKind.Trigger or SqlStatementKind.SystemTrigger
-            or SqlStatementKind.Query or SqlStatementKind.Insert or SqlStatementKind.Update or SqlStatementKind.Delete or SqlStatementKind.Merge)
+        else if (tokens.Count > 0 && SqlClassifier.KindOf(tokens) is not (SqlStatementKind.Ddl or SqlStatementKind.PlSqlObject))
         {
+            // Also EXPLAIN PLAN … FOR a query, whose failure is shown and logged with its text, and a query in parentheses (code review R36, 1).
+            // Not DDL: a table APP_PASSWORDS (…) looks like such a call.
             secrets.AddRange(HandedOver(tokens).Where(t => !HasIdentifiedBy(sql, t)).Select(t => (t.Start, t.Length)));
         }
 
@@ -147,7 +148,7 @@ public static partial class SqlRedaction
                         calls.Add(i);
                     }
 
-                    if (name == 0 || !tokens[name - 1].IsSymbol("."))
+                    if (name == 0 || !(tokens[name - 1].IsSymbol(".") || tokens[name - 1].IsSymbol("@"))) // behind @ the database link
                     {
                         break;
                     }

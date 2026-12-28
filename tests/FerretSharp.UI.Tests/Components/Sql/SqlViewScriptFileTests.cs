@@ -249,7 +249,6 @@ public sealed class SqlViewScriptFileTests : ComponentTest
         await view.WaitForAssertionAsync(() => Assert.Empty(view.FindAll(".script-notice")));
     }
 
-    /// <summary>Code review of R31, 8: the personal folder is made by the first save – gone, the bar said "folder missing" and saving asked about a change.</summary>
     /// <summary>Review 3.86.0, A4: an older check that ended last took the notice away, and "Save" asked whether to replace a file that is gone.</summary>
     [Fact]
     public async Task A_check_overtaken_by_a_newer_one_does_not_decide()
@@ -271,6 +270,7 @@ public sealed class SqlViewScriptFileTests : ComponentTest
         Assert.Contains(TextFormat.Format(ScriptViewText.Notice_Missing, Path), view.Find(".script-notice").TextContent, StringComparison.Ordinal);
     }
 
+    /// <summary>Code review of R31, 8: the personal folder is made by the first save – gone, the bar said "folder missing" and saving asked about a change.</summary>
     [Fact]
     public async Task Saving_makes_the_personal_folder_again()
     {
