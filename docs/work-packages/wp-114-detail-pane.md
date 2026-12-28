@@ -9,7 +9,7 @@ Zweite von drei Stufen nach dem Feedback eines Kollegen (2026-12-09, `wp-113-lin
 - Entschieden (Nutzer, 2026-12-09, beim Start):
   - **„Per Option“** heißt: Die Einstellung **„Verknüpft öffnen in“** wählt, wohin „Verknüpft öffnen“ in einem Tabellen-Tab führt – **Detailbereich (Standard)** oder neuer Tab. Claude hatte zuerst einen Bereich gemeint, den man je Tab öffnet; die Idee des Nutzers war die Umschaltung zwischen Tab und Bereich. Auf Claudes Vorschlag ohne zweites Symbol am Sprung, der andere Weg bleibt erreichbar („Details“ im Kopf des Tabs, „Als Tab öffnen“ im Bereich). Standard „Detailbereich“ (Claude hatte „Neuer Tab“ vorgeschlagen).
   - **Ein** Detailbereich je Tab, Wechsel der Beziehung über die Auswahl im Kopf.
-  - **WP-93:** Die aufklappbare Liste unter „Referenziert von“ entfällt zugunsten von „Im Detailbereich zeigen“ (in der Roadmap unter WP-93 eingetragen, gebaut wird es dort).
+  - **WP-93:** Die aufklappbare Liste unter „Referenziert von“ entfällt zugunsten von „Im Detailbereich zeigen“ (WP-93 ist seit 2026-12-28 gestrichen, Rest in `docs/backlog/grid.md`).
   - **300 ms** nach dem letzten Fokuswechsel lesen.
 - Vorschlag (nicht bestätigt), so gebaut:
   - Ort: unter Grid und Fußzeile des Tabs, Höhe oben ziehbar, je Tab gespeichert; nicht im Dock.
