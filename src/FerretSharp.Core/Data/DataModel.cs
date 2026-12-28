@@ -319,6 +319,16 @@ public interface IDataAccess : IRowLookup
     /// </exception>
     Task<DiffRead> ReadDiffAsync(TableDetails table, IReadOnlyList<FilterCondition> filters, long scn, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The committed versions a row had since <paramref name="fromScn"/> (WP-124, <see cref="QueryBuilder.BuildRowVersions"/>), at most
+    /// <see cref="RowHistory.MaxVersions"/>. Never the session's own uncommitted changes; <see cref="RowHistory.ReadAsync"/> chooses the start.
+    /// </summary>
+    /// <exception cref="Connections.DatabaseException">As <see cref="ReadDiffAsync"/>; <see cref="DataDiffErrors.ExplainHistory"/> explains them.</exception>
+    Task<RowVersionsRead> ReadRowVersionsAsync(TableDetails table, RowKey.PrimaryKey key, long fromScn, CancellationToken cancellationToken);
+
+    /// <summary>How long ago the table was last changed by DDL (<see cref="QueryBuilder.SinceDdlSql"/>); null if the dictionary does not show it.</summary>
+    Task<TimeSpan?> SinceDdlAsync(TableRef table, CancellationToken cancellationToken);
+
     /// <summary>Rows fetched for the actual plan unless the whole result is wanted: one grid page.</summary>
     public const int ActualPlanPageSize = 500;
 

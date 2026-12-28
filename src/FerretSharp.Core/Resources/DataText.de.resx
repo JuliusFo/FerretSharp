@@ -201,4 +201,13 @@
   <data name="TimeTravelTableChangedAmong" xml:space="preserve">
     <value>Eine dieser Tabellen wurde seitdem per DDL geändert (ORA-01466) – ihren früheren Stand gibt es erst ab einem Zeitpunkt danach: {0}</value>
   </data>
+  <data name="HistoryUndoTooShort" xml:space="preserve">
+    <value>Das Undo der Datenbank reicht nicht einmal eine Minute zurück – einen Verlauf der Zeile gibt es nicht zu lesen.</value>
+  </data>
+  <data name="HistoryTableChanged" xml:space="preserve">
+    <value>Die Tabelle wurde gerade per DDL geändert (ORA-01466). Was davor war, lässt sich nicht mehr lesen; der Verlauf der Zeile beginnt ab jetzt neu.</value>
+  </data>
+  <data name="HistoryNoVersions" xml:space="preserve">
+    <value>Von den Zeilen dieser Tabelle hält Oracle keine Versionen (ORA-30051) – sie ist eine temporäre oder externe Tabelle.</value>
+  </data>
 </root>

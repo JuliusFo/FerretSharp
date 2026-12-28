@@ -82,6 +82,7 @@ public sealed class DataDiffTests
         using (UiCulture.Use("en"))
         {
             Assert.Contains("GRANT FLASHBACK ON \"OTHER\".\"ORDERS\"", DataDiffErrors.Explain(new DatabaseException("x", "ORA-01031"), table, at), StringComparison.Ordinal);
+            Assert.Contains("GRANT FLASHBACK", DataDiffErrors.Explain(new DatabaseException("x", "ORA-41900"), table, at), StringComparison.Ordinal); // Oracle 23.26 names the right (WP-124)
             Assert.Contains("undo", DataDiffErrors.Explain(new DatabaseException("x", "ORA-01555"), table, at), StringComparison.Ordinal);
             Assert.Contains("undo", DataDiffErrors.Explain(new DatabaseException("x", "ORA-08181"), table, at), StringComparison.Ordinal);
             Assert.Contains("undo", DataDiffErrors.Explain(new DatabaseException("x", "ORA-22924"), table, at), StringComparison.Ordinal); // a LOB's version (review 3.70.0, A19)

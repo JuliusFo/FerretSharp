@@ -318,8 +318,8 @@ public class ReadOnlyTests
         {
             typeof(IDataAccess), [
                 "AsOf", "CountAsync", "CurrentPointAsync", "ExplainActualAsync", "PointBackAsync", "ReadAllAsync", "ReadAuditChangesAsync", "ReadByKeysAsync",
-                "ReadColumnAllAsync", "ReadDiffAsync", "ReadLobAsync", "ReadPageAsync", "ReadSqlAllAsync", "ReadSqlAsync", "RefreshSnapshotAsync",
-                "UndoReachAsync",
+                "ReadColumnAllAsync", "ReadDiffAsync", "ReadLobAsync", "ReadPageAsync", "ReadRowVersionsAsync", "ReadSqlAllAsync", "ReadSqlAsync", "RefreshSnapshotAsync",
+                "SinceDdlAsync", "UndoReachAsync",
             ]
         },
         { typeof(IRowLookup), ["LookupAsync"] },
