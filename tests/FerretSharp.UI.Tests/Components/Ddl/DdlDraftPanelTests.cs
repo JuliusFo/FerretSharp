@@ -105,6 +105,10 @@ public sealed class DdlDraftPanelTests : ComponentTest
         answer.SetResult(true);
         await running.WaitAsync(Wait.Limit, Ct);
         Assert.Empty(App.RanDdl);
+        if (!closed)
+        {
+            Assert.Equal(FerretSharp.UI.Resources.SchemaViewText.Ddl_PlanChanged, App.Shell.Notice?.Text); // said here, not only refused by the schema path behind it
+        }
     }
 
     private static Task ClickAsync(IRenderedComponent<DdlDraftPanel> panel, string text) =>
