@@ -123,6 +123,16 @@ else
     [Parameter, EditorRequired]
     public string FileName { get; set; } = "";
 
+    /// <summary>
+    /// Asked after the confirmation, before the first statement: false, and nothing runs – the caller has said why. For steps worked out from
+    /// numbers that may have moved on while they were read (a sequence's new start, review WP-43).
+    /// </summary>
+    [Parameter]
+    public Func<Task<bool>>? BeforeRun { get; set; }
+
+    /// <summary><see cref="BeforeRun"/> is being answered: no second run beside it.</summary>
+    private bool _asking;
+
     /// <summary>Everything ran (the schema is reloaded already).</summary>
     [Parameter]
     public EventCallback<DdlRunResult> OnRan { get; set; }
@@ -302,7 +312,7 @@ else
     /// </summary>
     private string Script => DdlScript.Render(Steps);
 
-    private bool CanRun => FerretSharp.Core.Design.DesignPlan.Runnable(Steps, Problems) && !Run.Busy && Workspaces.IsWritable(WorkspaceId);
+    private bool CanRun => FerretSharp.Core.Design.DesignPlan.Runnable(Steps, Problems) && !Run.Busy && !_asking && Workspaces.IsWritable(WorkspaceId);
 
     private string? RunBlocked => Problems.Count > 0 ? Problems[0] : !Workspaces.IsWritable(WorkspaceId) ? SchemaViewText.Ddl_WorkspaceLocked : null;
 
@@ -323,6 +333,28 @@ else
         {
             Shell.Notify(SchemaViewText.Ddl_PlanChanged, level: NoticeLevel.Warning, on: Shell.SourceOf(WorkspaceId));
             return;
+        }
+
+        if (BeforeRun is { } ask)
+        {
+            _asking = true;
+            try
+            {
+                if (!await ask() || _disposed)
+                {
+                    return;
+                }
+            }
+            finally
+            {
+                _asking = false;
+            }
+
+            if (!CanRun || !SameSteps(confirmed.Steps, Steps)) // locked meanwhile, or other steps
+            {
+                Shell.Notify(SchemaViewText.Ddl_PlanChanged, level: NoticeLevel.Warning, on: Shell.SourceOf(WorkspaceId));
+                return;
+            }
         }
 
         _result = null;

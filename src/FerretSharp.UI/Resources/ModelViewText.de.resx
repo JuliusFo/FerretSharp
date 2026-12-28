@@ -981,4 +981,304 @@
   <data name="Usage_RenameMapped" xml:space="preserve">
     <value>Spalte {0} ({1}) wird umbenannt: Das Mapping im Projekt muss mitgehen.</value>
   </data>
+  <data name="Quality_Title" xml:space="preserve">
+    <value>Datenqualität</value>
+  </data>
+  <data name="Quality_What" xml:space="preserve">
+    <value>was in den Zeilen selbst nicht stimmt</value>
+  </data>
+  <data name="Quality_FindingsOne" xml:space="preserve">
+    <value>{0} Befund</value>
+  </data>
+  <data name="Quality_FindingsOther" xml:space="preserve">
+    <value>{0:N0} Befunde</value>
+  </data>
+  <data name="Quality_NeverChecked" xml:space="preserve">
+    <value>noch nicht geprüft</value>
+  </data>
+  <data name="Quality_LastAt" xml:space="preserve">
+    <value>Zuletzt geprüft {0}</value>
+  </data>
+  <data name="Quality_LastAtTook" xml:space="preserve">
+    <value>Zuletzt geprüft {0} · dauerte {1}</value>
+  </data>
+  <data name="Quality_Check" xml:space="preserve">
+    <value>Prüfen</value>
+  </data>
+  <data name="Quality_CheckTitle" xml:space="preserve">
+    <value>Zählt Zeilen ohne Gegenstück, unbekannte Enum-Werte und Sequenzen hinter ihrem Schlüssel. Liest ganze Tabellen, eine nach der anderen, auf einer eigenen Session</value>
+  </data>
+  <data name="Quality_CancelRun" xml:space="preserve">
+    <value>Prüfung abbrechen</value>
+  </data>
+  <data name="Quality_Progress" xml:space="preserve">
+    <value>Prüfung {0} von {1} · {2}</value>
+  </data>
+  <data name="Quality_Chosen" xml:space="preserve">
+    <value>{0} von {1} Beziehungen ausgewählt</value>
+  </data>
+  <data name="Quality_FindingsOnly" xml:space="preserve">
+    <value>nur Befunde</value>
+  </data>
+  <data name="Quality_Search" xml:space="preserve">
+    <value>Tabelle, Spalte</value>
+  </data>
+  <data name="Quality_Schema" xml:space="preserve">
+    <value>Schema</value>
+  </data>
+  <data name="Quality_AllSchemas" xml:space="preserve">
+    <value>Alle ({0})</value>
+  </data>
+  <data name="Quality_Orphans" xml:space="preserve">
+    <value>Verwaiste Werte</value>
+  </data>
+  <data name="Quality_OrphansWhat" xml:space="preserve">
+    <value>Zeilen, deren Fremdschlüssel auf nichts zeigt</value>
+  </data>
+  <data name="Quality_AuditLeftOutOne" xml:space="preserve">
+    <value>{0} Audit-Tabelle ausgelassen</value>
+  </data>
+  <data name="Quality_AuditLeftOutOther" xml:space="preserve">
+    <value>{0} Audit-Tabellen ausgelassen</value>
+  </data>
+  <data name="Quality_AuditLeftOutTitle" xml:space="preserve">
+    <value>In einer Audit-Tabelle ist eine Zeile ohne Gegenstück normal: Das Gegenstück wurde gelöscht</value>
+  </data>
+  <data name="Quality_NoRelations" xml:space="preserve">
+    <value>Keine Beziehung zu prüfen: Für alle bürgen aktive, geprüfte Constraints.</value>
+  </data>
+  <data name="Quality_GroupModel" xml:space="preserve">
+    <value>Aus dem C#-Modell</value>
+  </data>
+  <data name="Quality_GroupModelWhat" xml:space="preserve">
+    <value>ohne Constraint in der Datenbank</value>
+  </data>
+  <data name="Quality_GroupNotEnforced" xml:space="preserve">
+    <value>Fremdschlüssel ohne Garantie</value>
+  </data>
+  <data name="Quality_GroupNotEnforcedWhat" xml:space="preserve">
+    <value>abgeschaltet oder nie geprüft</value>
+  </data>
+  <data name="Quality_GroupInferred" xml:space="preserve">
+    <value>Vermutet</value>
+  </data>
+  <data name="Quality_GroupInferredWhat" xml:space="preserve">
+    <value>Spalte heißt wie ein Primärschlüssel</value>
+  </data>
+  <data name="Quality_ChooseGroup" xml:space="preserve">
+    <value>Alle aus „{0}“ prüfen</value>
+  </data>
+  <data name="Quality_ChooseRelation" xml:space="preserve">
+    <value>{0} prüfen</value>
+  </data>
+  <data name="Quality_Relation" xml:space="preserve">
+    <value>Beziehung</value>
+  </data>
+  <data name="Quality_Orphaned" xml:space="preserve">
+    <value>Verwaist</value>
+  </data>
+  <data name="Quality_Examples" xml:space="preserve">
+    <value>Beispiele</value>
+  </data>
+  <data name="Quality_View" xml:space="preserve">
+    <value>View</value>
+  </data>
+  <data name="Quality_NotChecked" xml:space="preserve">
+    <value>nicht geprüft</value>
+  </data>
+  <data name="Quality_Waiting" xml:space="preserve">
+    <value>wartet</value>
+  </data>
+  <data name="Quality_Counting" xml:space="preserve">
+    <value>zählt … {0}</value>
+  </data>
+  <data name="Quality_Reading" xml:space="preserve">
+    <value>liest … {0}</value>
+  </data>
+  <data name="Quality_Skip" xml:space="preserve">
+    <value>Überspringen</value>
+  </data>
+  <data name="Quality_Failed" xml:space="preserve">
+    <value>gescheitert</value>
+  </data>
+  <data name="Quality_Before" xml:space="preserve">
+    <value>vorher {0:N0}</value>
+  </data>
+  <data name="Quality_Unchanged" xml:space="preserve">
+    <value>unverändert</value>
+  </data>
+  <data name="Quality_ValuesOther" xml:space="preserve">
+    <value>in {0:N0} Werten</value>
+  </data>
+  <data name="Quality_CheckedAt" xml:space="preserve">
+    <value>Geprüft {0}</value>
+  </data>
+  <data name="Quality_ShowRows" xml:space="preserve">
+    <value>Zeilen zeigen</value>
+  </data>
+  <data name="Quality_ShowRowsTitle" xml:space="preserve">
+    <value>Öffnet die Tabelle, gefiltert auf diese Zeilen</value>
+  </data>
+  <data name="Quality_Enable" xml:space="preserve">
+    <value>Aktivieren …</value>
+  </data>
+  <data name="Quality_EnableTitle" xml:space="preserve">
+    <value>Schaltet den Fremdschlüssel ein und lässt Oracle alle Zeilen prüfen. Nichts läuft, bevor du die DDL gesehen hast</value>
+  </data>
+  <data name="Quality_EnableDialog" xml:space="preserve">
+    <value>Fremdschlüssel {0} aktivieren</value>
+  </data>
+  <data name="Quality_EnableIntro" xml:space="preserve">
+    <value>{0}: keine verwaisten Werte bei der Prüfung von {1}.</value>
+  </data>
+  <data name="Quality_EnableNote" xml:space="preserve">
+    <value>Oracle prüft alle Zeilen noch einmal. Ist seitdem ein verwaister Wert dazugekommen, scheitert es (ORA-02298) und der Fremdschlüssel bleibt, wie er ist.</value>
+  </data>
+  <data name="Quality_Enabled" xml:space="preserve">
+    <value>{0} ist aktiv und geprüft</value>
+  </data>
+  <data name="Quality_Enums" xml:space="preserve">
+    <value>Unbekannte Enum-Werte</value>
+  </data>
+  <data name="Quality_EnumsWhat" xml:space="preserve">
+    <value>Werte, für die das C#-Modell keinen Member hat</value>
+  </data>
+  <data name="Quality_EnumsNeedModel" xml:space="preserve">
+    <value>Diese Prüfung braucht ein verknüpftes C#-Modell.</value>
+  </data>
+  <data name="Quality_NoEnums" xml:space="preserve">
+    <value>Das C#-Modell hat kein Enum an einer Spalte einer Tabelle.</value>
+  </data>
+  <data name="Quality_ChooseEnums" xml:space="preserve">
+    <value>Enum-Werte prüfen</value>
+  </data>
+  <data name="Quality_Column" xml:space="preserve">
+    <value>Spalte</value>
+  </data>
+  <data name="Quality_EnumType" xml:space="preserve">
+    <value>C#-Typ</value>
+  </data>
+  <data name="Quality_Unknown" xml:space="preserve">
+    <value>Unbekannt</value>
+  </data>
+  <data name="Quality_AllKnown" xml:space="preserve">
+    <value>alle Werte bekannt</value>
+  </data>
+  <data name="Quality_UnknownOne" xml:space="preserve">
+    <value>{0} unbekannter Wert</value>
+  </data>
+  <data name="Quality_UnknownOther" xml:space="preserve">
+    <value>{0:N0} unbekannte Werte</value>
+  </data>
+  <data name="Quality_ValuesAgain" xml:space="preserve">
+    <value>Werte werden nicht gespeichert: neu prüfen, um sie zu sehen</value>
+  </data>
+  <data name="Quality_Incomplete" xml:space="preserve">
+    <value>nur die ersten {0:N0} verschiedenen Werte</value>
+  </data>
+  <data name="Quality_Sequences" xml:space="preserve">
+    <value>Sequenzen</value>
+  </data>
+  <data name="Quality_SequencesWhat" xml:space="preserve">
+    <value>der nächste Wert muss über dem höchsten Schlüssel liegen, sonst scheitert ein INSERT (ORA-00001)</value>
+  </data>
+  <data name="Quality_ChooseSequences" xml:space="preserve">
+    <value>Sequenzen prüfen</value>
+  </data>
+  <data name="Quality_SequencesCache" xml:space="preserve">
+    <value>Oracle nennt nur das Ende des Blocks, den eine Sequenz im Cache hat. Liegt sie um weniger als ihren Cache zurück, fällt das nicht auf.</value>
+  </data>
+  <data name="Quality_NoSequences" xml:space="preserve">
+    <value>Das Schema hat keine Sequenzen.</value>
+  </data>
+  <data name="Quality_SequencesInOrder" xml:space="preserve">
+    <value>Keine Sequenz liegt zurück.</value>
+  </data>
+  <data name="Quality_SequencesBehindOne" xml:space="preserve">
+    <value>{0} Sequenz liegt zurück: {1}</value>
+  </data>
+  <data name="Quality_SequencesBehindOther" xml:space="preserve">
+    <value>{0} Sequenzen liegen zurück: {1}</value>
+  </data>
+  <data name="Quality_Sequence" xml:space="preserve">
+    <value>Sequenz</value>
+  </data>
+  <data name="Quality_LastNumber" xml:space="preserve">
+    <value>Höchstens bei</value>
+  </data>
+  <data name="Quality_LastNumberTitle" xml:space="preserve">
+    <value>LAST_NUMBER: Der nächste Wert ist höchstens dieser, mit Cache bis zu {0:N0} darunter</value>
+  </data>
+  <data name="Quality_HighestKey" xml:space="preserve">
+    <value>Höchster Schlüssel</value>
+  </data>
+  <data name="Quality_LinkIdentity" xml:space="preserve">
+    <value>Identity</value>
+  </data>
+  <data name="Quality_LinkDefault" xml:space="preserve">
+    <value>Default</value>
+  </data>
+  <data name="Quality_LinkTrigger" xml:space="preserve">
+    <value>vermutet, Trigger</value>
+  </data>
+  <data name="Quality_LinkTriggerTitle" xml:space="preserve">
+    <value>Der Trigger {0} schreibt diese Spalte und benutzt nur diese Sequenz</value>
+  </data>
+  <data name="Quality_NotAssigned" xml:space="preserve">
+    <value>nicht zugeordnet</value>
+  </data>
+  <data name="Quality_NotAssignedTitle" xml:space="preserve">
+    <value>Kein Identity, Default oder Trigger sagt, welchen Schlüssel sie füllt; vielleicht benutzt die App sie selbst</value>
+  </data>
+  <data name="Quality_NotCompared" xml:space="preserve">
+    <value>nicht verglichen</value>
+  </data>
+  <data name="Quality_NotComparedTitle" xml:space="preserve">
+    <value>Sie zählt abwärts, beginnt von vorn (CYCLE) oder stellt ihren Zahlen ein Präfix voran (SCALE)</value>
+  </data>
+  <data name="Quality_Restart" xml:space="preserve">
+    <value>Korrigieren …</value>
+  </data>
+  <data name="Quality_RestartTitle" xml:space="preserve">
+    <value>Setzt die Sequenz über den höchsten Schlüssel. Nichts läuft, bevor du die DDL gesehen hast</value>
+  </data>
+  <data name="Quality_RestartDialog" xml:space="preserve">
+    <value>Sequenz {0} korrigieren</value>
+  </data>
+  <data name="Quality_RestartIntro" xml:space="preserve">
+    <value>Stand {3}: Der nächste Wert ist höchstens {0:N0}, der höchste Schlüssel in {1} ist {2:N0}.</value>
+  </data>
+  <data name="Quality_RestartGuess" xml:space="preserve">
+    <value>Welche Spalte sie füllt, ist vermutet: Der Trigger {0} benutzt nur diese Sequenz. Sieh ihn dir an, bevor du das ausführst.</value>
+  </data>
+  <data name="Quality_Restarted" xml:space="preserve">
+    <value>{0} beginnt jetzt über dem höchsten Schlüssel</value>
+  </data>
+  <data name="Quality_TileOrphans" xml:space="preserve">
+    <value>Beziehungen mit verwaisten Werten</value>
+  </data>
+  <data name="Quality_TileEnums" xml:space="preserve">
+    <value>Spalten mit unbekannten Enum-Werten</value>
+  </data>
+  <data name="Quality_TileSequences" xml:space="preserve">
+    <value>Sequenzen hinter ihrem Schlüssel</value>
+  </data>
+  <data name="Quality_TileNever" xml:space="preserve">
+    <value>Noch nicht geprüft</value>
+  </data>
+  <data name="Quality_RestartIdentity" xml:space="preserve">
+    <value>Oracle sperrt dafür die Tabelle {0}.</value>
+  </data>
+  <data name="Quality_NotBehindNow" xml:space="preserve">
+    <value>{0} liegt nicht mehr zurück, es gibt nichts zu korrigieren</value>
+  </data>
+  <data name="Quality_ReadingAgain" xml:space="preserve">
+    <value>Zahlen werden neu gelesen …</value>
+  </data>
+  <data name="Quality_SequenceGone" xml:space="preserve">
+    <value>Die Sequenz {0} gibt es nicht mehr</value>
+  </data>
+  <data name="Quality_NumbersChanged" xml:space="preserve">
+    <value>{0}: Die Zahlen haben sich geändert, es lief nichts. Sieh dir das Statement noch einmal an.</value>
+  </data>
 </root>

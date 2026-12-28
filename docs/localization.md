@@ -147,6 +147,7 @@ Ein Begriff, eine Übersetzung – überall gleich. Neue Fachbegriffe hier ergä
 | ungültig (INVALID) | invalid | |
 | Anzeigespalte | display column | WP-31: die Spalte, deren Wert neben Fremdschlüsseln steht; Badge „Name“ |
 | nicht gefunden (FK-Wert ohne Zeile) | not found | |
+| verwaister Wert (Datenqualität, WP-43) | orphaned value | eine Zeile, deren Fremdschlüssel auf nichts zeigt |
 | Überladung / verschlüsselt (wrapped) / Richtung (IN/OUT) | overload / obfuscated (wrapped) / direction | PL/SQL |
 | Schreiben (Knopf: ausstehende Änderungen in die Session schreiben) | Write | andere Texte nennen ihn „Write“ |
 | Aktion (Schreib-Aktion von Grid/SQL/LINQ im Undo-Stapel) | action | „3 uncommitted actions“ |

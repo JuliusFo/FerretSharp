@@ -1501,14 +1501,14 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
 .report-sources .src.warn { color: var(--warn-text); }
 .report-sources .dot.warn { background: var(--warn); }
 .report-sources .link-btn { padding: 0; font-size: inherit; }
-.report-tiles { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.report-tiles { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; } /* five groups beside each other since WP-43 */
 .report-tile-group { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
 .report-tile-group h3 { margin: 0 0 2px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .report-tile { display: flex; align-items: baseline; gap: 10px; padding: 6px 8px; border-radius: 7px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; width: 100%; cursor: pointer; }
 .report-tile:hover { background: var(--hover); }
 .report-tile:disabled { cursor: default; background: transparent; }
 .report-tile .num { font-size: 20px; font-weight: 600; min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
-.report-tile .label { flex: 1; min-width: 0; }
+.report-tile .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .report-tile .label small { display: block; color: var(--faint); font-size: 11.5px; }
 .report-tile.warn .num { color: var(--warn); }
 .report-tile.bad .num { color: var(--danger); }
@@ -1517,6 +1517,7 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
 .report-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; margin: 2px 8px 4px; }
 .report-bar > span { display: block; height: 100%; background: var(--green); }
 .report-coverage { display: flex; justify-content: space-between; gap: 8px; padding: 0 8px; font-size: 12px; color: var(--muted); }
+.report-coverage span:last-child { white-space: nowrap; }
 .report-coverage b { color: var(--text); font-weight: 600; }
 /* A named container: the relationship lists stack by the width of their section (.report-split below). */
 .report-section { max-width: 1100px; margin: 12px auto 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; scroll-margin-top: 12px; container: report-section / inline-size; }
@@ -1567,6 +1568,32 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
 .report-more { padding: 8px 16px 10px; font-size: 12px; color: var(--muted); }
 .report-more .link-btn { padding: 0; font-size: inherit; }
 .report-empty { padding: 12px 16px; color: var(--muted); font-size: 12.5px; }
+/* Data quality (WP-43). Rows as a grid: the groups share one set of columns. */
+.quality-head { margin: 0; padding: 14px 16px 9px; font-size: 13px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border-bottom: 1px solid var(--border); }
+.quality-head .what { font-weight: 400; font-size: 12px; color: var(--faint); }
+.report-section input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); flex: none; }
+.quality-tools .search { width: 200px; }
+.quality-tools select { height: 28px; max-width: 200px; }
+.quality-run { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.quality-row { display: grid; grid-template-columns: 15px minmax(0, 11fr) minmax(0, 5fr) minmax(0, 4fr) minmax(110px, auto); gap: 4px 12px; align-items: center; padding: 6px 16px; border-bottom: 1px solid var(--grid-border); font-size: 12.5px; }
+.quality-row > span { min-width: 0; overflow-wrap: anywhere; }
+.quality-row > span:not(.quality-examples, .acts) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.quality-row > span:first-child { align-items: center; }
+.quality-row:not(.quality-cols):hover { background: var(--hover); }
+.quality-row .mono, .quality-enums .quality-unknown { font-family: var(--mono); font-size: 12px; }
+.quality-tools .muted, .quality-table .muted, .quality-enums .muted { color: var(--muted); }
+.quality-number + .muted { margin-left: 5px; }
+.quality-row .acts { text-align: right; }
+.quality-cols { background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 600; border-bottom-color: var(--border); }
+.quality-table .report-group-row { padding-left: 16px; background: var(--surface-2); border-bottom: 1px solid var(--grid-border); }
+.quality-table .report-group-head { padding-left: 12px; }
+.quality-number { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.quality-number.bad, .quality-unknown { color: var(--danger); font-weight: 600; }
+.quality-number.ok { color: var(--green-text); }
+.quality-examples { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container report-section (max-width: 760px) { .quality-row { grid-template-columns: 15px minmax(0, 1fr) auto; } .quality-row > .quality-examples { display: none; } .quality-row > span:nth-child(3) { grid-column: 2; } .quality-row > .acts { grid-column: 3; grid-row: 1; } .quality-cols { display: none; } }
+.dialog.quality-fix-dialog { width: min(760px, 92vw); }
+.quality-fix-dialog .sql-dialog-body { padding: 4px 18px 16px; }
 /* Two lists side by side in half a section: each row stacks its name and what it means, the action stays beside them.
    A table never shrinks below its longest word, so long names break anywhere – otherwise the table runs into the other
    half. Below 900px of section width the halves stack (the section, not the window: the explorer takes its share);

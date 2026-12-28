@@ -149,6 +149,24 @@ public sealed class ReadSessionTests
         Assert.Equal(4711L, (await _reads.CurrentPointAsync(Ct)).Scn);
     }
 
+    /// <summary>
+    /// Review WP-43, 2: on a read-only profile the dictionary came from the snapshot of the scan before – a sequence as of minutes ago against
+    /// keys as of now.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_dictionary_is_read_as_it_is_now(bool readOnly)
+    {
+        _reads.Attach(_profile with { ReadOnly = readOnly });
+        await ScnAsync();
+        _opened[0].ClearReceivedCalls();
+
+        await _reads.ReadSchemaAsync((_, _) => Task.FromResult(0), Ct);
+
+        await _opened[0].Received(readOnly ? 1 : 0).UseReadOnlySnapshotsAsync(Arg.Any<CancellationToken>());
+    }
+
     /// <summary>A time travel tab reads through the read session, each call a read of its own, its table as of the tab's SCN (WP-78).</summary>
     [Fact]
     public async Task The_read_path_as_of_an_scn_reads_on_the_read_session()

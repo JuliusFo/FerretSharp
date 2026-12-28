@@ -1,0 +1,483 @@
+@* Report page (WP-43, ADR 0077): what does not fit in the rows themselves – rows without a parent, enum values the C# model does not
+   know, sequences behind their key. The only section that asks the database, so it has a "Check" of its own; what was found last shows at once.
+   The run belongs to the connection (QualityService) and goes on when the page is left. *@
+@using FerretSharp.Core.ClrModel
+@using FerretSharp.Core.Quality
+@using FerretSharp.Core.Schema
+@inherits FerretComponent
+@implements IDisposable
+
+@{
+    var all = Quality.Relations.All;
+    var schemas = ReportView.QualitySchemas(Quality);
+}
+<div class="report-tools quality-tools">
+    @if (Quality.Running)
+    {
+        <button class="btn" @onclick="Quality.Cancel">@ModelViewText.Quality_CancelRun</button>
+        <span class="quality-run" role="status"><span class="spinner small"></span> @TextFormat.Format(ModelViewText.Quality_Progress, Quality.Step, Quality.Steps, Since(Quality.StartedAt))</span>
+    }
+    else
+    {
+        <button class="btn primary" disabled="@(!Quality.CanStart)" title="@ModelViewText.Quality_CheckTitle" @onclick="() => Quality.StartAsync(Shell)">@ModelViewText.Quality_Check</button>
+    }
+    <span class="muted">@TextFormat.Format(ModelViewText.Quality_Chosen, all.Count(Quality.IsChosen), all.Count)</span>
+    <span class="grow"></span>
+    @if (schemas.Count > 1)
+    {
+        <select class="field" aria-label="@ModelViewText.Quality_Schema" title="@ModelViewText.Quality_Schema" value="@(View.QualitySchema ?? "")" @onchange='e => View.QualitySchema = e.Value is string { Length: > 0 } schema ? schema : null'>
+            <option value="">@TextFormat.Format(ModelViewText.Quality_AllSchemas, schemas.Count)</option>
+            @foreach (var schema in schemas)
+            {
+                <option value="@schema">@schema</option>
+            }
+        </select>
+    }
+    <SearchBox @bind-Value="View.QualitySearch" Class="search" Placeholder="@ModelViewText.Quality_Search" />
+    <button class="report-chip @(View.QualityFindingsOnly ? "on" : "")" aria-pressed="@(View.QualityFindingsOnly ? "true" : "false")"
+            @onclick="() => View.QualityFindingsOnly = !View.QualityFindingsOnly">@ModelViewText.Quality_FindingsOnly</button>
+</div>
+
+<h4 class="quality-head">
+    @ModelViewText.Quality_Orphans <span class="what">@ModelViewText.Quality_OrphansWhat</span>
+    @if (Quality.Relations.AuditTables is > 0 and var audit)
+    {
+        <span class="what" title="@ModelViewText.Quality_AuditLeftOutTitle">· @TextFormat.Plural(audit, ModelViewText.Quality_AuditLeftOutOne, ModelViewText.Quality_AuditLeftOutOther)</span>
+    }
+</h4>
+@if (all.Count == 0)
+{
+    <div class="report-empty">@ModelViewText.Quality_NoRelations</div>
+}
+else
+{
+    <div class="quality-table">
+        <div class="quality-row quality-cols" aria-hidden="true">
+            <span></span><span>@ModelViewText.Quality_Relation</span><span>@ModelViewText.Quality_Orphaned</span><span>@ModelViewText.Quality_Examples</span><span></span>
+        </div>
+        @foreach (var kind in Enum.GetValues<CheckedRelationKind>())
+        {
+            var ofKind = all.Where(r => r.Kind == kind).ToList();
+            @if (ofKind.Count > 0)
+            {
+                @Group(kind, ofKind)
+            }
+        }
+    </div>
+}
+
+<h4 class="quality-head">
+    @if (Quality.Columns.Count > 0)
+    {
+        <input type="checkbox" checked="@Quality.EnumsChosen" disabled="@Quality.Running" aria-label="@ModelViewText.Quality_ChooseEnums" title="@ModelViewText.Quality_ChooseEnums"
+               @onchange="e => Quality.ChooseEnums(e.Value is true)" />
+    }
+    @ModelViewText.Quality_Enums <span class="what">@ModelViewText.Quality_EnumsWhat</span>
+</h4>
+@if (Models.Mapping is null)
+{
+    <div class="report-empty">@ModelViewText.Quality_EnumsNeedModel</div>
+}
+else if (Quality.Columns.Count == 0)
+{
+    <div class="report-empty">@ModelViewText.Quality_NoEnums</div>
+}
+else
+{
+    var columns = View.QualityColumns(Quality);
+    var slice = View.Slice(ReportPart.Quality, columns, "enums");
+    @if (columns.Count == 0)
+    {
+        <div class="report-empty">@ModelViewText.Report_NothingFound</div>
+    }
+    else
+    {
+        <table class="report-table quality-enums">
+            <thead><tr><th>@ModelViewText.Quality_Column</th><th>@ModelViewText.Quality_EnumType</th><th>@ModelViewText.Quality_Unknown</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var column in slice.Shown)
+                {
+                    <tr @key="(column.Table.Ref, column.Column.Name)">
+                        <td class="mono">@column.Table.DisplayName.@column.Column.Name</td>
+                        <td><span class="report-tag clr">@ClrModelMapping.ShortName(column.Values.Property.ClrType)</span></td>
+                        @EnumCells(column)
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <ReportMore More="slice.More" OnShowAll='() => View.ShowAll(ReportPart.Quality, "enums")' />
+    }
+}
+
+<h4 class="quality-head">
+    <input type="checkbox" checked="@Quality.SequencesChosen" disabled="@Quality.Running" aria-label="@ModelViewText.Quality_ChooseSequences" title="@ModelViewText.Quality_ChooseSequences"
+           @onchange="e => Quality.ChooseSequences(e.Value is true)" />
+    @ModelViewText.Quality_Sequences <span class="what">@ModelViewText.Quality_SequencesWhat</span>
+</h4>
+@SequencesPart()
+
+@code {
+    [CascadingParameter]
+    public QualityService Quality { get; set; } = null!;
+
+    [CascadingParameter]
+    public ClrModelManager Models { get; set; } = null!;
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ReportView View { get; set; } = null!;
+
+    /// <summary>"Show rows": the table with the filter rows that find what was counted.</summary>
+    [Parameter]
+    public EventCallback<(TableRef Table, IReadOnlyList<Core.Query.FilterCondition> Filters)> OnShowRows { get; set; }
+
+    [Parameter]
+    public EventCallback<ForeignKeyInfo> OnCreateConstraint { get; set; }
+
+    /// <summary>A statement offered for a finding; the page shows the dialog (inside this section a fixed box would be cut by it).</summary>
+    [Parameter]
+    public EventCallback<QualityFix> OnFix { get; set; }
+
+    /// <summary>"Correct…" of a sequence, by its name: the page reads it again before it offers a statement.</summary>
+    [Parameter]
+    public EventCallback<string> OnRestart { get; set; }
+
+    private Timer? _clock;
+
+    protected override void OnInitialized()
+    {
+        Quality.Changed += OnChanged;
+        SetClock();
+    }
+
+    private void OnChanged() => Fire(() =>
+    {
+        SetClock();
+        StateHasChanged();
+        return Task.CompletedTask;
+    });
+
+    /// <summary>The running times tick only while something runs.</summary>
+    private void SetClock()
+    {
+        if (Quality.Running && _clock is null)
+        {
+            _clock = new Timer(_ => Fire(() =>
+            {
+                StateHasChanged();
+                return Task.CompletedTask;
+            }), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        }
+        else if (!Quality.Running && _clock is { } clock)
+        {
+            _clock = null;
+            clock.Dispose();
+        }
+    }
+
+    private static string Since(DateTimeOffset? start) => TimeText.Clock(start is { } at ? DateTimeOffset.UtcNow - at : TimeSpan.Zero);
+
+    private static (string Title, string What) TextOf(CheckedRelationKind kind) => kind switch
+    {
+        CheckedRelationKind.Model => (ModelViewText.Quality_GroupModel, ModelViewText.Quality_GroupModelWhat),
+        CheckedRelationKind.NotEnforced => (ModelViewText.Quality_GroupNotEnforced, ModelViewText.Quality_GroupNotEnforcedWhat),
+        _ => (ModelViewText.Quality_GroupInferred, ModelViewText.Quality_GroupInferredWhat),
+    };
+
+    private RenderFragment Group(CheckedRelationKind kind, IReadOnlyList<CheckedRelation> all) => __builder =>
+    {
+        var (title, what) = TextOf(kind);
+        var open = View.IsGroupOpen(kind);
+        var rows = View.QualityRelations(Quality, kind);
+        var findings = all.Count(r => Quality.ResultOf(r) is { Rows: > 0 });
+        <div class="report-group @(open ? "" : "closed")" @key="kind">
+            <div class="report-group-row">
+                <input type="checkbox" checked="@(rows.Count > 0 && rows.All(Quality.IsChosen))" disabled="@(Quality.Running || rows.Count == 0)"
+                       aria-label="@TextFormat.Format(ModelViewText.Quality_ChooseGroup, title)" title="@TextFormat.Format(ModelViewText.Quality_ChooseGroup, title)"
+                       @onchange="e => Quality.Choose(rows, e.Value is true)" />
+                <button class="report-group-head" aria-expanded="@(open ? "true" : "false")" @onclick="() => View.ToggleGroup(kind)">
+                    <span class="chev">@Icons.ChevronDown</span>
+                    <strong>@title</strong>
+                    <span class="report-count">@all.Count</span>
+                    @if (findings > 0)
+                    {
+                        <span class="report-count bad">@TextFormat.Plural(findings, ModelViewText.Quality_FindingsOne, ModelViewText.Quality_FindingsOther)</span>
+                    }
+                    <span class="muted">@what</span>
+                </button>
+            </div>
+            @if (open)
+            {
+                var slice = View.Slice(ReportPart.Quality, rows, kind.ToString());
+                @if (rows.Count == 0)
+                {
+                    <div class="report-empty">@ModelViewText.Report_NothingFound</div>
+                }
+                @foreach (var relation in slice.Shown)
+                {
+                    @Row(relation)
+                }
+                <ReportMore More="slice.More" OnShowAll="() => View.ShowAll(ReportPart.Quality, kind.ToString())" />
+            }
+        </div>
+    };
+
+    private RenderFragment Row(CheckedRelation relation) => __builder =>
+    {
+        var text = QualityRows.Describe(relation.Relation);
+        var result = Quality.ResultOf(relation);
+        var progress = Quality.ProgressOf(relation);
+        <div class="quality-row" @key="relation.Key">
+            <span>
+                <input type="checkbox" checked="@Quality.IsChosen(relation)" disabled="@Quality.Running" aria-label="@TextFormat.Format(ModelViewText.Quality_ChooseRelation, text)"
+                       @onchange="e => Quality.Choose([relation], e.Value is true)" />
+            </span>
+            <span>
+                <span class="mono">@text</span>
+                @if (!relation.Relation.IsInferred)
+                {
+                    <span class="report-tag @(relation.Kind == CheckedRelationKind.Model ? "clr" : "warn")">@relation.Relation.Name</span>
+                }
+                @if (!relation.FromTable)
+                {
+                    <span class="report-tag">@ModelViewText.Quality_View</span>
+                }
+            </span>
+            <span>
+                @if (progress == QualityProgress.Running)
+                {
+                    <span class="muted"><span class="spinner small"></span> @TextFormat.Format(ModelViewText.Quality_Counting, Since(Quality.StepStartedAt))</span>
+                }
+                else if (progress == QualityProgress.Waiting)
+                {
+                    <span class="muted">@ModelViewText.Quality_Waiting</span>
+                }
+                else if (Quality.ErrorOf(relation) is { } error)
+                {
+                    <span class="report-tag bad" title="@error">@ModelViewText.Quality_Failed</span>
+                }
+                else if (result is null)
+                {
+                    <span class="muted">@ModelViewText.Quality_NotChecked</span>
+                }
+                @if (result is not null && progress != QualityProgress.Running && Quality.ErrorOf(relation) is null)
+                {
+                    <span title="@TextFormat.Format(ModelViewText.Quality_CheckedAt, QualityRows.Time(result.At))">
+                        <b class="quality-number @(result.Rows > 0 ? "bad" : "ok")">@result.Rows.ToString("N0", CultureInfo.CurrentCulture)</b>
+                        @if (result.Values > 1 && result.Values != result.Rows)
+                        {
+                            <span class="muted">@TextFormat.Format(ModelViewText.Quality_ValuesOther, result.Values)</span>
+                        }
+                    </span>
+                    @if (QualityRows.Before(result) is { } before)
+                    {
+                        <span class="muted">@before</span>
+                    }
+                }
+            </span>
+            <span class="mono muted quality-examples" title="@(result is { Examples.Count: > 0 } ? string.Join("\n", result.Examples) : null)">
+                @if (result is { Examples: { Count: > 0 } examples })
+                {
+                    @(string.Join(", ", examples) + (result.Values > examples.Count ? " …" : ""))
+                }
+            </span>
+            <span class="acts">
+                @if (progress == QualityProgress.Running)
+                {
+                    <button class="report-act quiet" @onclick="Quality.Skip">@ModelViewText.Quality_Skip</button>
+                }
+                else if (result is { Rows: > 0 })
+                {
+                    <button class="report-act" title="@ModelViewText.Quality_ShowRowsTitle"
+                            @onclick="() => OnShowRows.InvokeAsync((relation.Relation.From, QualityFilters.Orphans(relation.Relation)))">@ModelViewText.Quality_ShowRows</button>
+                }
+                else if (QualityRows.Enable(relation, result) is { } enable)
+                {
+                    <button class="report-act" title="@ModelViewText.Quality_EnableTitle" disabled="@(Quality.Rechecking is not null)" @onclick="() => OnFix.InvokeAsync(enable)">@ModelViewText.Quality_Enable</button>
+                }
+                else if (result is not null && relation.ConstraintPossible)
+                {
+                    <button class="report-act" title="@ModelViewText.Report_CreateConstraintTitle" @onclick="() => OnCreateConstraint.InvokeAsync(relation.Relation)">@ModelViewText.Report_CreateConstraint</button>
+                }
+            </span>
+        </div>
+    };
+
+    private RenderFragment EnumCells(CheckedColumn column) => __builder =>
+    {
+        var result = Quality.ResultOf(column);
+        var progress = Quality.ProgressOf(column);
+        <td>
+            @if (progress == QualityProgress.Running)
+            {
+                <span class="muted"><span class="spinner small"></span> @TextFormat.Format(ModelViewText.Quality_Reading, Since(Quality.StepStartedAt))</span>
+            }
+            else if (progress == QualityProgress.Waiting)
+            {
+                <span class="muted">@ModelViewText.Quality_Waiting</span>
+            }
+            else if (Quality.ErrorOf(column) is { } error)
+            {
+                <span class="report-tag bad" title="@error">@ModelViewText.Quality_Failed</span>
+            }
+            else if (result is null)
+            {
+                <span class="muted">@ModelViewText.Quality_NotChecked</span>
+            }
+            else if (result.Unknown == 0)
+            {
+                <span class="muted" title="@TextFormat.Format(ModelViewText.Quality_CheckedAt, QualityRows.Time(result.At))">@ModelViewText.Quality_AllKnown</span>
+            }
+            else if (result.Values is { } values)
+            {
+                <span class="mono quality-unknown" title="@string.Join("\n", values.Shown.Take(100))">@(string.Join(", ", values.Shown.Take(ShownValues)) + (values.Shown.Count > ShownValues ? " …" : ""))</span>
+            }
+            else
+            {
+                <span title="@ModelViewText.Quality_ValuesAgain">@TextFormat.Plural(result.Unknown, ModelViewText.Quality_UnknownOne, ModelViewText.Quality_UnknownOther)</span>
+            }
+            @if (progress == QualityProgress.None && result?.Values is { Incomplete: true })
+            {
+                <span class="muted">@TextFormat.Format(ModelViewText.Quality_Incomplete, QualityReads.MaxEnumValues)</span>
+            }
+        </td>
+        <td class="acts">
+            @if (progress == QualityProgress.Running)
+            {
+                <button class="report-act quiet" @onclick="Quality.Skip">@ModelViewText.Quality_Skip</button>
+            }
+            else if (result?.Values is { Values: { Count: > 0 } filter })
+            {
+                <button class="report-act" title="@ModelViewText.Quality_ShowRowsTitle"
+                        @onclick="() => OnShowRows.InvokeAsync((column.Table.Ref, QualityFilters.Values(column.Column.Name, filter)))">@ModelViewText.Quality_ShowRows</button>
+            }
+        </td>
+    };
+
+    /// <summary>Unknown values named in the row; the rest in its tooltip.</summary>
+    private const int ShownValues = 8;
+
+    private RenderFragment SequencesPart() => __builder =>
+    {
+        @if (Quality.SequencesProgress != QualityProgress.None)
+        {
+            <div class="report-empty">
+                @if (Quality.SequencesProgress == QualityProgress.Running)
+                {
+                    <span class="spinner small"></span> @TextFormat.Format(ModelViewText.Quality_Reading, Since(Quality.StepStartedAt))
+                    <button class="report-act quiet" @onclick="Quality.Skip">@ModelViewText.Quality_Skip</button>
+                }
+                else
+                {
+                    @ModelViewText.Quality_Waiting
+                }
+            </div>
+            return;
+        }
+        @if (Quality.SequencesError is { } error)
+        {
+            <div class="report-empty"><span class="report-tag bad">@ModelViewText.Quality_Failed</span> @error</div>
+        }
+        @if (Quality.Sequences is not { } sequences)
+        {
+            @if (Quality.SequencesError is null)
+            {
+                <div class="report-empty">@ModelViewText.Quality_NotChecked</div>
+            }
+        }
+        else if (sequences.Findings is not { } findings)
+        {
+            <div class="report-empty" title="@TextFormat.Format(ModelViewText.Quality_CheckedAt, QualityRows.Time(sequences.At))">
+                @(sequences.Behind.Count == 0
+                    ? ModelViewText.Quality_SequencesInOrder
+                    : TextFormat.Plural(sequences.Behind.Count, ModelViewText.Quality_SequencesBehindOne, ModelViewText.Quality_SequencesBehindOther, string.Join(", ", sequences.Behind)))
+            </div>
+        }
+        else if (findings.Count == 0)
+        {
+            <div class="report-empty">@ModelViewText.Quality_NoSequences</div>
+        }
+        else
+        {
+            var rows = View.QualitySequences(findings);
+            var slice = View.Slice(ReportPart.Quality, rows, "sequences");
+            @if (rows.Count == 0)
+            {
+                <div class="report-empty">@(View.QualityFindingsOnly && View.QualitySearch.Length == 0 ? ModelViewText.Quality_SequencesInOrder : ModelViewText.Report_NothingFound)</div>
+            }
+            else
+            {
+                <table class="report-table quality-sequences">
+                    <thead><tr><th>@ModelViewText.Quality_Sequence</th><th>@ModelViewText.Quality_Column</th><th class="num">@ModelViewText.Quality_LastNumber</th><th class="num">@ModelViewText.Quality_HighestKey</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var finding in slice.Shown)
+                        {
+                            @Sequence(finding)
+                        }
+                    </tbody>
+                </table>
+                <ReportMore More="slice.More" OnShowAll='() => View.ShowAll(ReportPart.Quality, "sequences")' />
+            }
+            <div class="report-more">@ModelViewText.Quality_SequencesCache</div>
+        }
+    };
+
+    private RenderFragment Sequence(SequenceFinding finding) => __builder =>
+    {
+        var sequence = finding.Sequence;
+        <tr @key="sequence.Sequence.Name">
+            <td class="mono">@sequence.Sequence.Name</td>
+            <td>
+                @if (sequence.Targets.Count == 0)
+                {
+                    <span class="report-tag" title="@ModelViewText.Quality_NotAssignedTitle">@ModelViewText.Quality_NotAssigned</span>
+                }
+                @foreach (var target in sequence.Targets)
+                {
+                    <div>
+                        <span class="mono">@target.Key.Table.@target.Key.Column</span>
+                        <span class="report-tag @(target.Link == SequenceLink.Trigger ? "warn" : "")"
+                              title="@(target.Trigger is { } trigger ? TextFormat.Format(ModelViewText.Quality_LinkTriggerTitle, trigger) : null)">@QualityRows.LinkText(target.Link)</span>
+                    </div>
+                }
+            </td>
+            <td class="num" title="@TextFormat.Format(ModelViewText.Quality_LastNumberTitle, sequence.Sequence.CacheSize)">
+                <span class="@(finding.IsBehind ? "quality-number bad" : "")">@QualityRows.Number(sequence.Sequence.LastNumber)</span>
+            </td>
+            <td class="num">
+                @if (finding.Error is { } error)
+                {
+                    <span class="report-tag bad" title="@error">@ModelViewText.Quality_Failed</span>
+                }
+                else if (sequence.Targets.Count > 0 && !sequence.IsComparable)
+                {
+                    <span class="muted" title="@ModelViewText.Quality_NotComparedTitle">@ModelViewText.Quality_NotCompared</span>
+                }
+                else
+                {
+                    @QualityRows.Number(finding.Highest)
+                }
+            </td>
+            <td class="acts">
+                @if (Quality.Rechecking == sequence.Sequence.Name)
+                {
+                    <span class="spinner small"></span>
+                    <button class="report-act quiet" @onclick="Quality.CancelRecheck">@CommonText.Cancel</button>
+                }
+                else if (finding.StartWith is not null)
+                {
+                    <button class="report-act" title="@ModelViewText.Quality_RestartTitle" disabled="@(Quality.Rechecking is not null)" @onclick="() => OnRestart.InvokeAsync(sequence.Sequence.Name)">@ModelViewText.Quality_Restart</button>
+                }
+            </td>
+        </tr>
+    };
+
+    public void Dispose()
+    {
+        Quality.Changed -= OnChanged;
+        _clock?.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}

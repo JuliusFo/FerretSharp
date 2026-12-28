@@ -320,6 +320,12 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
         public Task<IReadOnlyList<KeyNamedColumn>> GetKeyNamedColumnsAsync(string owner, CancellationToken cancellationToken) =>
             Read((r, t) => r.GetKeyNamedColumnsAsync(owner, t), cancellationToken);
 
+        public Task<Quality.SequenceFacts> GetSequencesAsync(string owner, CancellationToken cancellationToken) =>
+            Read((r, t) => r.GetSequencesAsync(owner, t), cancellationToken);
+
+        public Task<IReadOnlyList<Quality.SequenceInfo>> GetSequenceNumbersAsync(string owner, CancellationToken cancellationToken) =>
+            Read((r, t) => r.GetSequenceNumbersAsync(owner, t), cancellationToken);
+
         public Task<TableDetails> GetDetailsAsync(TableSummary table, CancellationToken cancellationToken) =>
             Read((r, t) => r.GetDetailsAsync(table, t), cancellationToken);
 

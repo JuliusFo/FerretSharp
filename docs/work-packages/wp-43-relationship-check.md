@@ -1,4 +1,4 @@
-# WP-43 Datenqualität der Beziehungen (geplant)
+# WP-43 Datenqualität der Beziehungen
 
 Branch `wp/43-relationship-check`. Ausgewählt mit dem Nutzer am 2026-10-14 aus einer Ideensammlung, am 2026-12-28 mit ihm auf den Stand nach WP-80, WP-87 und WP-109 gebracht. Baut auf dem Beziehungsgraphen auf (WP-42, released); erscheint als Bereich der Berichtsseite (WP-72, released). Die ganze Planung ist entschieden: Der Nutzer hat am 2026-12-28 auch die Vorschläge in den Abschnitten unten bestätigt („Alle bestätigen“). Offen ist nur, was unter „Zuerst messen“ steht.
 
@@ -41,3 +41,60 @@ Bericht je Verbindung mit drei Blöcken: verwaiste Werte je Beziehung, unbekannt
 - **Kosten:** volle Scans großer Tabellen über das VPN – Auswahl der Schemas und Beziehungen, je Beziehung abbrechbar, Laufzeit sichtbar. Auf Prod erlaubt (nur lesend).
 - **Gespeichert** werden nur Zahlen und Zeitpunkte, keine Werte; die Beispielwerte gelten bis zum Schließen der App, danach zeigt sie „Zeilen zeigen“ oder ein neuer Lauf. Eine eigene Datei je Verbindung; sie bekommt eine Zeile in `docs/architecture.md` 1.7 und gehört nicht in den Cache-Ordner: Die vorige Zahl lässt sich nicht neu lesen. Löschen der Verbindung löscht sie.
 - Beim Bauen die Hinweise anpassen, dass WP-43 `Reads` übernimmt: Kommentar in `ReadSession.cs`, `docs/architecture.md` (Daten-Diff).
+
+## Bauplan (Nutzer, 2026-12-28: „Plan umsetzen“)
+Vor dem Start gemessen: `LAST_NUMBER` ist das Ende des Cache-Blocks, einen lesbaren Weg zum nächsten Wert gibt es nicht. Mit dem Plan bestätigt, abweichend von der Planung oben:
+- Ein eigenes Statement je Beziehung statt `CountAsync`: Zahl und Beispiele aus einem Scan.
+- Je ein Häkchen für den Enum- und den Sequenz-Block.
+- Umgewandelte Bools werden wie Enums geprüft.
+- Sequenzen nur im eigenen Schema; gemeldet wird nur ein sicherer Rückstand, der Hinweis auf den Cache steht unter der Liste.
+- „vorher 12“ gibt es bis zum Schließen der App, gespeichert ist nur der letzte Stand.
+
+## Gebaut (ADR 0077)
+- **Core `Quality/`:** `CheckedRelations` (welche Beziehungen, ohne garantierte und ohne Audit-Tabellen), `CheckedColumns` (Enum-Spalten der Tabellen), `KeySequences` mit `SequenceFacts` und `SequenceFinding` (Zuordnung, „sicher zurück“, neuer Startwert), `QualityReads` (die Abfragen), `QualityFilters` („Zeilen zeigen“), `QualityDdl`, `QualityStore`.
+- **Abfragen:** `QueryBuilder.Quality.cs` (`BuildOrphans`, `BuildDistinct`, `BuildMaxima` – bis 50 Tabellen je Statement, scheitert eines, Tabelle für Tabelle), `OracleSchemaReader.Sequences.cs` (`GetSequencesAsync`, drei Roundtrips).
+- **Session:** `ActiveConnection.CheckReads`, `ReadSession.ReadSchemaAsync`.
+- **DDL:** `OracleDdl.EnableConstraint`, `RestartSequence`, `RestartIdentity`; Schrittarten `EnableConstraint`, `RestartSequence`.
+- **UI:** `QualityService` (scoped: Auswahl, Lauf, Ergebnisse, Speichern spätestens alle 30 s), `QualityRows`, `ReportView` (Suche, Schema, „nur Befunde“, Gruppen), `ReportQuality`, `QualityFixDialog` mit `DdlDraftPanel`; auf der `ReportPage` fünfte Kachel und Bereich, auch ohne Modell. Einträge mit Befund stehen oben, während eines Laufs bleibt die Reihenfolge.
+- Abweichung vom Mockup: Ob ein FK abgeschaltet oder nur nie geprüft ist, steht nicht an der Zeile – der Schema-Cache kennt nur `Enforced`.
+
+## Tests
+- Core `CheckedRelationsTests`, `KeySequencesTests`, `QualityReadsTests`, `QualityStoreTests`; UI `QualityServiceTests`, `ReportQualityTests`; Integration `DataQualityTests` (die Zahl ist die des Filters – NULL im zusammengesetzten Schlüssel, `VARCHAR2` gegen `CHAR` –, Zuordnung samt Audit-Trigger, beide Korrekturen, Cache-Block).
+
+## E2E (2026-12-28)
+Eigene Instanz und eigener Container mit verknüpftem Beispielprojekt, dazu eine Verbindung ohne Modell und eine gesperrte als Prod.
+- Geändert nach dem Ansehen: Abstände in den Zeilen, Innenabstand des Dialogs, lange Wörter in den schmaleren Kacheln.
+- Mit echter Windows-Eingabe: Häkchen einer Zeile und einer Gruppe, Zuklappen, „nur Befunde“, „Zeilen zeigen“; die Dialoge per CDP. Nicht geprüft: Lauf über ein echtes VPN, ein Schema mit Hunderten Beziehungen.
+
+## Nachtrag: Code-Review (2026-12-28)
+Eigener Reviewer-Agent über `0f069193..e920a22f`, zwölf Befunde (einer S, zwei M, neun K); Nr. 7 war als M gemeldet und ist nach der Messung ein K, die übrigen sind am Code oder an der Datenbank bestätigt. Entscheidung des Nutzers: „Alle beheben – Alle zwölf mit Tests, danach zweiter Durchgang des Reviewers und Vorlage“.
+1. S – „Korrigieren …“ rechnete mit den Zahlen der Prüfung und stellte eine inzwischen weitergesetzte Sequenz zurück: behoben, `QualityService.RecheckAsync` liest sie beim Klick neu (auf `Reads`, also auch neben einem Lauf), der Dialog nennt den Zeitpunkt; liegt sie nicht mehr zurück, kommt nur eine Meldung.
+2. M – `LAST_NUMBER` wurde vor den Höchstwerten gelesen, auf Prod aus dem Snapshot des vorigen Scans (gemessen): behoben, ein Rückstand wird danach noch einmal gelesen, `ReadSession.ReadSchemaAsync` beginnt einen neuen Snapshot.
+3. K – Angebot trotz einer nicht lesbaren Tabelle: behoben, `StartWith` ist dann null.
+4. K – Skalierbare Sequenzen galten immer als zurück (gemessen: 1011770…01 bei `LAST_NUMBER` 21): behoben, nicht verglichen.
+5. K – Der neue Start verließ die Zahlenreihe bei `INCREMENT BY` ungleich 1: behoben, auch bei Identity (dort mit ausgeschriebenem Start statt `LIMIT VALUE`).
+6. K – „Aktivieren …“ für FKs von Views, das DDL scheitert dort immer (gemessen): behoben.
+7. K – Die Identity-Korrektur setzt laut Oracle-Doku Schrittweite und Cache zurück; Oracle 23 behält sie (gemessen), 19c nicht gemessen: beide stehen jetzt im Statement, der Dialog nennt die Tabellensperre. `MINVALUE`/`MAXVALUE` und `ORDER` kamen im zweiten Durchgang dazu.
+8. K – Fehler beim Lesen der Höchstwerte fehlten im Log: behoben.
+9. K – Eine beim Laden gesperrte Datei verlor ihre alten Zahlen: behoben, zusammengeführt.
+10. K – Kein Test hielt fest, dass Trennen `CheckReads` schließt: ergänzt.
+11. K – `QualityService` fehlte in `ui-state.md`: ergänzt.
+12. K – Zwei Kommentare am falschen Ort bzw. mit falschem Namen: behoben.
+
+`SCALE_FLAG` in `ALL_SEQUENCES` ist nur gegen Oracle 23 geprüft; laut Oracle-Referenz gibt es die Spalte auch in 12.2 und 19c.
+
+### Zweiter Durchgang (über die Fixes, sieben Befunde)
+Entscheidung des Nutzers: „Alle beheben – Alle sieben mit Tests, dann dritter Durchgang nur über diese Korrekturen“.
+- N1 (M) – „Korrigieren …“ las unsichtbar, ohne Abbruch und auf `Reads`, also hinter einem Daten-Diff: behoben, Anzeige mit „Abbrechen“ an der Zeile und im Dialog, Ende beim Verlassen der Seite. Gelesen wird auf der Check-Session; **Abweichung von der Entscheidung „nicht `ActiveConnection.Reads`“:** nur solange eine Prüfung läuft, die die Check-Session minutenlang halten kann, nimmt dieser eine kurze Blick `Reads`. Das zweite Lesen holt nur die Zahlen (`GetSequenceNumbersAsync`).
+- N2 (K) – Gerettete Zahlen einer gesperrten Datei überlebten nur ein Speichern: behoben, der Store mischt sie bei jedem Schreiben bei, bis jemand die Datei wieder liest.
+- N3 (K) – Ein nicht lesbarer Höchstwert hieß „liegt nicht mehr zurück“: behoben, der Fehler wird gezeigt, der Befund bleibt; eine gelöschte Sequenz wird als solche gemeldet.
+- N4 (K) – Ein spätes Ergebnis ersetzte einen inzwischen offenen Dialog und brach dessen DDL ab: behoben, die übrigen Angebote sind solange gesperrt, ein offener Dialog wird nie ersetzt.
+- N5 (K) – Der Startwert alterte im offenen Dialog weiter: behoben, `DdlDraftPanel.BeforeRun` fragt nach der Bestätigung noch einmal; passt das Statement nicht mehr, läuft nichts, und der Dialog zeigt das neue.
+- N6 (K) – `MINVALUE`, `MAXVALUE` und `ORDER` einer Identity-Spalte: ausgeschrieben, wo sie vom Standard abweichen.
+- N7 (K) – ADR und Architektur nannten `Reads` nicht: ergänzt.
+
+### Dritter Durchgang (über N1–N7, drei Befunde, kein S oder M)
+Entscheidung des Nutzers: „Beheben und pushen – Alle drei mit Tests beheben, dann pushen und die CI bis grün begleiten“.
+- D1 (K) – Wer die Seite nach einer erfolgreichen Korrektur verließ, brach das Nachlesen ab, und die Sequenz stand weiter als zurück da: behoben, sie gilt mit dem Lauf als korrigiert (`QualityService.CorrectedAsync`), das Nachlesen frischt nur auf.
+- D2 (K) – „Prüfen“ blieb klickbar, während eine Sequenz gelesen wird, die dann hinter dem ersten Scan wartete: behoben, solange gesperrt.
+- D3 (K) – Schutzstellen ohne Test (geschlossener Dialog und gesperrter Workspace während `BeforeRun`, Abbruch beim Schließen und Verlassen): ergänzt.

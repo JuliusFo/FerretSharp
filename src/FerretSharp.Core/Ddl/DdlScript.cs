@@ -29,10 +29,10 @@ public static class DdlScript
         DdlStepKind.AddKey => 10,
         DdlStepKind.AddCheck => 11,
         DdlStepKind.AddForeignKey => 12,
-        DdlStepKind.ReplaceConstraint => 13,
+        DdlStepKind.ReplaceConstraint or DdlStepKind.EnableConstraint => 13,
         DdlStepKind.DropIndex or DdlStepKind.CreateIndex => 14,
         DdlStepKind.Comment => 15,
-        DdlStepKind.PlSqlObject or DdlStepKind.Synonym or DdlStepKind.Grant or DdlStepKind.CreateView or DdlStepKind.ViewComment => 16,
+        DdlStepKind.PlSqlObject or DdlStepKind.Synonym or DdlStepKind.Grant or DdlStepKind.CreateView or DdlStepKind.ViewComment or DdlStepKind.RestartSequence => 16,
         _ => 17,
     };
 

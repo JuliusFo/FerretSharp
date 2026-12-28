@@ -1,0 +1,50 @@
+@* Report page (WP-43): the statement offered for a finding – enable a foreign key, set a sequence above its key. It runs in the
+   active workspace of the connection through the schema path like every DDL (DdlDraftPanel: confirmation, Prod, lock). *@
+@using FerretSharp.Core.Ddl
+@using FerretSharp.UI.Components.Ddl
+
+<ModalFrame Label="@Fix.Title" Class="sql-dialog quality-fix-dialog" OnCancel="CloseAsync">
+    <header>
+        <span>@Fix.Title</span>
+        <span class="spacer"></span>
+        <button class="icon-btn ghost" title="@CommonText.Close" disabled="@_running" @onclick="CloseAsync">@Icons.Close</button>
+    </header>
+    <div class="sql-dialog-body">
+        <p>@Fix.Intro</p>
+        @if (Quality.Rechecking is not null)
+        {
+            <p class="hint" role="status"><span class="spinner small"></span> @ModelViewText.Quality_ReadingAgain <button class="link-btn" @onclick="Quality.CancelRecheck">@CommonText.Cancel</button></p>
+        }
+        <DdlDraftPanel WorkspaceId="WorkspaceId" StopsWhenClosed="true" Steps="_steps" Warnings="Fix.Notes" ConfirmNotes="Fix.Notes" Running="running => _running = running"
+                       FileName="@($"{DateTime.Now:yyyy-MM-dd}_{Fix.Name}.sql")" BeforeRun="StillRight" OnRan="OnDone" OnClose="CloseAsync" />
+    </div>
+</ModalFrame>
+
+@code {
+    private IReadOnlyList<DdlStep> _steps = [];
+    private bool _running;
+
+    [CascadingParameter]
+    public QualityService Quality { get; set; } = null!;
+
+    /// <summary>Whether the statement still fits (<see cref="DdlDraftPanel.BeforeRun"/>); null: nothing in it can go out of date.</summary>
+    [Parameter]
+    public Func<Task<bool>>? StillRight { get; set; }
+
+    [Parameter, EditorRequired]
+    public QualityFix Fix { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid WorkspaceId { get; set; }
+
+    /// <summary>It ran, the schema is read again already.</summary>
+    [Parameter]
+    public EventCallback OnDone { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    protected override void OnInitialized() => _steps = [Fix.Step];
+
+    private Task CloseAsync() => _running ? Task.CompletedTask : OnClose.InvokeAsync();
+}

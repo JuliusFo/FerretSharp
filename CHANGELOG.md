@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+- *Data quality* on the report page, also without a C# model: *Check* counts orphaned values of every relationship without an enabled and validated constraint, values your enums do not know and sequences that are not above their highest key. *Show rows* opens the table filtered to them, *Create constraint*, *Enable…* and *Correct…* offer the DDL that puts it right. It reads on a session of its own, goes on while you work elsewhere, and keeps the numbers of the last check (no values) to show what changed.
+
 ### Fixed
 - Form: the tooltip of the footprints below "Referenced by" announced a linked tab even when they open the detail pane under the grid. All tooltips of the footprints follow at once when another window changes *Open linked in*.
 

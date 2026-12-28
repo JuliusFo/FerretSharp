@@ -1160,4 +1160,364 @@
     <value>Column {0} ({1}) is renamed: its mapping in the project must follow.</value>
     <comment>{0}: column; {1}: its property</comment>
   </data>
+  <data name="Quality_Title" xml:space="preserve">
+    <value>Data quality</value>
+  </data>
+  <data name="Quality_What" xml:space="preserve">
+    <value>what does not fit in the rows themselves</value>
+  </data>
+  <data name="Quality_FindingsOne" xml:space="preserve">
+    <value>{0} finding</value>
+    <comment>{0}: number</comment>
+  </data>
+  <data name="Quality_FindingsOther" xml:space="preserve">
+    <value>{0:N0} findings</value>
+    <comment>{0}: number</comment>
+  </data>
+  <data name="Quality_NeverChecked" xml:space="preserve">
+    <value>not checked yet</value>
+  </data>
+  <data name="Quality_LastAt" xml:space="preserve">
+    <value>Last checked {0}</value>
+    <comment>{0}: time, or date and time</comment>
+  </data>
+  <data name="Quality_LastAtTook" xml:space="preserve">
+    <value>Last checked {0} · took {1}</value>
+    <comment>{0}: time, or date and time; {1}: duration</comment>
+  </data>
+  <data name="Quality_Check" xml:space="preserve">
+    <value>Check</value>
+    <comment>Button: starts the data quality check</comment>
+  </data>
+  <data name="Quality_CheckTitle" xml:space="preserve">
+    <value>Counts rows without a parent, unknown enum values and sequences behind their key. Reads whole tables, one after the other, on a session of its own</value>
+  </data>
+  <data name="Quality_CancelRun" xml:space="preserve">
+    <value>Cancel check</value>
+  </data>
+  <data name="Quality_Progress" xml:space="preserve">
+    <value>Check {0} of {1} · {2}</value>
+    <comment>{0}: step; {1}: steps; {2}: running time</comment>
+  </data>
+  <data name="Quality_Chosen" xml:space="preserve">
+    <value>{0} of {1} relationships chosen</value>
+    <comment>{0}, {1}: numbers</comment>
+  </data>
+  <data name="Quality_FindingsOnly" xml:space="preserve">
+    <value>findings only</value>
+    <comment>Chip: hides entries without a finding</comment>
+  </data>
+  <data name="Quality_Search" xml:space="preserve">
+    <value>Table, column</value>
+    <comment>Placeholder of the search box</comment>
+  </data>
+  <data name="Quality_Schema" xml:space="preserve">
+    <value>Schema</value>
+    <comment>Label of the schema selection</comment>
+  </data>
+  <data name="Quality_AllSchemas" xml:space="preserve">
+    <value>All ({0})</value>
+    <comment>{0}: number of schemas</comment>
+  </data>
+  <data name="Quality_Orphans" xml:space="preserve">
+    <value>Orphaned values</value>
+  </data>
+  <data name="Quality_OrphansWhat" xml:space="preserve">
+    <value>rows whose foreign key leads nowhere</value>
+  </data>
+  <data name="Quality_AuditLeftOutOne" xml:space="preserve">
+    <value>{0} audit table left out</value>
+    <comment>{0}: number</comment>
+  </data>
+  <data name="Quality_AuditLeftOutOther" xml:space="preserve">
+    <value>{0} audit tables left out</value>
+    <comment>{0}: number</comment>
+  </data>
+  <data name="Quality_AuditLeftOutTitle" xml:space="preserve">
+    <value>In an audit table a row without its parent is normal: the parent was deleted</value>
+  </data>
+  <data name="Quality_NoRelations" xml:space="preserve">
+    <value>No relationship to check: enabled and validated constraints vouch for all of them.</value>
+  </data>
+  <data name="Quality_GroupModel" xml:space="preserve">
+    <value>From the C# model</value>
+  </data>
+  <data name="Quality_GroupModelWhat" xml:space="preserve">
+    <value>without a constraint in the database</value>
+  </data>
+  <data name="Quality_GroupNotEnforced" xml:space="preserve">
+    <value>Foreign keys without guarantee</value>
+  </data>
+  <data name="Quality_GroupNotEnforcedWhat" xml:space="preserve">
+    <value>disabled or never validated</value>
+  </data>
+  <data name="Quality_GroupInferred" xml:space="preserve">
+    <value>Inferred</value>
+    <comment>Group of relationships inferred from column names</comment>
+  </data>
+  <data name="Quality_GroupInferredWhat" xml:space="preserve">
+    <value>the column is named like a primary key</value>
+  </data>
+  <data name="Quality_ChooseGroup" xml:space="preserve">
+    <value>Check all of “{0}”</value>
+    <comment>{0}: name of the group</comment>
+  </data>
+  <data name="Quality_ChooseRelation" xml:space="preserve">
+    <value>Check {0}</value>
+    <comment>{0}: relationship</comment>
+  </data>
+  <data name="Quality_Relation" xml:space="preserve">
+    <value>Relationship</value>
+    <comment>Column heading</comment>
+  </data>
+  <data name="Quality_Orphaned" xml:space="preserve">
+    <value>Orphaned</value>
+    <comment>Column heading: number of rows</comment>
+  </data>
+  <data name="Quality_Examples" xml:space="preserve">
+    <value>Examples</value>
+    <comment>Column heading</comment>
+  </data>
+  <data name="Quality_View" xml:space="preserve">
+    <value>View</value>
+    <comment>Tag: the relationship starts at a view</comment>
+  </data>
+  <data name="Quality_NotChecked" xml:space="preserve">
+    <value>not checked</value>
+  </data>
+  <data name="Quality_Waiting" xml:space="preserve">
+    <value>waiting</value>
+    <comment>The entry comes later in the run</comment>
+  </data>
+  <data name="Quality_Counting" xml:space="preserve">
+    <value>counting … {0}</value>
+    <comment>{0}: running time</comment>
+  </data>
+  <data name="Quality_Reading" xml:space="preserve">
+    <value>reading … {0}</value>
+    <comment>{0}: running time</comment>
+  </data>
+  <data name="Quality_Skip" xml:space="preserve">
+    <value>Skip</value>
+    <comment>Leaves the entry the check is at</comment>
+  </data>
+  <data name="Quality_Failed" xml:space="preserve">
+    <value>failed</value>
+  </data>
+  <data name="Quality_Before" xml:space="preserve">
+    <value>before: {0:N0}</value>
+    <comment>{0}: number of rows of the check before</comment>
+  </data>
+  <data name="Quality_Unchanged" xml:space="preserve">
+    <value>unchanged</value>
+    <comment>Same number as in the check before</comment>
+  </data>
+  <data name="Quality_ValuesOther" xml:space="preserve">
+    <value>in {0:N0} values</value>
+    <comment>{0}: number of different key values</comment>
+  </data>
+  <data name="Quality_CheckedAt" xml:space="preserve">
+    <value>Checked {0}</value>
+    <comment>{0}: time, or date and time</comment>
+  </data>
+  <data name="Quality_ShowRows" xml:space="preserve">
+    <value>Show rows</value>
+    <comment>Opens a tab with the rows found</comment>
+  </data>
+  <data name="Quality_ShowRowsTitle" xml:space="preserve">
+    <value>Opens the table filtered to these rows</value>
+  </data>
+  <data name="Quality_Enable" xml:space="preserve">
+    <value>Enable…</value>
+    <comment>Enables a foreign key</comment>
+  </data>
+  <data name="Quality_EnableTitle" xml:space="preserve">
+    <value>Enables the foreign key and has Oracle check every row. Nothing runs before you have seen the DDL</value>
+  </data>
+  <data name="Quality_EnableDialog" xml:space="preserve">
+    <value>Enable foreign key {0}</value>
+    <comment>{0}: name</comment>
+  </data>
+  <data name="Quality_EnableIntro" xml:space="preserve">
+    <value>{0}: no orphaned values at the check of {1}.</value>
+    <comment>{0}: relationship; {1}: time, or date and time</comment>
+  </data>
+  <data name="Quality_EnableNote" xml:space="preserve">
+    <value>Oracle checks every row again. If an orphaned value was added since, it fails (ORA-02298) and the foreign key stays as it is.</value>
+  </data>
+  <data name="Quality_Enabled" xml:space="preserve">
+    <value>{0} is enabled and validated</value>
+    <comment>{0}: name of the foreign key</comment>
+  </data>
+  <data name="Quality_Enums" xml:space="preserve">
+    <value>Unknown enum values</value>
+  </data>
+  <data name="Quality_EnumsWhat" xml:space="preserve">
+    <value>values the C# model has no member for</value>
+  </data>
+  <data name="Quality_EnumsNeedModel" xml:space="preserve">
+    <value>This check needs a linked C# model.</value>
+  </data>
+  <data name="Quality_NoEnums" xml:space="preserve">
+    <value>The C# model has no enum on a column of a table.</value>
+  </data>
+  <data name="Quality_ChooseEnums" xml:space="preserve">
+    <value>Check enum values</value>
+  </data>
+  <data name="Quality_Column" xml:space="preserve">
+    <value>Column</value>
+    <comment>Column heading</comment>
+  </data>
+  <data name="Quality_EnumType" xml:space="preserve">
+    <value>C# type</value>
+    <comment>Column heading</comment>
+  </data>
+  <data name="Quality_Unknown" xml:space="preserve">
+    <value>Unknown</value>
+    <comment>Column heading: values without a member</comment>
+  </data>
+  <data name="Quality_AllKnown" xml:space="preserve">
+    <value>all values known</value>
+  </data>
+  <data name="Quality_UnknownOne" xml:space="preserve">
+    <value>{0} unknown value</value>
+    <comment>{0}: number</comment>
+  </data>
+  <data name="Quality_UnknownOther" xml:space="preserve">
+    <value>{0:N0} unknown values</value>
+    <comment>{0}: number</comment>
+  </data>
+  <data name="Quality_ValuesAgain" xml:space="preserve">
+    <value>Values are not kept: check again to see them</value>
+  </data>
+  <data name="Quality_Incomplete" xml:space="preserve">
+    <value>only the first {0:N0} different values</value>
+    <comment>{0}: number</comment>
+  </data>
+  <data name="Quality_Sequences" xml:space="preserve">
+    <value>Sequences</value>
+  </data>
+  <data name="Quality_SequencesWhat" xml:space="preserve">
+    <value>the next value has to be above the highest key, or an INSERT fails (ORA-00001)</value>
+  </data>
+  <data name="Quality_ChooseSequences" xml:space="preserve">
+    <value>Check sequences</value>
+  </data>
+  <data name="Quality_SequencesCache" xml:space="preserve">
+    <value>Oracle only says the end of the block a sequence has cached. A sequence that is behind by less than its cache is not found.</value>
+  </data>
+  <data name="Quality_NoSequences" xml:space="preserve">
+    <value>The schema has no sequences.</value>
+  </data>
+  <data name="Quality_SequencesInOrder" xml:space="preserve">
+    <value>No sequence behind.</value>
+  </data>
+  <data name="Quality_SequencesBehindOne" xml:space="preserve">
+    <value>{0} sequence behind: {1}</value>
+    <comment>{0}: number; {1}: names</comment>
+  </data>
+  <data name="Quality_SequencesBehindOther" xml:space="preserve">
+    <value>{0} sequences behind: {1}</value>
+    <comment>{0}: number; {1}: names</comment>
+  </data>
+  <data name="Quality_Sequence" xml:space="preserve">
+    <value>Sequence</value>
+    <comment>Column heading</comment>
+  </data>
+  <data name="Quality_LastNumber" xml:space="preserve">
+    <value>At most</value>
+    <comment>Column heading: the next value of a sequence is at most this</comment>
+  </data>
+  <data name="Quality_LastNumberTitle" xml:space="preserve">
+    <value>LAST_NUMBER: the next value is at most this one, with a cache up to {0:N0} below</value>
+    <comment>{0}: size of the cache</comment>
+  </data>
+  <data name="Quality_HighestKey" xml:space="preserve">
+    <value>Highest key</value>
+    <comment>Column heading</comment>
+  </data>
+  <data name="Quality_LinkIdentity" xml:space="preserve">
+    <value>identity</value>
+    <comment>How a sequence is assigned to a column</comment>
+  </data>
+  <data name="Quality_LinkDefault" xml:space="preserve">
+    <value>default</value>
+    <comment>How a sequence is assigned to a column</comment>
+  </data>
+  <data name="Quality_LinkTrigger" xml:space="preserve">
+    <value>inferred, trigger</value>
+    <comment>How a sequence is assigned to a column</comment>
+  </data>
+  <data name="Quality_LinkTriggerTitle" xml:space="preserve">
+    <value>Trigger {0} writes this column and uses only this sequence</value>
+    <comment>{0}: trigger</comment>
+  </data>
+  <data name="Quality_NotAssigned" xml:space="preserve">
+    <value>not assigned</value>
+    <comment>No key column is known for the sequence</comment>
+  </data>
+  <data name="Quality_NotAssignedTitle" xml:space="preserve">
+    <value>No identity, default or trigger says which key it fills; the app may use it itself</value>
+  </data>
+  <data name="Quality_NotCompared" xml:space="preserve">
+    <value>not compared</value>
+    <comment>A sequence that counts down or starts over</comment>
+  </data>
+  <data name="Quality_NotComparedTitle" xml:space="preserve">
+    <value>It counts down, starts over (CYCLE) or puts a prefix before its numbers (SCALE)</value>
+  </data>
+  <data name="Quality_Restart" xml:space="preserve">
+    <value>Correct…</value>
+    <comment>Sets a sequence above the highest key</comment>
+  </data>
+  <data name="Quality_RestartTitle" xml:space="preserve">
+    <value>Sets the sequence above the highest key. Nothing runs before you have seen the DDL</value>
+  </data>
+  <data name="Quality_RestartDialog" xml:space="preserve">
+    <value>Correct sequence {0}</value>
+    <comment>{0}: name</comment>
+  </data>
+  <data name="Quality_RestartIntro" xml:space="preserve">
+    <value>As of {3}: the next value is at most {0:N0}, the highest key in {1} is {2:N0}.</value>
+    <comment>{0}: number; {1}: table and column; {2}: number; {3}: time</comment>
+  </data>
+  <data name="Quality_RestartGuess" xml:space="preserve">
+    <value>Which column it fills is a guess: trigger {0} uses only this sequence. Look at it before you run this.</value>
+    <comment>{0}: trigger</comment>
+  </data>
+  <data name="Quality_Restarted" xml:space="preserve">
+    <value>{0} now starts above the highest key</value>
+    <comment>{0}: sequence</comment>
+  </data>
+  <data name="Quality_TileOrphans" xml:space="preserve">
+    <value>Relationships with orphaned values</value>
+  </data>
+  <data name="Quality_TileEnums" xml:space="preserve">
+    <value>Columns with unknown enum values</value>
+  </data>
+  <data name="Quality_TileSequences" xml:space="preserve">
+    <value>Sequences behind their key</value>
+  </data>
+  <data name="Quality_TileNever" xml:space="preserve">
+    <value>Not checked yet</value>
+  </data>
+  <data name="Quality_RestartIdentity" xml:space="preserve">
+    <value>Oracle locks table {0} for this.</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Quality_NotBehindNow" xml:space="preserve">
+    <value>{0} is no longer behind, nothing to correct</value>
+    <comment>{0}: sequence</comment>
+  </data>
+  <data name="Quality_ReadingAgain" xml:space="preserve">
+    <value>Reading the numbers again …</value>
+  </data>
+  <data name="Quality_SequenceGone" xml:space="preserve">
+    <value>Sequence {0} is gone</value>
+    <comment>{0}: sequence</comment>
+  </data>
+  <data name="Quality_NumbersChanged" xml:space="preserve">
+    <value>{0}: the numbers have changed, nothing ran. Look at the statement again.</value>
+    <comment>{0}: sequence</comment>
+  </data>
 </root>

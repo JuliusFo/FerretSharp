@@ -61,6 +61,8 @@ internal sealed class TestApp : IAsyncDisposable
         services.AddSingleton<ShortcutService>();
         services.AddSingleton<ConnectionGroups>();
         services.AddScoped<CodeUsageService>();
+        services.AddSingleton(new FerretSharp.Core.Quality.QualityStore(_folder.Combine("data-quality")));
+        services.AddScoped<QualityService>();
         services.AddSingleton<ConnectionHub>();
         services.AddSingleton(_ => new AppWork(Time));
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));

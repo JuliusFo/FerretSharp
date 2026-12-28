@@ -44,7 +44,7 @@ public sealed class UsageAfterBuildTests : ComponentTest
 
     private void Cascade<TComponent>(ComponentParameterCollectionBuilder<TComponent> p, ConnectionScope scope)
         where TComponent : IComponent =>
-        p.AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Models).AddCascadingValue(scope.Usage)
+        p.AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(scope.Models).AddCascadingValue(scope.Usage).AddCascadingValue(scope.Quality)
             .AddCascadingValue(scope.Presentations).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle).AddCascadingValue(App.Window);
 
     [Theory]
@@ -89,7 +89,7 @@ public sealed class UsageAfterBuildTests : ComponentTest
 
         await BuildAsync(scope, Model with { EfVersion = "8.0.1" });
         await page.WaitForAssertionAsync(() => Assert.Contains("veraltet", Assert.Single(Warnings()), StringComparison.Ordinal));
-        Assert.NotEmpty(page.FindAll("button.report-tile.idle")); // no list of the build before to delete from: "read"
+        Assert.Contains(page.FindAll("button.report-tile.idle"), t => t.TextContent.Contains("Verwendung im Code", StringComparison.Ordinal)); // no list of the build before to delete from: "read"
 
         await BuildAsync(scope, null);
         await page.WaitForAssertionAsync(() => Assert.Contains(Warnings(), w => w.Contains("neu laden fehlgeschlagen", StringComparison.Ordinal)));

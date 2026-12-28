@@ -1,5 +1,6 @@
 @* Report (WP-72, ADR 0042): how the shown connection's C# model and database fit – tiles with the counts, sections that fold
-   with the lists and what to do about each entry. Only what is loaded already (ModelReport): no query of its own. *@
+   with the lists and what to do about each entry. Only what is loaded already (ModelReport): no query of its own – but for
+   "Data quality" (WP-43), which has its own "Check" and is there without a C# model too. *@
 @using FerretSharp.Core.ClrModel
 @using FerretSharp.Core.Connections
 @using FerretSharp.Core.Schema
@@ -58,6 +59,7 @@
                 <div class="model-report-link"><button class="btn" @onclick="() => Shell.EditConnection(profile)">@ModelViewText.Model_EditConnection</button></div>
             }
         </section>
+        @QualitySection()
     }
     else if (Report is not { } report || State.Mapping is not { } mapping)
     {
@@ -72,6 +74,7 @@
                 <div class="model-status"><span class="spinner small"></span> @TextFormat.Format(ModelViewText.Model_Step, State.Step ?? ModelViewText.Model_ReadingModel)</div>
             }
         </section>
+        @QualitySection()
     }
     else
     {
@@ -201,8 +204,14 @@
                 </ChildContent>
             </ReportSection>
         }
+        @QualitySection()
     }
 </div>
+
+@if (_fix is { } fix && Shell.ActiveWorkspace is { } fixIn)
+{
+    <QualityFixDialog @key="(fix, fixIn.WorkspaceId)" Fix="fix" WorkspaceId="fixIn.WorkspaceId" StillRight="() => StillRightAsync(fix)" OnDone="FixedAsync" OnClose="CloseFix" />
+}
 
 @if (_marking is { } marking)
 {
@@ -228,6 +237,10 @@
     [CascadingParameter]
     public CodeUsageService Usage { get; set; } = null!;
 
+    /// <summary>The data quality check of the connection (WP-43).</summary>
+    [CascadingParameter]
+    public QualityService Quality { get; set; } = null!;
+
     [CascadingParameter]
     public ShellState Shell { get; set; } = null!;
 
@@ -246,6 +259,9 @@
     private TableSummary? _marking;
     private string? _markProblem;
     private bool _saving;
+
+    /// <summary>The statement offered for a finding of the data quality check, its dialog open; null while closed.</summary>
+    private QualityFix? _fix;
 
     private (ClrModelMapping Mapping, IReadOnlyList<TableSummary> Tables, IReadOnlyList<ForeignKeyInfo> ForeignKeys, Core.Audit.AuditTemplate? Audit, ReportExceptions Exceptions, ModelReport Report)? _report;
     private (CodeUsageResult Result, ClrModelMapping Mapping, IReadOnlyList<UnusedProperty> Rows)? _unused;
@@ -331,8 +347,10 @@
         Models.Changed += OnChanged;
         Active.Changed += OnChanged;
         Usage.Changed += OnChanged;
+        Quality.Changed += OnQualityChanged;
         ExceptionSource.Changed += OnChanged;
         Fire(ReadBranchAsync);
+        Fire(Quality.LoadAsync); // here, not in its section: the tile and the counts show it folded too
 
         if (Shell.TakeReportPart() is { } part)
         {
@@ -373,7 +391,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_scrollTo is { } part && Report is not null)
+        if (_scrollTo is { } part && (Report is not null || part == ReportPart.Quality))
         {
             _scrollTo = null;
             await Dom.InvokeVoidAsync("scrollIntoViewById", ReportSection.IdOf(part), "start");
@@ -383,6 +401,7 @@
     private void OnChanged() => Fire(async () =>
     {
         StateHasChanged();
+        await Quality.LoadAsync(); // connected (again) while the page is open; otherwise nothing to do
         await ReadBranchAsync();
     });
 
@@ -414,6 +433,140 @@
         {
             _branch = branch;
             StateHasChanged();
+        }
+    }
+
+    /// <summary>Only the counts change: no look at the branch for every step of a run.</summary>
+    private void OnQualityChanged() => Fire(() =>
+    {
+        StateHasChanged();
+        return Task.CompletedTask;
+    });
+
+    /// <summary>"Data quality" (WP-43): once the schema is there, with or without a C# model.</summary>
+    private RenderFragment QualitySection() => __builder =>
+    {
+        if (Schema is null)
+        {
+            return;
+        }
+
+        var (relations, enums, sequences) = Quality.Findings;
+        var last = Quality.LastAt;
+        <ReportSection View="_view" Part="ReportPart.Quality" Title="@ModelViewText.Quality_Title" What="@ModelViewText.Quality_What">
+            <Counts>
+                @if (last is not null)
+                {
+                    <span class="report-count @Tone(relations + enums + sequences, "bad")">@TextFormat.Plural(relations + enums + sequences, ModelViewText.Quality_FindingsOne, ModelViewText.Quality_FindingsOther)</span>
+                }
+                @if (Quality.Running)
+                {
+                    <span class="spinner small"></span>
+                }
+            </Counts>
+            <Hint>
+                <span class="hint">
+                    @(last is not { } at ? ModelViewText.Quality_NeverChecked
+                        : Quality.Took is { } took ? TextFormat.Format(ModelViewText.Quality_LastAtTook, Time(at), TimeText.Duration(took))
+                        : TextFormat.Format(ModelViewText.Quality_LastAt, Time(at)))
+                </span>
+            </Hint>
+            <ChildContent>
+                <ReportQuality View="_view" OnShowRows="ShowRows" OnCreateConstraint="CreateConstraint" OnFix="f => _fix = f" OnRestart="RestartAsync" />
+            </ChildContent>
+        </ReportSection>
+    };
+
+    /// <summary>The table with the rows the check counted; as they are now, also from a time travel tab.</summary>
+    private void ShowRows((TableRef Table, IReadOnlyList<Core.Query.FilterCondition> Filters) rows)
+    {
+        if (Schema?.Find(rows.Table) is { } table)
+        {
+            Shell.OpenFiltered(table, rows.Filters, now: true);
+        }
+    }
+
+    /// <summary>
+    /// The statement for a sequence, worked out from what it and its keys are now (review WP-43, 1). Known is false if that could not be read:
+    /// then nothing is said about the sequence, only the error is shown.
+    /// </summary>
+    private async Task<(bool Known, QualityFix? Offer)> OfferAsync(string sequence)
+    {
+        var now = await Quality.RecheckAsync(Shell, sequence);
+        if (!Shell.ShowFailure(now) || Schema is not { } schema)
+        {
+            return (false, null);
+        }
+
+        if (now.Value is { } finding && QualityRows.Restart(schema.Owner, finding, DateTimeOffset.Now) is { } offer)
+        {
+            return (true, offer);
+        }
+
+        Shell.Notify(TextFormat.Format(now.Value is null ? ModelViewText.Quality_SequenceGone : ModelViewText.Quality_NotBehindNow, sequence), on: NoticeSource.Of(Active));
+        return (true, null);
+    }
+
+    private async Task RestartAsync(string sequence)
+    {
+        if (await OfferAsync(sequence) is { Offer: { } offer } && _fix is null) // never in place of a dialog opened meanwhile
+        {
+            _fix = offer;
+        }
+    }
+
+    /// <summary>
+    /// The last look before a sequence is set anew: the dialog may have stood open while numbers were handed out. Another statement than the one
+    /// confirmed is shown instead of run.
+    /// </summary>
+    private async Task<bool> StillRightAsync(QualityFix fix)
+    {
+        if (fix.Sequence is not { } sequence)
+        {
+            return true;
+        }
+
+        var (known, offer) = await OfferAsync(sequence);
+        if (!known || !ReferenceEquals(_fix, fix))
+        {
+            return false;
+        }
+
+        if (offer?.Step.Sql == fix.Step.Sql)
+        {
+            return true;
+        }
+
+        _fix = offer;
+        if (offer is not null)
+        {
+            Shell.Notify(TextFormat.Format(ModelViewText.Quality_NumbersChanged, sequence), level: NoticeLevel.Warning, on: NoticeSource.Of(Active));
+        }
+
+        StateHasChanged();
+        return false;
+    }
+
+    private void CloseFix()
+    {
+        Quality.CancelRecheck(); // a last look nobody waits for
+        _fix = null;
+    }
+
+    /// <summary>A foreign key that is enabled now leaves the list with the schema read again; the sequence is looked at anew.</summary>
+    private async Task FixedAsync()
+    {
+        if (_fix is not { } done)
+        {
+            return;
+        }
+
+        _fix = null;
+        Shell.Notify(done.Done, on: NoticeSource.Of(Active));
+        if (done.Sequence is { } sequence)
+        {
+            await Quality.CorrectedAsync(sequence);
+            Shell.ShowFailure(await Quality.RecheckAsync(Shell, sequence));
         }
     }
 
@@ -468,6 +621,20 @@
                     }
                 </div>
             }
+            <div class="report-tile-group">
+                <h3>@ModelViewText.Quality_Title</h3>
+                @if (Quality.LastAt is null)
+                {
+                    <button class="report-tile idle" @onclick="() => GoTo(ReportPart.Quality)"><span class="num">–</span><span class="label">@ModelViewText.Quality_TileNever</span></button>
+                }
+                else
+                {
+                    var (relations, enums, sequences) = Quality.Findings;
+                    @Tile(relations, "bad", ModelViewText.Quality_TileOrphans, null, ReportPart.Quality)
+                    @Tile(enums, "warn", ModelViewText.Quality_TileEnums, null, ReportPart.Quality)
+                    @Tile(sequences, "bad", ModelViewText.Quality_TileSequences, null, ReportPart.Quality)
+                }
+            </div>
         </div>;
     }
 
@@ -659,6 +826,8 @@
         Models.Changed -= OnChanged;
         Active.Changed -= OnChanged;
         Usage.Changed -= OnChanged;
+        Quality.Changed -= OnQualityChanged;
+        Quality.CancelRecheck(); // its dialog would open for a page nobody sees
         ExceptionSource.Changed -= OnChanged;
         if (_dom is not null)
         {
