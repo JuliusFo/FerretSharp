@@ -121,5 +121,11 @@ Entscheidung des Nutzers: „Alle beheben. Alle 12 Punkte; durch dich ungültig 
 - **K9** `FLASHBACK … RENAME TO` und `CREATE VIEW` mit vielen Zusätzen: behoben.
 - **N1** (zweiter Durchgang, durch die Korrektur zu M1 entstanden) Eine View, die als ungültig gesehen war, zeigte nach dem Wiedergültigwerden jede Spalte als geändert (`UNDEFINED → …`): behoben.
 - **N2** (zweiter Durchgang) Weitere Folgen eigenen DDL zählten als fremd. Entscheidung des Nutzers: „Nur Schlüssel eigen. Trigger-Verlust wird weiter gemeldet“ – Fremdschlüssel, die mit `DROP PRIMARY KEY CASCADE` verschwinden, sind eigene; ein INSTEAD-OF-Trigger, den `CREATE OR REPLACE VIEW` löscht, zählt weiter.
+- **Beim E2E dazu gefunden:** Nach einem Neuverbinden direkt nach dem eigenen `DROP TABLE` wird zuerst nur die PL/SQL-Liste verglichen, der mitgelöschte Trigger zählte als fremd. Behoben: Dass die Tabelle weg ist, sagt schon das Statement (`OwnDdl.Drops`).
 - **T1** (dritter Blick) Ein neuer Test war instabil, unter Last nachgestellt: Ein beendeter Aufruf der Explorer-Session zählte noch einen Moment als laufend, die Hintergrundprüfung ließ die Verbindung dann aus. Behoben in `ExplorerSession` (zählt herunter, bevor der Aufrufer weiterläuft), und die Tests warten vor jedem Takt auf die freie Session.
 - **K10** Tests für belegte Session, Trennen während der Prüfung und abgelehnte Anmeldung ergänzt.
+
+## Nicht geprüft
+
+- Mausklicks mit echter Windows-Eingabe: Der Rechner filterte eingeschleuste Eingaben, die Oberfläche lief per CDP.
+- Die Dauer der Vorabfrage mit Indizes über das VPN (die 387 ms sind ohne sie gemessen). Sie steht im Log: „Schema of … unchanged, asked in … ms“.
