@@ -2622,7 +2622,7 @@
     <comment>{0} = date and time</comment>
   </data>
   <data name="RowHistory_SinceDdl" xml:space="preserve">
-    <value>Since {0} – DDL ran on the table before that (a grant or an index counts, too), the history is read only from behind it.</value>
+    <value>Since {0} – DDL ran on the table before that (a grant or an index counts, too); the history starts only after it.</value>
     <comment>{0} = date and time</comment>
   </data>
   <data name="RowHistory_Truncated" xml:space="preserve">

@@ -61,7 +61,9 @@ Review per `/branch-code-review` (eigener Reviewer-Agent, Befunde nachgeprüft).
 9. K Der Sortiertest bekam sortierte Daten, Daten-Diff und eigenes Fenster hatten keinen Test. **Behoben.**
 10. K Englischer Hinweis zum Kürzel falsch. **Behoben.**
 11. K `flashback.md` lud nicht bei den UI-Dateien. **Behoben** (`paths`).
-12. K Dasselbe Icon wie der Daten-Diff. **Behoben:** Lucide `file-clock`.
+12. K Dasselbe Icon wie der Daten-Diff. **Behoben:** Lucide `calendar-clock` (`file-clock`, der erste Versuch, gehört schon den Audit-Tabellen – im zweiten Durchgang gefunden).
+
+Zweiter Durchgang (derselbe Reviewer, nur die Fix-Commits): Punkt 12 (oben), ein holpriger englischer Text und ein veralteter Satz im ADR – behoben. Ohne eigenen Test sind 7 (nur E2E) und 8 (am Code geprüft).
 
 - Verworfen, gemessen: Bei mehr als 500 Versionen fehlen die ältesten, nicht die neuesten (Oracle lieferte in zwei Aufbauten mit Löschen und Neueinfügen immer die neueste zuerst; zugesichert ist das nicht).
 - Vorher schon da, im Backlog (`docs/backlog/bugs.md`): Die Maskierung der Fehlerdetails hängt am Profil der Verbindung statt am Ergebnis.

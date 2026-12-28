@@ -48,6 +48,16 @@ public sealed class RowHistoryDialogTests : ComponentTest
         Assert.Equal([GridText.RowHistory_Version, "ID", "NAME", "ORT", "ALT", "TEXT"], dialog.FindAll("th").Select(e => e.TextContent));
     }
 
+    /// <summary>Review of WP-124, 6: "changed" stood there without a marked cell and without a word.</summary>
+    [Fact]
+    public async Task A_row_that_took_the_key_is_named_so_with_the_reason()
+    {
+        var dialog = await RenderAsync(Versions(Version(RowVersionKind.Changed, 8, "neu")));
+
+        await dialog.WaitForAssertionAsync(() => Assert.Equal(GridText.RowHistory_KeyChanged, dialog.Find("tbody .change-kind").TextContent));
+        Assert.StartsWith(GridText.RowHistory_KeyChangedTitle, dialog.Find("tbody td.diff-status").GetAttribute("title"), StringComparison.Ordinal);
+    }
+
     /// <summary>Nothing happened: said for the period read, with the row as it is – never "not changed" without a time.</summary>
     [Fact]
     public async Task An_unchanged_row_is_shown_with_the_time_since_when()
