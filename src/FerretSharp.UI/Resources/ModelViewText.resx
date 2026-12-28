@@ -1464,7 +1464,7 @@
     <comment>A sequence that counts down or starts over</comment>
   </data>
   <data name="Quality_NotComparedTitle" xml:space="preserve">
-    <value>It counts down or starts over (CYCLE)</value>
+    <value>It counts down, starts over (CYCLE) or puts a prefix before its numbers (SCALE)</value>
   </data>
   <data name="Quality_Restart" xml:space="preserve">
     <value>Correct…</value>
@@ -1478,8 +1478,8 @@
     <comment>{0}: name</comment>
   </data>
   <data name="Quality_RestartIntro" xml:space="preserve">
-    <value>The next value is at most {0:N0}, the highest key in {1} is {2:N0}.</value>
-    <comment>{0}: number; {1}: table and column; {2}: number</comment>
+    <value>As of {3}: the next value is at most {0:N0}, the highest key in {1} is {2:N0}.</value>
+    <comment>{0}: number; {1}: table and column; {2}: number; {3}: time</comment>
   </data>
   <data name="Quality_RestartGuess" xml:space="preserve">
     <value>Which column it fills is a guess: trigger {0} uses only this sequence. Look at it before you run this.</value>
@@ -1500,5 +1500,13 @@
   </data>
   <data name="Quality_TileNever" xml:space="preserve">
     <value>Not checked yet</value>
+  </data>
+  <data name="Quality_RestartIdentity" xml:space="preserve">
+    <value>Oracle locks table {0} for this.</value>
+    <comment>{0}: table</comment>
+  </data>
+  <data name="Quality_NotBehindNow" xml:space="preserve">
+    <value>{0} is no longer behind, nothing to correct</value>
+    <comment>{0}: sequence</comment>
   </data>
 </root>

@@ -3,8 +3,10 @@ using FerretSharp.Core.Data;
 using FerretSharp.Core.Quality;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
+using FerretSharp.Testing;
 using FerretSharp.UI.Components.Pages;
 using FerretSharp.UI.State;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace FerretSharp.UI.Tests.Components.Pages;
@@ -18,15 +20,26 @@ public sealed class ReportQualityTests : ComponentTest
     private readonly List<(TableRef Table, IReadOnlyList<FilterCondition> Filters)> _shown = [];
     private readonly List<ForeignKeyInfo> _created = [];
     private readonly List<QualityFix> _fixes = [];
+    private readonly List<string> _restarts = [];
+    private decimal _lastNumber = 21;
     private readonly Dictionary<string, decimal> _orphans = [];
+
+    private readonly TestFolder _folder = new();
+
+    protected override async ValueTask DisposeAsyncCore()
+    {
+        await base.DisposeAsyncCore();
+        _folder.Dispose();
+    }
 
     public ReportQualityTests()
     {
+        Services.AddSingleton(new FerretSharp.Core.ClrModel.ReportExceptionSource(App.Settings, _folder.Combine("report-exceptions.json")));
         App.Tables = [new(Owner, "AUFTRAG", TableKind.Table), new(Owner, "BELEG", TableKind.Table), new(Owner, "KUNDEN", TableKind.Table)];
         App.PrimaryKeys = [new PrimaryKeyInfo(Kunden, ["ID"])];
         App.ForeignKeys = [new("FK_AUFTRAG", new(Owner, "AUFTRAG"), ["KUNDE_ID"], Kunden, ["ID"], FkSource.Declared)];
-        App.Dictionary = reader => reader.GetSequencesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new SequenceFacts(
-            [new("SEQ_KUNDEN", 21, 1, 20, false), new("SEQ_FREI", 5, 1, 20, false)], [new("KUNDEN", "ID", true, null, false, false, null)],
+        App.Dictionary = reader => reader.GetSequencesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => new SequenceFacts(
+            [new("SEQ_KUNDEN", _lastNumber, 1, 20, false), new("SEQ_FREI", 5, 1, 20, false)], [new("KUNDEN", "ID", true, null, false, false, null)],
             [new("KUNDEN", "TRG_KUNDEN", "ID", Owner, "SEQ_KUNDEN")]));
         SqlColumn[] columns = [.. "ABCD".Select(c => new SqlColumn(c.ToString(), new ColumnInfo(c.ToString(), "NUMBER", null, false, null, null, true, false, null, 1)))];
         App.ReadSql = (query, _) =>
@@ -44,7 +57,7 @@ public sealed class ReportQualityTests : ComponentTest
         scope.Active.Schema!.SetForeignKeys(FkSource.ClrModel, [new("Beleg.Kunde", new(Owner, "BELEG"), ["KD"], Kunden, ["ID"], FkSource.ClrModel)]);
         return (Render<ReportQuality>(p => p
             .AddCascadingValue(App.Shell).AddCascadingValue(scope.Active).AddCascadingValue(scope.Models).AddCascadingValue(scope.Quality)
-            .Add(q => q.View, new ReportView()).Add(q => q.OnShowRows, _shown.Add).Add(q => q.OnCreateConstraint, _created.Add).Add(q => q.OnFix, _fixes.Add)), scope);
+            .Add(q => q.View, new ReportView()).Add(q => q.OnShowRows, _shown.Add).Add(q => q.OnCreateConstraint, _created.Add).Add(q => q.OnFix, _fixes.Add).Add(q => q.OnRestart, _restarts.Add)), scope);
     }
 
     private static async Task CheckAsync(IRenderedComponent<ReportQuality> section)
@@ -91,15 +104,16 @@ public sealed class ReportQualityTests : ComponentTest
     [Fact]
     public async Task A_guessed_sequence_is_corrected_with_a_warning_and_a_free_one_not_at_all()
     {
-        var (section, _) = await ShowAsync();
+        var (section, scope) = await ShowAsync();
         await CheckAsync(section);
 
         await section.InvokeAsync(() => section.FindAll(".quality-sequences .report-act").Single().ClickAsync(new()));
 
-        var fix = Assert.Single(_fixes);
+        Assert.Equal("SEQ_KUNDEN", Assert.Single(_restarts));
+        var fix = QualityRows.Restart(Owner, scope.Quality.Sequences!.Findings![0], DateTimeOffset.Now)!;
         Assert.Equal("ALTER SEQUENCE \"APP_USER\".\"SEQ_KUNDEN\" RESTART START WITH 501", fix.Step.Sql);
         Assert.Contains("TRG_KUNDEN", Assert.Single(fix.Notes));
-        Assert.True(fix.Sequences);
+        Assert.Equal("SEQ_KUNDEN", fix.Sequence);
         Assert.Contains("nicht zugeordnet", section.FindAll(".quality-sequences tbody tr")[1].TextContent, StringComparison.Ordinal);
     }
 
@@ -115,6 +129,38 @@ public sealed class ReportQualityTests : ComponentTest
 
         Assert.Equal(["AUFTRAG.KUNDE_ID → KUNDEN(ID)"], section.FindAll(".quality-row .mono:not(.quality-examples)").Select(m => m.TextContent));
         Assert.Single(section.FindAll(".quality-sequences tbody tr"));
+    }
+
+    /// <summary>Review WP-43, 1: what the page does with "Correct…" – a dialog with the numbers of now, or a word that there is nothing to do.</summary>
+    [Theory]
+    [InlineData(21, "RESTART START WITH 501")]
+    [InlineData(1000, null)]
+    public async Task The_page_reads_a_sequence_again_before_it_offers_a_statement(int lastNow, string? statement)
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        await TestApp.SettleModelAsync(scope);
+        ComponentFactories.AddStub<FerretSharp.UI.Components.Ddl.DdlDraftPanel>();
+        var page = Render<ReportPage>(p => p
+            .AddCascadingValue(App.Shell).AddCascadingValue(App.Window).AddCascadingValue(App.Lifecycle).AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces)
+            .AddCascadingValue(scope.Models).AddCascadingValue(scope.Usage).AddCascadingValue(scope.Quality));
+        await FireAsync(page, ".quality-tools .btn.primary", b => b.ClickAsync(new()));
+        await page.WaitForAssertionAsync(() => Assert.NotEmpty(page.FindAll(".quality-sequences .report-act")));
+        _lastNumber = lastNow;
+
+        await FireAsync(page, ".quality-sequences .report-act", b => b.ClickAsync(new()));
+
+        await page.WaitForAssertionAsync(() =>
+        {
+            if (statement is null)
+            {
+                Assert.Empty(page.FindComponents<QualityFixDialog>());
+                Assert.Contains("liegt nicht mehr zurück", App.Shell.Notice?.Text, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Contains(statement, page.FindComponent<QualityFixDialog>().Instance.Fix.Step.Sql, StringComparison.Ordinal);
+            }
+        });
     }
 
     [Fact]

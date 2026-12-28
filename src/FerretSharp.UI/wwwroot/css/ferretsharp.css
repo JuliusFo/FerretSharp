@@ -1568,10 +1568,6 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
 .report-more { padding: 8px 16px 10px; font-size: 12px; color: var(--muted); }
 .report-more .link-btn { padding: 0; font-size: inherit; }
 .report-empty { padding: 12px 16px; color: var(--muted); font-size: 12.5px; }
-/* Two lists side by side in half a section: each row stacks its name and what it means, the action stays beside them.
-   A table never shrinks below its longest word, so long names break anywhere – otherwise the table runs into the other
-   half. Below 900px of section width the halves stack (the section, not the window: the explorer takes its share);
-   the query names its container, so a container in between or a split outside a section does not answer it. */
 /* Data quality (WP-43). Rows as a grid: the groups share one set of columns. */
 .quality-head { margin: 0; padding: 14px 16px 9px; font-size: 13px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border-bottom: 1px solid var(--border); }
 .quality-head .what { font-weight: 400; font-size: 12px; color: var(--faint); }
@@ -1598,6 +1594,10 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
 @container report-section (max-width: 760px) { .quality-row { grid-template-columns: 15px minmax(0, 1fr) auto; } .quality-row > .quality-examples { display: none; } .quality-row > span:nth-child(3) { grid-column: 2; } .quality-row > .acts { grid-column: 3; grid-row: 1; } .quality-cols { display: none; } }
 .dialog.quality-fix-dialog { width: min(760px, 92vw); }
 .quality-fix-dialog .sql-dialog-body { padding: 4px 18px 16px; }
+/* Two lists side by side in half a section: each row stacks its name and what it means, the action stays beside them.
+   A table never shrinks below its longest word, so long names break anywhere – otherwise the table runs into the other
+   half. Below 900px of section width the halves stack (the section, not the window: the explorer takes its share);
+   the query names its container, so a container in between or a split outside a section does not answer it. */
 .report-split { display: grid; grid-template-columns: 1fr 1fr; }
 .report-split > div { min-width: 0; }
 .report-split > div + div { border-left: 1px solid var(--border); }

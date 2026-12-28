@@ -244,19 +244,51 @@ public sealed class QualityServiceTests : IAsyncLifetime
         Assert.Contains(kept.Relations, r => r.FromColumns is ["ZWEIT_ID"]);
     }
 
+    /// <summary>
+    /// Review WP-43, 1: "Correct…" hours after the check set a sequence back that somebody had moved on. It is read again first, also while a
+    /// run holds the session of the check.
+    /// </summary>
     [Fact]
-    public async Task Checking_the_sequences_again_leaves_the_rest_alone()
+    public async Task A_sequence_is_read_again_before_it_is_corrected_also_beside_a_run()
     {
         var (_, quality) = await OpenAsync();
-        _orphans["AUFTRAG"] = 5;
+        KeyColumn[] keys = [new("KUNDEN", "ID", true, null, false, false, "SEQ_A.NEXTVAL")];
+        _facts = new([new("SEQ_A", 1, 1, 20, false)], keys, []);
+        _app.ReadSql = (query, _) => Task.FromResult(Page(query.Sql.Contains("MAX(", StringComparison.Ordinal) ? [[0m, 500m, null, null]] : []));
         await quality.StartAsync(_app.Shell);
-        var (took, asked) = (quality.Took, _asked.Count);
-        _facts = new([new("SEQ_A", 1, 1, 20, false)], [], []);
+        Assert.Equal(["SEQ_A"], quality.Sequences!.Behind);
 
-        await quality.StartAsync(_app.Shell, everything: false);
+        var held = new TaskCompletionSource();
+        var plain = _app.ReadSql;
+        _app.ReadSql = async (query, ct) =>
+        {
+            if (!query.Sql.Contains("MAX(", StringComparison.Ordinal))
+            {
+                await held.Task;
+            }
 
-        Assert.Equal(asked, _asked.Count);
-        Assert.Equal("SEQ_A", Assert.Single(quality.Sequences!.Findings!).Sequence.Sequence.Name);
-        Assert.Equal(took, quality.Took);
+            return await plain(query, ct);
+        };
+        var run = quality.StartAsync(_app.Shell);
+        _facts = new([new("SEQ_A", 1000, 1, 20, false)], keys, []);
+
+        var now = await quality.RecheckAsync(_app.Shell, "SEQ_A").WaitAsync(Wait.Limit, Ct);
+
+        Assert.False(now.Value!.IsBehind);
+        Assert.Null(QualityRows.Restart(Owner, now.Value, DateTimeOffset.Now));
+        Assert.Empty(quality.Sequences!.Behind);
+        held.SetResult();
+        await run.WaitAsync(Wait.Limit, Ct);
+    }
+
+    /// <summary>Review WP-43, 6: Oracle keeps a foreign key of a view disabled for good.</summary>
+    [Fact]
+    public async Task A_foreign_key_of_a_view_is_never_offered_to_be_enabled()
+    {
+        var (_, quality) = await OpenAsync();
+        var none = new RelationResult(0, 0, DateTimeOffset.Now, [], null);
+
+        Assert.NotNull(QualityRows.Enable(Of(quality, "FK_AUFTRAG"), none));
+        Assert.Null(QualityRows.Enable(Of(quality, "FK_VIEW"), none));
     }
 }

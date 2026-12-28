@@ -126,14 +126,21 @@ internal static class OracleDdl
 
     /// <summary><c>ALTER SEQUENCE "O"."S" RESTART START WITH n</c> (since 18c); also empties its cache.</summary>
     public static string RestartSequence(string owner, string name, decimal startWith) =>
-        $"ALTER SEQUENCE {OracleIdentifier.Qualify(owner, name)} RESTART START WITH {startWith.ToString("0", System.Globalization.CultureInfo.InvariantCulture)}";
+        $"ALTER SEQUENCE {OracleIdentifier.Qualify(owner, name)} RESTART START WITH {Whole(startWith)}";
 
     /// <summary>
-    /// <c>ALTER TABLE t MODIFY ("C" GENERATED … AS IDENTITY (START WITH LIMIT VALUE))</c>: the next value comes after the highest one in the
-    /// column. Its generation is written out, Oracle takes the default otherwise; the sequence itself cannot be altered (ORA-32793).
+    /// <c>ALTER TABLE t MODIFY ("C" GENERATED … AS IDENTITY (START WITH LIMIT VALUE INCREMENT BY 1 CACHE 20))</c>: the next value comes after the
+    /// highest one in the column; the sequence itself cannot be altered (ORA-32793). Generation, step and cache are written out: Oracle's
+    /// documentation says a new START WITH sets the rest to its defaults (Oracle 23 keeps them, measured).
     /// </summary>
-    public static string RestartIdentity(TableRef table, string column, bool always, bool defaultOnNull) =>
-        $"ALTER TABLE {T(table)} MODIFY ({Q(column)} {IdentityClause(always, defaultOnNull)} (START WITH LIMIT VALUE))";
+    /// <param name="startWith">
+    /// Null: the highest value plus one, which Oracle finds itself. A column that counts in other steps would leave its numbers with that
+    /// (measured: 12 after 1 and 11) and names its start.
+    /// </param>
+    public static string RestartIdentity(TableRef table, string column, bool always, bool defaultOnNull, decimal? startWith, decimal incrementBy, decimal cache) =>
+        $"ALTER TABLE {T(table)} MODIFY ({Q(column)} {IdentityClause(always, defaultOnNull)} (START WITH {(startWith is { } start ? Whole(start) : "LIMIT VALUE")} INCREMENT BY {Whole(incrementBy)} {(cache > 1 ? $"CACHE {Whole(cache)}" : "NOCACHE")}))";
+
+    private static string Whole(decimal number) => number.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The kind of step that adds a constraint of this type.</summary>
     public static DdlStepKind AddKind(ConstraintType type) => type switch

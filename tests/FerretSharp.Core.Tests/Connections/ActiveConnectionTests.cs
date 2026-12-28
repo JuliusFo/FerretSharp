@@ -180,10 +180,11 @@ public sealed class ActiveConnectionTests : IDisposable
         await _active.Reads.ReadAsync((_, _) => Task.FromResult(1), Ct);
         await _active.AgentReads.ReadAsync((_, _) => Task.FromResult(1), Ct);
         await _active.WatchReads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+        await _active.CheckReads.ReadAsync((_, _) => Task.FromResult(1), Ct);
 
         var disconnecting = _active.DisconnectAsync();
 
-        await Wait.UntilAsync(() => Volatile.Read(ref closing) == 4, "explorer, reads, agents and watch closing");
+        await Wait.UntilAsync(() => Volatile.Read(ref closing) == 5, "explorer, reads, agents, watch and check closing");
         Assert.False(disconnecting.IsCompleted);
         silent.SetResult();
         await disconnecting;

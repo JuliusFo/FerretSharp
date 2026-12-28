@@ -472,7 +472,7 @@
                 </span>
             </Hint>
             <ChildContent>
-                <ReportQuality View="_view" OnShowRows="ShowRows" OnCreateConstraint="CreateConstraint" OnFix="f => _fix = f" />
+                <ReportQuality View="_view" OnShowRows="ShowRows" OnCreateConstraint="CreateConstraint" OnFix="f => _fix = f" OnRestart="RestartAsync" />
             </ChildContent>
         </ReportSection>
     };
@@ -486,7 +486,39 @@
         }
     }
 
-    /// <summary>A foreign key that is enabled now leaves the list with the schema read again; the sequences are looked at anew.</summary>
+    /// <summary>The sequence whose numbers are being read for "Correct…"; a second click waits for the first.</summary>
+    private string? _restarting;
+
+    /// <summary>"Correct…" of a sequence: worked out from what it and its keys are now, or not at all (review WP-43, 1).</summary>
+    private async Task RestartAsync(string sequence)
+    {
+        if (_restarting is not null)
+        {
+            return;
+        }
+
+        _restarting = sequence;
+        try
+        {
+            var now = await Quality.RecheckAsync(Shell, sequence);
+            if (!Shell.ShowFailure(now) || Schema is not { } schema)
+            {
+                return;
+            }
+
+            _fix = now.Value is { } finding ? QualityRows.Restart(schema.Owner, finding, DateTimeOffset.Now) : null;
+            if (_fix is null)
+            {
+                Shell.Notify(TextFormat.Format(ModelViewText.Quality_NotBehindNow, sequence), on: NoticeSource.Of(Active));
+            }
+        }
+        finally
+        {
+            _restarting = null;
+        }
+    }
+
+    /// <summary>A foreign key that is enabled now leaves the list with the schema read again; the sequence is looked at anew.</summary>
     private async Task FixedAsync()
     {
         if (_fix is not { } done)
@@ -496,9 +528,9 @@
 
         _fix = null;
         Shell.Notify(done.Done, on: NoticeSource.Of(Active));
-        if (done.Sequences)
+        if (done.Sequence is { } sequence)
         {
-            await Quality.StartAsync(Shell, everything: false);
+            Shell.ShowFailure(await Quality.RecheckAsync(Shell, sequence));
         }
     }
 

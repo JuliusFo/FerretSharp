@@ -8,7 +8,7 @@ namespace FerretSharp.Core.Oracle;
 public sealed partial class OracleSchemaReader
 {
     private const string SequencesSql = """
-        SELECT sequence_name, last_number, increment_by, cache_size, cycle_flag
+        SELECT sequence_name, last_number, increment_by, cache_size, cycle_flag, scale_flag
           FROM all_sequences
          WHERE sequence_owner = :owner
         """;
@@ -57,7 +57,7 @@ public sealed partial class OracleSchemaReader
     {
         QueryParameter[] parameters = [new("owner", owner)];
         var sequences = await session.ReadListAsync(SequencesSql, parameters, reader =>
-            new SequenceInfo(reader.GetString(0), reader.GetDecimal(1), reader.GetDecimal(2), reader.GetDecimal(3), reader.GetString(4) == "Y"), cancellationToken, many: true);
+            new SequenceInfo(reader.GetString(0), reader.GetDecimal(1), reader.GetDecimal(2), reader.GetDecimal(3), reader.GetString(4) == "Y", Text(reader, 5) == "Y"), cancellationToken, many: true);
         if (sequences.Count == 0)
         {
             return new([], [], []);

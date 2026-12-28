@@ -8,7 +8,8 @@ namespace FerretSharp.Core.Quality;
 /// The first number not handed out or cached yet: with a cache the end of its block, not the next value (measured: 36 while the next
 /// value was 17). So the next value is at most this.
 /// </param>
-public sealed record SequenceInfo(string Name, decimal LastNumber, decimal IncrementBy, decimal CacheSize, bool Cycles);
+/// <param name="IsScalable"><c>SCALE</c>: a prefix of instance and session stands before every value, which <paramref name="LastNumber"/> does not have.</param>
+public sealed record SequenceInfo(string Name, decimal LastNumber, decimal IncrementBy, decimal CacheSize, bool Cycles, bool IsScalable = false);
 
 /// <summary>A number column that is a primary or unique key on its own, with what fills it as far as the column itself says.</summary>
 /// <param name="IdentitySequence">The sequence of an identity column.</param>
@@ -41,9 +42,9 @@ public sealed record KeySequence(SequenceInfo Sequence, IReadOnlyList<SequenceTa
 {
     /// <summary>
     /// Can be compared with the highest key: it counts up and does not start over. A descending or cycling one hands out low
-    /// numbers on purpose.
+    /// numbers on purpose, a scalable one always looks far behind (measured: 1011770…01 with LAST_NUMBER 21).
     /// </summary>
-    public bool IsComparable => Targets.Count > 0 && Sequence.IncrementBy > 0 && !Sequence.Cycles;
+    public bool IsComparable => Targets.Count > 0 && Sequence.IncrementBy > 0 && !Sequence.Cycles && !Sequence.IsScalable;
 }
 
 /// <summary>Which sequence fills which key column (WP-43, decision of the user: identity, default, and a trigger only where it is clear).</summary>
@@ -127,6 +128,11 @@ public sealed record SequenceFinding(KeySequence Sequence, decimal? Highest, Seq
     /// </summary>
     public bool IsBehind => Highest is { } highest && Sequence.IsComparable && Sequence.Sequence.LastNumber <= highest;
 
-    /// <summary>What it should start with: the next whole number of its own step above the highest key.</summary>
-    public decimal? StartWith => Highest is { } highest ? decimal.Floor(highest) + Sequence.Sequence.IncrementBy : null;
+    /// <summary>
+    /// What it should start with: the first of its own numbers above the highest key – counted on in whole steps, so one that hands out odd
+    /// numbers goes on with odd ones. Null if it is not behind, or a column it fills could not be read: that one may be higher.
+    /// </summary>
+    public decimal? StartWith => IsBehind && Error is null && Sequence.Sequence is var s
+        ? s.LastNumber + ((decimal.Floor((Highest!.Value - s.LastNumber) / s.IncrementBy) + 1) * s.IncrementBy)
+        : null;
 }

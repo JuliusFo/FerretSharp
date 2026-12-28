@@ -80,6 +80,26 @@ public sealed class QualityStoreTests : IDisposable
         Assert.Equal(newer, await System.IO.File.ReadAllTextAsync(File, Ct));
     }
 
+    /// <summary>Review WP-43, 9: held by a backup while the page loaded, the file lost every number the next check did not count again.</summary>
+    [Fact]
+    public async Task Numbers_of_a_file_that_was_held_while_loading_are_kept_beside_the_new_ones()
+    {
+        await _store.SaveAsync(Id, "FERRET@db", "SHOP", State, Ct);
+        var later = new QualityStore(_folder.Path);
+        await using (new FileStream(File, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Same(QualityState.None, await later.ReadAsync(Id, "FERRET@db", "SHOP", Ct));
+        }
+
+        var other = State.Relations[0] with { FromColumns = ["VERTRETER_ID"], Rows = 7 };
+        Assert.True(await later.SaveAsync(Id, "FERRET@db", "SHOP", new([other], [State.Enums[0] with { Unknown = 5 }], null), Ct));
+
+        var read = await ReadAsync();
+        Assert.Equal([7L, 12L], read.Relations.Select(r => r.Rows));
+        Assert.Equal(5, Assert.Single(read.Enums).Unknown); // the new number of the same column
+        Assert.Equal(["SEQ_RECHNUNG"], read.Sequences!.Behind);
+    }
+
     [Fact]
     public async Task A_check_that_ends_after_the_connection_was_deleted_brings_no_file_back()
     {

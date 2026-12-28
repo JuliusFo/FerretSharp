@@ -1,5 +1,6 @@
 using System.Globalization;
 using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
@@ -58,9 +59,35 @@ public static class QualityReads
             !page.IsLastPage);
     }
 
-    /// <summary>The highest key of each sequence's columns. A statement that fails is asked again table by table, so one broken table hides no other.</summary>
+    /// <summary>
+    /// The sequences of a schema with the highest keys they have to be above, or only <paramref name="name"/>. A sequence that looks behind is
+    /// read once more after its highest key: rows added between the two reads raise only the key, and one in order was called behind
+    /// (review WP-43, 2).
+    /// </summary>
+    /// <param name="failed">Told of a table whose highest key could not be read (its finding names it): for the log.</param>
     public static async Task<IReadOnlyList<SequenceFinding>> SequencesAsync(
-        IDataAccess data, string owner, IReadOnlyList<KeySequence> sequences, CancellationToken cancellationToken)
+        ReadSession reads, string owner, string? name, Action<DatabaseException>? failed, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(reads);
+        var facts = await reads.ReadSchemaAsync((reader, ct) => reader.GetSequencesAsync(owner, ct), cancellationToken);
+        var sequences = KeySequences.Of(owner, facts).Where(s => name is null || s.Sequence.Name == name).ToList();
+        var findings = await reads.ReadAsync((data, ct) => HighestKeysAsync(data, owner, sequences, failed, ct), cancellationToken);
+        if (!findings.Any(f => f.IsBehind))
+        {
+            return findings;
+        }
+
+        var now = (await reads.ReadSchemaAsync((reader, ct) => reader.GetSequencesAsync(owner, ct), cancellationToken)).Sequences.ToDictionary(s => s.Name, StringComparer.Ordinal);
+        return
+        [
+            .. findings.Where(f => now.ContainsKey(f.Sequence.Sequence.Name)) // dropped meanwhile
+                .Select(f => f with { Sequence = f.Sequence with { Sequence = now[f.Sequence.Sequence.Name] } }),
+        ];
+    }
+
+    /// <summary>The highest key of each sequence's columns. A statement that fails is asked again table by table, so one broken table hides no other.</summary>
+    internal static async Task<IReadOnlyList<SequenceFinding>> HighestKeysAsync(
+        IDataAccess data, string owner, IReadOnlyList<KeySequence> sequences, Action<DatabaseException>? failed, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(sequences);
@@ -73,7 +100,7 @@ public static class QualityReads
             {
                 await ReadAsync(block);
             }
-            catch (Connections.DatabaseException ex) when (!ex.IsConnectionLost)
+            catch (DatabaseException ex) when (!ex.IsConnectionLost)
             {
                 foreach (var key in block)
                 {
@@ -81,8 +108,9 @@ public static class QualityReads
                     {
                         await ReadAsync([key]);
                     }
-                    catch (Connections.DatabaseException single) when (!single.IsConnectionLost)
+                    catch (DatabaseException single) when (!single.IsConnectionLost)
                     {
+                        failed?.Invoke(single);
                         errors[key] = single.Display;
                     }
                 }

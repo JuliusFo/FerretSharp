@@ -5,6 +5,7 @@ using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Quality;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
+using FerretSharp.Testing;
 using NSubstitute;
 
 namespace FerretSharp.Core.Tests.Quality;
@@ -95,12 +96,14 @@ public sealed class QualityReadsTests
         SqlColumn[] columns = [Number("PLACE"), Number("HIGHEST")];
         Answers(query => query.Sql.Contains("\"B\"", StringComparison.Ordinal) ? throw new DatabaseException("broken", "ORA-01187") : Page(columns, [0m, 500m]));
 
-        var found = await QualityReads.SequencesAsync(_data, "SHOP", sequences, Ct);
+        List<string?> failed = [];
+        var found = await QualityReads.HighestKeysAsync(_data, "SHOP", sequences, e => failed.Add(e.ErrorCode), Ct);
 
         Assert.Equal([("SEQ_A", 500m, true), ("SEQ_B", null, false), ("SEQ_FREE", null, false)],
             found.Select(f => (f.Sequence.Sequence.Name, f.Highest, f.IsBehind)));
         Assert.Contains("broken", found[1].Error);
         Assert.Null(found[2].Error);
+        Assert.Equal(["ORA-01187"], failed); // for the log: the finding is all the user sees (review WP-43, 8)
     }
 
     [Fact]
@@ -109,7 +112,7 @@ public sealed class QualityReadsTests
         var sequences = KeySequences.Of("SHOP", new([new("SEQ_A", 21, 1, 20, false)], [new("A", "ID", true, null, false, false, "SEQ_A.NEXTVAL")], []));
         Answers(_ => throw new DatabaseException("gone", "ORA-03113") { IsConnectionLost = true });
 
-        await Assert.ThrowsAsync<DatabaseException>(() => QualityReads.SequencesAsync(_data, "SHOP", sequences, Ct));
+        await Assert.ThrowsAsync<DatabaseException>(() => QualityReads.HighestKeysAsync(_data, "SHOP", sequences, null, Ct));
         await _data.Received(1).ReadSqlAsync(Arg.Any<QuerySpec>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
@@ -121,8 +124,39 @@ public sealed class QualityReadsTests
             [new("A", "ID", true, null, false, false, "S.NEXTVAL"), new("B", "ID", true, null, false, false, "S.NEXTVAL")], []));
         Answers(_ => Page([Number("PLACE"), Number("HIGHEST")], [0m, 5m], [1m, 300m]));
 
-        var found = Assert.Single(await QualityReads.SequencesAsync(_data, "SHOP", sequences, Ct));
+        var found = Assert.Single(await QualityReads.HighestKeysAsync(_data, "SHOP", sequences, null, Ct));
 
         Assert.Equal(("B", 300m, 301m), (found.HighestIn!.Key.Table, found.Highest, found.StartWith));
+    }
+
+    /// <summary>
+    /// Review WP-43, 2: a row added between the two reads raises only the highest key. The sequence is read once more before it counts as behind.
+    /// </summary>
+    [Fact]
+    public async Task A_sequence_that_moved_on_while_its_keys_were_read_is_not_behind()
+    {
+        var last = 100m;
+        var reader = FakeDatabase.Reader();
+        reader.GetSequencesAsync("SHOP", Arg.Any<CancellationToken>()).Returns(_ => new SequenceFacts(
+            [new("SEQ_A", last, 1, 0, false), new("SEQ_B", 5, 1, 0, false)],
+            [new("A", "ID", true, null, false, false, "SEQ_A.NEXTVAL"), new("B", "ID", true, null, false, false, "SEQ_B.NEXTVAL")], []));
+        Answers(query =>
+        {
+            last = 151; // rows were added meanwhile
+            return Page([Number("PLACE"), Number("HIGHEST")], query.Sql.Contains("\"A\"", StringComparison.Ordinal) ? [[0m, 150m], [1m, 500m]] : [[0m, 500m]]);
+        });
+        var connection = FakeDatabase.Connection(reader);
+        connection.Data.Returns(_data);
+        var secrets = new InMemorySecretStore();
+        var profile = Connections.TestProfiles.HostPort();
+        secrets.SetPassword(profile.Id, "pw");
+        var reads = new ReadSession(new ConnectionManager(Substitute.For<IConnectionStore>(), secrets), FakeDatabase.Connector(connection));
+        reads.Attach(profile);
+
+        var found = await QualityReads.SequencesAsync(reads, "SHOP", null, null, Ct);
+
+        Assert.Equal([("SEQ_A", 151m, false), ("SEQ_B", 5m, true)], found.Select(f => (f.Sequence.Sequence.Name, f.Sequence.Sequence.LastNumber, f.IsBehind)));
+        Assert.Equal("SEQ_B", Assert.Single(await QualityReads.SequencesAsync(reads, "SHOP", "SEQ_B", null, Ct)).Sequence.Sequence.Name);
+        await reads.DetachAsync();
     }
 }

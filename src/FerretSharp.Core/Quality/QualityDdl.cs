@@ -15,7 +15,7 @@ public static class QualityDdl
 
     /// <summary>
     /// Sets a sequence above the highest key. The sequence of an identity column belongs to Oracle (ORA-32793): there the column
-    /// takes the highest value it finds itself. Null if there is nothing to start with.
+    /// takes the highest value it finds itself. Null if there is nothing to set right, or not safely (<see cref="SequenceFinding.StartWith"/>).
     /// </summary>
     public static DdlStep? Restart(string owner, SequenceFinding finding)
     {
@@ -25,9 +25,11 @@ public static class QualityDdl
             return null;
         }
 
+        var sequence = finding.Sequence.Sequence;
         return target.Link == SequenceLink.Identity
             ? new($"{owner}.{target.Key.Table}", DdlStepKind.RestartSequence,
-                OracleDdl.RestartIdentity(new(owner, target.Key.Table), target.Key.Column, target.Key.IdentityAlways, target.Key.DefaultOnNull))
-            : new($"{owner}.{finding.Sequence.Sequence.Name}", DdlStepKind.RestartSequence, OracleDdl.RestartSequence(owner, finding.Sequence.Sequence.Name, start));
+                OracleDdl.RestartIdentity(new(owner, target.Key.Table), target.Key.Column, target.Key.IdentityAlways, target.Key.DefaultOnNull,
+                    sequence.IncrementBy == 1 ? null : start, sequence.IncrementBy, sequence.CacheSize))
+            : new($"{owner}.{sequence.Name}", DdlStepKind.RestartSequence, OracleDdl.RestartSequence(owner, sequence.Name, start));
     }
 }

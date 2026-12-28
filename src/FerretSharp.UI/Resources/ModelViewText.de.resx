@@ -1234,7 +1234,7 @@
     <value>nicht verglichen</value>
   </data>
   <data name="Quality_NotComparedTitle" xml:space="preserve">
-    <value>Sie zählt abwärts oder beginnt von vorn (CYCLE)</value>
+    <value>Sie zählt abwärts, beginnt von vorn (CYCLE) oder stellt ihren Zahlen ein Präfix voran (SCALE)</value>
   </data>
   <data name="Quality_Restart" xml:space="preserve">
     <value>Korrigieren …</value>
@@ -1246,7 +1246,7 @@
     <value>Sequenz {0} korrigieren</value>
   </data>
   <data name="Quality_RestartIntro" xml:space="preserve">
-    <value>Der nächste Wert ist höchstens {0:N0}, der höchste Schlüssel in {1} ist {2:N0}.</value>
+    <value>Stand {3}: Der nächste Wert ist höchstens {0:N0}, der höchste Schlüssel in {1} ist {2:N0}.</value>
   </data>
   <data name="Quality_RestartGuess" xml:space="preserve">
     <value>Welche Spalte sie füllt, ist vermutet: Der Trigger {0} benutzt nur diese Sequenz. Sieh ihn dir an, bevor du das ausführst.</value>
@@ -1265,5 +1265,11 @@
   </data>
   <data name="Quality_TileNever" xml:space="preserve">
     <value>Noch nicht geprüft</value>
+  </data>
+  <data name="Quality_RestartIdentity" xml:space="preserve">
+    <value>Oracle sperrt dafür die Tabelle {0}.</value>
+  </data>
+  <data name="Quality_NotBehindNow" xml:space="preserve">
+    <value>{0} liegt nicht mehr zurück, es gibt nichts zu korrigieren</value>
   </data>
 </root>

@@ -64,7 +64,11 @@ public sealed class QualityStore(string directory)
             var file = FileOf(connection);
             if (file.IsUnread)
             {
-                await file.ReadAsync(cancellationToken); // held by a backup when it was read: known now, it may be replaced
+                // Held by a backup when it was read: what it has and the state does not is kept, nobody can read it again (review WP-43, 9).
+                if (await file.ReadAsync(cancellationToken) is { } before && before.Source == source && before.Owner == owner)
+                {
+                    state = Merged(Readable(before), state);
+                }
             }
 
             return await file.WriteAsync(new(CurrentVersion, source, owner, state.Relations, state.Enums, state.Sequences), cancellationToken);
@@ -102,6 +106,11 @@ public sealed class QualityStore(string directory)
 
     private StateFile<QualityFile> FileOf(Guid connection) =>
         _files.TryGetValue(connection, out var file) ? file : _files[connection] = new(PathOf(connection), CurrentVersion);
+
+    private static QualityState Merged(QualityState before, QualityState now) => new(
+        [.. now.Relations.Concat(before.Relations).DistinctBy(r => r.Key)],
+        [.. now.Enums.Concat(before.Enums).DistinctBy(e => (e.Table, e.Column))],
+        now.Sequences ?? before.Sequences);
 
     /// <summary>Entries edited by hand without a name, with columns that do not pair or a number below zero are left out.</summary>
     private static QualityState Readable(QualityFile file)

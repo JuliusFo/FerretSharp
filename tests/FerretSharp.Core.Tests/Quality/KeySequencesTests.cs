@@ -2,7 +2,7 @@ using FerretSharp.Core.Quality;
 
 namespace FerretSharp.Core.Tests.Quality;
 
-/// <summary>Which sequence fills which key, and when it is behind (WP-43; what Oracle answers: SequenceDriftTests).</summary>
+/// <summary>Which sequence fills which key, and when it is behind (WP-43; what Oracle answers: DataQualityTests).</summary>
 public sealed class KeySequencesTests
 {
     private static SequenceInfo Sequence(string name, decimal last = 21, decimal by = 1, bool cycles = false) => new(name, last, by, 20, cycles);
@@ -80,17 +80,53 @@ public sealed class KeySequencesTests
         Assert.False(new SequenceFinding(sequence, 500, sequence.Targets[0]).IsBehind);
     }
 
+    /// <summary>Its numbers have a prefix LAST_NUMBER does not have: every scalable sequence looked far behind (review WP-43, 4).</summary>
     [Fact]
-    public void The_statement_starts_a_step_above_the_highest_key_and_leaves_an_identity_to_its_column()
+    public void A_scalable_sequence_is_not_compared()
     {
-        var plain = Of([Sequence("SEQ_A", by: 5)], [Key("A", "SEQ_A.NEXTVAL")])[0];
-        var identity = Of([Sequence("ISEQ$$_1")], [Key("B", identity: "ISEQ$$_1")])[0];
+        var sequence = Of([Sequence("SEQ_A") with { IsScalable = true }], [Key("A", "SEQ_A.NEXTVAL")])[0];
 
-        Assert.Equal("ALTER SEQUENCE \"SHOP\".\"SEQ_A\" RESTART START WITH 9417",
-            QualityDdl.Restart("SHOP", new(plain, 9412.5m, plain.Targets[0]))!.Sql);
-        Assert.Equal("ALTER TABLE \"SHOP\".\"B\" MODIFY (\"ID\" GENERATED ALWAYS AS IDENTITY (START WITH LIMIT VALUE))",
-            QualityDdl.Restart("SHOP", new(identity, 500, identity.Targets[0]))!.Sql);
-        Assert.Null(QualityDdl.Restart("SHOP", new(plain, null, plain.Targets[0])));
+        Assert.False(new SequenceFinding(sequence, 1011770000000000000000000001m, sequence.Targets[0]).IsBehind);
+    }
+
+    /// <summary>Two sites hand out odd and even numbers: the odd one goes on with odd ones, whatever the highest key is (review WP-43, 5).</summary>
+    [Theory]
+    [InlineData(21, 1, 500, 501)]
+    [InlineData(21, 2, 500, 501)]
+    [InlineData(21, 2, 501, 503)]
+    [InlineData(21, 2, 21, 23)]
+    [InlineData(21, 5, 9412.5, 9416)]
+    public void The_new_start_is_the_first_of_its_own_numbers_above_the_highest_key(int last, int by, double highest, int start)
+    {
+        var sequence = Of([Sequence("SEQ_A", last, by)], [Key("A", "SEQ_A.NEXTVAL")])[0];
+
+        Assert.Equal(start, new SequenceFinding(sequence, (decimal)highest, sequence.Targets[0]).StartWith);
+    }
+
+    [Fact]
+    public void An_identity_column_keeps_its_step_and_cache_and_finds_the_highest_value_itself_where_that_is_one_of_its_numbers()
+    {
+        string Sql(decimal by, decimal cache)
+        {
+            var sequence = Of([Sequence("ISEQ$$_1", by: by) with { CacheSize = cache }], [Key("B", identity: "ISEQ$$_1")])[0];
+            return QualityDdl.Restart("SHOP", new(sequence, 500, sequence.Targets[0]))!.Sql;
+        }
+
+        Assert.Equal("ALTER TABLE \"SHOP\".\"B\" MODIFY (\"ID\" GENERATED ALWAYS AS IDENTITY (START WITH LIMIT VALUE INCREMENT BY 1 CACHE 20))", Sql(1, 20));
+        Assert.Equal("ALTER TABLE \"SHOP\".\"B\" MODIFY (\"ID\" GENERATED ALWAYS AS IDENTITY (START WITH 501 INCREMENT BY 10 NOCACHE))", Sql(10, 0));
+    }
+
+    /// <summary>The table that could not be read may hold higher keys: behind for sure, but nothing says how far (review WP-43, 3).</summary>
+    [Fact]
+    public void Nothing_is_offered_where_a_column_could_not_be_read_or_the_sequence_is_not_behind()
+    {
+        var sequence = Of([Sequence("SEQ_A")], [Key("A", "SEQ_A.NEXTVAL")])[0];
+        var unread = new SequenceFinding(sequence, 500, sequence.Targets[0], "ORA-01187");
+
+        Assert.True(unread.IsBehind);
+        Assert.Null(QualityDdl.Restart("SHOP", unread));
+        Assert.Null(QualityDdl.Restart("SHOP", new(sequence, 20, sequence.Targets[0])));
+        Assert.Null(QualityDdl.Restart("SHOP", new(sequence, null, sequence.Targets[0])));
     }
 
     [Fact]
@@ -101,6 +137,6 @@ public sealed class KeySequencesTests
 
         Assert.Equal("ALTER TABLE \"SHOP\".\"A\" ENABLE VALIDATE CONSTRAINT \"FK_A\"", QualityDdl.Enable(foreignKey).Sql);
         Assert.True(Core.Oracle.OracleSession.IsDdlStatement(QualityDdl.Enable(foreignKey).Sql));
-        Assert.True(Core.Oracle.OracleSession.IsDdlStatement(QualityDdl.Restart("SHOP", new(plain, 1, plain.Targets[0]))!.Sql));
+        Assert.True(Core.Oracle.OracleSession.IsDdlStatement(QualityDdl.Restart("SHOP", new(plain, 100, plain.Targets[0]))!.Sql));
     }
 }

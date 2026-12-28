@@ -144,7 +144,7 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
     }
 
     /// <summary>Anything at all to check with what is chosen.</summary>
-    public bool CanStart => active.IsConnected && active.Lost is null && active.Schema is not null && Items(everything: true).Count > 0;
+    public bool CanStart => active.IsConnected && active.Lost is null && active.Schema is not null && Items().Count > 0;
 
     // ---- what was found ----
 
@@ -272,9 +272,45 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Looks at one sequence again: before it is set anew – the numbers of the check may be hours old, and a start worked out from them set a
+    /// sequence back that somebody had moved on since (review WP-43, 1) – and after. Beside a run, on the session of the short reads.
+    /// </summary>
+    /// <returns>The finding as it is now; null in it if the sequence is gone.</returns>
+    public async Task<DbResult<SequenceFinding?>> RecheckAsync(ShellState shell, string sequence)
+    {
+        ArgumentNullException.ThrowIfNull(shell);
+        if (active.Schema is not { } schema || active.Profile is not { } profile)
+        {
+            return new(null, null, Cancelled: true);
+        }
+
+        var read = await shell.RunDbAsync(logger, active, () => ReadSequencesAsync(active.Reads, schema.Owner, sequence, CancellationToken.None));
+        if (read.Value is not { } found)
+        {
+            return new(null, read.Error, read.Cancelled) { MaskValues = read.MaskValues, Source = read.Source };
+        }
+
+        var now = found.FirstOrDefault();
+        if (Sequences is { Findings: { } findings } known)
+        {
+            var updated = findings.Select(f => f.Sequence.Sequence.Name == sequence ? now : f).OfType<SequenceFinding>().ToList();
+            Sequences = known with { Findings = updated, Behind = BehindOf(updated) };
+            await SaveAsync(profile, schema);
+            Changed?.Invoke();
+        }
+
+        return new(now, null, false);
+    }
+
+    private static IReadOnlyList<string> BehindOf(IReadOnlyList<SequenceFinding> findings) => [.. findings.Where(f => f.IsBehind).Select(f => f.Sequence.Sequence.Name)];
+
+    /// <summary>On the pool; a table that cannot be read stands in its finding, and in the log like every failed statement.</summary>
+    private Task<IReadOnlyList<SequenceFinding>> ReadSequencesAsync(ReadSession reads, string owner, string? name, CancellationToken cancellationToken) =>
+        QualityReads.SequencesAsync(reads, owner, name, error => QueryErrorLog.Log(logger, error, active.Profile), cancellationToken);
+
     /// <summary>Checks everything chosen, one after the other; does nothing while a run goes on. Failures stay with their entry.</summary>
-    /// <param name="everything">False: only the sequences, after one was set anew.</param>
-    public async Task StartAsync(ShellState shell, bool everything = true)
+    public async Task StartAsync(ShellState shell)
     {
         ArgumentNullException.ThrowIfNull(shell);
         if (Running || active.Schema is not { } schema || active.Profile is not { } profile)
@@ -282,7 +318,7 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
             return;
         }
 
-        var items = Items(everything);
+        var items = Items();
         if (items.Count == 0)
         {
             return;
@@ -290,7 +326,7 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
 
         using var run = _run = new CancellationTokenSource();
         using var hold = active.CheckReads.Hold(); // open for the whole run, closed with it
-        (Step, Steps, StartedAt, Took) = (0, items.Count, _time.GetUtcNow(), everything ? null : Took);
+        (Step, Steps, StartedAt, Took) = (0, items.Count, _time.GetUtcNow(), null);
         _waiting.UnionWith(items.Select(i => i.Item));
         var saved = _time.GetTimestamp();
         var complete = true;
@@ -336,7 +372,7 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         }
         finally
         {
-            Took = complete && everything ? _time.GetUtcNow() - StartedAt : Took;
+            Took = complete ? _time.GetUtcNow() - StartedAt : null;
             (_run, _step, _current, StartedAt, StepStartedAt) = (null, null, null, null, null);
             _waiting.Clear();
             await SaveAsync(profile, schema);
@@ -351,19 +387,16 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
     public void Skip() => CancelOffThread.Run(_step);
 
     /// <summary>The run's work: what it is about, and the check – null if it has a result, the error to show, or an empty text if it was cancelled.</summary>
-    private List<(object Item, Func<ShellState, CancellationToken, Task<string?>> Check)> Items(bool everything)
+    private List<(object Item, Func<ShellState, CancellationToken, Task<string?>> Check)> Items()
     {
         var items = new List<(object, Func<ShellState, CancellationToken, Task<string?>>)>();
-        if (everything)
+        items.AddRange(Relations.All.Where(IsChosen).Select(r => ((object)r.Key, (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, r, ct)))));
+        if (EnumsChosen)
         {
-            items.AddRange(Relations.All.Where(IsChosen).Select(r => ((object)r.Key, (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, r, ct)))));
-            if (EnumsChosen)
-            {
-                items.AddRange(Columns.Select(c => (ItemOf(c), (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, c, ct)))));
-            }
+            items.AddRange(Columns.Select(c => (ItemOf(c), (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, c, ct)))));
         }
 
-        if (!everything || SequencesChosen)
+        if (SequencesChosen)
         {
             items.Add((SequencesItem, CheckSequencesAsync));
         }
@@ -402,17 +435,13 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
     private async Task<string?> CheckSequencesAsync(ShellState shell, CancellationToken cancellationToken)
     {
         var owner = active.Schema?.Owner ?? "";
-        var read = await shell.RunDbAsync(logger, active, async () =>
-        {
-            var facts = await active.CheckReads.ReadSchemaAsync((reader, ct) => reader.GetSequencesAsync(owner, ct), cancellationToken);
-            return await active.CheckReads.ReadAsync((data, ct) => QualityReads.SequencesAsync(data, owner, KeySequences.Of(owner, facts), ct), cancellationToken);
-        }, cancellationToken);
+        var read = await shell.RunDbAsync(logger, active, () => ReadSequencesAsync(active.CheckReads, owner, null, cancellationToken), cancellationToken);
         if (read.Value is not { } findings)
         {
             return read.Error?.Display ?? "";
         }
 
-        Sequences = new([.. findings.Where(f => f.IsBehind).Select(f => f.Sequence.Sequence.Name)], _time.GetUtcNow(), findings);
+        Sequences = new(BehindOf(findings), _time.GetUtcNow(), findings);
         return null;
     }
 

@@ -330,6 +330,11 @@ public sealed class ReadSession(
     public Task<T> ReadInNewSnapshotAsync<T>(Func<IDataAccess, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(read);
+        return ReadInNewSnapshotOnSessionAsync((connection, ct) => read(connection.Data, ct), cancellationToken);
+    }
+
+    private Task<T> ReadInNewSnapshotOnSessionAsync<T>(Func<IDatabaseConnection, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
         bool snapshots;
         lock (_lock)
         {
@@ -343,18 +348,19 @@ public sealed class ReadSession(
                 await connection.UseReadOnlySnapshotsAsync(ct); // restarts the snapshot of a locked session
             }
 
-            return await read(connection.Data, ct);
+            return await read(connection, ct);
         }, cancellationToken);
     }
 
     /// <summary>
     /// The data dictionary on this session (WP-43): a check reads it beside its scans, not on the explorer session, whose limit ends a
-    /// slow call.
+    /// slow call. As it is now, like <see cref="ReadInNewSnapshotAsync"/>: in the snapshot of the scan before, the dictionary of a
+    /// read-only profile was as old as that scan (measured; review WP-43, 2).
     /// </summary>
     public Task<T> ReadSchemaAsync<T>(Func<Schema.ISchemaReader, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(read);
-        return ReadOnSessionAsync((connection, ct) => read(connection.Schema, ct), cancellationToken);
+        return ReadInNewSnapshotOnSessionAsync((connection, ct) => read(connection.Schema, ct), cancellationToken);
     }
 
     /// <summary>
