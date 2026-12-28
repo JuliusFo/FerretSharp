@@ -145,6 +145,11 @@ public sealed partial class ShellState
             PendingUnlock = null; // its dialog is gone with the connection shown: it came up again unasked (review 3.83.0 windows, A15)
         }
 
+        if (SchemaHistoryOf != connectionId)
+        {
+            SchemaHistoryOf = null; // likewise
+        }
+
         CurrentConnection = connectionId;
         SwitcherOpen = false;
         FollowCurrent();

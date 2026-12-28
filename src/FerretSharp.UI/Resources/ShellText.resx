@@ -1906,7 +1906,7 @@
     <comment>WP-47 tooltip of the chip.</comment>
   </data>
   <data name="Visit_SeenTitle" xml:space="preserve">
-    <value>The changes you already looked at. Click to see them again.</value>
+    <value>The changes you already looked at. Click to see them again in the schema history.</value>
   </data>
   <data name="Visit_Dismiss" xml:space="preserve">
     <value>Dismiss: count as seen without looking</value>
@@ -1966,6 +1966,52 @@
   <data name="Visit_OpenUnit" xml:space="preserve">
     <value>Open the unit</value>
     <comment>WP-47 tooltip: a PL/SQL unit.</comment>
+  </data>
+  <data name="Visit_Own" xml:space="preserve">
+    <value>from FerretSharp</value>
+    <comment>Behind a changed object: the change was made here</comment>
+  </data>
+  <data name="Visit_OwnTitle" xml:space="preserve">
+    <value>DDL that ran in FerretSharp named this object since the check before. It does not count as new.</value>
+  </data>
+  <data name="History_Title" xml:space="preserve">
+    <value>Schema history</value>
+    <comment>Title of the dialog (WP-120)</comment>
+  </data>
+  <data name="History_Search" xml:space="preserve">
+    <value>Search table, column, PL/SQL …</value>
+    <comment>Placeholder of the search field</comment>
+  </data>
+  <data name="History_Checked" xml:space="preserve">
+    <value>Last checked: {0}</value>
+    <comment>{0} = date and time</comment>
+  </data>
+  <data name="History_CheckedTitle" xml:space="preserve">
+    <value>The last check that knew the structure of the schema</value>
+  </data>
+  <data name="History_SpanTitle" xml:space="preserve">
+    <value>Changed between these two checks. Who changed it, the database does not say.</value>
+  </data>
+  <data name="History_NotKept" xml:space="preserve">
+    <value>… and {0} more, not kept</value>
+    <comment>{0} = number of changes</comment>
+  </data>
+  <data name="History_Older" xml:space="preserve">
+    <value>Show older</value>
+    <comment>Button</comment>
+  </data>
+  <data name="History_Empty" xml:space="preserve">
+    <value>No changes recorded yet. FerretSharp notes what differs from one check to the next.</value>
+  </data>
+  <data name="History_NothingFound" xml:space="preserve">
+    <value>Nothing found.</value>
+  </data>
+  <data name="History_Reload" xml:space="preserve">
+    <value>Reload schema</value>
+    <comment>Button</comment>
+  </data>
+  <data name="History_ReloadTitle" xml:space="preserve">
+    <value>Explorer and open tabs show the schema as it was loaded last. This reads it again.</value>
   </data>
   <data name="Visit_ModelTableWithoutEntity" xml:space="preserve">
     <value>Table without entity</value>

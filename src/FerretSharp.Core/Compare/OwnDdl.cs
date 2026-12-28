@@ -1,0 +1,123 @@
+using FerretSharp.Core.Query;
+using FerretSharp.Core.Schema;
+
+namespace FerretSharp.Core.Compare;
+
+/// <summary>What a <see cref="OwnDdl"/> is about; a trigger may be named like a table, an index like either.</summary>
+public enum OwnDdlKind
+{
+    /// <summary>A table, view or materialized view.</summary>
+    Object,
+
+    /// <summary>A package, procedure, function or trigger.</summary>
+    Unit,
+
+    /// <summary>An index named without its table (<c>ALTER INDEX</c>, <c>DROP INDEX</c>).</summary>
+    Index,
+}
+
+/// <summary>
+/// The object a DDL statement that ran in FerretSharp changed (WP-120), in dictionary form: its change is told as the user's own in the
+/// history and does not count as news.
+/// </summary>
+/// <param name="Owner">Null if the statement names none: the schema of the login.</param>
+public sealed record OwnDdl(OwnDdlKind Kind, string? Owner, string Name)
+{
+    /// <summary>
+    /// The objects <paramref name="statement"/> changes itself: two for a rename, none for what the history does not know (a
+    /// sequence, GRANT). Not what it only refers to (the parent of a foreign key), nor what becomes invalid by it – that is news.
+    /// </summary>
+    public static IReadOnlyList<OwnDdl> Of(string statement)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        return SqlAnalysis.DdlObjectsOf(statement);
+    }
+}
+
+/// <summary>Finds the user's own changes among those of a check; pure.</summary>
+public static class OwnChanges
+{
+    /// <param name="login">The schema a statement without owner means.</param>
+    /// <param name="before">The structure of the check before and of this one: an index is known by its table there.</param>
+    public static SchemaHistoryEntry Mark(SchemaHistoryEntry entry, IReadOnlyCollection<OwnDdl> own, string login, SchemaSnapshot before, SchemaSnapshot now)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(own);
+        var mine = own.Where(o => (o.Owner ?? login) == entry.Owner).ToList();
+        if (mine.Count == 0)
+        {
+            return entry;
+        }
+
+        HashSet<string> Names(OwnDdlKind kind) => mine.Where(o => o.Kind == kind).Select(o => o.Name).ToHashSet(StringComparer.Ordinal);
+        var objects = Names(OwnDdlKind.Object);
+        var indexes = Names(OwnDdlKind.Index);
+        var units = Names(OwnDdlKind.Unit);
+        if (indexes.Count > 0)
+        {
+            objects.UnionWith(before.Objects.Concat(now.Objects).Where(o => o.Indexes.Any(i => indexes.Contains(i.Name))).Select(o => o.Name));
+        }
+
+        return entry with
+        {
+            Objects = [.. entry.Objects.Select(o => objects.Contains(o.Name) || objects.Contains(o.Table.Name) ? o with { Own = true } : o)],
+            Units = [.. entry.Units.Select(u => units.Contains(u.Unit.Name) ? u with { Own = true } : u)],
+        };
+    }
+
+    /// <summary>
+    /// What the user saw, with the own changes of <paramref name="entry"/> taken over: they are no news (decision of the user,
+    /// 2026-12-28). An object with changes not looked at yet keeps them, all of it.
+    /// </summary>
+    public static SeenState TakeOver(SeenState seen, SchemaHistoryEntry entry, SchemaSnapshot before, SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> unitsBefore, IReadOnlyList<PlSqlObjectSummary> unitsNow)
+    {
+        ArgumentNullException.ThrowIfNull(seen);
+        ArgumentNullException.ThrowIfNull(entry);
+        var objects = seen.Snapshot.Objects.ToDictionary(o => o.Name, StringComparer.Ordinal);
+        var then = before.Objects.ToDictionary(o => o.Name, StringComparer.Ordinal);
+        var after = now.Objects.ToDictionary(o => o.Name, StringComparer.Ordinal);
+        foreach (var name in entry.Objects.Where(o => o.Own).SelectMany(o => new[] { o.Name, o.Table.Name }).Distinct(StringComparer.Ordinal))
+        {
+            if (Same(seen.Snapshot, objects.GetValueOrDefault(name), then.GetValueOrDefault(name)))
+            {
+                Put(objects, name, after.GetValueOrDefault(name));
+            }
+        }
+
+        var units = seen.PlSqlObjects.GroupBy(u => u.Ref).ToDictionary(g => g.Key, g => g.First());
+        foreach (var unit in entry.Units.Where(u => u.Own).Select(u => u.Unit))
+        {
+            var known = units.GetValueOrDefault(unit);
+            var old = unitsBefore.FirstOrDefault(u => u.Ref == unit);
+            if ((known is null) == (old is null) && known?.IsInvalid == old?.IsInvalid)
+            {
+                Put(units, unit, unitsNow.FirstOrDefault(u => u.Ref == unit));
+            }
+        }
+
+        return seen with
+        {
+            Snapshot = seen.Snapshot with { Objects = [.. objects.Values.OrderBy(o => o.Name, StringComparer.Ordinal)] },
+            PlSqlObjects = [.. units.Values],
+        };
+    }
+
+    private static bool Same(SchemaSnapshot of, ObjectSnapshot? a, ObjectSnapshot? b) =>
+        a is null || b is null
+            ? a is null && b is null
+            : SinceLastVisit.ObjectChanges(of with { Objects = [a] }, of with { Objects = [b] }).Count == 0;
+
+    private static void Put<TKey, TValue>(Dictionary<TKey, TValue> into, TKey key, TValue? value)
+        where TKey : notnull
+        where TValue : class
+    {
+        if (value is null)
+        {
+            into.Remove(key);
+        }
+        else
+        {
+            into[key] = value;
+        }
+    }
+}

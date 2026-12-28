@@ -30,10 +30,18 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
     public Task<IReadOnlyList<TEntry>> AddAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken, Func<TEntry, TEntry>? each = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return _gate.SaveAsync(() => AddToFileAsync(connectionId, entry, each, cancellationToken), cancellationToken);
+        return _gate.SaveAsync(async () => (await AddToFileAsync(connectionId, entry, each, cancellationToken)).Entries, cancellationToken);
     }
 
-    private async Task<IReadOnlyList<TEntry>> AddToFileAsync(Guid connectionId, TEntry entry, Func<TEntry, TEntry>? each, CancellationToken cancellationToken)
+    /// <summary>As <see cref="AddAsync"/>, for who has to know whether the file holds the entry now (WP-120).</summary>
+    /// <returns>False if it does not: locked for the moment, or a newer FerretSharp's.</returns>
+    public Task<bool> TryAddAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return _gate.SaveAsync(async () => (await AddToFileAsync(connectionId, entry, null, cancellationToken)).Stored, cancellationToken);
+    }
+
+    private async Task<(IReadOnlyList<TEntry> Entries, bool Stored)> AddToFileAsync(Guid connectionId, TEntry entry, Func<TEntry, TEntry>? each, CancellationToken cancellationToken)
     {
         if (Adding is { } hold)
         {
@@ -62,7 +70,7 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
                 : AtomicJsonFile.WriteAsync(path, file, JsonFiles.Options, cancellationToken));
         }
 
-        return entries;
+        return (entries, canWrite);
     }
 
     /// <summary>Puts <paramref name="entry"/> into <paramref name="entries"/> (newest first) and drops what is too old.</summary>

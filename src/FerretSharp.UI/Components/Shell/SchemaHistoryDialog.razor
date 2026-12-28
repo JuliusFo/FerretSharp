@@ -1,0 +1,222 @@
+@* What changed in the schema of the shown connection (WP-120): on top what is new since the user last looked (WP-47; looking makes it seen),
+   below the history by day, with a search for a name. *@
+@using FerretSharp.Core.ClrModel
+@using FerretSharp.Core.Compare
+@using FerretSharp.Core.Connections
+@using FerretSharp.Core.Schema
+@inherits FerretComponent
+@implements IDisposable
+@inject SinceLastVisitService Visits
+
+<ModalFrame Label="@ShellText.History_Title" Class="visit-dialog" OnCancel="Close" CloseOnBackdrop="true">
+    <header>
+        <span>@ShellText.History_Title <span class="visit-of">@Active.Profile?.Name</span></span>
+        <span class="spacer"></span>
+        <button class="icon-btn ghost" title="@CommonText.Close" @onclick="Close">@Icons.Close</button>
+    </header>
+    <div class="visit-tools">
+        <SearchBox @bind-Value="Query" Class="search grow" Placeholder="@ShellText.History_Search" />
+        @if (Visits.CheckedAt(ConnectionId) is { } checkedAt)
+        {
+            <span class="muted small" title="@ShellText.History_CheckedTitle">@TextFormat.Format(ShellText.History_Checked, TimeText.DateAndTime(checkedAt))</span>
+        }
+    </div>
+    <div class="dialog-body">
+        @if (_new is { } shown && NewObjects.Count + NewUnits.Count + NewIssues.Count > 0)
+        {
+            <section class="visit-new">
+                <h3>@TextFormat.Format(ShellText.Visit_Title, TimeText.DateAndTime(shown.Changes.Since))</h3>
+                <p class="muted">@TextFormat.Format(ShellText.Visit_Intro, Active.Profile?.Name, shown.Schema.Owner)</p>
+                <SchemaChangeList Objects="NewObjects" Units="NewUnits" Schema="Active.Schema" Headings="true" OnOpenTable="OpenTable" OnOpenUnit="OpenUnit" />
+                @if (NewIssues.Count > 0)
+                {
+                    <h4>@ShellText.Visit_Model</h4>
+                    <ul class="visit-list">
+                        @foreach (var issue in NewIssues.Take(MaxIssues))
+                        {
+                            <li class="visit-head">
+                                <span class="visit-badge added">@ShellText.Visit_New</span>
+                                <span class="muted">@IssueText(issue.Kind)</span>
+                                @if (issue.Table is { } tableRef && Active.Schema?.Find(tableRef) is { } table)
+                                {
+                                    <button class="link-btn mono" title="@ShellText.Visit_OpenTable" @onclick="() => OpenTable(table)">@issue.Subject</button>
+                                }
+                                else
+                                {
+                                    <span class="mono">@issue.Subject</span>
+                                }
+                                @if (issue.Detail is { } detail)
+                                {
+                                    <span class="muted visit-def">@detail</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    @if (NewIssues.Count > MaxIssues)
+                    {
+                        <p class="muted">@TextFormat.Format(ShellText.Visit_More, NewIssues.Count - MaxIssues)</p>
+                    }
+                }
+            </section>
+        }
+        @if (_entries is not null)
+        {
+            var found = Found;
+            @foreach (var day in SchemaHistoryView.ByDay(found.Take(_limit)))
+            {
+                <section class="visit-day">
+                    <h3>@TimeText.Date(day.Day)</h3>
+                    @foreach (var entry in day.Entries)
+                    {
+                        var here = entry.Owner == Active.Schema?.Owner && entry.Source == Source;
+                        <div class="visit-entry">
+                            <div class="muted small" title="@ShellText.History_SpanTitle">
+                                @SchemaHistoryView.Span(entry)
+                                @if (!here)
+                                {
+                                    <span> · @entry.Owner · @entry.Source</span>
+                                }
+                            </div>
+                            <SchemaChangeList Objects="entry.Objects" Units="entry.Units" Schema="@(here ? Active.Schema : null)" Max="MaxPerEntry"
+                                              OnOpenTable="OpenTable" OnOpenUnit="OpenUnit" />
+                            @if (entry.More > 0)
+                            {
+                                <p class="muted">@TextFormat.Format(ShellText.History_NotKept, entry.More)</p>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+            @if (found.Count > _limit)
+            {
+                <button class="btn ghost" @onclick="() => _limit += PerPage">@ShellText.History_Older</button>
+            }
+            @if (found.Count == 0 && (_new is null || Query.Length > 0 && NewObjects.Count + NewUnits.Count + NewIssues.Count == 0))
+            {
+                <p class="muted">@(Query.Length > 0 ? ShellText.History_NothingFound : ShellText.History_Empty)</p>
+            }
+        }
+    </div>
+    <footer>
+        @if (Active.IsConnected && Shell.Page == ShellPage.Explorer)
+        {
+            <button class="btn" title="@ShellText.History_ReloadTitle" @onclick="Reload">@ShellText.History_Reload</button>
+        }
+        <span class="spacer"></span>
+        <button class="btn primary" @onclick="Close">@CommonText.Close</button>
+    </footer>
+</ModalFrame>
+
+@code {
+    private const int PerPage = 30;
+    private const int MaxPerEntry = 100;
+    private const int MaxIssues = 300;
+
+    [CascadingParameter]
+    public ShellState Shell { get; set; } = null!;
+
+    [CascadingParameter]
+    public ActiveConnection Active { get; set; } = null!;
+
+    /// <summary>The workspaces of this connection: a table opens in its active one (review 3.76.0 structure, A8).</summary>
+    [CascadingParameter]
+    public WorkspaceManager Workspaces { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid ConnectionId { get; set; }
+
+    /// <summary>The changes that were new when the dialog opened: they stay in it, also once they count as seen.</summary>
+    private SinceLastVisitReport? _new;
+    private IReadOnlyList<VisitObjectRow> _newObjects = [];
+    private IReadOnlyList<VisitUnitRow> _newUnits = [];
+
+    /// <summary>Null until read.</summary>
+    private IReadOnlyList<SchemaHistoryEntry>? _entries;
+    private int _limit = PerPage;
+    private int _reads;
+    private bool _disposed;
+
+    private string Query
+    {
+        get;
+        set => (field, _limit) = (value, PerPage);
+    } = "";
+
+    private string? Source => Active.Profile is { } profile ? SchemaStateStore.SourceOf(profile) : null;
+
+    private IReadOnlyList<VisitObjectRow> NewObjects => SchemaHistoryView.Search(_newObjects, Query);
+
+    private IReadOnlyList<VisitUnitRow> NewUnits => SchemaHistoryView.Search(_newUnits, Query);
+
+    private IReadOnlyList<ModelIssue> NewIssues =>
+        _new is null ? [] : Query.Length == 0 ? _new.Changes.ModelIssues : [.. _new.Changes.ModelIssues.Where(i => i.Subject.Contains(Query.Trim(), StringComparison.OrdinalIgnoreCase))];
+
+    /// <summary>With a search all entries: "what happened to this table?" wants the times, too.</summary>
+    private IReadOnlyList<SchemaHistoryEntry> Found => Query.Length > 0
+        ? SchemaHistoryView.Search(_entries ?? [], Query)
+        : SchemaHistoryView.Older(_entries ?? [], _new?.Changes, Active.Schema?.Owner, Source);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Visits.Changed += OnVisitsChanged;
+        if (Visits.ReportOf(ConnectionId, Active.Schema) is { Dismissed: false, Changes.Count: > 0 } report)
+        {
+            _new = report;
+            _newObjects = SinceLastVisitRows.Of(report.Changes.Objects, report.Schema.Owner);
+            _newUnits = SinceLastVisitRows.Of(report.Changes.PlSql);
+            await Visits.MarkSeenAsync(ConnectionId, report);
+        }
+
+        await LoadAsync();
+    }
+
+    /// <summary>A check found something, or a report was seen: from any thread.</summary>
+    private void OnVisitsChanged() => Fire(LoadAsync);
+
+    private async Task LoadAsync()
+    {
+        var read = ++_reads;
+        var entries = await Visits.HistoryAsync(ConnectionId, CancellationToken.None);
+        if (!_disposed && read == _reads)
+        {
+            _entries = entries;
+            StateHasChanged();
+        }
+    }
+
+    private void Close() => Shell.CloseSchemaHistory();
+
+    private void Reload()
+    {
+        Close();
+        Shell.RequestSchemaReload();
+    }
+
+    private void OpenTable(TableSummary table)
+    {
+        Close();
+        Shell.OpenTable(Shell.WorkspaceFor(Workspaces), table);
+    }
+
+    private void OpenUnit(PlSqlObjectSummary unit)
+    {
+        Close();
+        Shell.OpenPlSql(unit);
+    }
+
+    private static string IssueText(ModelIssueKind kind) => kind switch
+    {
+        ModelIssueKind.TableWithoutEntity => ShellText.Visit_ModelTableWithoutEntity,
+        ModelIssueKind.ColumnWithoutProperty => ShellText.Visit_ModelColumnWithoutProperty,
+        ModelIssueKind.ModelWithoutMatch => ShellText.Visit_ModelWithoutMatch,
+        ModelIssueKind.Mismatch => ShellText.Visit_ModelMismatch,
+        ModelIssueKind.ModelOnlyRelation => ShellText.Visit_ModelOnlyRelation,
+        _ => ShellText.Visit_DbOnlyRelation,
+    };
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Visits.Changed -= OnVisitsChanged;
+    }
+}

@@ -22,6 +22,15 @@ public sealed partial class OracleSchemaReader
     // (measured in R19 and R29) – the list said the schema had none.
     private const string TriggersSql = "SELECT trigger_name, status FROM all_triggers WHERE owner = :owner AND trigger_name NOT LIKE 'BIN$%'";
 
+    // With the indexes: creating one on a table that has no segment yet (never had a row) does not move the time of the table (measured
+    // against Oracle 23, WP-120, ObjectStampTests).
+    private const string ObjectStampsSql = """
+        SELECT object_name, object_type, status, last_ddl_time FROM all_objects
+         WHERE owner = :owner
+           AND object_type IN ('TABLE', 'INDEX', 'VIEW', 'MATERIALIZED VIEW', 'PACKAGE', 'PACKAGE BODY', 'PROCEDURE', 'FUNCTION', 'TRIGGER')
+           AND object_name NOT LIKE 'BIN$%'
+        """;
+
     private const string PlSqlInfoSql = """
         SELECT object_type, status, created, last_ddl_time FROM all_objects
          WHERE owner = :owner AND object_name = :name AND object_type IN (:object_type, :body_type)
@@ -141,6 +150,10 @@ public sealed partial class OracleSchemaReader
             r => (Name: r.GetString(0), Enabled: Text(r, 1) != "DISABLED"), cancellationToken, many: true);
         return PlSqlObjectList.Combine(owner, rows, triggers);
     }
+
+    public async Task<IReadOnlyList<ObjectStamp>> GetObjectStampsAsync(string owner, CancellationToken cancellationToken) =>
+        await session.ReadListAsync(ObjectStampsSql, [new("owner", owner)],
+            r => new ObjectStamp(r.GetString(0), r.GetString(1), Text(r, 2) ?? "", Date(r, 3)), cancellationToken, many: true);
 
     public async Task<PlSqlObjectInfo> GetPlSqlInfoAsync(PlSqlObjectSummary unit, CancellationToken cancellationToken)
     {

@@ -2,6 +2,8 @@ using System.Runtime.CompilerServices;
 using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Compare;
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Oracle;
+using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 using Microsoft.Extensions.Logging;
 
@@ -11,7 +13,11 @@ namespace FerretSharp.UI.State;
 /// <param name="Schema">The schema cache it was found for: a later connect of the same connection has another one.</param>
 /// <param name="Seen">The user looked at it (or dismissed it): the status bar shows it muted, the dialog still can.</param>
 /// <param name="Dismissed">The user put it away: the status bar shows nothing more.</param>
-public sealed record SinceLastVisitReport(Guid ConnectionId, SchemaCache Schema, SchemaChanges Changes, bool Seen, bool Dismissed = false);
+public sealed record SinceLastVisitReport(Guid ConnectionId, SchemaCache Schema, SchemaChanges Changes, bool Seen, bool Dismissed = false)
+{
+    /// <summary>What was read when the changes were found: who looks at them has seen this, not what a check found meanwhile (WP-120).</summary>
+    internal LastReadState? Read { get; init; }
+}
 
 /// <summary>
 /// "Since your last visit" (WP-47, decisions of the user 2026-12-04): after connecting, reads the structure of the schema
@@ -19,14 +25,26 @@ public sealed record SinceLastVisitReport(Guid ConnectionId, SchemaCache Schema,
 /// user saw last (<see cref="SeenState"/>) and keeps the result per connection. The changes count until the user looks at
 /// them (<see cref="MarkSeenAsync"/>). With a C# model, new entries of the model report count too, once the model is there.
 /// The first visit only remembers what there is.
+/// <para>
+/// WP-120 (ADR 0078): each check is also compared with the one before (<see cref="LastReadState"/>), and what differs goes into the
+/// history of the connection. A cheap query (<see cref="ObjectStamps"/>) says first whether the structure has to be read at all – after
+/// connecting, and while the connection is open (<see cref="CheckAgainAsync"/>, called by <see cref="SchemaWatch"/>).
+/// </para>
 /// </summary>
 public sealed class SinceLastVisitService(
     SchemaStateStore store,
+    SchemaHistoryStore history,
     SchemaCompareLoader loader,
     ReportExceptionSource exceptions,
     ILogger<SinceLastVisitService> logger,
     TimeProvider? time = null)
 {
+    /// <summary>How long the cheap query may take. It runs on the explorer session: a click there waits behind it.</summary>
+    public static readonly TimeSpan StampLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>Between two reads of the structure while the connection is open: what moves often is read in one go.</summary>
+    public static readonly TimeSpan BetweenReads = TimeSpan.FromMinutes(30);
+
     /// <summary>How long reading the structure may take; then the check gives up (a hint is not worth a session for longer).</summary>
     public static readonly TimeSpan SnapshotLimit = TimeSpan.FromMinutes(5);
 
@@ -40,6 +58,18 @@ public sealed class SinceLastVisitService(
     private readonly Dictionary<Guid, Entry> _entries = [];
     private readonly ConditionalWeakTable<SchemaCache, object> _started = [];
     private readonly SemaphoreSlim _writing = new(1, 1);
+
+    /// <summary>One check per connection at a time: one while it is open and one of the next connect would each write the same change into the history.</summary>
+    private readonly Dictionary<Guid, SemaphoreSlim> _checking = [];
+
+    /// <summary>When a schema was last asked about and when its structure was last read, also in vain (<see cref="TimeProvider.GetTimestamp"/>).</summary>
+    private readonly ConditionalWeakTable<SchemaCache, Checks> _checks = [];
+
+    /// <summary>DDL that ran here since the last check, per connection, with the time it ran.</summary>
+    private readonly Dictionary<Guid, List<(OwnDdl Ddl, long At)>> _own = [];
+
+    /// <summary>Entries the history file did not take (locked for the moment): before the next one.</summary>
+    private readonly Dictionary<Guid, List<SchemaHistoryEntry>> _unwritten = [];
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     /// <summary>A report was found, changed, seen or gone; may fire on any thread.</summary>
@@ -79,15 +109,407 @@ public sealed class SinceLastVisitService(
             return;
         }
 
-        var started = _time.GetTimestamp();
-        var known = FreshOf(profile, schema.Owner, life);
-        if ((known ?? await ReadAsync(scope, profile, schema, life, cancellationToken)) is not { } now)
+        var turn = TurnOf(profile.Id);
+        await turn.WaitAsync(cancellationToken);
+        try
+        {
+            await CheckConnectAsync(scope, profile, schema, life, cancellationToken);
+        }
+        finally
+        {
+            _checks.GetOrCreateValue(schema).Asked = _time.GetTimestamp();
+            turn.Release();
+        }
+    }
+
+    private async Task CheckConnectAsync(ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, ConnectLife life, CancellationToken cancellationToken)
+    {
+        var (owner, source) = (schema.Owner, SchemaStateStore.SourceOf(profile));
+        var units = SinceLastVisit.OwnUnits(schema.PlSqlObjects, owner);
+        var began = _time.GetTimestamp();
+        var at = _time.GetLocalNow();
+        var stamps = await StampsAsync(profile, schema, cancellationToken);
+        var fresh = FreshOf(profile, owner, life);
+        LastReadState? last;
+        SeenState? seen;
+        try
+        {
+            last = fresh ?? await OnceMoreAsync(() => store.ReadLastAsync(profile.Id, owner, source, cancellationToken), cancellationToken);
+            seen = await OnceMoreAsync(() => store.ReadSeenAsync(profile.Id, owner, source, cancellationToken), cancellationToken);
+        }
+        catch (IOException ex)
+        {
+            // Not a first visit: nothing is written, the next connect compares with what is in the file.
+            logger.LogWarning(ex, "Changes since the last visit of {Connection} not checked: what was seen could not be read", profile.Name);
+            return;
+        }
+
+        LastReadState now;
+        string how;
+        var structureChecked = true;
+        if (last is not null && ObjectStamps.Compare(last.Stamps, stamps) is { Known: true, Structure: false })
+        {
+            // Decision of the user (2026-12-28): nothing moved since the structure was read, so it is not read again.
+            now = last with { CheckedAt = at, PlSqlObjects = units, Stamps = stamps };
+            how = "structure unchanged";
+        }
+        else if (fresh is not null)
+        {
+            // With the old stamps: what moved meanwhile, the check while the connection is open finds (one connection at a time).
+            now = fresh with { PlSqlObjects = units };
+            structureChecked = false;
+            _checks.GetOrCreateValue(schema).Moved = ObjectStamps.Compare(fresh.Stamps, stamps).Structure;
+            how = "structure read before";
+        }
+        else
+        {
+            var started = _time.GetTimestamp();
+            _checks.GetOrCreateValue(schema).Read = started;
+            if (await ReadAsync(scope, profile, schema, cancellationToken) is not { } structure)
+            {
+                return;
+            }
+
+            (at, now) = (structure.ReadAt, new LastReadState(owner, structure.ReadAt, structure, units, stamps));
+            how = $"structure read in {(long)_time.GetElapsedTime(started).TotalMilliseconds} ms";
+        }
+
+        lock (_lock)
+        {
+            _lastRead[profile.Id] = new LastRead(profile, now, life);
+        }
+
+        // Before WP-120 only what was seen was kept: the changes since then are the first entry.
+        var before = last ?? (seen is null ? null : new LastReadState(owner, seen.SeenAt, seen.Snapshot, seen.PlSqlObjects, null));
+        var found = await RememberAsync(profile, source, before, now, at, began, structureChecked);
+        var taken = seen is null ? null : TakeOver(seen, found, before!, now);
+        await ReportAsync(scope, profile, schema, now, taken, save: seen is null || !ReferenceEquals(taken, seen), source, how);
+    }
+
+    /// <summary>
+    /// How long ago the schema was last asked about on this connect, successfully or not; the longest time if a check is due at once (something
+    /// moved while the connection was gone, and the structure was not read). Null before <see cref="CheckAsync"/> ended.
+    /// </summary>
+    internal TimeSpan? SinceAsked(SchemaCache schema) =>
+        !_checks.TryGetValue(schema, out var checks) || checks.Asked is not { } asked ? null : checks.Moved ? TimeSpan.MaxValue : _time.GetElapsedTime(asked);
+
+    /// <summary>When the structure on this connect was last found to be the one of the history; null if it was not.</summary>
+    public DateTimeOffset? CheckedAt(Guid connectionId)
+    {
+        lock (_lock)
+        {
+            return _entries.TryGetValue(connectionId, out var entry) ? entry.Now.CheckedAt : null;
+        }
+    }
+
+    /// <summary>
+    /// Asks the open connection whether something moved since the last check, and only then reads what (WP-120, stage 2). Failures are
+    /// logged only. A check of the same connection that still runs is not waited for.
+    /// </summary>
+    public async Task CheckAgainAsync(ConnectionScope scope, SchemaCache schema, CancellationToken cancellationToken)
+    {
+        if (!IsOn || scope.Active.Life is not { } life || scope.Profile is not { } profile || !ReferenceEquals(scope.Active.Schema, schema))
         {
             return;
         }
 
-        var took = (long)_time.GetElapsedTime(started).TotalMilliseconds;
-        await CompareAsync(scope, profile, schema, now, known is null ? $"structure read in {took} ms" : "structure read before", cancellationToken);
+        var turn = TurnOf(profile.Id);
+        if (!await turn.WaitAsync(0, cancellationToken))
+        {
+            return;
+        }
+
+        var checks = _checks.GetOrCreateValue(schema);
+        checks.Moved = false;
+        try
+        {
+            Entry? entry;
+            lock (_lock)
+            {
+                entry = _entries.TryGetValue(profile.Id, out var current) && ReferenceEquals(current.Schema, schema) ? current : null;
+            }
+
+            if (entry is not null)
+            {
+                await CheckOpenAsync(scope, profile, schema, entry, checks, life, cancellationToken);
+            }
+            else if (MayRead(checks))
+            {
+                await CheckConnectAsync(scope, profile, schema, life, cancellationToken); // the check after connecting failed
+            }
+        }
+        finally
+        {
+            checks.Asked = _time.GetTimestamp();
+            turn.Release();
+        }
+    }
+
+    private async Task CheckOpenAsync(
+        ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, Entry entry, Checks checks, ConnectLife life, CancellationToken cancellationToken)
+    {
+        var before = entry.Now;
+        var began = _time.GetTimestamp();
+        var at = _time.GetLocalNow();
+        var stamps = await StampsAsync(profile, schema, cancellationToken);
+        if (stamps is not { Count: > 0 })
+        {
+            return; // not known: reading the structure every half an hour to find out would cost more than it is worth
+        }
+
+        // Without those of the reading (the query failed then) anything may have moved since: read once more, with them.
+        var move = before.Stamps is { Count: > 0 } ? ObjectStamps.Compare(before.Stamps, stamps) : new StampMove(true, true, true);
+        if (move.Structure && !MayRead(checks))
+        {
+            return; // the next checks see it, too
+        }
+
+        if (!move.Structure && !move.Units)
+        {
+            logger.LogDebug("Schema of {Connection} unchanged, asked in {Ms} ms", profile.Name, (long)_time.GetElapsedTime(began).TotalMilliseconds);
+            lock (_lock)
+            {
+                Keep(before with { CheckedAt = at, Stamps = stamps });
+                ForgetOwn(profile.Id, began, unitsOnly: false);
+            }
+
+            return;
+        }
+
+        var structure = before.Snapshot;
+        if (move.Structure)
+        {
+            checks.Read = _time.GetTimestamp();
+            if (await ReadAsync(scope, profile, schema, cancellationToken) is not { } read)
+            {
+                return;
+            }
+
+            (structure, at) = (read, read.ReadAt);
+        }
+
+        // Not the list of the explorer: it stays as it is until the user reloads it.
+        IReadOnlyList<PlSqlObjectSummary> units;
+        try
+        {
+            units = move.Units ? SinceLastVisit.OwnUnits(await schema.ReadPlSqlObjectsAsync(cancellationToken), schema.Owner) : before.PlSqlObjects;
+        }
+        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            LogNotChecked(profile, ex);
+            return;
+        }
+
+        if (!ReferenceEquals(scope.Active.Schema, schema))
+        {
+            return;
+        }
+
+        var now = new LastReadState(schema.Owner, at, structure, units, stamps);
+        var found = await RememberAsync(profile, entry.Source, before, now, at, began, structureChecked: true);
+        var save = false;
+        if (found is null)
+        {
+            lock (_lock)
+            {
+                Keep(now); // a grant, TRUNCATE, compiling: nothing to tell
+            }
+        }
+        else
+        {
+            // Compared outside the lock, the status bar asks for the report on the UI thread; the user may have looked meanwhile.
+            for (var done = false; !done;)
+            {
+                SeenState seen;
+                IReadOnlyList<ModelIssue>? model;
+                lock (_lock)
+                {
+                    (seen, model) = (entry.Baseline, entry.ModelNow);
+                }
+
+                var taken = TakeOver(seen, found, before, now);
+                var changes = ChangesOf(taken, now, model);
+                lock (_lock)
+                {
+                    if (ReferenceEquals(entry.Baseline, seen) && ReferenceEquals(entry.ModelNow, model))
+                    {
+                        save = !ReferenceEquals(taken, seen);
+                        entry.Baseline = taken;
+                        entry.Report = ReportOf(entry, changes, now);
+                        Keep(now);
+                        done = true;
+                    }
+                }
+            }
+
+            Changed?.Invoke();
+        }
+
+        logger.LogInformation("Schema of {Connection} moved ({What}): {Count} changes; checked in {Ms} ms", profile.Name,
+            move.Structure ? "structure" : "PL/SQL", (found?.Objects.Count ?? 0) + (found?.Units.Count ?? 0), (long)_time.GetElapsedTime(began).TotalMilliseconds);
+        if (save)
+        {
+            await SaveSeenAsync(entry);
+        }
+
+        void Keep(LastReadState state)
+        {
+            entry.Now = state;
+            _lastRead[profile.Id] = new LastRead(profile, state, life);
+        }
+    }
+
+    /// <summary>What the user saw, without the changes of <paramref name="found"/> made here; the same object if there are none.</summary>
+    private static SeenState TakeOver(SeenState seen, SchemaHistoryEntry? found, LastReadState before, LastReadState now) =>
+        found is not null && (found.Objects.Any(o => o.Own) || found.Units.Any(u => u.Own))
+            ? OwnChanges.TakeOver(seen, found, before.Snapshot, now.Snapshot, before.PlSqlObjects, now.PlSqlObjects)
+            : seen;
+
+    private static SchemaChanges ChangesOf(SeenState seen, LastReadState now, IReadOnlyList<ModelIssue>? model) =>
+        new(seen.SeenAt, SinceLastVisit.ObjectChanges(seen.Snapshot, now.Snapshot), SinceLastVisit.PlSqlChanges(seen.PlSqlObjects, now.PlSqlObjects),
+            model is null ? [] : SinceLastVisit.NewModelIssues(seen.ModelIssues, model));
+
+    private static SinceLastVisitReport ReportOf(Entry entry, SchemaChanges changes, LastReadState now) =>
+        new(entry.ConnectionId, entry.Schema, changes, Seen: changes.Count == 0) { Read = now };
+
+    /// <summary>DDL that ran before a check began is in what it found; only DDL that came later stays. Inside the lock.</summary>
+    /// <param name="unitsOnly">The structure was not looked at: what is noted of tables and views stays, too.</param>
+    private void ForgetOwn(Guid connection, long began, bool unitsOnly)
+    {
+        if (_own.TryGetValue(connection, out var noted))
+        {
+            noted.RemoveAll(n => n.At < began && (!unitsOnly || n.Ddl.Kind == OwnDdlKind.Unit));
+        }
+    }
+
+    private bool MayRead(Checks checks) => checks.Read is not { } read || _time.GetElapsedTime(read) >= BetweenReads;
+
+    private SemaphoreSlim TurnOf(Guid connection)
+    {
+        lock (_lock)
+        {
+            return _checking.TryGetValue(connection, out var turn) ? turn : _checking[connection] = new(1, 1);
+        }
+    }
+
+    /// <summary>The cheap query; null (logged) if it failed – then nothing is known.</summary>
+    private async Task<IReadOnlyList<ObjectStamp>?> StampsAsync(ConnectionProfile profile, SchemaCache schema, CancellationToken cancellationToken)
+    {
+        using var limit = new CancellationTokenSource(StampLimit, _time);
+        using var asking = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        try
+        {
+            return await schema.GetObjectStampsAsync(asking.Token);
+        }
+        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            LogNotChecked(profile, ex);
+            return null;
+        }
+    }
+
+    private void LogNotChecked(ConnectionProfile profile, Exception ex) =>
+        logger.LogInformation("Whether the schema of {Connection} moved is not known: {Error}", profile.Name,
+            ex is DatabaseException error ? error.LogText(profile.MasksValues) : "no answer in time, or disconnected");
+
+    /// <summary>DDL ran here, on the schema path (WP-22): what it changed is the user's own, no news.</summary>
+    public void NoteOwnDdl(Guid connectionId, string statement)
+    {
+        if (!IsOn || OwnDdl.Of(statement) is not { Count: > 0 } changed)
+        {
+            return;
+        }
+
+        var at = _time.GetTimestamp();
+        lock (_lock)
+        {
+            if (!_own.TryGetValue(connectionId, out var own))
+            {
+                _own[connectionId] = own = [];
+            }
+
+            own.AddRange(changed.Select(c => (c, at)));
+        }
+    }
+
+    /// <summary>
+    /// Writes what differs from the check before into the history, then what was read as the state to compare with next – the other way
+    /// round, a crash between the two would lose the change; so it stands there twice at worst.
+    /// </summary>
+    /// <param name="began">When the check began (<see cref="TimeProvider.GetTimestamp"/>): DDL that ran since may not be in it.</param>
+    /// <param name="structureChecked">The structure is that of now, not one of a connect before taken over unasked.</param>
+    /// <returns>What was found; null if nothing differs, or there was no check before.</returns>
+    private async Task<SchemaHistoryEntry?> RememberAsync(
+        ConnectionProfile profile, string source, LastReadState? before, LastReadState now, DateTimeOffset at, long began, bool structureChecked)
+    {
+        SchemaHistoryEntry? found = null;
+        if (before is not null)
+        {
+            var objects = ReferenceEquals(before.Snapshot, now.Snapshot) ? [] : SinceLastVisitRows.Of(SinceLastVisit.ObjectChanges(before.Snapshot, now.Snapshot), now.Owner);
+            var units = SinceLastVisitRows.Of(SinceLastVisit.PlSqlChanges(before.PlSqlObjects, now.PlSqlObjects));
+            if (objects.Count + units.Count > 0)
+            {
+                List<OwnDdl> own;
+                lock (_lock)
+                {
+                    own = _own.TryGetValue(profile.Id, out var noted) ? [.. noted.Select(n => n.Ddl)] : [];
+                }
+
+                found = OwnChanges.Mark(new(now.Owner, source, before.CheckedAt, at, objects, units), own, OracleIdentifier.Normalize(profile.User), before.Snapshot, now.Snapshot);
+            }
+        }
+
+        lock (_lock)
+        {
+            ForgetOwn(profile.Id, began, unitsOnly: !structureChecked);
+        }
+
+        if (await WriteHistoryAsync(profile, found) && !await store.SaveLastAsync(profile.Id, now, source, CancellationToken.None))
+        {
+            logger.LogWarning("The structure of {Connection} read last could not be saved", profile.Name);
+        }
+
+        return found;
+    }
+
+    /// <summary>Adds the entry behind those the file did not take before; false if one of them is still not in it.</summary>
+    private async Task<bool> WriteHistoryAsync(ConnectionProfile profile, SchemaHistoryEntry? entry)
+    {
+        List<SchemaHistoryEntry> waiting;
+        lock (_lock)
+        {
+            waiting = [.. _unwritten.GetValueOrDefault(profile.Id) ?? [], .. entry is null ? [] : new[] { entry }];
+        }
+
+        var written = 0;
+        try
+        {
+            while (written < waiting.Count && await history.TryAddAsync(profile.Id, waiting[written], CancellationToken.None))
+            {
+                written++;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "The schema history of {Connection} could not be written", profile.Name);
+        }
+
+        lock (_lock)
+        {
+            _unwritten[profile.Id] = waiting[written..];
+        }
+
+        return written == waiting.Count;
+    }
+
+    /// <summary>The history of the connection, newest first, with what its file did not take yet.</summary>
+    public async Task<IReadOnlyList<SchemaHistoryEntry>> HistoryAsync(Guid connectionId, CancellationToken cancellationToken)
+    {
+        var stored = await history.LoadAsync(connectionId, cancellationToken);
+        lock (_lock)
+        {
+            return [.. Enumerable.Reverse(_unwritten.GetValueOrDefault(connectionId) ?? []), .. stored];
+        }
     }
 
     /// <summary>
@@ -102,7 +524,7 @@ public sealed class SinceLastVisitService(
     /// The structure read last for the same database, login and schema, if the connection was not gone for too long; from now on
     /// it belongs to this connect (<paramref name="life"/>). Forgets all that are too old.
     /// </summary>
-    private SchemaSnapshot? FreshOf(ConnectionProfile profile, string owner, ConnectLife life)
+    private LastReadState? FreshOf(ConnectionProfile profile, string owner, ConnectLife life)
     {
         var now = _time.GetUtcNow();
         lock (_lock)
@@ -113,19 +535,19 @@ public sealed class SinceLastVisitService(
                 _lastRead.Remove(id);
             }
 
-            if (!_lastRead.TryGetValue(profile.Id, out var last) || !last.Profile.SameDatabase(profile) || !string.Equals(last.Snapshot.Owner, owner, StringComparison.Ordinal))
+            if (!_lastRead.TryGetValue(profile.Id, out var last) || !last.Profile.SameDatabase(profile) || !string.Equals(last.Read.Owner, owner, StringComparison.Ordinal))
             {
                 return null;
             }
 
             _lastRead[profile.Id] = last with { Life = life };
-            return last.Snapshot;
+            return last.Read;
         }
     }
 
-    /// <summary>Reads the structure on a session of its own and keeps it for the next connect; null (logged) if it could not be read or is of no use any more.</summary>
+    /// <summary>Reads the structure on a session of its own; null (logged) if it could not be read or is of no use any more.</summary>
     private async Task<SchemaSnapshot?> ReadAsync(
-        ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, ConnectLife life, CancellationToken cancellationToken)
+        ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, CancellationToken cancellationToken)
     {
         var owner = schema.Owner;
         var started = _time.GetTimestamp();
@@ -186,43 +608,23 @@ public sealed class SinceLastVisitService(
             return null; // connected again meanwhile: that connect checks for itself
         }
 
-        lock (_lock)
-        {
-            _lastRead[profile.Id] = new LastRead(profile, now, life);
-        }
-
         return now;
     }
 
     /// <summary>Compares <paramref name="now"/> with what the user saw last and makes the report.</summary>
-    private async Task CompareAsync(
-        ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, SchemaSnapshot now, string howRead, CancellationToken cancellationToken)
+    private async Task ReportAsync(
+        ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, LastReadState now, SeenState? before, bool save, string source, string howRead)
     {
-        var owner = schema.Owner;
-        var units = SinceLastVisit.OwnUnits(schema.PlSqlObjects, owner);
-        var source = SchemaStateStore.SourceOf(profile);
-        SeenState? seen;
-        try
-        {
-            seen = await ReadSeenAsync(profile.Id, owner, source, cancellationToken);
-        }
-        catch (IOException ex)
-        {
-            // Not a first visit: nothing is written, the next connect compares with what is in the file.
-            logger.LogWarning(ex, "Changes since the last visit of {Connection} not checked: what was seen could not be read", profile.Name);
-            return;
-        }
-
-        var firstVisit = seen is null;
+        var firstVisit = before is null;
 
         // Seen is the state read, not the clock: a change made while the structure was read counts next time (review WP-47).
-        seen ??= new SeenState(owner, now.ReadAt, now, units, null);
+        var seen = before ?? new SeenState(now.Owner, now.CheckedAt, now.Snapshot, now.PlSqlObjects, null);
         var changes = firstVisit
             ? new SchemaChanges(seen.SeenAt, [], [], [])
-            : new SchemaChanges(seen.SeenAt, SinceLastVisit.ObjectChanges(seen.Snapshot, now), SinceLastVisit.PlSqlChanges(seen.PlSqlObjects, units), []);
-        var entry = new Entry(profile.Id, profile, source, scope.Active, schema, scope.Models, seen, now, units)
+            : ChangesOf(seen, now, null);
+        var entry = new Entry(profile.Id, profile, source, scope.Active, schema, scope.Models, seen, now)
         {
-            Report = new SinceLastVisitReport(profile.Id, schema, changes, Seen: firstVisit),
+            Report = new SinceLastVisitReport(profile.Id, schema, changes, Seen: firstVisit) { Read = now },
         };
 
         Entry? replaced;
@@ -237,23 +639,24 @@ public sealed class SinceLastVisitService(
         Changed?.Invoke();
         WatchModel(entry);
         entry.WatchConnection(() => Forget(entry));
-        if (firstVisit)
+        if (save)
         {
-            await SaveSeenAsync(entry);
+            await SaveSeenAsync(entry); // the first visit, or with the user's own changes taken over
         }
     }
 
     /// <summary>A file held for a moment (a virus scanner, a backup) is asked for once more.</summary>
-    private async Task<SeenState?> ReadSeenAsync(Guid connection, string owner, string source, CancellationToken cancellationToken)
+    private async Task<T?> OnceMoreAsync<T>(Func<Task<T?>> read, CancellationToken cancellationToken)
+        where T : class
     {
         try
         {
-            return await store.ReadSeenAsync(connection, owner, source, cancellationToken);
+            return await read();
         }
         catch (IOException)
         {
             await Task.Delay(SeenRetry, _time, cancellationToken);
-            return await store.ReadSeenAsync(connection, owner, source, cancellationToken);
+            return await read();
         }
     }
 
@@ -261,9 +664,10 @@ public sealed class SinceLastVisitService(
     /// The user looked at the changes (opened the dialog) or dismissed them: what was read on this connect becomes what was
     /// seen. The report stays for the dialog, marked as seen.
     /// </summary>
-    public Task MarkSeenAsync(Guid connectionId) => MarkAsync(connectionId, dismissed: false);
+    /// <param name="shown">The report the user looked at; a check may have found more since, which stays new. Null: the one of now.</param>
+    public Task MarkSeenAsync(Guid connectionId, SinceLastVisitReport? shown = null) => MarkAsync(connectionId, dismissed: false, shown);
 
-    private async Task MarkAsync(Guid connectionId, bool dismissed)
+    private async Task MarkAsync(Guid connectionId, bool dismissed, SinceLastVisitReport? shown)
     {
         Entry? entry;
         bool unseen;
@@ -274,13 +678,22 @@ public sealed class SinceLastVisitService(
                 return;
             }
 
-            // Both at once: after the file was written, the connection may have a new report, and that one was put away unseen (code review of R29, 8).
-            unseen = !entry.Report.Seen;
-            entry.Report = entry.Report with { Seen = true, Dismissed = entry.Report.Dismissed || dismissed };
-            if (unseen)
+            if (shown?.Read is { } looked && ReferenceEquals(shown.Schema, entry.Schema) && !ReferenceEquals(looked, entry.Report.Read))
             {
-                entry.Baseline = new SeenState(entry.Schema.Owner, entry.Now.ReadAt, entry.Now, entry.Units,
-                    entry.ModelNow?.Select(i => i.Key).ToList() ?? entry.Baseline.ModelIssues);
+                // A check found more since: that is still new.
+                unseen = true;
+                entry.Baseline = SeenOf(entry, looked);
+                entry.Report = ReportOf(entry, ChangesOf(entry.Baseline, entry.Now, entry.ModelNow), entry.Now);
+            }
+            else
+            {
+                // Both at once: after the file was written, the connection may have a new report, and that one was put away unseen (code review of R29, 8).
+                unseen = !entry.Report.Seen;
+                entry.Report = entry.Report with { Seen = true, Dismissed = entry.Report.Dismissed || dismissed };
+                if (unseen)
+                {
+                    entry.Baseline = SeenOf(entry, entry.Now);
+                }
             }
         }
 
@@ -291,11 +704,14 @@ public sealed class SinceLastVisitService(
         }
     }
 
+    private static SeenState SeenOf(Entry entry, LastReadState read) =>
+        new(read.Owner, read.CheckedAt, read.Snapshot, read.PlSqlObjects, entry.ModelNow?.Select(i => i.Key).ToList() ?? entry.Baseline.ModelIssues);
+
     /// <summary>
     /// The user puts the report away: it counts as seen and the status bar no longer shows it. Only looking at it keeps it there – with
     /// the first click on an object in the dialog all the others were out of reach (deep review 3.84.0 schema-objects, A17).
     /// </summary>
-    public Task DismissAsync(Guid connectionId) => MarkAsync(connectionId, dismissed: true);
+    public Task DismissAsync(Guid connectionId, SinceLastVisitReport? shown = null) => MarkAsync(connectionId, dismissed: true, shown);
 
     /// <summary>
     /// The connect of <paramref name="entry"/> ended (disconnected, connected again): its report and its watches go – the
@@ -422,11 +838,23 @@ public sealed class SinceLastVisitService(
         }
     }
 
-    private sealed record LastRead(ConnectionProfile Profile, SchemaSnapshot Snapshot, ConnectLife Life);
+    private sealed record LastRead(ConnectionProfile Profile, LastReadState Read, ConnectLife Life);
+
+    private sealed class Checks
+    {
+        /// <summary>The last check ended; null while the one after connecting is still to come.</summary>
+        public long? Asked { get; set; }
+
+        /// <summary>The structure moved while the connection was gone: the next look does not wait.</summary>
+        public bool Moved { get; set; }
+
+        /// <summary>The last read of the structure began.</summary>
+        public long? Read { get; set; }
+    }
 
     private sealed class Entry(
         Guid connectionId, ConnectionProfile profile, string source, ActiveConnection active, SchemaCache schema, ClrModelManager models, SeenState baseline,
-        SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> units)
+        LastReadState now)
     {
         private Action? _watching;
         private Action? _watchingConnection;
@@ -446,9 +874,8 @@ public sealed class SinceLastVisitService(
 
         public SeenState Baseline { get; set; } = baseline;
 
-        public SchemaSnapshot Now => now;
-
-        public IReadOnlyList<PlSqlObjectSummary> Units => units;
+        /// <summary>What the last check found (WP-120: a check while the connection is open replaces it).</summary>
+        public LastReadState Now { get; set; } = now;
 
         public IReadOnlyList<ModelIssue>? ModelNow { get; set; }
 

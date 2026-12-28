@@ -394,6 +394,12 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
         return load;
     }
 
+    /// <summary>What <see cref="ISchemaReader.GetObjectStampsAsync"/> says of the schema now (WP-120).</summary>
+    public Task<IReadOnlyList<ObjectStamp>> GetObjectStampsAsync(CancellationToken cancellationToken) => reader.GetObjectStampsAsync(Owner, cancellationToken);
+
+    /// <summary>The PL/SQL units of the schema as they are now, without changing <see cref="PlSqlObjects"/>: the explorer stays as it is (WP-120).</summary>
+    public Task<IReadOnlyList<PlSqlObjectSummary>> ReadPlSqlObjectsAsync(CancellationToken cancellationToken) => reader.GetPlSqlObjectsAsync(Owner, cancellationToken);
+
     // Detail views (not cached here: each tab keeps what it loaded until it is reloaded).
 
     public Task<ObjectInfo> GetObjectInfoAsync(TableSummary table, CancellationToken cancellationToken) =>

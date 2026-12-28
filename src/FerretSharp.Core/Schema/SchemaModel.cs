@@ -258,6 +258,12 @@ public interface ISchemaReader
     /// <summary>Packages, procedures, functions and triggers of <paramref name="owner"/>, sorted by name (WP-28).</summary>
     Task<IReadOnlyList<PlSqlObjectSummary>> GetPlSqlObjectsAsync(string owner, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Every table, index, view, materialized view and PL/SQL unit of <paramref name="owner"/> the session may see, with its status and the time of
+    /// its last DDL (WP-120): one round trip that tells whether the structure has to be read again (<see cref="ObjectStamps"/>).
+    /// </summary>
+    Task<IReadOnlyList<ObjectStamp>> GetObjectStampsAsync(string owner, CancellationToken cancellationToken);
+
     /// <summary>Status and dates of a PL/SQL unit (both parts of a package), its AUTHID or, for a trigger, event and table.</summary>
     Task<PlSqlObjectInfo> GetPlSqlInfoAsync(PlSqlObjectSummary unit, CancellationToken cancellationToken);
 

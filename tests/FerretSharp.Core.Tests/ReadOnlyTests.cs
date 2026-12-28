@@ -326,7 +326,7 @@ public class ReadOnlyTests
         {
             typeof(ISchemaReader), [
                 "ExplainAsync", "GetColumnStatisticsAsync", "GetColumnsAsync", "GetConstraintsAsync", "GetCursorAsync", "GetCursorByIdAsync", "GetDdlAsync", "GetDependenciesAsync",
-                "GetDetailsAsync", "GetErrorsAsync", "GetExistingAsync", "GetForeignKeysAsync", "GetGrantsAsync", "GetIndexesAsync", "GetKeyNamedColumnsAsync", "GetLockHoldersAsync", "GetNameTakenAsync", "GetNamesElsewhereAsync", "GetObjectInfoAsync",
+                "GetDetailsAsync", "GetErrorsAsync", "GetExistingAsync", "GetForeignKeysAsync", "GetGrantsAsync", "GetIndexesAsync", "GetKeyNamedColumnsAsync", "GetLockHoldersAsync", "GetNameTakenAsync", "GetNamesElsewhereAsync", "GetObjectInfoAsync", "GetObjectStampsAsync",
                 "GetPlSqlInfoAsync", "GetPlSqlObjectsAsync", "GetPrimaryKeysAsync", "GetSchemaGrantsAsync", "GetSchemaSynonymsAsync", "GetSequenceNumbersAsync", "GetSequencesAsync", "GetSessionActivityAsync", "GetSourceAsync", "GetSubprogramsAsync",
                 "GetSynonymTargetsAsync", "GetSynonymsAsync", "GetTableTriggersAsync", "GetTablesAsync", "GetTablespacesAsync", "GetTriggerColumnsAsync", "GetUserNamesAsync", "ReadSnapshotAsync", "SearchSourceAsync",
             ]

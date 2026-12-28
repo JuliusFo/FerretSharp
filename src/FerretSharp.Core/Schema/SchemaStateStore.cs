@@ -27,7 +27,23 @@ public sealed record SeenState(
     IReadOnlyList<string>? ModelIssues);
 
 /// <summary>
-/// The schema of each connection as read last (<see cref="SchemaState"/>, WP-47) and what the user saw of it
+/// What was read of a schema last (WP-120), looked at or not: each check is compared with it and writes the differences into the history
+/// (<see cref="SchemaHistoryStore"/>). Compared with <see cref="SeenState"/>, a change would stand there again with every check until the user looks.
+/// </summary>
+/// <param name="Owner">The schema, exactly as in the dictionary.</param>
+/// <param name="CheckedAt">The last check that found the structure to be this one, by the clock here.</param>
+/// <param name="Stamps">
+/// The objects just before the structure was read (<see cref="ISchemaReader.GetObjectStampsAsync"/>): as long as they stay, so does the structure. Null if they could not be read.
+/// </param>
+public sealed record LastReadState(
+    string Owner,
+    DateTimeOffset CheckedAt,
+    SchemaSnapshot Snapshot,
+    IReadOnlyList<PlSqlObjectSummary> PlSqlObjects,
+    IReadOnlyList<ObjectStamp>? Stamps);
+
+/// <summary>
+/// The schema of each connection as read last (<see cref="SchemaState"/>, WP-47), its structure (<see cref="LastReadState"/>, WP-120) and what the user saw of it
 /// (<see cref="SeenState"/>), one file each per connection in the cache folder. A cache: a file that is missing, broken,
 /// newer or of another schema counts as none, and the schema is read as before; a file that cannot be written leaves
 /// connecting as it was. Both settings are read at each use (<see cref="AppSettings.SchemaFromCache"/>,
@@ -38,7 +54,7 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     public const int CurrentVersion = 1;
 
     /// <summary>
-    /// The version of <see cref="SeenFile"/>: 2 since the structure holds INVISIBLE columns (WP-119), 3 since it holds NOT NULL
+    /// The version of <see cref="SeenFile"/> and <see cref="ReadFile"/>, which hold the same structure: 2 since the structure holds INVISIBLE columns (WP-119), 3 since it holds NOT NULL
     /// rules the column does not show and leaves out materialized view logs (review 3.83.0 schema-compare-audit), 4 since it names its
     /// database and login and lists the triggers of another schema a user without rights on it sees (review 3.84.0 schema-objects). An older one
     /// counts as nothing seen – all of these would be reported as changes.
@@ -56,6 +72,8 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     public string StatePath(Guid connection) => Path.Combine(Directory, $"{connection:N}.json");
 
     public string SeenPath(Guid connection) => Path.Combine(Directory, $"{connection:N}.seen.json");
+
+    public string ReadPath(Guid connection) => Path.Combine(Directory, $"{connection:N}.read.json");
 
     /// <summary>
     /// What a file of the profile is about: its database and login. After the connection was pointed at another one, the explorer showed the
@@ -110,9 +128,17 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     }
 
     /// <summary>The same for what the comparison needs of a seen state: every object with its name and lists, no null entry.</summary>
-    internal static bool IsComplete(SeenState seen)
+    internal static bool IsComplete(SeenState seen) =>
+        seen.Owner is not null && IsComplete(seen.Snapshot, seen.PlSqlObjects) && (seen.ModelIssues is null || seen.ModelIssues.All(k => k is not null));
+
+    /// <inheritdoc cref="IsComplete(SeenState)"/>
+    internal static bool IsComplete(LastReadState read) =>
+        read.Owner is not null && IsComplete(read.Snapshot, read.PlSqlObjects)
+        && (read.Stamps is null || read.Stamps.All(s => s is { Name: not null, Type: not null, Status: not null }));
+
+    private static bool IsComplete(SchemaSnapshot? structure, IReadOnlyList<PlSqlObjectSummary>? units)
     {
-        if (seen.Owner is null || seen.Snapshot is not { Owner: not null, Objects: not null } snapshot || seen.PlSqlObjects is null)
+        if (structure is not { Owner: not null, Objects: not null } snapshot || units is null)
         {
             return false;
         }
@@ -122,8 +148,7 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
                 && o.Constraints is not null && o.Constraints.All(c => c is not null && c.Name is not null && c.Columns is not null && c.ReferencedColumns is not null)
                 && o.Indexes is not null && o.Indexes.All(i => i is not null && i.Name is not null && i.Columns is not null && i.Columns.All(c => c is not null && c.Name is not null) && i.IndexType is not null && i.Status is not null))
             && snapshot.Objects.Select(o => o.Name).Distinct(StringComparer.Ordinal).Count() == snapshot.Objects.Count
-            && seen.PlSqlObjects.All(o => o is not null && o.Owner is not null && o.Name is not null && o.Status is not null)
-            && (seen.ModelIssues is null || seen.ModelIssues.All(k => k is not null));
+            && units.All(o => o is not null && o.Owner is not null && o.Name is not null && o.Status is not null);
     }
 
     /// <summary>Keeps <paramref name="state"/> for the next connect (only while <see cref="UseCache"/>); false if the file could not be written.</summary>
@@ -140,24 +165,36 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     {
         var read = await VersionedJsonFile.ReadAsync<SeenFile>(SeenPath(connection), CurrentSeenVersion, JsonFiles.Compact, cancellationToken,
             complete: f => f.Version >= CurrentSeenVersion && f.Seen is { } seen && IsComplete(seen));
-        if (read.State == JsonFileState.Unreadable)
-        {
-            throw new IOException(read.Error?.Message, read.Error);
-        }
-
-        return read is { State: JsonFileState.Ok, Document: { Seen: { } seen } file } && string.Equals(seen.Owner, owner, StringComparison.Ordinal) && file.Source == source
-            ? seen
-            : null;
+        return Document(read) is { Seen: { } seen } file && string.Equals(seen.Owner, owner, StringComparison.Ordinal) && file.Source == source ? seen : null;
     }
+
+    private static T? Document<T>(JsonFileRead<T> read)
+        where T : class =>
+        read.State == JsonFileState.Unreadable ? throw new IOException(read.Error?.Message, read.Error)
+        : read.State == JsonFileState.Ok ? read.Document
+        : null;
+
+    /// <summary>The structure of <paramref name="owner"/> as read last on the connection; null if there is none to use.</summary>
+    /// <inheritdoc cref="ReadSeenAsync"/>
+    public async Task<LastReadState?> ReadLastAsync(Guid connection, string owner, string source, CancellationToken cancellationToken)
+    {
+        var read = await VersionedJsonFile.ReadAsync<ReadFile>(ReadPath(connection), CurrentSeenVersion, JsonFiles.Compact, cancellationToken,
+            complete: f => f.Version >= CurrentSeenVersion && f.Read is { } last && IsComplete(last));
+        return Document(read) is { Read: { } last } file && string.Equals(last.Owner, owner, StringComparison.Ordinal) && file.Source == source ? last : null;
+    }
+
+    /// <summary>Keeps the structure read last; false if the file could not be written.</summary>
+    public Task<bool> SaveLastAsync(Guid connection, LastReadState read, string source, CancellationToken cancellationToken) =>
+        WriteAsync(ReadPath(connection), new ReadFile(CurrentSeenVersion, read, source), cancellationToken);
 
     /// <summary>Keeps what the user saw; false if the file could not be written.</summary>
     public Task<bool> SaveSeenAsync(Guid connection, SeenState seen, string source, CancellationToken cancellationToken) =>
         WriteAsync(SeenPath(connection), new SeenFile(CurrentSeenVersion, seen, source), cancellationToken);
 
-    /// <summary>Removes both files of a connection (it was deleted); a file that cannot be removed stays.</summary>
+    /// <summary>Removes the files of a connection (it was deleted); a file that cannot be removed stays.</summary>
     public void Forget(Guid connection)
     {
-        foreach (var path in new[] { StatePath(connection), SeenPath(connection) })
+        foreach (var path in new[] { StatePath(connection), SeenPath(connection), ReadPath(connection) })
         {
             try
             {
@@ -184,6 +221,8 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     }
 
     private sealed record StateFile(int Version, SchemaState? State, string? Source = null);
+
+    private sealed record ReadFile(int Version, LastReadState? Read, string? Source = null);
 
     private sealed record SeenFile(int Version, SeenState? Seen, string? Source = null);
 }

@@ -190,6 +190,12 @@ public sealed record AppSettings
     public bool SinceLastVisit { get; init; } = true;
 
     /// <summary>
+    /// The schema of each open connection is looked at again while it is open (WP-120): a cheap query, and only if something moved the
+    /// structure. Without <see cref="SinceLastVisit"/> it does nothing. On by default.
+    /// </summary>
+    public bool WatchSchema { get; init; } = true;
+
+    /// <summary>
     /// Seconds to wait for a row another session has locked before writing gives up with a lock conflict
     /// (<c>SELECT … FOR UPDATE WAIT n</c>, 1–60).
     /// </summary>

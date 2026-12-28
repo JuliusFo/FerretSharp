@@ -21,6 +21,8 @@
 @inject FerretSharp.Core.Workspaces.ConditionHistoryStore ConditionHistory
 @inject FerretSharp.Core.Workspaces.RecentObjectStore RecentObjectFiles
 @inject FerretSharp.Core.Quality.QualityStore QualityFiles
+@inject FerretSharp.Core.Compare.SchemaHistoryStore SchemaHistoryFiles
+@inject SchemaWatch SchemaWatch
 @inject RecentObjects RecentObjects
 @inject ILoggerFactory LoggerFactory
 @inject LinkInbox Links
@@ -368,7 +370,7 @@
         _state = new ShellState(Work);
         _controller = new ShellController(
             _state, Hub, _window, Connections, Settings, SqlHistory, ConditionHistory, RecentObjectFiles, this, LoggerFactory, TimeProvider.System, SchemaStates,
-            schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning, SinceLastVisit, ExitGuard, QualityFiles);
+            schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning, SinceLastVisit, ExitGuard, QualityFiles, SchemaHistoryFiles);
         _state.Changed += OnChanged;
         Work.Changed += OnWorkChanged;
         _state.RestoreDock(Settings.Current.ShownDock);
@@ -379,6 +381,7 @@
         Settings.Changed += OnSettingsChanged;
         _window.Typing = TypingAsync;
         KeepAlive.Start();
+        SchemaWatch.Start();
 
         // Before the first await: the connections still open after the page was loaded anew are taken over here.
         _controller.Start();

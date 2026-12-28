@@ -217,7 +217,10 @@ public partial class App : Application
         builder.Services.AddSingleton<SchemaCompareLoader>();
         builder.Services.AddSingleton<SchemaCompareService>();
         builder.Services.AddSingleton<RolloutService>();
+        // What changed in the schema of each connection (WP-120), and the look at it while the connection is open.
+        builder.Services.AddSingleton(new FerretSharp.Core.Compare.SchemaHistoryStore(paths.SchemaHistoryDirectory));
         builder.Services.AddSingleton<SinceLastVisitService>();
+        builder.Services.AddSingleton<SchemaWatch>();
         // Filter presets (WP-37): one file for all connections.
         builder.Services.AddSingleton(new FilterPresetStore(paths.FilterPresetsFile));
         builder.Services.AddSingleton<FilterPresetService>();

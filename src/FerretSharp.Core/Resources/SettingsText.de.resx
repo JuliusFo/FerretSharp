@@ -402,6 +402,12 @@
   <data name="HintReloadSchema" xml:space="preserve">
     <value>Liest Tabellen, Views und PL/SQL neu, auch die Struktur offener Tabs – wenn ein Skript oder ein anderes Programm das Schema geändert hat.</value>
   </data>
+  <data name="ActionSchemaHistory" xml:space="preserve">
+    <value>Schema-Verlauf</value>
+  </data>
+  <data name="HintSchemaHistory" xml:space="preserve">
+    <value>Was sich im Schema der gezeigten Verbindung geändert hat, nach Tagen, mit Suche nach Tabelle oder Einheit.</value>
+  </data>
   <data name="ActionSchemaGrants" xml:space="preserve">
     <value>Berechtigungen im Schema</value>
   </data>

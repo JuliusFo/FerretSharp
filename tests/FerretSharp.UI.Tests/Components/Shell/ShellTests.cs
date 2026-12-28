@@ -50,8 +50,12 @@ public sealed class ShellTests : ComponentTest
         var schemaStates = new SchemaStateStore(_folder.Combine("schema-cache"), App.Settings);
         Services.AddSingleton(schemaStates);
         var loader = new SchemaCompareLoader(App.Connections, connector, App.Time);
-        Services.AddSingleton(new SinceLastVisitService(
-            schemaStates, loader, new ReportExceptionSource(App.Settings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, App.Time));
+        var schemaHistory = new SchemaHistoryStore(_folder.Combine("schema-history"));
+        Services.AddSingleton(schemaHistory);
+        var visits = new SinceLastVisitService(
+            schemaStates, schemaHistory, loader, new ReportExceptionSource(App.Settings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, App.Time);
+        Services.AddSingleton(visits);
+        Services.AddSingleton(new SchemaWatch(App.Hub, visits, App.Settings, NullLogger<SchemaWatch>.Instance, App.Time));
         _compare = new SchemaCompareService(
             new ComparisonStore(_folder.Combine("comparisons.json")), loader, App.Connections, App.Settings, NullLogger<SchemaCompareService>.Instance);
         Services.AddSingleton(_compare);

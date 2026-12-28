@@ -1,8 +1,8 @@
 using FerretSharp.Core.Compare;
 using FerretSharp.Core.Schema;
-using FerretSharp.UI.State;
 
-namespace FerretSharp.UI.Tests.State;
+
+namespace FerretSharp.Core.Tests.Compare;
 
 /// <summary>WP-47: the object rows of the changes as the dialog lists them.</summary>
 public class SinceLastVisitRowsTests

@@ -1,9 +1,8 @@
-using FerretSharp.Core.Compare;
 using FerretSharp.Core.Schema;
 
-namespace FerretSharp.UI.State;
+namespace FerretSharp.Core.Compare;
 
-/// <summary>What happened to an object or one of its parts since the last visit.</summary>
+/// <summary>What happened to an object or one of its parts between two reads of a schema.</summary>
 public enum VisitChange
 {
     Added,
@@ -17,14 +16,27 @@ public enum VisitChange
 public sealed record VisitChangeLine(CompareKind Kind, string Name, VisitChange Change, string? Before, string? After);
 
 /// <summary>A table, view or materialized view that is new, gone or changed, with what changed in it.</summary>
-public sealed record VisitObjectRow(string Name, CompareKind Kind, VisitChange Change, IReadOnlyList<VisitChangeLine> Lines, TableRef Table);
+public sealed record VisitObjectRow(string Name, CompareKind Kind, VisitChange Change, IReadOnlyList<VisitChangeLine> Lines, TableRef Table)
+{
+    /// <summary>DDL that ran in FerretSharp named the object since the check before (WP-120).</summary>
+    public bool Own { get; init; }
+}
 
-/// <summary>The object rows of <see cref="SchemaChanges"/> as the dialog lists them (WP-47); pure.</summary>
+/// <summary>A PL/SQL unit that is new, gone or became invalid.</summary>
+public sealed record VisitUnitRow(PlSqlRef Unit, PlSqlChangeKind Change)
+{
+    /// <inheritdoc cref="VisitObjectRow.Own"/>
+    public bool Own { get; init; }
+}
+
+/// <summary>The changes of a schema as the dialog lists them (WP-47) and the history keeps them (WP-120); pure.</summary>
 public static class SinceLastVisitRows
 {
     /// <param name="owner">The schema of both snapshots (the tables to open).</param>
     public static IReadOnlyList<VisitObjectRow> Of(IReadOnlyList<CompareRow> objects, string owner) =>
         objects.Select(row => new VisitObjectRow(row.Name, row.Kind, ChangeOf(row), Lines(row), new TableRef(owner, NameNow(row)))).ToList();
+
+    public static IReadOnlyList<VisitUnitRow> Of(IReadOnlyList<PlSqlChange> units) => units.Select(u => new VisitUnitRow(u.Unit.Ref, u.Kind)).ToList();
 
     /// <summary>The cell of side 0 is what was seen, side 1 what there is now.</summary>
     private static VisitChange ChangeOf(CompareRow row) =>

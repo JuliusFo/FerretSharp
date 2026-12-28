@@ -77,6 +77,10 @@
 @* WP-112: a connection belongs to one window; it moves with its workspaces, tabs and transactions. *@
 <MenuEntry Label="@ConnectionViewText.ConnectionMenu_OpenInNewWindow" Title="@ConnectionViewText.ConnectionMenu_OpenInNewWindowTitle"
            OnClick="() => RunAsync(() => Lifecycle.OpenInNewWindow(Profile))" />
+@if (Hub.Find(Profile.Id) is { Active.IsConnected: true } connected && Window.Owns(connected))
+{
+    <MenuEntry Label="@ConnectionViewText.ConnectionMenu_SchemaHistory" Title="@ConnectionViewText.ConnectionMenu_SchemaHistoryTitle" OnClick="() => RunAsync(OpenSchemaHistory)" />
+}
 @if (Hub.Find(Profile.Id) is { } moving)
 {
     @foreach (var target in Hub.Windows.Where(w => w != Hub.WindowOf(moving)))
@@ -126,6 +130,13 @@
     {
         await OnClose.InvokeAsync();
         await action();
+    }
+
+    /// <summary>The dialog belongs to the connection shown.</summary>
+    private void OpenSchemaHistory()
+    {
+        Shell.Connect(Profile);
+        Shell.OpenSchemaHistory(Profile.Id);
     }
 
     private async Task CopyAddressAsync()
