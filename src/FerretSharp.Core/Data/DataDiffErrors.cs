@@ -11,14 +11,24 @@ namespace FerretSharp.Core.Data;
 /// </summary>
 public static class DataDiffErrors
 {
-    /// <summary>ORA-01031: insufficient privileges – <c>AS OF</c> on another owner's table needs <c>FLASHBACK</c> on it.</summary>
-    private const int NoFlashbackRight = 1031;
+    /// <summary>
+    /// <c>AS OF</c> on another owner's table needs <c>FLASHBACK</c> on it: insufficient privileges (ORA-01031), in a newer Oracle 23
+    /// the missing privilege by its name (ORA-41900, measured with WP-124).
+    /// </summary>
+    private static readonly IReadOnlySet<int> NoFlashbackRight = new HashSet<int> { OracleErrorCodes.InsufficientPrivileges, 41900 };
+
+    /// <summary>ORA-01466: DDL on the table since the time asked for.</summary>
+    internal static readonly IReadOnlySet<int> TableChanged = new HashSet<int> { OracleErrorCodes.DefinitionChanged };
 
     /// <summary>
     /// The undo does not reach back: snapshot too old (ORA-01555, for a LOB's older version ORA-22924 – review 3.70.0, A19),
-    /// no valid SCN (ORA-08181), no snapshot for the time (ORA-08180).
+    /// no valid SCN (ORA-08181), no snapshot for the time (ORA-08180), and for the versions of a row a start below the undo's retention
+    /// (ORA-30052, WP-124).
     /// </summary>
-    private static readonly IReadOnlySet<int> UndoTooShort = new HashSet<int> { 1555, 8180, 8181, 22924 };
+    internal static readonly IReadOnlySet<int> UndoTooShort = new HashSet<int> { 1555, 8180, 8181, 22924, 30052 };
+
+    /// <summary>ORA-30051: a temporary or external table has no versions of its rows (WP-124).</summary>
+    private static readonly IReadOnlySet<int> NoVersions = new HashSet<int> { 30051 };
 
     /// <summary>The message to show for <paramref name="error"/>; null if it is none of those, then the error's own.</summary>
     /// <param name="startedAt">When the start point was set (or the time a tab travels to), named in the message about the undo.</param>
@@ -29,7 +39,7 @@ public static class DataDiffErrors
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(table);
         var tables = related is { Count: > 0 } ? string.Join(", ", related.Prepend(table).Distinct().Select(t => OracleIdentifier.Qualify(t.Owner, t.Name))) : null;
-        if (error.IsAny(new HashSet<int> { NoFlashbackRight }))
+        if (error.IsAny(NoFlashbackRight))
         {
             if (tables is not null)
             {
@@ -44,7 +54,7 @@ public static class DataDiffErrors
             return TextFormat.Format(timeTravel ? DataText.TimeTravelUndoTooShort : DataText.DiffUndoTooShort, startedAt.LocalDateTime);
         }
 
-        return error.IsAny(new HashSet<int> { OracleErrorCodes.DefinitionChanged })
+        return error.IsAny(TableChanged)
             ? tables is not null ? TextFormat.Format(DataText.TimeTravelTableChangedAmong, tables)
             : timeTravel ? DataText.TimeTravelTableChanged : DataText.DiffTableChanged
             : null;
@@ -58,5 +68,17 @@ public static class DataDiffErrors
     {
         ArgumentNullException.ThrowIfNull(error);
         return error.IsAny(UndoTooShort) ? TextFormat.Format(DataText.TimeTooFarBack, at.LocalDateTime) : null;
+    }
+
+    /// <summary>The message for the history of a row (WP-124) that could not be read for any period; null for any other error.</summary>
+    public static string? ExplainHistory(DatabaseException error, TableRef table)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        ArgumentNullException.ThrowIfNull(table);
+        return error.IsAny(NoFlashbackRight) ? TextFormat.Format(DataText.TimeTravelNoFlashbackRight, OracleIdentifier.Qualify(table.Owner, table.Name))
+            : error.IsAny(UndoTooShort) ? DataText.HistoryUndoTooShort
+            : error.IsAny(TableChanged) ? DataText.HistoryTableChanged
+            : error.IsAny(NoVersions) ? DataText.HistoryNoVersions
+            : null;
     }
 }

@@ -596,4 +596,11 @@
   <data name="HintCopyAsTable" xml:space="preserve">
     <value>The marked cells, else the selected rows, with a header row – pasted into Teams, Outlook or Word as a table. Only in the grid.</value>
   </data>
+  <data name="ActionRowHistory" xml:space="preserve">
+    <value>History of the row…</value>
+    <comment>Shortcut action (WP-124)</comment>
+  </data>
+  <data name="HintRowHistory" xml:space="preserve">
+    <value>What was committed to the focused row, as far back as the undo reaches: when it was inserted, changed or deleted, and which values changed.</value>
+  </data>
 </root>

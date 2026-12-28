@@ -2575,4 +2575,130 @@
   <data name="Inspector_NeededByEf" xml:space="preserve">
     <value>No code uses the property itself, but EF Core needs the column (key, concurrency token, discriminator or query filter).</value>
   </data>
+  <data name="RowHistory_Menu" xml:space="preserve">
+    <value>History of the row…</value>
+    <comment>Cell menu and data diff (WP-124): opens a dialog</comment>
+  </data>
+  <data name="RowHistory_MenuTitle" xml:space="preserve">
+    <value>When the row was inserted, changed or deleted and which values changed, as far back as the database’s undo reaches. Read only, needs no audit table.</value>
+    <comment>Tooltip</comment>
+  </data>
+  <data name="RowHistory_NoViews" xml:space="preserve">
+    <value>A view has no versions of its rows – open the table behind it.</value>
+    <comment>Tooltip of the disabled entry</comment>
+  </data>
+  <data name="RowHistory_NoKey" xml:space="preserve">
+    <value>Without an enabled and validated primary key the versions of a row cannot be told apart from those of another one.</value>
+    <comment>Tooltip of the disabled entry</comment>
+  </data>
+  <data name="RowHistory_NewRow" xml:space="preserve">
+    <value>The row is not in the database yet.</value>
+    <comment>Tooltip of the disabled entry</comment>
+  </data>
+  <data name="RowHistory_NoRow" xml:space="preserve">
+    <value>Put the focus on a row first.</value>
+    <comment>Command palette: no row of the grid has the focus</comment>
+  </data>
+  <data name="RowHistory_Title" xml:space="preserve">
+    <value>History of the row – {0}</value>
+    <comment>{0} = table; the key’s values follow</comment>
+  </data>
+  <data name="RowHistory_Reading" xml:space="preserve">
+    <value>Reading the versions of the row…</value>
+  </data>
+  <data name="RowHistory_ReadAgain" xml:space="preserve">
+    <value>Read again</value>
+    <comment>Button</comment>
+  </data>
+  <data name="RowHistory_Cancelled" xml:space="preserve">
+    <value>Reading was cancelled.</value>
+  </data>
+  <data name="RowHistory_Since" xml:space="preserve">
+    <value>Since {0}. What was before is not shown.</value>
+    <comment>{0} = date and time</comment>
+  </data>
+  <data name="RowHistory_SinceUndo" xml:space="preserve">
+    <value>Since {0} – the database’s undo reaches back no further. What was before is not known.</value>
+    <comment>{0} = date and time</comment>
+  </data>
+  <data name="RowHistory_SinceDdl" xml:space="preserve">
+    <value>Since {0} – DDL ran on the table before that (a grant or an index counts, too); the history starts only after it.</value>
+    <comment>{0} = date and time</comment>
+  </data>
+  <data name="RowHistory_Truncated" xml:space="preserve">
+    <value>Only {0:N0} versions are shown, there are more.</value>
+    <comment>{0} = number</comment>
+  </data>
+  <data name="RowHistory_KeyChangedTitle" xml:space="preserve">
+    <value>The row took this primary key here: until then it had another one, its earlier history is under that key.</value>
+    <comment>Tooltip</comment>
+  </data>
+  <data name="RowHistory_NotCompared" xml:space="preserve">
+    <value>Of these columns only NULL or not is known, a changed value does not show: {0}</value>
+    <comment>{0} = column names</comment>
+  </data>
+  <data name="RowHistory_NoRowThen" xml:space="preserve">
+    <value>Since {0} there was no committed row with this key.</value>
+    <comment>{0} = date and time</comment>
+  </data>
+  <data name="RowHistory_Unchanged" xml:space="preserve">
+    <value>Since {0} the row was not changed.</value>
+    <comment>{0} = date and time</comment>
+  </data>
+  <data name="RowHistory_Version" xml:space="preserve">
+    <value>Version</value>
+    <comment>Column heading: time and kind of a version</comment>
+  </data>
+  <data name="RowHistory_Before" xml:space="preserve">
+    <value>before</value>
+    <comment>In place of a time: the version there was at the start</comment>
+  </data>
+  <data name="RowHistory_BeforeValue" xml:space="preserve">
+    <value>Before: {0}</value>
+    <comment>Tooltip of a changed cell; {0} = the value in the version before</comment>
+  </data>
+  <data name="RowHistory_Inserted" xml:space="preserve">
+    <value>inserted</value>
+    <comment>What made the version</comment>
+  </data>
+  <data name="RowHistory_Changed" xml:space="preserve">
+    <value>changed</value>
+    <comment>What made the version</comment>
+  </data>
+  <data name="RowHistory_Deleted" xml:space="preserve">
+    <value>deleted</value>
+    <comment>What made the version</comment>
+  </data>
+  <data name="RowHistory_Existing" xml:space="preserve">
+    <value>there already</value>
+    <comment>The version there was at the start of the period</comment>
+  </data>
+  <data name="RowHistory_SameValues" xml:space="preserve">
+    <value>written, same values</value>
+    <comment>An update that changed no value shown</comment>
+  </data>
+  <data name="RowHistory_ExistingTitle" xml:space="preserve">
+    <value>The row as it was at the start. When it became so is not known.</value>
+    <comment>Tooltip</comment>
+  </data>
+  <data name="RowHistory_DeletedTitle" xml:space="preserve">
+    <value>The values it had last. A changed primary key looks the same: under the old key the row is deleted.</value>
+    <comment>Tooltip</comment>
+  </data>
+  <data name="RowHistory_SameValuesTitle" xml:space="preserve">
+    <value>An update wrote the values the row already had – or changed only what is not compared, such as the end of a long CLOB.</value>
+    <comment>Tooltip</comment>
+  </data>
+  <data name="RowHistory_Note" xml:space="preserve">
+    <value>Only what was committed, one version per transaction; times are exact to about three seconds. Who it was, the undo does not say.</value>
+    <comment>Footer</comment>
+  </data>
+  <data name="RowHistory_PartlyCompared" xml:space="preserve">
+    <value>Of these columns only the length and, for text, the beginning are compared, another change does not show: {0}</value>
+    <comment>{0} = names of LOB columns</comment>
+  </data>
+  <data name="RowHistory_KeyChanged" xml:space="preserve">
+    <value>key changed</value>
+    <comment>What made the version: the row took this primary key</comment>
+  </data>
 </root>

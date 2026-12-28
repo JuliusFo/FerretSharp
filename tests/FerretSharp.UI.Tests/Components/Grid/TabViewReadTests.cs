@@ -120,6 +120,28 @@ public sealed class TabViewReadTests : ComponentTest
         await Wait.UntilAsync(() => Calls("refresh") == 1, "the grid to read");
     }
 
+    /// <summary>WP-124: the clicked row's history from the cell menu, the focused one's from the palette – and it stays closed for a new row.</summary>
+    [Fact]
+    public async Task The_history_opens_for_the_clicked_row_and_for_the_focused_one()
+    {
+        App.KundenDetails = App.KundenDetails with { PrimaryKey = ["ID"] };
+        var (view, tab) = await OpenAsync();
+        RowKey.PrimaryKey Shown() => view.FindComponent<Bunit.TestDoubles.Stub<RowHistoryDialog>>().Instance.Parameters.Get(d => d.Key);
+        var menu = new GridContextMenuRequest(new RowData(new RowKey.PrimaryKey([1m]), [1m]), 0, "1", [], 0, 0, 0, 100, 100);
+        await view.InvokeAsync(() => view.FindComponent<FerretGrid>().Instance.OnContextMenu.InvokeAsync(menu));
+        await view.InvokeAsync(() => view.FindComponent<Bunit.TestDoubles.Stub<GridContextMenu>>().Instance.Parameters.Get(m => m.OnShowHistory).InvokeAsync());
+        Assert.Equal(new RowKey.PrimaryKey([1m]), Shown());
+
+        tab.Focus.Move(new FocusedTableRow(App.KundenDetails, new FormRow(new RowData(new RowKey.PrimaryKey([2m]), [2m]), null)), this, moved: true);
+        await CommandAsync(view, tab, TabCommand.RowHistory);
+        Assert.Equal(new RowKey.PrimaryKey([2m]), Shown());
+
+        tab.Focus.Move(new FocusedTableRow(App.KundenDetails, new FormRow(null, null)), this, moved: true);
+        Assert.Equal(GridText.RowHistory_NewRow, RowHistoryRows.Unavailable(tab));
+        tab.Mode = TabMode.Structure;
+        Assert.Equal(ShellText.Palette_NotInThisTab, RowHistoryRows.Unavailable(tab));
+    }
+
     /// <summary>The cell menu's commands name rows by position (A3): other rows stand there by now.</summary>
     [Fact]
     public async Task A_command_of_the_cell_menu_for_rows_that_moved_changes_nothing()

@@ -2032,4 +2032,100 @@
   <data name="Inspector_NeededByEf" xml:space="preserve">
     <value>Kein Code nutzt die Property selbst, aber EF Core braucht die Spalte (Schlüssel, Concurrency-Token, Diskriminator oder Abfragefilter).</value>
   </data>
+  <data name="RowHistory_Menu" xml:space="preserve">
+    <value>Verlauf der Zeile …</value>
+  </data>
+  <data name="RowHistory_MenuTitle" xml:space="preserve">
+    <value>Wann die Zeile eingefügt, geändert oder gelöscht wurde und welche Werte sich geändert haben, soweit das Undo der Datenbank reicht. Nur lesend, braucht keine Audit-Tabelle.</value>
+  </data>
+  <data name="RowHistory_NoViews" xml:space="preserve">
+    <value>Eine View hat keine Versionen ihrer Zeilen – öffne die Tabelle dahinter.</value>
+  </data>
+  <data name="RowHistory_NoKey" xml:space="preserve">
+    <value>Ohne aktiven und validierten Primärschlüssel lassen sich die Versionen einer Zeile nicht von denen einer anderen unterscheiden.</value>
+  </data>
+  <data name="RowHistory_NewRow" xml:space="preserve">
+    <value>Die Zeile steht noch nicht in der Datenbank.</value>
+  </data>
+  <data name="RowHistory_NoRow" xml:space="preserve">
+    <value>Setze zuerst den Fokus auf eine Zeile.</value>
+  </data>
+  <data name="RowHistory_Title" xml:space="preserve">
+    <value>Verlauf der Zeile – {0}</value>
+  </data>
+  <data name="RowHistory_Reading" xml:space="preserve">
+    <value>Versionen der Zeile werden gelesen …</value>
+  </data>
+  <data name="RowHistory_ReadAgain" xml:space="preserve">
+    <value>Neu lesen</value>
+  </data>
+  <data name="RowHistory_Cancelled" xml:space="preserve">
+    <value>Das Lesen wurde abgebrochen.</value>
+  </data>
+  <data name="RowHistory_Since" xml:space="preserve">
+    <value>Ab {0}. Was davor war, steht hier nicht.</value>
+  </data>
+  <data name="RowHistory_SinceUndo" xml:space="preserve">
+    <value>Ab {0} – weiter reicht das Undo der Datenbank nicht zurück. Was davor war, ist nicht bekannt.</value>
+  </data>
+  <data name="RowHistory_SinceDdl" xml:space="preserve">
+    <value>Ab {0} – davor lief DDL auf der Tabelle (auch ein Grant oder Index zählt), gelesen wird der Verlauf erst danach.</value>
+  </data>
+  <data name="RowHistory_Truncated" xml:space="preserve">
+    <value>Nur {0:N0} Versionen werden gezeigt, es gibt mehr.</value>
+  </data>
+  <data name="RowHistory_KeyChangedTitle" xml:space="preserve">
+    <value>Hier bekam die Zeile diesen Primärschlüssel: Bis dahin hatte sie einen anderen, ihr früherer Verlauf steht unter jenem Schlüssel.</value>
+  </data>
+  <data name="RowHistory_NotCompared" xml:space="preserve">
+    <value>Von diesen Spalten ist nur bekannt, ob sie NULL sind, ein geänderter Wert fällt nicht auf: {0}</value>
+  </data>
+  <data name="RowHistory_NoRowThen" xml:space="preserve">
+    <value>Seit {0} gab es keine committete Zeile mit diesem Schlüssel.</value>
+  </data>
+  <data name="RowHistory_Unchanged" xml:space="preserve">
+    <value>Seit {0} wurde die Zeile nicht geändert.</value>
+  </data>
+  <data name="RowHistory_Version" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="RowHistory_Before" xml:space="preserve">
+    <value>davor</value>
+  </data>
+  <data name="RowHistory_BeforeValue" xml:space="preserve">
+    <value>Vorher: {0}</value>
+  </data>
+  <data name="RowHistory_Inserted" xml:space="preserve">
+    <value>eingefügt</value>
+  </data>
+  <data name="RowHistory_Changed" xml:space="preserve">
+    <value>geändert</value>
+  </data>
+  <data name="RowHistory_Deleted" xml:space="preserve">
+    <value>gelöscht</value>
+  </data>
+  <data name="RowHistory_Existing" xml:space="preserve">
+    <value>schon da</value>
+  </data>
+  <data name="RowHistory_SameValues" xml:space="preserve">
+    <value>geschrieben, gleiche Werte</value>
+  </data>
+  <data name="RowHistory_ExistingTitle" xml:space="preserve">
+    <value>Die Zeile, wie sie am Anfang war. Wann sie so wurde, ist nicht bekannt.</value>
+  </data>
+  <data name="RowHistory_DeletedTitle" xml:space="preserve">
+    <value>Die Werte, die sie zuletzt hatte. Ein geänderter Primärschlüssel sieht genauso aus: Unter dem alten Schlüssel ist die Zeile gelöscht.</value>
+  </data>
+  <data name="RowHistory_SameValuesTitle" xml:space="preserve">
+    <value>Ein Update hat die Werte geschrieben, die schon dastanden – oder nur geändert, was nicht verglichen wird, etwa das Ende eines langen CLOB.</value>
+  </data>
+  <data name="RowHistory_Note" xml:space="preserve">
+    <value>Nur Committetes, je Transaktion eine Version; Zeiten auf etwa drei Sekunden genau. Wer es war, sagt das Undo nicht.</value>
+  </data>
+  <data name="RowHistory_PartlyCompared" xml:space="preserve">
+    <value>Von diesen Spalten werden nur die Länge und bei Text der Anfang verglichen, eine andere Änderung fällt nicht auf: {0}</value>
+  </data>
+  <data name="RowHistory_KeyChanged" xml:space="preserve">
+    <value>Schlüssel geändert</value>
+  </data>
 </root>

@@ -118,4 +118,10 @@ internal sealed class ReadSessionData(ReadSession reads, long? asOf) : IDataAcce
 
     public Task<DiffRead> ReadDiffAsync(TableDetails table, IReadOnlyList<FilterCondition> filters, long scn, CancellationToken cancellationToken) =>
         ReadAsync((data, ct) => data.ReadDiffAsync(table, filters, scn, ct), cancellationToken);
+
+    public Task<RowVersionsRead> ReadRowVersionsAsync(TableDetails table, RowKey.PrimaryKey key, long fromScn, CancellationToken cancellationToken) =>
+        ReadAsync((data, ct) => data.ReadRowVersionsAsync(table, key, fromScn, ct), cancellationToken);
+
+    public Task<TimeSpan?> SinceDdlAsync(TableRef table, CancellationToken cancellationToken) =>
+        ReadAsync((data, ct) => data.SinceDdlAsync(table, ct), cancellationToken);
 }

@@ -822,6 +822,29 @@ public sealed class TabSatelliteTests : IAsyncDisposable
         Assert.Equal(acts && !returned, commands.Count == 1);
     }
 
+    /// <summary>WP-124: the history of the focused row opens in the tab's own window; without a row nothing happens.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_row_history_opens_in_the_tab_s_window_for_a_focused_row(bool focused)
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var tab = _app.AddPendingWork(scope);
+        var satellite = _app.Shell.ShowInOwnWindow(tab)!;
+        if (focused)
+        {
+            var details = _app.KundenDetails with { PrimaryKey = ["ID"] };
+            tab.Focus.Move(new FocusedTableRow(details, new(new(new RowKey.PrimaryKey([1m]), [1m]), null)), this, moved: true);
+        }
+
+        var commands = new List<(WorkspaceTab Tab, TabCommand Command)>();
+        _app.Shell.TabCommandRequested += (t, c) => commands.Add((t, c));
+
+        Assert.Equal(focused, SatelliteActions.Run(ShortcutAction.RowHistory, satellite, _app.Controller, cellEditing: false));
+
+        Assert.Equal(focused ? [(tab, TabCommand.RowHistory)] : [], commands);
+    }
+
     /// <summary>Review 3.83.0, C2: Ctrl+S in a tab's own window writes its workspace – not a locked one, and it commits nothing.</summary>
     [Theory]
     [InlineData(false)]

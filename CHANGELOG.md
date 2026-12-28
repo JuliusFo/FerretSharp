@@ -9,11 +9,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Data quality* on the report page, also without a C# model: *Check* counts orphaned values of every relationship without an enabled and validated constraint, values your enums do not know and sequences that are not above their highest key. *Show rows* opens the table filtered to them, *Create constraint*, *Enable…* and *Correct…* offer the DDL that puts it right. It reads on a session of its own, goes on while you work elsewhere, and keeps the numbers of the last check (no values) to show what changed.
 - *Schema history* of each connection: what changed in tables, views, columns, constraints, indexes and PL/SQL units, by day, with before and after and a search for a name. Open it from the status bar, the command palette or the menu of the connection.
 - *Look for changes in the background* (*Settings › Connection*, on): while a connection is open, a short query asks about every 15 minutes whether something moved in the schema; only then its structure is read again. The status bar and the schema history show what changed.
+- *History of the row…* in the cell menu, the command palette and the data diff: when a row was inserted, changed or deleted and which values changed, without an audit table. It reaches back as far as the database's undo does (or to the last DDL on the table) and says since when; for tables with a primary key, read only.
 
 ### Changed
 - *Changes since your last visit*: connecting reads the structure of the schema only if something moved since it was read last. DDL that ran in FerretSharp no longer counts (what became invalid by it does); the schema history marks it. A PL/SQL unit or view that became valid again and then invalid once more counts again.
 
 ### Fixed
+- Data diff and time travel on a table of another owner explain the missing right `FLASHBACK` with a newer Oracle 23, too (ORA-41900).
 - Form: the tooltip of the footprints below "Referenced by" announced a linked tab even when they open the detail pane under the grid. All tooltips of the footprints follow at once when another window changes *Open linked in*.
 
 ## [3.85.0] - 2026-12-27

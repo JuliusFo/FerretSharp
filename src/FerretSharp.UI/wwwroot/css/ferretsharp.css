@@ -2723,6 +2723,20 @@ table.diff th.diff-status { z-index: 2; background: var(--grid-header); }
 table.diff tr.deleted td:not(.diff-status) { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
 table.diff td.cell-changed { background: color-mix(in srgb, var(--yellow) 22%, transparent); }
 table.diff i.null { color: var(--faint); font-style: italic; }
+/* In line with the status: the virtualized rows are 27 px high, a button on a line of its own made them higher. */
+.icon-btn.diff-history { display: inline-grid; width: 20px; height: 20px; margin-left: 4px; vertical-align: middle; opacity: 0; }
+table.diff tr:hover .icon-btn.diff-history, .icon-btn.diff-history:focus-visible { opacity: 1; }
+
+/* The history of a row (WP-124): the versions as in the data diff, in a dialog. */
+.dialog.row-history-dialog { width: fit-content; min-width: min(680px, 96vw); max-width: 96vw; max-height: 90vh; }
+.row-history-dialog header { justify-content: flex-start; gap: 14px; }
+.row-history-dialog header .spacer { flex: 1; }
+.row-history-dialog header .check { padding-top: 0; font-weight: 400; font-size: 12.5px; }
+.row-history-dialog .detail-status { padding: 24px 18px; }
+.row-history-dialog footer .muted { max-width: 620px; font-size: 12px; }
+.row-history-key { margin-left: 8px; font-family: var(--mono); font-weight: 400; font-size: 12.5px; color: var(--muted); }
+.row-history-none { margin: 0; padding: 14px 18px; }
+.row-history-at { display: inline-block; min-width: 128px; margin-right: 8px; font-variant-numeric: tabular-nums; }
 table.diff th.num, table.diff td.num { text-align: right; }
 table.diff .diff-status input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: middle; }
 .diff-rows-head .spacer { flex: 1; }

@@ -156,7 +156,16 @@
     }
 </div>
 
+@if (_history is { } history)
+{
+    @* WP-124: from here a deleted row has its history, too. *@
+    <FerretSharp.UI.Components.Grid.RowHistoryDialog @key="history.Key" WorkspaceId="Tab.WorkspaceId" Table="history.Table" Key="history.Key" OnClose="() => _history = null" />
+}
+
 @code {
+    /// <summary>The row whose history is shown.</summary>
+    private (TableDetails Table, RowKey.PrimaryKey Key)? _history;
+
     [Parameter, EditorRequired]
     public DataDiffTab Tab { get; set; } = null!;
 
@@ -364,6 +373,10 @@
                                 <td class="diff-status">
                                     <input type="checkbox" aria-label="@ShellText.DataDiff_PickRow" checked="@IsPicked(diff, row)" @onchange="e => Pick(diff, row, e.Value is true)" />
                                     <span class="change-kind @StatusClass(row.Status)">@StatusLabel(row.Status)</span>
+                                    @if (row.Key is RowKey.PrimaryKey rowKey)
+                                    {
+                                        <button class="icon-btn ghost small diff-history" title="@GridText.RowHistory_Menu" @onclick="() => _history = (diff.Table, rowKey)">@Icons.RowHistory</button>
+                                    }
                                 </td>
                                 @foreach (var c in columns)
                                 {

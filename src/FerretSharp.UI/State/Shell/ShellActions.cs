@@ -99,6 +99,9 @@ public static class ShellActions
                 context => WithTab(context)
                     ?? (context.ActiveTab is TableTab table ? WorkspaceLifecycle.TimeTravelUnavailable(table) : ShellText.Palette_NotInThisTab),
                 (shell, tab, _) => shell.State.AskTimeTravel((TableTab)tab)),
+            [ShortcutAction.RowHistory] = new(
+                context => WithTab(context) ?? (context.ActiveTab is TableTab table ? RowHistoryRows.Unavailable(table) : ShellText.Palette_NotInThisTab),
+                (shell, _, _) => shell.State.RequestTabCommand(TabCommand.RowHistory)),
             [ShortcutAction.RevealInExplorer] = OnTab(
                 context => WithTab(context) ?? (context.ActiveTab is TableTab or PlSqlTab ? null : ShellText.Palette_NotInThisTab),
                 (shell, tab, _) => shell.State.RevealInExplorer(tab)),

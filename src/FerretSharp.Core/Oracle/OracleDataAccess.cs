@@ -329,7 +329,10 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
     private static async Task<DatabasePoint> ReadPointAsync(DbDataReader reader, CancellationToken cancellationToken)
     {
         await reader.ReadAsync(cancellationToken);
-        return new DatabasePoint(Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture), reader.IsDBNull(1) ? "" : reader.GetString(1));
+        return new DatabasePoint(Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture), reader.IsDBNull(1) ? "" : reader.GetString(1))
+        {
+            At = reader.FieldCount > 2 ? OracleReading.Oracle(reader).GetDateTimeOffset(2) : null,
+        };
     }
 
     public async Task<TimeSpan?> UndoReachAsync(CancellationToken cancellationToken)
@@ -379,6 +382,45 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
                 async (reader, ct) => await reader.ReadAsync(ct) && !reader.IsDBNull(0) && reader.GetString(0) == "ENABLED", cancellationToken);
         return new DiffRead(rows, more, query.Omitted, query.RowKey, rowMovement);
     }
+
+    public async Task<RowVersionsRead> ReadRowVersionsAsync(TableDetails table, RowKey.PrimaryKey key, long fromScn, CancellationToken cancellationToken)
+    {
+        var query = QueryBuilder.BuildRowVersions(table, key, fromScn, RowHistory.MaxVersions + 1);
+        return await session.ExecuteReaderAsync(query.Sql, query.Parameters, async (reader, ct) =>
+        {
+            var oracle = OracleReading.Oracle(reader);
+            var versions = new List<RowVersion>();
+            while (await reader.ReadAsync(ct))
+            {
+                if (versions.Count == RowHistory.MaxVersions)
+                {
+                    return new RowVersionsRead(versions, true); // the last row only tells there are more
+                }
+
+                var kind = (reader.IsDBNull(2) ? null : reader.GetString(2)) switch
+                {
+                    "I" => RowVersionKind.Inserted,
+                    "U" => RowVersionKind.Changed,
+                    "D" => RowVersionKind.Deleted,
+                    _ => RowVersionKind.Existing,
+                };
+                versions.Add(new RowVersion(
+                    kind,
+                    reader.IsDBNull(0) ? null : Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture),
+                    reader.IsDBNull(1) ? null : oracle.GetDateTimeOffset(1),
+                    ReadRow(oracle, query.Columns, omitted: null, query.HasRowId, query.RowKey, table, QueryBuilder.VersionColumns)));
+            }
+
+            return new RowVersionsRead(versions, false);
+        }, OracleSession.WholeLobs, cancellationToken, repeatInNewSnapshot: false);
+    }
+
+    public Task<TimeSpan?> SinceDdlAsync(TableRef table, CancellationToken cancellationToken) =>
+        session.ExecuteReaderAsync(QueryBuilder.SinceDdlSql,
+            [new QueryParameter("p_owner", table.Owner, OracleTypeHint.Varchar2), new QueryParameter("p_table", table.Name, OracleTypeHint.Varchar2)],
+            async (reader, ct) => await reader.ReadAsync(ct) && !reader.IsDBNull(0)
+                ? TimeSpan.FromSeconds(Convert.ToDouble(reader.GetValue(0), CultureInfo.InvariantCulture))
+                : (TimeSpan?)null, cancellationToken);
 
     public async Task<LobRead> ReadLobAsync(TableDetails table, RowKey key, int column, CancellationToken cancellationToken)
     {

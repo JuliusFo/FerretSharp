@@ -56,8 +56,11 @@ internal static class OracleErrorCodes
     /// <summary>Row locked by another session: WAIT timeout (ORA-30006; Oracle 23 reports ORA-00054 instead) or NOWAIT.</summary>
     public static readonly IReadOnlySet<int> RowLocked = new HashSet<int> { 30006, ResourceBusy };
 
+    /// <summary>ORA-01031: insufficient privileges.</summary>
+    public const int InsufficientPrivileges = 1031;
+
     /// <summary>No rights on a dictionary view (V$…): table or view does not exist (ORA-00942), insufficient privileges (ORA-01031).</summary>
-    public static readonly IReadOnlySet<int> MissingRights = new HashSet<int> { 942, 1031 };
+    public static readonly IReadOnlySet<int> MissingRights = new HashSet<int> { 942, InsufficientPrivileges };
 
     /// <summary>"ORA-00942".</summary>
     public static string Code(int number) => $"ORA-{number:00000}";

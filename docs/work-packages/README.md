@@ -287,6 +287,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [R26](r26-review-unreleased.md) | Fehler, Tests, Doku nach dem Review aller Änderungen seit 3.84.0 | Core `ChangeTracker.SeeAgain`, `SqlRedaction`; UI `FerretGrid.ReloadAfterTypingAsync`, `GridEditing`, `FilterBar` | 3.85.0 | – |
 | [WP-43](wp-43-relationship-check.md) | Datenqualität im Bericht: verwaiste Werte, unbekannte Enum-Werte, Sequenz-Rückstand | Core `Quality/`, `ActiveConnection.CheckReads`; UI `QualityService`, `ReportQuality` | – | 0077 |
 | [WP-120](wp-120-schema-history.md) | Verlauf der Schema-Änderungen je Verbindung, auch im Hintergrund geprüft | Core `ObjectStamps`, `SchemaHistoryStore`, `OwnDdl`; UI `SinceLastVisitService`, `SchemaWatch`, `SchemaHistoryDialog` | – | 0078 |
+| [WP-124](wp-124-row-history.md) | Verlauf einer Zeile ohne Audit-Tabelle (Flashback Version Query) | Core `QueryBuilder.Versions`, `RowHistory`; UI `RowHistoryDialog`, `RowHistoryRows` | – | 0079 |
 
 ## Neues Protokoll
 

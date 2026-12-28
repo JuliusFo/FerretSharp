@@ -55,6 +55,8 @@
             {
                 <QuickAction Icon="Icons.Records" Label="@($"{GridText.GridMenu_Records} · {RowsText(Request.JumpRows.Count)}")" Title="@GridText.GridMenu_RecordsTitle"
                              Unavailable="@RecordsUnavailable" OnClick="ShowRecordsAsync" />
+                <QuickAction Icon="Icons.RowHistory" Label="@GridText.RowHistory_Menu" Title="@GridText.RowHistory_MenuTitle"
+                             Unavailable="@RowHistoryRows.Unavailable(Details, Request.Row.Key)" OnClick="ShowHistoryAsync" />
                 <QuickAction Icon="Icons.Transfer" Label="@($"{GridText.GridMenu_CopyToConnection} · {RowsText(Request.JumpRows.Count)}")" Title="@GridText.GridMenu_CopyToConnectionTitle"
                              Unavailable="@CopyUnavailable" OnClick="CopyToConnectionAsync" />
             }
@@ -321,6 +323,16 @@
     {
         await CloseAsync();
         await OnShowRecords.InvokeAsync();
+    }
+
+    /// <summary>Opens the history of the clicked row (WP-124).</summary>
+    [Parameter]
+    public EventCallback OnShowHistory { get; set; }
+
+    private async Task ShowHistoryAsync()
+    {
+        await CloseAsync();
+        await OnShowHistory.InvokeAsync();
     }
 
     private async Task OpenLobAsync()

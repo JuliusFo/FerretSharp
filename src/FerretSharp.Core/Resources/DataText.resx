@@ -249,4 +249,16 @@
     <value>One of these tables was changed by DDL since then (ORA-01466) – its earlier state can only be read from a time after that: {0}</value>
     <comment>Time travel with a relationship filter; {0} = OWNER.TABLE, …</comment>
   </data>
+  <data name="HistoryUndoTooShort" xml:space="preserve">
+    <value>The database’s undo does not even reach back a minute – there is no history of the row to read.</value>
+    <comment>History of a row failed with ORA-01555/08180/08181/30052</comment>
+  </data>
+  <data name="HistoryTableChanged" xml:space="preserve">
+    <value>The table was changed by DDL a moment ago (ORA-01466). What was before can no longer be read; the row’s history begins anew from here.</value>
+    <comment>History of a row failed with ORA-01466</comment>
+  </data>
+  <data name="HistoryNoVersions" xml:space="preserve">
+    <value>Oracle keeps no versions of this table’s rows (ORA-30051) – it is a temporary or an external table.</value>
+    <comment>History of a row failed with ORA-30051</comment>
+  </data>
 </root>

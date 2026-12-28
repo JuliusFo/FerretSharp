@@ -47,6 +47,9 @@ public static class SatelliteActions
             case ShortcutAction.ToggleCondition when tab is TableTab { TimeTravel: null }:
                 shell.State.RequestTabCommand(tab, TabCommand.ToggleCondition);
                 return true;
+            case ShortcutAction.RowHistory when tab is TableTab table && RowHistoryRows.Unavailable(table) is null:
+                shell.State.RequestTabCommand(tab, TabCommand.RowHistory);
+                return true;
             case ShortcutAction.Flush:
                 if (shell.State.FindWorkspace(tab.WorkspaceId) is not { } workspace || !shell.Hub.ScopeOfWorkspace(tab.WorkspaceId).Workspaces.IsWritable(tab.WorkspaceId))
                 {

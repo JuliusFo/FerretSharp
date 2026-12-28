@@ -75,6 +75,34 @@ public sealed class DataDiffViewTests : ComponentTest
         Assert.Contains("…", view.Find(".diff-counts").TextContent, StringComparison.Ordinal);
     }
 
+    /// <summary>WP-124: from here a deleted row has its history; a row known only by its ROWID has none.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_row_with_a_primary_key_offers_its_history(bool withKey)
+    {
+        RowKey.PrimaryKey? read = null;
+        App.ReadRowVersions = (key, _, _) =>
+        {
+            read = key;
+            return Task.FromResult(new RowVersionsRead([], false));
+        };
+        var row = withKey ? Row(2, "weg") : new RowData(new RowKey.RowId("AAA"), [2m, "weg", null]);
+        var view = await RenderAsync(false, false, new DiffSideRow(false, row));
+        Assert.Equal(withKey ? 1 : 0, view.FindAll(".diff-history").Count);
+        if (!withKey)
+        {
+            return;
+        }
+
+        await FireAsync(view, ".diff-history", e => e.ClickAsync());
+
+        await view.WaitForAssertionAsync(() => Assert.NotNull(view.Find(".row-history-dialog .row-history-none")));
+        Assert.Equal(new RowKey.PrimaryKey([2m]), read);
+        await FireAsync(view, ".row-history-dialog footer .btn.primary", e => e.ClickAsync());
+        Assert.Empty(view.FindAll(".row-history-dialog"));
+    }
+
     [Fact]
     public async Task The_details_of_an_error_on_prod_hide_its_values()
     {

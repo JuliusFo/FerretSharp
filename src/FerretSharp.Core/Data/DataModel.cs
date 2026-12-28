@@ -319,6 +319,17 @@ public interface IDataAccess : IRowLookup
     /// </exception>
     Task<DiffRead> ReadDiffAsync(TableDetails table, IReadOnlyList<FilterCondition> filters, long scn, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The committed versions a row had since <paramref name="fromScn"/> (WP-124, <see cref="QueryBuilder.BuildRowVersions"/>), at most
+    /// <see cref="RowHistory.MaxVersions"/>. Never the session's own uncommitted changes; <see cref="RowHistory.ReadAsync"/> chooses the start.
+    /// In a locked session up to its snapshot, which <see cref="PointBackAsync"/> – asked for the start just before – began anew.
+    /// </summary>
+    /// <exception cref="Connections.DatabaseException">As <see cref="ReadDiffAsync"/>; <see cref="DataDiffErrors.ExplainHistory"/> explains them.</exception>
+    Task<RowVersionsRead> ReadRowVersionsAsync(TableDetails table, RowKey.PrimaryKey key, long fromScn, CancellationToken cancellationToken);
+
+    /// <summary>How long ago the table was last changed by DDL (<see cref="QueryBuilder.SinceDdlSql"/>); null if the dictionary does not show it.</summary>
+    Task<TimeSpan?> SinceDdlAsync(TableRef table, CancellationToken cancellationToken);
+
     /// <summary>Rows fetched for the actual plan unless the whole result is wanted: one grid page.</summary>
     public const int ActualPlanPageSize = 500;
 
@@ -355,7 +366,14 @@ public sealed record LobRead(bool Found, object? Value);
 /// An SCN with the database it belongs to (WP-78): <c>DB_NAME/CON_NAME/CON_DBID</c>. A start point or time travel tab of another
 /// database – a profile switched to another one, a test database set up anew under the same name – is dropped.
 /// </summary>
-public sealed record DatabasePoint(long Scn, string Database);
+public sealed record DatabasePoint(long Scn, string Database)
+{
+    /// <summary>
+    /// The time asked for on the database's clock (<see cref="IDataAccess.PointBackAsync"/>); null for the point of now. What is told beside
+    /// times of the database is told on its clock, too: that of the PC may be minutes off (review of WP-124, 1).
+    /// </summary>
+    public DateTimeOffset? At { get; init; }
+}
 
 /// <summary>Sizes of whole LOB values FerretSharp handles (characters for CLOB, bytes for BLOB).</summary>
 public static class LobLimits
