@@ -90,7 +90,9 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
             _ = running.ContinueWith(_ => Uncount(), TaskScheduler.Default);
             try
             {
-                return await running.WaitAsync(both.Token);
+                var result = await running.WaitAsync(both.Token);
+                Uncount(); // before the caller goes on: its call is over, and the session idle for who asks next (IsIdle)
+                return result;
             }
             catch (Exception) when (both.IsCancellationRequested || !ReferenceEquals(Volatile.Read(ref _current), held))
             {

@@ -120,4 +120,5 @@ Entscheidung des Nutzers: „Alle beheben. Alle 12 Punkte; durch dich ungültig 
 - **K8** Eine nicht lesbare Verlaufsdatei sah aus wie ein leerer Verlauf: behoben, eigener Text.
 - **K9** `FLASHBACK … RENAME TO` und `CREATE VIEW` mit vielen Zusätzen: behoben.
 - **N1** (zweiter Durchgang, durch die Korrektur zu M1 entstanden) Eine View, die als ungültig gesehen war, zeigte nach dem Wiedergültigwerden jede Spalte als geändert (`UNDEFINED → …`): behoben.
+- **T1** (dritter Blick) Ein neuer Test war instabil, unter Last nachgestellt: Ein beendeter Aufruf der Explorer-Session zählte noch einen Moment als laufend, die Hintergrundprüfung ließ die Verbindung dann aus. Behoben in `ExplorerSession` (zählt herunter, bevor der Aufrufer weiterläuft), und die Tests warten vor jedem Takt auf die freie Session.
 - **K10** Tests für belegte Session, Trennen während der Prüfung und abgelehnte Anmeldung ergänzt.

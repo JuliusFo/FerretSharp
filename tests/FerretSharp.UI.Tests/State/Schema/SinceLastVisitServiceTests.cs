@@ -718,6 +718,8 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Empty(await EntriesAsync());
         for (var i = 0; i < SinceLastVisitService.BetweenReads / SchemaWatch.Tick; i++)
         {
+            // The connect may still read something else: the watch would leave the session alone, and no tick comes after the last.
+            await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle, "the connect is through");
             _time.AdjustTime(_time.GetUtcNow() + SchemaWatch.Tick);
             await watch.TickAsync();
         }
@@ -864,6 +866,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         async Task<int> TickAsync(TimeSpan after)
         {
+            await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle && other.Active.ExplorerIsIdle, "the connects are through");
             asked = 0;
             _time.AdjustTime(_time.GetUtcNow() + after); // without the timer: each tick is awaited here
             await watch.TickAsync();
@@ -959,6 +962,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
 
         await _settings.UpdateAsync(s => s with { SinceLastVisit = true }, Ct);
+        await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle, "the connect is through");
         await watch.TickAsync();
 
         Assert.NotNull(service.ReportOf(_profile.Id, scope.Active.Schema));
