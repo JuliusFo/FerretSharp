@@ -38,6 +38,7 @@ public sealed class RowHistoryDialogTests : ComponentTest
 
         await dialog.WaitForAssertionAsync(() => Assert.Equal([GridText.RowHistory_Deleted, GridText.RowHistory_Changed, GridText.RowHistory_Existing],
             dialog.FindAll("tbody .change-kind").Select(e => e.TextContent)));
+        Assert.Equal("ID 7", dialog.Find(".row-history-key").TextContent);
         Assert.Equal([GridText.RowHistory_Version, "NAME"], dialog.FindAll("th").Select(e => e.TextContent));
         Assert.Equal(TextFormat.Format(GridText.RowHistory_BeforeValue, "alt"), dialog.Find("td.cell-changed").GetAttribute("title"));
         Assert.Contains(TextFormat.Format(GridText.RowHistory_NotCompared, "ALT"), dialog.Markup, StringComparison.Ordinal);
@@ -71,17 +72,18 @@ public sealed class RowHistoryDialogTests : ComponentTest
     [Fact]
     public async Task Reading_can_be_cancelled_and_started_again()
     {
-        var first = true;
+        // Cancelled only once the read is under way: before, the second one would be the first here and wait without end.
+        var underWay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var dialog = await RenderAsync(async token =>
         {
-            if (first)
+            if (underWay.TrySetResult())
             {
-                first = false;
                 await Task.Delay(Timeout.Infinite, token);
             }
 
             return new([], false);
         });
+        await underWay.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
         await dialog.WaitForElementAsync(".spinner");
 
         await FireAsync(dialog, "footer .btn", e => e.ClickAsync());

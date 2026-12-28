@@ -41,9 +41,9 @@ public static class RowHistoryRows
     /// <summary>Whether "only changed columns" makes a difference.</summary>
     public static bool CanNarrow(RowHistory history) => Columns(history, onlyChanged: true).Count < history.Table.Columns.Count;
 
-    /// <summary>The key's values for the title; the row itself may have no version at all.</summary>
+    /// <summary>The key for the title ("KUNDE_ID 7"); the row itself may have no version at all.</summary>
     public static string KeyText(TableDetails table, RowKey.PrimaryKey key) => string.Join(" · ",
-        table.PrimaryKey.Select((name, i) => table.IndexOf(name) is >= 0 and var c ? CellFormatter.Format(table.Columns[c], key.Values[i]) ?? "NULL" : ""));
+        table.PrimaryKey.Select((name, i) => $"{name} {(table.IndexOf(name) is >= 0 and var c ? CellFormatter.Format(table.Columns[c], key.Values[i]) : null) ?? "NULL"}"));
 
     /// <summary>Columns of which only whether they hold a value is known (LONG, XMLTYPE, object types): a change of their value does not show.</summary>
     public static IReadOnlyList<string> NotCompared(TableDetails table)

@@ -13,7 +13,7 @@
 }
 <ModalFrame Label="@title" Class="row-history-dialog" OnCancel="OnClose" CloseOnBackdrop="true">
     <header>
-        <span>@title <span class="cr-key" title="@string.Join(", ", Table.PrimaryKey)">@RowHistoryRows.KeyText(Table, Key)</span></span>
+        <span>@title <span class="row-history-key">@RowHistoryRows.KeyText(Table, Key)</span></span>
         @if (_history is { } shown && RowHistoryRows.CanNarrow(shown))
         {
             <label class="check"><input type="checkbox" checked="@_onlyChanged" @onchange="e => _onlyChanged = e.Value is true" /> @ShellText.DataDiff_OnlyChangedColumns</label>
