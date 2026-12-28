@@ -78,4 +78,4 @@ Code-Review (2026-12-28, Auto-Modus, unabhängiger Reviewer-Agent über `1b9b8db
 Zweiter Durchgang (`a0dcd5a6..8528c640`): alle drei gedeckt, ein neuer K-Punkt.
 4. (K) Der Backlog-Eintrag nannte die Audit-Tabelle im Mockup „seit WP-63 abgewählt“, das Mockup ist aber jünger als WP-63 – Wortlaut berichtigt (diesen letzten Fix hat niemand unabhängig geprüft).
 
-Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt: Punkt 1 streicht die Kennzeichnung der Audit-Tabellen ganz, obwohl das bestätigte Mockup von WP-93 eine zeigt. Alternative: nur Audit-Tabellen mit eigenem deklariertem FK oder einer Beziehung aus dem C#-Modell kennzeichnen.
+Entschieden (Nutzer, 2026-12-28): Die Kennzeichnung der Audit-Tabellen (Punkt 1) bleibt ganz gestrichen, auch für Audit-Tabellen mit eigenem FK, obwohl das Mockup von WP-93 eine zeigt.
