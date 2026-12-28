@@ -28,6 +28,7 @@ public sealed class ConnectionScope : IAsyncDisposable
         Presentations = scope.ServiceProvider.GetRequiredService<PresentationService>();
         Linq = scope.ServiceProvider.GetRequiredService<LinqConsoleService>();
         Usage = scope.ServiceProvider.GetRequiredService<CodeUsageService>();
+        Quality = scope.ServiceProvider.GetRequiredService<QualityService>();
         if (profile is not null && scope.ServiceProvider.GetService<ILoggerFactory>() is { } loggers)
         {
             _activity = new ClrActivityLog(Models, Linq, loggers.CreateLogger<ClrActivityLog>(), profile.Name);
@@ -74,6 +75,9 @@ public sealed class ConnectionScope : IAsyncDisposable
 
     /// <summary>Uses of the model in the linked solution's code (WP-40), built when a view needs them.</summary>
     public CodeUsageService Usage { get; }
+
+    /// <summary>The data quality check of the connection (WP-43); its run goes on while the report page is closed.</summary>
+    public QualityService Quality { get; }
 
     /// <summary>The session was found gone (query or keep-alive); the banner offers to reconnect once it is shown.</summary>
     public DatabaseException? Lost => Active.Lost;

@@ -1,0 +1,442 @@
+using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Connections;
+using FerretSharp.Core.Quality;
+using FerretSharp.Core.Schema;
+using Microsoft.Extensions.Logging;
+
+namespace FerretSharp.UI.State;
+
+/// <summary>The last count of a relationship.</summary>
+/// <param name="Examples">Keys without a parent, of this run of the app only (decision of the user: no values are kept).</param>
+/// <param name="Before">The count before this one, if this run of the app made this one; null: nothing to compare with.</param>
+public sealed record RelationResult(long Rows, long Values, DateTimeOffset At, IReadOnlyList<string> Examples, long? Before);
+
+/// <summary>The values of an enum column no member stands for.</summary>
+/// <param name="Values">The values themselves, of this run of the app only; null after a restart.</param>
+public sealed record EnumResult(int Unknown, DateTimeOffset At, UnknownValues? Values);
+
+/// <summary>The sequences of the schema.</summary>
+/// <param name="Behind">Those for sure behind the highest key, by name.</param>
+/// <param name="Findings">Every sequence with its numbers, of this run of the app only; null after a restart.</param>
+public sealed record SequencesResult(IReadOnlyList<string> Behind, DateTimeOffset At, IReadOnlyList<SequenceFinding>? Findings);
+
+/// <summary>
+/// The data quality check of one connection (WP-43, ADR 0077): what there is to check, what is chosen, the run and what it found.
+/// The run belongs to the connection, not to the report page: it goes on while the user is elsewhere and ends when the connection
+/// does. One statement after the other on a session of its own (<see cref="ActiveConnection.CheckReads"/>). On the UI thread.
+/// </summary>
+public sealed class QualityService(ActiveConnection active, ClrModelManager models, QualityStore store, ILogger<QualityService> logger, TimeProvider? time = null) : IDisposable
+{
+    /// <summary>How long results may wait for being written while a run goes on: the app may be closed in the middle of one.</summary>
+    private static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(30);
+
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly Dictionary<string, RelationResult> _relationResults = [];
+
+    /// <summary>The same as it is kept, with what each result is about.</summary>
+    private readonly Dictionary<string, RelationCount> _counted = [];
+    private readonly Dictionary<(TableRef Table, string Column), EnumResult> _enumResults = [];
+
+    /// <summary>Why an entry has no new result, by its item: the last run failed there.</summary>
+    private readonly Dictionary<object, string> _errors = [];
+
+    /// <summary>The relationships chosen the other way than <see cref="IsChosenByDefault"/>.</summary>
+    private readonly HashSet<string> _switched = [];
+
+    /// <summary>What a failed statement or the step of a run is about: a relationship's key, a column, or this for the sequences.</summary>
+    private static readonly object SequencesItem = new();
+
+    private (IReadOnlyList<ForeignKeyInfo> ForeignKeys, object? Template, CheckedRelations Relations)? _relations;
+    private (ClrModelMapping Mapping, IReadOnlyList<CheckedColumn> Columns)? _columns;
+
+    /// <summary>What the results are of; another database, login or schema starts anew.</summary>
+    private (string Source, string Owner)? _loadedFor;
+    private Task _loading = Task.CompletedTask;
+
+    private CancellationTokenSource? _run;
+    private CancellationTokenSource? _step;
+    private bool _disposed;
+
+    /// <summary>Something to show changed; on the UI thread.</summary>
+    public event Action? Changed;
+
+    /// <summary>The relationships to check, as the schema and the C# model know them now; none while not connected.</summary>
+    public CheckedRelations Relations
+    {
+        get
+        {
+            if (active.Schema is not { } schema)
+            {
+                return CheckedRelations.None;
+            }
+
+            if (_relations is not { } known || !ReferenceEquals(known.ForeignKeys, schema.ForeignKeys) || !ReferenceEquals(known.Template, schema.AuditTemplate))
+            {
+                _relations = known = (schema.ForeignKeys, schema.AuditTemplate, CheckedRelations.Of(schema));
+            }
+
+            return known.Relations;
+        }
+    }
+
+    /// <summary>The enum columns of the C# model; none without one.</summary>
+    public IReadOnlyList<CheckedColumn> Columns
+    {
+        get
+        {
+            if (models.Mapping is not { } mapping)
+            {
+                return [];
+            }
+
+            if (_columns is not { } known || !ReferenceEquals(known.Mapping, mapping))
+            {
+                _columns = known = (mapping, CheckedColumns.Of(mapping));
+            }
+
+            return known.Columns;
+        }
+    }
+
+    // ---- what is chosen (for as long as the connection is open) ----
+
+    /// <summary>Tables are, views are not (decision of the user): reading a view may cost a lot.</summary>
+    private static bool IsChosenByDefault(CheckedRelation relation) => relation.FromTable;
+
+    public bool IsChosen(CheckedRelation relation)
+    {
+        ArgumentNullException.ThrowIfNull(relation);
+        return IsChosenByDefault(relation) != _switched.Contains(relation.Key);
+    }
+
+    public void Choose(IEnumerable<CheckedRelation> relations, bool chosen)
+    {
+        ArgumentNullException.ThrowIfNull(relations);
+        foreach (var relation in relations)
+        {
+            if (IsChosenByDefault(relation) == chosen)
+            {
+                _switched.Remove(relation.Key);
+            }
+            else
+            {
+                _switched.Add(relation.Key);
+            }
+        }
+
+        Changed?.Invoke();
+    }
+
+    public bool EnumsChosen { get; private set; } = true;
+
+    public bool SequencesChosen { get; private set; } = true;
+
+    public void ChooseEnums(bool chosen)
+    {
+        EnumsChosen = chosen;
+        Changed?.Invoke();
+    }
+
+    public void ChooseSequences(bool chosen)
+    {
+        SequencesChosen = chosen;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Anything at all to check with what is chosen.</summary>
+    public bool CanStart => active.IsConnected && active.Lost is null && active.Schema is not null && Items(everything: true).Count > 0;
+
+    // ---- what was found ----
+
+    public RelationResult? ResultOf(CheckedRelation relation)
+    {
+        ArgumentNullException.ThrowIfNull(relation);
+        return _relationResults.GetValueOrDefault(relation.Key);
+    }
+
+    public EnumResult? ResultOf(CheckedColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return _enumResults.GetValueOrDefault((column.Table.Ref, column.Column.Name));
+    }
+
+    public SequencesResult? Sequences { get; private set; }
+
+    public string? ErrorOf(CheckedRelation relation)
+    {
+        ArgumentNullException.ThrowIfNull(relation);
+        return _errors.GetValueOrDefault(relation.Key);
+    }
+
+    public string? ErrorOf(CheckedColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return _errors.GetValueOrDefault(ItemOf(column));
+    }
+
+    public string? SequencesError => _errors.GetValueOrDefault(SequencesItem);
+
+    /// <summary>Relationships with orphans, enum columns with unknown values and sequences behind, among what is there to check now.</summary>
+    public (int Relations, int Enums, int Sequences) Findings =>
+        (Relations.All.Count(r => ResultOf(r) is { Rows: > 0 }), Columns.Count(c => ResultOf(c) is { Unknown: > 0 }), Sequences?.Behind.Count ?? 0);
+
+    /// <summary>When something was checked last; null if nothing ever was.</summary>
+    public DateTimeOffset? LastAt
+    {
+        get
+        {
+            var times = Relations.All.Select(r => ResultOf(r)?.At).Concat(Columns.Select(c => ResultOf(c)?.At)).Append(Sequences?.At).OfType<DateTimeOffset>().ToList();
+            return times.Count == 0 ? null : times.Max();
+        }
+    }
+
+    // ---- the run ----
+
+    public bool Running => _run is not null;
+
+    /// <summary>The step running, from 1.</summary>
+    public int Step { get; private set; }
+
+    public int Steps { get; private set; }
+
+    /// <summary>When the run started, and when the step that runs did.</summary>
+    public DateTimeOffset? StartedAt { get; private set; }
+
+    public DateTimeOffset? StepStartedAt { get; private set; }
+
+    /// <summary>How long the last complete run took; null before one, and after a cancelled one.</summary>
+    public TimeSpan? Took { get; private set; }
+
+    private object? _current;
+    private readonly HashSet<object> _waiting = [];
+
+    public QualityProgress ProgressOf(CheckedRelation relation)
+    {
+        ArgumentNullException.ThrowIfNull(relation);
+        return ProgressOf(relation.Key);
+    }
+
+    public QualityProgress ProgressOf(CheckedColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return ProgressOf(ItemOf(column));
+    }
+
+    public QualityProgress SequencesProgress => ProgressOf(SequencesItem);
+
+    private QualityProgress ProgressOf(object item) =>
+        item.Equals(_current) ? QualityProgress.Running : _waiting.Contains(item) ? QualityProgress.Waiting : QualityProgress.None;
+
+    private static object ItemOf(CheckedColumn column) => (column.Table.Ref, column.Column.Name);
+
+    /// <summary>Reads what was found before (once per database, login and schema of the connection).</summary>
+    public Task LoadAsync() => Running ? Task.CompletedTask : LoadCoreAsync();
+
+    private Task LoadCoreAsync()
+    {
+        if (active.Schema is not { } schema || active.Profile is not { } profile)
+        {
+            return Task.CompletedTask;
+        }
+
+        var of = (SchemaStateStore.SourceOf(profile), schema.Owner);
+        return _loadedFor == of ? _loading : _loading = ReadAsync(profile.Id, of);
+    }
+
+    private async Task ReadAsync(Guid connection, (string Source, string Owner) of)
+    {
+        _loadedFor = of;
+        _relationResults.Clear();
+        _counted.Clear();
+        _enumResults.Clear();
+        _errors.Clear();
+        (Sequences, Took) = (null, null);
+        var state = await store.ReadAsync(connection, of.Source, of.Owner, CancellationToken.None);
+        if (_disposed || _loadedFor != of)
+        {
+            return;
+        }
+
+        foreach (var r in state.Relations)
+        {
+            _counted[r.Key] = r;
+            _relationResults[r.Key] = new(r.Rows, r.Values, r.At, [], null);
+        }
+
+        foreach (var e in state.Enums)
+        {
+            _enumResults[(e.Table, e.Column)] = new(e.Unknown, e.At, null);
+        }
+
+        Sequences = state.Sequences is { } s ? new(s.Behind, s.At, null) : null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Checks everything chosen, one after the other; does nothing while a run goes on. Failures stay with their entry.</summary>
+    /// <param name="everything">False: only the sequences, after one was set anew.</param>
+    public async Task StartAsync(ShellState shell, bool everything = true)
+    {
+        ArgumentNullException.ThrowIfNull(shell);
+        if (Running || active.Schema is not { } schema || active.Profile is not { } profile)
+        {
+            return;
+        }
+
+        var items = Items(everything);
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        using var run = _run = new CancellationTokenSource();
+        using var hold = active.CheckReads.Hold(); // open for the whole run, closed with it
+        (Step, Steps, StartedAt, Took) = (0, items.Count, _time.GetUtcNow(), everything ? null : Took);
+        _waiting.UnionWith(items.Select(i => i.Item));
+        var saved = _time.GetTimestamp();
+        var complete = true;
+        try
+        {
+            await LoadCoreAsync(); // the numbers before are part of what a run shows
+            foreach (var (item, check) in items)
+            {
+                if (run.IsCancellationRequested || !ReferenceEquals(active.Schema, schema) || active.Lost is not null)
+                {
+                    complete = false;
+                    break;
+                }
+
+                using var step = _step = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
+                (Step, _current, StepStartedAt) = (Step + 1, item, _time.GetUtcNow());
+                _waiting.Remove(item);
+                Changed?.Invoke();
+
+                var error = await check(shell, step.Token);
+                _step = null;
+                if (error is null)
+                {
+                    _errors.Remove(item);
+                }
+                else if (error.Length > 0)
+                {
+                    _errors[item] = error;
+                }
+                else if (!run.IsCancellationRequested)
+                {
+                    complete = false; // skipped: what was found before stays
+                }
+
+                if (_time.GetElapsedTime(saved) > SaveEvery)
+                {
+                    saved = _time.GetTimestamp();
+                    await SaveAsync(profile, schema);
+                }
+            }
+
+            complete &= !run.IsCancellationRequested;
+        }
+        finally
+        {
+            Took = complete && everything ? _time.GetUtcNow() - StartedAt : Took;
+            (_run, _step, _current, StartedAt, StepStartedAt) = (null, null, null, null, null);
+            _waiting.Clear();
+            await SaveAsync(profile, schema);
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Ends the run; what it found until then stays.</summary>
+    public void Cancel() => CancelOffThread.Run(_run);
+
+    /// <summary>Leaves the entry it is at and goes on with the next.</summary>
+    public void Skip() => CancelOffThread.Run(_step);
+
+    /// <summary>The run's work: what it is about, and the check – null if it has a result, the error to show, or an empty text if it was cancelled.</summary>
+    private List<(object Item, Func<ShellState, CancellationToken, Task<string?>> Check)> Items(bool everything)
+    {
+        var items = new List<(object, Func<ShellState, CancellationToken, Task<string?>>)>();
+        if (everything)
+        {
+            items.AddRange(Relations.All.Where(IsChosen).Select(r => ((object)r.Key, (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, r, ct)))));
+            if (EnumsChosen)
+            {
+                items.AddRange(Columns.Select(c => (ItemOf(c), (Func<ShellState, CancellationToken, Task<string?>>)((shell, ct) => CheckAsync(shell, c, ct)))));
+            }
+        }
+
+        if (!everything || SequencesChosen)
+        {
+            items.Add((SequencesItem, CheckSequencesAsync));
+        }
+
+        return items;
+    }
+
+    private async Task<string?> CheckAsync(ShellState shell, CheckedRelation relation, CancellationToken cancellationToken)
+    {
+        var read = await shell.RunDbAsync(logger, active,
+            () => active.CheckReads.ReadAsync((data, ct) => QualityReads.OrphansAsync(data, relation.Relation, ct), cancellationToken), cancellationToken);
+        if (read.Value is not { } orphans)
+        {
+            return read.Error?.Display ?? "";
+        }
+
+        var (of, at) = (relation.Relation, _time.GetUtcNow());
+        _relationResults[relation.Key] = new(orphans.Rows, orphans.Values, at, orphans.Examples, _relationResults.GetValueOrDefault(relation.Key)?.Rows);
+        _counted[relation.Key] = new(of.From, of.FromColumns, of.To, of.ToColumns, orphans.Rows, orphans.Values, at);
+        return null;
+    }
+
+    private async Task<string?> CheckAsync(ShellState shell, CheckedColumn column, CancellationToken cancellationToken)
+    {
+        var read = await shell.RunDbAsync(logger, active,
+            () => active.CheckReads.ReadAsync((data, ct) => QualityReads.UnknownValuesAsync(data, column.Table.Ref, column.Column, column.Values, ct), cancellationToken), cancellationToken);
+        if (read.Value is not { } unknown)
+        {
+            return read.Error?.Display ?? "";
+        }
+
+        _enumResults[(column.Table.Ref, column.Column.Name)] = new(unknown.Shown.Count, _time.GetUtcNow(), unknown);
+        return null;
+    }
+
+    private async Task<string?> CheckSequencesAsync(ShellState shell, CancellationToken cancellationToken)
+    {
+        var owner = active.Schema?.Owner ?? "";
+        var read = await shell.RunDbAsync(logger, active, async () =>
+        {
+            var facts = await active.CheckReads.ReadSchemaAsync((reader, ct) => reader.GetSequencesAsync(owner, ct), cancellationToken);
+            return await active.CheckReads.ReadAsync((data, ct) => QualityReads.SequencesAsync(data, owner, KeySequences.Of(owner, facts), ct), cancellationToken);
+        }, cancellationToken);
+        if (read.Value is not { } findings)
+        {
+            return read.Error?.Display ?? "";
+        }
+
+        Sequences = new([.. findings.Where(f => f.IsBehind).Select(f => f.Sequence.Sequence.Name)], _time.GetUtcNow(), findings);
+        return null;
+    }
+
+    /// <summary>
+    /// Everything known, also what this run did not check or the model does not relate right now (it may not be loaded) – except of tables
+    /// that are gone.
+    /// </summary>
+    private Task SaveAsync(ConnectionProfile profile, SchemaCache schema) =>
+        store.SaveAsync(profile.Id, SchemaStateStore.SourceOf(profile), schema.Owner, new QualityState(
+            [.. _counted.Values.Where(c => schema.Find(c.From) is not null)],
+            [.. _enumResults.Where(e => schema.Find(e.Key.Table) is not null).Select(e => new EnumCount(e.Key.Table, e.Key.Column, e.Value.Unknown, e.Value.At))],
+            Sequences is { } s ? new(s.Behind, s.At) : null), CancellationToken.None);
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Cancel();
+    }
+}
+
+/// <summary>Where a run is with an entry.</summary>
+public enum QualityProgress
+{
+    None,
+    Waiting,
+    Running,
+}

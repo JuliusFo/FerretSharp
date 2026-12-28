@@ -457,6 +457,7 @@ public sealed partial class WorkspaceLifecycle
             _ = history.AllowAsync(profile.Id, CancellationToken.None);
             _ = conditions.AllowAsync(profile.Id, CancellationToken.None);
             _ = recentObjects.AllowAsync(profile.Id, CancellationToken.None);
+            _ = quality?.AllowAsync(profile.Id, CancellationToken.None);
         }
     }
 
@@ -472,6 +473,7 @@ public sealed partial class WorkspaceLifecycle
         left.AddRange(await history.DeleteAsync(profile.Id, CancellationToken.None));
         left.AddRange(await conditions.DeleteAsync(profile.Id, CancellationToken.None));
         left.AddRange(await recentObjects.DeleteAsync(profile.Id, CancellationToken.None));
+        left.AddRange(quality is null ? [] : await quality.DeleteAsync(profile.Id, CancellationToken.None));
         await Task.Run(() => schemaStates?.Forget(profile.Id)); // WP-47: the schema as read last and what was seen of it
         if (left.Count > 0)
         {

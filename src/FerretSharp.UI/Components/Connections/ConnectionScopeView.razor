@@ -1,5 +1,5 @@
 @* Cascades the services of one open connection (WP-24) to everything below: its ActiveConnection, workspaces, C# model,
-   presentation, LINQ host and code usage. Components take them as cascading parameters instead of @inject, so the explorer and
+   presentation, LINQ host, code usage and data quality check. Components take them as cascading parameters instead of @inject, so the explorer and
    the tabs of a connection in the background keep talking to their own connection. *@
 @using FerretSharp.Core.ClrModel
 @using FerretSharp.Core.Connections
@@ -12,7 +12,9 @@
                 <CascadingValue Value="Scope.Presentations" IsFixed="true">
                     <CascadingValue Value="Scope.Linq" IsFixed="true">
                         <CascadingValue Value="Scope.Usage" IsFixed="true">
-                            @ChildContent
+                            <CascadingValue Value="Scope.Quality" IsFixed="true">
+                                @ChildContent
+                            </CascadingValue>
                         </CascadingValue>
                     </CascadingValue>
                 </CascadingValue>

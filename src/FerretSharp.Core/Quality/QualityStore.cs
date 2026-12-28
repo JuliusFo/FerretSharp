@@ -1,10 +1,16 @@
+using System.Text.Json.Serialization;
 using FerretSharp.Core.IO;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Quality;
 
 /// <summary>The last count of a relationship, as kept: numbers and the time, no values (decision of the user).</summary>
-public sealed record RelationCount(TableRef From, IReadOnlyList<string> FromColumns, TableRef To, IReadOnlyList<string> ToColumns, long Rows, long Values, DateTimeOffset At);
+public sealed record RelationCount(TableRef From, IReadOnlyList<string> FromColumns, TableRef To, IReadOnlyList<string> ToColumns, long Rows, long Values, DateTimeOffset At)
+{
+    /// <summary>As <see cref="CheckedRelation.Key"/>.</summary>
+    [JsonIgnore]
+    public string Key => SchemaCache.PairsOf(new("", From, FromColumns, To, ToColumns, FkSource.Declared));
+}
 
 /// <summary>How many unknown values an enum column had when it was checked last.</summary>
 public sealed record EnumCount(TableRef Table, string Column, int Unknown, DateTimeOffset At);

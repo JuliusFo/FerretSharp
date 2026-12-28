@@ -20,6 +20,7 @@
 @inject FerretSharp.Core.Workspaces.SqlHistoryStore SqlHistory
 @inject FerretSharp.Core.Workspaces.ConditionHistoryStore ConditionHistory
 @inject FerretSharp.Core.Workspaces.RecentObjectStore RecentObjectFiles
+@inject FerretSharp.Core.Quality.QualityStore QualityFiles
 @inject RecentObjects RecentObjects
 @inject ILoggerFactory LoggerFactory
 @inject LinkInbox Links
@@ -367,7 +368,7 @@
         _state = new ShellState(Work);
         _controller = new ShellController(
             _state, Hub, _window, Connections, Settings, SqlHistory, ConditionHistory, RecentObjectFiles, this, LoggerFactory, TimeProvider.System, SchemaStates,
-            schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning, SinceLastVisit, ExitGuard);
+            schemaRunRunning: () => Rollouts.Current is { Running: true } || SchemaCompare.DdlRunning, SinceLastVisit, ExitGuard, QualityFiles);
         _state.Changed += OnChanged;
         Work.Changed += OnWorkChanged;
         _state.RestoreDock(Settings.Current.ShownDock);

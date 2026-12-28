@@ -1501,7 +1501,7 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
 .report-sources .src.warn { color: var(--warn-text); }
 .report-sources .dot.warn { background: var(--warn); }
 .report-sources .link-btn { padding: 0; font-size: inherit; }
-.report-tiles { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.report-tiles { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; } /* five groups beside each other since WP-43 */
 .report-tile-group { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
 .report-tile-group h3 { margin: 0 0 2px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .report-tile { display: flex; align-items: baseline; gap: 10px; padding: 6px 8px; border-radius: 7px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; width: 100%; cursor: pointer; }
@@ -1571,6 +1571,28 @@ table.columns .property .mismatch-sev { margin-left: 6px; cursor: help; }
    A table never shrinks below its longest word, so long names break anywhere – otherwise the table runs into the other
    half. Below 900px of section width the halves stack (the section, not the window: the explorer takes its share);
    the query names its container, so a container in between or a split outside a section does not answer it. */
+/* Data quality (WP-43). Rows as a grid: the groups share one set of columns. */
+.quality-head { margin: 0; padding: 14px 16px 9px; font-size: 13px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border-bottom: 1px solid var(--border); }
+.quality-head .what { font-weight: 400; font-size: 12px; color: var(--faint); }
+.report-section input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); flex: none; }
+.quality-tools .search { width: 200px; }
+.quality-tools select { height: 28px; max-width: 200px; }
+.quality-run { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.quality-row { display: grid; grid-template-columns: 15px minmax(0, 11fr) minmax(0, 5fr) minmax(0, 4fr) minmax(110px, auto); gap: 4px 12px; align-items: center; padding: 6px 16px; border-bottom: 1px solid var(--grid-border); font-size: 12.5px; }
+.quality-row > span { min-width: 0; overflow-wrap: anywhere; }
+.quality-row:not(.quality-cols):hover { background: var(--hover); }
+.quality-row .mono, .quality-enums .quality-unknown { font-family: var(--mono); font-size: 12px; }
+.quality-row .muted, .quality-enums .muted { color: var(--muted); }
+.quality-row .acts { text-align: right; }
+.quality-cols { background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 600; border-bottom-color: var(--border); }
+.quality-table .report-group-row { padding-left: 16px; }
+.quality-table .report-group-head { padding-left: 12px; }
+.quality-number { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.quality-number.bad, .quality-unknown { color: var(--danger); font-weight: 600; }
+.quality-number.ok { color: var(--green-text); }
+.quality-examples { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container report-section (max-width: 760px) { .quality-row { grid-template-columns: 15px minmax(0, 1fr) auto; } .quality-row > .quality-examples { display: none; } .quality-row > span:nth-child(3) { grid-column: 2; } .quality-row > .acts { grid-column: 3; grid-row: 1; } .quality-cols { display: none; } }
+.dialog.quality-fix-dialog { width: min(760px, 92vw); }
 .report-split { display: grid; grid-template-columns: 1fr 1fr; }
 .report-split > div { min-width: 0; }
 .report-split > div + div { border-left: 1px solid var(--border); }

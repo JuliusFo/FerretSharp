@@ -1,4 +1,5 @@
 using FerretSharp.Core.ClrModel;
+using FerretSharp.Core.Quality;
 using FerretSharp.Core.Query;
 using FerretSharp.Core.Schema;
 
@@ -20,7 +21,7 @@ public sealed class ReportView
     /// <summary>Rows (or table groups) a list shows before "show all".</summary>
     public const int FirstRows = 25;
 
-    private static readonly HashSet<ReportPart> s_open = [ReportPart.Tables, ReportPart.Columns, ReportPart.Relations];
+    private static readonly HashSet<ReportPart> s_open = [ReportPart.Tables, ReportPart.Columns, ReportPart.Relations, ReportPart.Quality];
     private static readonly Lock s_lock = new();
 
     private readonly HashSet<(ReportPart Part, string? List)> _showAll = [];
@@ -179,5 +180,68 @@ public sealed class ReportView
         var search = new TextSearch(UnusedSearch);
         return [.. rows.Where(u => (UnusedWithTests || !u.UsedInTests)
             && search.Matches($"{ClrModelMapping.ShortName(u.Entity.ClrType)}.{u.Property.Name} {u.Located?.Table.DisplayName}.{u.Property.Column}"))];
+    }
+
+    // Data quality (WP-43).
+
+    public string QualitySearch { get; set; } = "";
+
+    /// <summary>Only the relationships starting in this schema; null for all.</summary>
+    public string? QualitySchema { get; set; }
+
+    public bool QualityFindingsOnly { get; set; }
+
+    private readonly HashSet<CheckedRelationKind> _closedKinds = [];
+
+    public bool IsGroupOpen(CheckedRelationKind kind) => !_closedKinds.Contains(kind);
+
+    public void ToggleGroup(CheckedRelationKind kind)
+    {
+        if (!_closedKinds.Remove(kind))
+        {
+            _closedKinds.Add(kind);
+        }
+    }
+
+    /// <summary>The schemas the relationships start in, the first one's first.</summary>
+    public static IReadOnlyList<string> QualitySchemas(QualityService quality)
+    {
+        ArgumentNullException.ThrowIfNull(quality);
+        return [.. quality.Relations.All.Select(r => r.Relation.From.Owner).Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The relationships of a group to show, those with orphans first, most of them on top. Not while a check runs: the row it is at
+    /// would jump away.
+    /// </summary>
+    public IReadOnlyList<CheckedRelation> QualityRelations(QualityService quality, CheckedRelationKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(quality);
+        var search = new TextSearch(QualitySearch);
+        var rows = quality.Relations.All.Where(r => r.Kind == kind
+            && (QualitySchema is null || r.Relation.From.Owner == QualitySchema)
+            && (!QualityFindingsOnly || quality.ResultOf(r) is { Rows: > 0 })
+            && search.Matches($"{QualityRows.Describe(r.Relation)} {r.Relation.Name}"));
+        return [.. quality.Running ? rows : rows.OrderByDescending(r => quality.ResultOf(r)?.Rows ?? 0)];
+    }
+
+    public IReadOnlyList<CheckedColumn> QualityColumns(QualityService quality)
+    {
+        ArgumentNullException.ThrowIfNull(quality);
+        var search = new TextSearch(QualitySearch);
+        var rows = quality.Columns.Where(c => (!QualityFindingsOnly || quality.ResultOf(c) is { Unknown: > 0 })
+            && search.Matches($"{c.Table.DisplayName}.{c.Column.Name} {c.Values.Property.ClrType}"));
+        return [.. quality.Running ? rows : rows.OrderByDescending(c => quality.ResultOf(c) is { Unknown: > 0 })];
+    }
+
+    public IReadOnlyList<SequenceFinding> QualitySequences(IReadOnlyList<SequenceFinding> findings)
+    {
+        var search = new TextSearch(QualitySearch);
+        return
+        [
+            .. findings.Where(f => (!QualityFindingsOnly || f.IsBehind)
+                    && search.Matches($"{f.Sequence.Sequence.Name} {string.Join(' ', f.Sequence.Targets.Select(t => $"{t.Key.Table}.{t.Key.Column}"))}"))
+                .OrderByDescending(f => f.IsBehind),
+        ];
     }
 }
