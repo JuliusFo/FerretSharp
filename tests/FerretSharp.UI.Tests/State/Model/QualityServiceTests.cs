@@ -33,7 +33,11 @@ public sealed class QualityServiceTests : IAsyncLifetime
         _app.Tables = [new(Owner, "AUFTRAG", TableKind.Table), new(Owner, "BELEG", TableKind.Table), new(Owner, "KUNDEN", TableKind.Table), new(Owner, "V_AUFTRAG", TableKind.View)];
         _app.PrimaryKeys = [new PrimaryKeyInfo(Kunden, ["ID"])];
         _app.ForeignKeys = [Off("FK_AUFTRAG", "AUFTRAG"), Off("FK_BELEG", "BELEG"), Off("FK_VIEW", "V_AUFTRAG")];
-        _app.Dictionary = reader => reader.GetSequencesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => _facts);
+        _app.Dictionary = reader =>
+        {
+            reader.GetSequencesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => _facts);
+            reader.GetSequenceNumbersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => _facts.Sequences);
+        };
         _app.ReadSql = async (query, ct) =>
         {
             lock (_asked)
@@ -279,6 +283,74 @@ public sealed class QualityServiceTests : IAsyncLifetime
         Assert.Empty(quality.Sequences!.Behind);
         held.SetResult();
         await run.WaitAsync(Wait.Limit, Ct);
+    }
+
+    private static readonly KeyColumn[] Keys = [new("KUNDEN", "ID", true, null, false, false, "SEQ_A.NEXTVAL")];
+
+    /// <summary>A check that found SEQ_A behind its highest key 500.</summary>
+    private async Task<(ConnectionScope Scope, QualityService Quality)> BehindAsync()
+    {
+        _facts = new([new("SEQ_A", 1, 1, 20, false)], Keys, []);
+        _app.ReadSql = async (query, ct) =>
+        {
+            await _on(query, ct);
+            return Page(query.Sql.Contains("MAX(", StringComparison.Ordinal) ? [[0m, 500m, null, null]] : []);
+        };
+        var opened = await OpenAsync();
+        await opened.Quality.StartAsync(_app.Shell);
+        Assert.Equal(["SEQ_A"], opened.Quality.Sequences!.Behind);
+        return opened;
+    }
+
+    /// <summary>Second pass of the review: it said "no longer behind" when the highest key could not be read, and kept that in the file.</summary>
+    [Fact]
+    public async Task A_look_that_cannot_read_the_highest_key_is_an_error_and_leaves_the_finding()
+    {
+        var (_, quality) = await BehindAsync();
+        _on = (_, _) => throw new DatabaseException("no rights", "ORA-00942");
+
+        var now = await quality.RecheckAsync(_app.Shell, "SEQ_A");
+
+        Assert.Equal("ORA-00942", now.Error?.ErrorCode);
+        Assert.Equal(["SEQ_A"], quality.Sequences!.Behind);
+        Assert.Null(quality.Rechecking);
+    }
+
+    [Fact]
+    public async Task A_sequence_dropped_meanwhile_is_gone_from_the_list()
+    {
+        var (_, quality) = await BehindAsync();
+        _facts = new([], Keys, []);
+
+        var now = await quality.RecheckAsync(_app.Shell, "SEQ_A");
+
+        Assert.True(now.Succeeded);
+        Assert.Null(now.Value);
+        Assert.Empty(quality.Sequences!.Findings!);
+    }
+
+    /// <summary>Second pass of the review: without a run it reads on the session of the check, never behind a data diff, and can be given up.</summary>
+    [Fact]
+    public async Task A_look_at_a_sequence_shows_reads_apart_from_the_data_diff_and_can_be_cancelled()
+    {
+        var (scope, quality) = await BehindAsync();
+        var entered = new TaskCompletionSource();
+        _on = async (_, ct) =>
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+
+        var look = quality.RecheckAsync(_app.Shell, "SEQ_A");
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal("SEQ_A", quality.Rechecking);
+        Assert.Equal((true, false), (scope.Active.CheckReads.HasSession, scope.Active.Reads.HasSession));
+        Assert.True((await quality.RecheckAsync(_app.Shell, "SEQ_B")).Cancelled); // one at a time
+        quality.CancelRecheck();
+        Assert.True((await look.WaitAsync(Wait.Limit, Ct)).Cancelled);
+        Assert.Null(quality.Rechecking);
+        Assert.Equal(["SEQ_A"], quality.Sequences!.Behind);
     }
 
     /// <summary>Review WP-43, 6: Oracle keeps a foreign key of a view disabled for good.</summary>

@@ -98,6 +98,14 @@ public sealed class QualityStoreTests : IDisposable
         Assert.Equal([7L, 12L], read.Relations.Select(r => r.Rows));
         Assert.Equal(5, Assert.Single(read.Enums).Unknown); // the new number of the same column
         Assert.Equal(["SEQ_RECHNUNG"], read.Sequences!.Behind);
+
+        // A long run saves more than once, and whoever saves never learned of the old numbers (second pass of the review).
+        Assert.True(await later.SaveAsync(Id, "FERRET@db", "SHOP", new([other with { Rows = 8 }], [], null), Ct));
+        Assert.Equal([8L, 12L], (await ReadAsync()).Relations.Select(r => r.Rows));
+
+        await later.ReadAsync(Id, "FERRET@db", "SHOP", Ct); // now it knows them all: what it leaves out is gone
+        Assert.True(await later.SaveAsync(Id, "FERRET@db", "SHOP", new([other], [], null), Ct));
+        Assert.Single((await ReadAsync()).Relations);
     }
 
     [Fact]

@@ -8,7 +8,7 @@ namespace FerretSharp.Core.Oracle;
 public sealed partial class OracleSchemaReader
 {
     private const string SequencesSql = """
-        SELECT sequence_name, last_number, increment_by, cache_size, cycle_flag, scale_flag
+        SELECT sequence_name, last_number, increment_by, cache_size, cycle_flag, scale_flag, min_value, max_value, order_flag
           FROM all_sequences
          WHERE sequence_owner = :owner
         """;
@@ -53,11 +53,17 @@ public sealed partial class OracleSchemaReader
            AND t.triggering_event LIKE '%INSERT%'
         """;
 
+    public async Task<IReadOnlyList<SequenceInfo>> GetSequenceNumbersAsync(string owner, CancellationToken cancellationToken) =>
+        await session.ReadListAsync(SequencesSql, [new QueryParameter("owner", owner)], reader =>
+            new SequenceInfo(reader.GetString(0), reader.GetDecimal(1), reader.GetDecimal(2), reader.GetDecimal(3), reader.GetString(4) == "Y", Text(reader, 5) == "Y")
+            {
+                MinValue = reader.GetDecimal(6), MaxValue = reader.GetDecimal(7), IsOrdered = Text(reader, 8) == "Y",
+            }, cancellationToken, many: true);
+
     public async Task<SequenceFacts> GetSequencesAsync(string owner, CancellationToken cancellationToken)
     {
         QueryParameter[] parameters = [new("owner", owner)];
-        var sequences = await session.ReadListAsync(SequencesSql, parameters, reader =>
-            new SequenceInfo(reader.GetString(0), reader.GetDecimal(1), reader.GetDecimal(2), reader.GetDecimal(3), reader.GetString(4) == "Y", Text(reader, 5) == "Y"), cancellationToken, many: true);
+        var sequences = await GetSequenceNumbersAsync(owner, cancellationToken);
         if (sequences.Count == 0)
         {
             return new([], [], []);

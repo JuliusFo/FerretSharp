@@ -45,6 +45,29 @@ public sealed class DdlDraftPanelTests : ComponentTest
             }));
     }
 
+    /// <summary>WP-43: steps worked out from numbers are looked at once more after the confirmation; "no" runs nothing.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_was_confirmed_runs_only_if_the_caller_still_agrees(bool agrees)
+    {
+        var asked = 0;
+        var panel = await RenderAsync(AddColumn);
+        panel.Render(p => p.Add(c => c.BeforeRun, () =>
+        {
+            asked++;
+            return Task.FromResult(agrees);
+        }));
+
+        await ClickAsync(panel, "Ausführen");
+        Assert.Equal(0, asked);
+        await FireAsync(panel, ".modal .btn.danger-solid, .modal .btn.primary", b => b.ClickAsync(new()));
+
+        await panel.WaitForAssertionAsync(() => Assert.Equal(1, asked));
+        await panel.WaitForAssertionAsync(() => Assert.False(panel.FindAll("button").First(b => b.TextContent.Trim() == "Ausführen").HasAttribute("disabled")));
+        Assert.Equal(agrees ? [AddColumn.Sql] : [], App.RanDdl);
+    }
+
     private static Task ClickAsync(IRenderedComponent<DdlDraftPanel> panel, string text) =>
         panel.FindAll("button").Single(b => b.TextContent.Trim() == text).ClickAsync();
 

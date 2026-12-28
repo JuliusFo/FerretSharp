@@ -38,6 +38,12 @@ public sealed class QualityStore(string directory)
     /// <summary>Used inside the gate, like <see cref="_deleted"/>.</summary>
     private readonly Dictionary<Guid, StateFile<QualityFile>> _files = [];
 
+    /// <summary>
+    /// What a file held that could not be read when the results were loaded, by connection: whoever saves does not know it, so every save takes it
+    /// along (review WP-43, second pass: only the first did, the next wrote over it).
+    /// </summary>
+    private readonly Dictionary<Guid, (string Source, string Owner, QualityState State)> _held = [];
+
     /// <summary>Connections deleted in this run: a check that ends after it must not bring their file back.</summary>
     private readonly HashSet<Guid> _deleted = [];
 
@@ -47,8 +53,15 @@ public sealed class QualityStore(string directory)
     /// <param name="owner">The schema they must be of.</param>
     public Task<QualityState> ReadAsync(Guid connection, string source, string owner, CancellationToken cancellationToken) =>
         _gate.ReadAsync(async () =>
-            await FileOf(connection).ReadAsync(cancellationToken) is { } file && file.Source == source && file.Owner == owner ? Readable(file) : QualityState.None,
-            cancellationToken);
+        {
+            var document = await FileOf(connection).ReadAsync(cancellationToken);
+            if (!FileOf(connection).IsUnread)
+            {
+                _held.Remove(connection); // the caller knows it now
+            }
+
+            return document is { } file && file.Source == source && file.Owner == owner ? Readable(file) : QualityState.None;
+        }, cancellationToken);
 
     /// <returns>False if it could not be written: the results count until the app closes.</returns>
     public Task<bool> SaveAsync(Guid connection, string source, string owner, QualityState state, CancellationToken cancellationToken)
@@ -67,8 +80,13 @@ public sealed class QualityStore(string directory)
                 // Held by a backup when it was read: what it has and the state does not is kept, nobody can read it again (review WP-43, 9).
                 if (await file.ReadAsync(cancellationToken) is { } before && before.Source == source && before.Owner == owner)
                 {
-                    state = Merged(Readable(before), state);
+                    _held[connection] = (source, owner, Readable(before));
                 }
+            }
+
+            if (_held.TryGetValue(connection, out var held) && held.Source == source && held.Owner == owner)
+            {
+                state = Merged(held.State, state);
             }
 
             return await file.WriteAsync(new(CurrentVersion, source, owner, state.Relations, state.Enums, state.Sequences), cancellationToken);
@@ -82,6 +100,7 @@ public sealed class QualityStore(string directory)
         {
             _deleted.Add(connection);
             _files.Remove(connection);
+            _held.Remove(connection);
             try
             {
                 File.Delete(PathOf(connection));

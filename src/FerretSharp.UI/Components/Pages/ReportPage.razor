@@ -210,7 +210,7 @@
 
 @if (_fix is { } fix && Shell.ActiveWorkspace is { } fixIn)
 {
-    <QualityFixDialog @key="(fix, fixIn.WorkspaceId)" Fix="fix" WorkspaceId="fixIn.WorkspaceId" OnDone="FixedAsync" OnClose="() => _fix = null" />
+    <QualityFixDialog @key="(fix, fixIn.WorkspaceId)" Fix="fix" WorkspaceId="fixIn.WorkspaceId" StillRight="() => StillRightAsync(fix)" OnDone="FixedAsync" OnClose="CloseFix" />
 }
 
 @if (_marking is { } marking)
@@ -486,36 +486,71 @@
         }
     }
 
-    /// <summary>The sequence whose numbers are being read for "Correct…"; a second click waits for the first.</summary>
-    private string? _restarting;
+    /// <summary>
+    /// The statement for a sequence, worked out from what it and its keys are now (review WP-43, 1). Known is false if that could not be read:
+    /// then nothing is said about the sequence, only the error is shown.
+    /// </summary>
+    private async Task<(bool Known, QualityFix? Offer)> OfferAsync(string sequence)
+    {
+        var now = await Quality.RecheckAsync(Shell, sequence);
+        if (!Shell.ShowFailure(now) || Schema is not { } schema)
+        {
+            return (false, null);
+        }
 
-    /// <summary>"Correct…" of a sequence: worked out from what it and its keys are now, or not at all (review WP-43, 1).</summary>
+        if (now.Value is { } finding && QualityRows.Restart(schema.Owner, finding, DateTimeOffset.Now) is { } offer)
+        {
+            return (true, offer);
+        }
+
+        Shell.Notify(TextFormat.Format(now.Value is null ? ModelViewText.Quality_SequenceGone : ModelViewText.Quality_NotBehindNow, sequence), on: NoticeSource.Of(Active));
+        return (true, null);
+    }
+
     private async Task RestartAsync(string sequence)
     {
-        if (_restarting is not null)
+        if (await OfferAsync(sequence) is { Offer: { } offer } && _fix is null) // never in place of a dialog opened meanwhile
         {
-            return;
+            _fix = offer;
+        }
+    }
+
+    /// <summary>
+    /// The last look before a sequence is set anew: the dialog may have stood open while numbers were handed out. Another statement than the one
+    /// confirmed is shown instead of run.
+    /// </summary>
+    private async Task<bool> StillRightAsync(QualityFix fix)
+    {
+        if (fix.Sequence is not { } sequence)
+        {
+            return true;
         }
 
-        _restarting = sequence;
-        try
+        var (known, offer) = await OfferAsync(sequence);
+        if (!known || !ReferenceEquals(_fix, fix))
         {
-            var now = await Quality.RecheckAsync(Shell, sequence);
-            if (!Shell.ShowFailure(now) || Schema is not { } schema)
-            {
-                return;
-            }
+            return false;
+        }
 
-            _fix = now.Value is { } finding ? QualityRows.Restart(schema.Owner, finding, DateTimeOffset.Now) : null;
-            if (_fix is null)
-            {
-                Shell.Notify(TextFormat.Format(ModelViewText.Quality_NotBehindNow, sequence), on: NoticeSource.Of(Active));
-            }
-        }
-        finally
+        if (offer?.Step.Sql == fix.Step.Sql)
         {
-            _restarting = null;
+            return true;
         }
+
+        _fix = offer;
+        if (offer is not null)
+        {
+            Shell.Notify(TextFormat.Format(ModelViewText.Quality_NumbersChanged, sequence), level: NoticeLevel.Warning, on: NoticeSource.Of(Active));
+        }
+
+        StateHasChanged();
+        return false;
+    }
+
+    private void CloseFix()
+    {
+        Quality.CancelRecheck(); // a last look nobody waits for
+        _fix = null;
     }
 
     /// <summary>A foreign key that is enabled now leaves the list with the schema read again; the sequence is looked at anew.</summary>
@@ -791,6 +826,7 @@
         Active.Changed -= OnChanged;
         Usage.Changed -= OnChanged;
         Quality.Changed -= OnQualityChanged;
+        Quality.CancelRecheck(); // its dialog would open for a page nobody sees
         ExceptionSource.Changed -= OnChanged;
         if (_dom is not null)
         {

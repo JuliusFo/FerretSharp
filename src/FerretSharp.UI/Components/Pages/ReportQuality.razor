@@ -295,7 +295,7 @@ else
                 }
                 else if (QualityRows.Enable(relation, result) is { } enable)
                 {
-                    <button class="report-act" title="@ModelViewText.Quality_EnableTitle" @onclick="() => OnFix.InvokeAsync(enable)">@ModelViewText.Quality_Enable</button>
+                    <button class="report-act" title="@ModelViewText.Quality_EnableTitle" disabled="@(Quality.Rechecking is not null)" @onclick="() => OnFix.InvokeAsync(enable)">@ModelViewText.Quality_Enable</button>
                 }
                 else if (result is not null && relation.ConstraintPossible)
                 {
@@ -461,9 +461,14 @@ else
                 }
             </td>
             <td class="acts">
-                @if (finding.StartWith is not null)
+                @if (Quality.Rechecking == sequence.Sequence.Name)
                 {
-                    <button class="report-act" title="@ModelViewText.Quality_RestartTitle" @onclick="() => OnRestart.InvokeAsync(sequence.Sequence.Name)">@ModelViewText.Quality_Restart</button>
+                    <span class="spinner small"></span>
+                    <button class="report-act quiet" @onclick="Quality.CancelRecheck">@CommonText.Cancel</button>
+                }
+                else if (finding.StartWith is not null)
+                {
+                    <button class="report-act" title="@ModelViewText.Quality_RestartTitle" disabled="@(Quality.Rechecking is not null)" @onclick="() => OnRestart.InvokeAsync(sequence.Sequence.Name)">@ModelViewText.Quality_Restart</button>
                 }
             </td>
         </tr>

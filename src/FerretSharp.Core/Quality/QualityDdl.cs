@@ -29,7 +29,7 @@ public static class QualityDdl
         return target.Link == SequenceLink.Identity
             ? new($"{owner}.{target.Key.Table}", DdlStepKind.RestartSequence,
                 OracleDdl.RestartIdentity(new(owner, target.Key.Table), target.Key.Column, target.Key.IdentityAlways, target.Key.DefaultOnNull,
-                    sequence.IncrementBy == 1 ? null : start, sequence.IncrementBy, sequence.CacheSize))
+                    sequence.IncrementBy == 1 ? null : start, sequence))
             : new($"{owner}.{sequence.Name}", DdlStepKind.RestartSequence, OracleDdl.RestartSequence(owner, sequence.Name, start));
     }
 }

@@ -1,4 +1,5 @@
 using Bunit;
+using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Quality;
 using FerretSharp.Core.Query;
@@ -22,6 +23,7 @@ public sealed class ReportQualityTests : ComponentTest
     private readonly List<QualityFix> _fixes = [];
     private readonly List<string> _restarts = [];
     private decimal _lastNumber = 21;
+    private decimal? _highest = 500; // null: it cannot be read
     private readonly Dictionary<string, decimal> _orphans = [];
 
     private readonly TestFolder _folder = new();
@@ -38,14 +40,18 @@ public sealed class ReportQualityTests : ComponentTest
         App.Tables = [new(Owner, "AUFTRAG", TableKind.Table), new(Owner, "BELEG", TableKind.Table), new(Owner, "KUNDEN", TableKind.Table)];
         App.PrimaryKeys = [new PrimaryKeyInfo(Kunden, ["ID"])];
         App.ForeignKeys = [new("FK_AUFTRAG", new(Owner, "AUFTRAG"), ["KUNDE_ID"], Kunden, ["ID"], FkSource.Declared)];
-        App.Dictionary = reader => reader.GetSequencesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => new SequenceFacts(
-            [new("SEQ_KUNDEN", _lastNumber, 1, 20, false), new("SEQ_FREI", 5, 1, 20, false)], [new("KUNDEN", "ID", true, null, false, false, null)],
-            [new("KUNDEN", "TRG_KUNDEN", "ID", Owner, "SEQ_KUNDEN")]));
+        IReadOnlyList<SequenceInfo> Sequences() => [new("SEQ_KUNDEN", _lastNumber, 1, 20, false), new("SEQ_FREI", 5, 1, 20, false)];
+        App.Dictionary = reader =>
+        {
+            reader.GetSequenceNumbersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Sequences());
+            reader.GetSequencesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => new SequenceFacts(
+                Sequences(), [new("KUNDEN", "ID", true, null, false, false, null)], [new("KUNDEN", "TRG_KUNDEN", "ID", Owner, "SEQ_KUNDEN")]));
+        };
         SqlColumn[] columns = [.. "ABCD".Select(c => new SqlColumn(c.ToString(), new ColumnInfo(c.ToString(), "NUMBER", null, false, null, null, true, false, null, 1)))];
         App.ReadSql = (query, _) =>
         {
             var rows = _orphans.FirstOrDefault(o => query.Sql.Contains($"\"{o.Key}\" t", StringComparison.Ordinal)).Value;
-            IReadOnlyList<IReadOnlyList<object?>> found = query.Sql.Contains("MAX(", StringComparison.Ordinal) ? [[0m, 500m]] : rows == 0 ? [] : [[99m, rows, rows, 1m]];
+            IReadOnlyList<IReadOnlyList<object?>> found = query.Sql.Contains("MAX(", StringComparison.Ordinal) ? _highest is { } highest ? [[0m, highest]] : throw new DatabaseException("no rights", "ORA-00942") : rows == 0 ? [] : [[99m, rows, rows, 1m]];
             return Task.FromResult(new SqlPage(columns, found, IsLastPage: true, TimeSpan.Zero));
         };
     }
@@ -131,11 +137,8 @@ public sealed class ReportQualityTests : ComponentTest
         Assert.Single(section.FindAll(".quality-sequences tbody tr"));
     }
 
-    /// <summary>Review WP-43, 1: what the page does with "Correct…" – a dialog with the numbers of now, or a word that there is nothing to do.</summary>
-    [Theory]
-    [InlineData(21, "RESTART START WITH 501")]
-    [InlineData(1000, null)]
-    public async Task The_page_reads_a_sequence_again_before_it_offers_a_statement(int lastNow, string? statement)
+    /// <summary>The whole page after a check that found SEQ_KUNDEN behind; its dialog without the DDL panel, whose parts have tests of their own.</summary>
+    private async Task<IRenderedComponent<ReportPage>> CheckedPageAsync()
     {
         var scope = await App.OpenAsync(TestApp.Profile("Test"));
         await TestApp.SettleModelAsync(scope);
@@ -145,22 +148,93 @@ public sealed class ReportQualityTests : ComponentTest
             .AddCascadingValue(scope.Models).AddCascadingValue(scope.Usage).AddCascadingValue(scope.Quality));
         await FireAsync(page, ".quality-tools .btn.primary", b => b.ClickAsync(new()));
         await page.WaitForAssertionAsync(() => Assert.NotEmpty(page.FindAll(".quality-sequences .report-act")));
-        _lastNumber = lastNow;
+        return page;
+    }
 
-        await FireAsync(page, ".quality-sequences .report-act", b => b.ClickAsync(new()));
+    private static Task CorrectAsync(IRenderedComponent<ReportPage> page) => FireAsync(page, ".quality-sequences .report-act", b => b.ClickAsync(new()));
+
+    /// <summary>Review WP-43, 1: what the page does with "Correct…" – a dialog with the numbers of now, or a word that there is nothing to do.</summary>
+    [Fact]
+    public async Task The_page_reads_a_sequence_again_before_it_offers_a_statement()
+    {
+        var page = await CheckedPageAsync();
+        _highest = 700;
+
+        await CorrectAsync(page);
+
+        await page.WaitForAssertionAsync(() => Assert.EndsWith("RESTART START WITH 701", page.FindComponent<QualityFixDialog>().Instance.Fix.Step.Sql));
+    }
+
+    [Fact]
+    public async Task A_sequence_moved_on_meanwhile_is_not_offered()
+    {
+        var page = await CheckedPageAsync();
+        _lastNumber = 1000;
+
+        await CorrectAsync(page);
+
+        await page.WaitForAssertionAsync(() => Assert.Contains("liegt nicht mehr zurück", App.Shell.Notice?.Text, StringComparison.Ordinal));
+        Assert.Empty(page.FindComponents<QualityFixDialog>());
+    }
+
+    /// <summary>Second pass of the review: an error was told as "no longer behind".</summary>
+    [Fact]
+    public async Task A_highest_key_that_cannot_be_read_is_shown_as_the_error_it_is()
+    {
+        var page = await CheckedPageAsync();
+        _highest = null;
+
+        await CorrectAsync(page);
+
+        await page.WaitForAssertionAsync(() => Assert.Equal("ORA-00942", App.Shell.ErrorDetails?.ErrorCode));
+        Assert.Null(App.Shell.Notice);
+        Assert.Empty(page.FindComponents<QualityFixDialog>());
+        Assert.NotEmpty(page.FindAll(".quality-sequences .report-act")); // still behind, as the check found it
+    }
+
+    /// <summary>Second pass of the review: numbers handed out while the dialog stood open; the statement of then is shown anew, not run.</summary>
+    [Fact]
+    public async Task The_statement_confirmed_runs_only_if_it_still_fits()
+    {
+        var page = await CheckedPageAsync();
+        await CorrectAsync(page);
+        await page.WaitForAssertionAsync(() => Assert.Single(page.FindComponents<QualityFixDialog>()));
+        var stillRight = page.FindComponent<QualityFixDialog>().Instance.StillRight!;
+        Assert.True(await page.InvokeAsync(stillRight));
+
+        _highest = 510;
+        Assert.False(await page.InvokeAsync(stillRight));
+        Assert.EndsWith("RESTART START WITH 511", page.FindComponent<QualityFixDialog>().Instance.Fix.Step.Sql);
+
+        _lastNumber = 700; // it passed the keys by itself
+        Assert.False(await page.InvokeAsync(page.FindComponent<QualityFixDialog>().Instance.StillRight!));
+        await page.WaitForAssertionAsync(() => Assert.Empty(page.FindComponents<QualityFixDialog>()));
+    }
+
+    /// <summary>Second pass of the review: a late answer took the place of a dialog opened meanwhile and cancelled the DDL running in it.</summary>
+    [Fact]
+    public async Task While_a_sequence_is_read_no_other_statement_is_offered()
+    {
+        var page = await CheckedPageAsync();
+        var held = new TaskCompletionSource();
+        var plain = App.ReadSql;
+        App.ReadSql = async (query, ct) =>
+        {
+            await held.Task.WaitAsync(ct);
+            return await plain(query, ct);
+        };
+
+        var correcting = CorrectAsync(page);
 
         await page.WaitForAssertionAsync(() =>
         {
-            if (statement is null)
-            {
-                Assert.Empty(page.FindComponents<QualityFixDialog>());
-                Assert.Contains("liegt nicht mehr zurück", App.Shell.Notice?.Text, StringComparison.Ordinal);
-            }
-            else
-            {
-                Assert.Contains(statement, page.FindComponent<QualityFixDialog>().Instance.Fix.Step.Sql, StringComparison.Ordinal);
-            }
+            Assert.Contains("Abbrechen", page.Find(".quality-sequences").TextContent, StringComparison.Ordinal);
+            Assert.True(page.FindAll(".report-act").Single(b => b.TextContent.Trim() == "Aktivieren …").HasAttribute("disabled"));
         });
+        await FireAsync(page, ".quality-sequences .report-act", b => b.ClickAsync(new())); // "Cancel"
+        await correcting.WaitAsync(Wait.Limit, Ct);
+        Assert.Empty(page.FindComponents<QualityFixDialog>());
+        held.SetResult();
     }
 
     [Fact]

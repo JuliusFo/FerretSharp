@@ -137,8 +137,10 @@ public sealed class QualityReadsTests
     {
         var last = 100m;
         var reader = FakeDatabase.Reader();
+        IReadOnlyList<SequenceInfo> Now() => [new("SEQ_A", last, 1, 0, false), new("SEQ_B", 5, 1, 0, false)];
+        reader.GetSequenceNumbersAsync("SHOP", Arg.Any<CancellationToken>()).Returns(_ => Now());
         reader.GetSequencesAsync("SHOP", Arg.Any<CancellationToken>()).Returns(_ => new SequenceFacts(
-            [new("SEQ_A", last, 1, 0, false), new("SEQ_B", 5, 1, 0, false)],
+            Now(),
             [new("A", "ID", true, null, false, false, "SEQ_A.NEXTVAL"), new("B", "ID", true, null, false, false, "SEQ_B.NEXTVAL")], []));
         Answers(query =>
         {
@@ -157,6 +159,7 @@ public sealed class QualityReadsTests
 
         Assert.Equal([("SEQ_A", 151m, false), ("SEQ_B", 5m, true)], found.Select(f => (f.Sequence.Sequence.Name, f.Sequence.Sequence.LastNumber, f.IsBehind)));
         Assert.Equal("SEQ_B", Assert.Single(await QualityReads.SequencesAsync(reads, "SHOP", "SEQ_B", null, Ct)).Sequence.Sequence.Name);
+        await reader.Received(2).GetSequencesAsync("SHOP", Arg.Any<CancellationToken>()); // the second look asks only for the numbers
         await reads.DetachAsync();
     }
 }

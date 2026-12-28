@@ -77,7 +77,7 @@ public static class QualityReads
             return findings;
         }
 
-        var now = (await reads.ReadSchemaAsync((reader, ct) => reader.GetSequencesAsync(owner, ct), cancellationToken)).Sequences.ToDictionary(s => s.Name, StringComparer.Ordinal);
+        var now = (await reads.ReadSchemaAsync((reader, ct) => reader.GetSequenceNumbersAsync(owner, ct), cancellationToken)).ToDictionary(s => s.Name, StringComparer.Ordinal);
         return
         [
             .. findings.Where(f => now.ContainsKey(f.Sequence.Sequence.Name)) // dropped meanwhile

@@ -1272,4 +1272,13 @@
   <data name="Quality_NotBehindNow" xml:space="preserve">
     <value>{0} liegt nicht mehr zurück, es gibt nichts zu korrigieren</value>
   </data>
+  <data name="Quality_ReadingAgain" xml:space="preserve">
+    <value>Zahlen werden neu gelesen …</value>
+  </data>
+  <data name="Quality_SequenceGone" xml:space="preserve">
+    <value>Die Sequenz {0} gibt es nicht mehr</value>
+  </data>
+  <data name="Quality_NumbersChanged" xml:space="preserve">
+    <value>{0}: Die Zahlen haben sich geändert, es lief nichts. Sieh dir das Statement noch einmal an.</value>
+  </data>
 </root>

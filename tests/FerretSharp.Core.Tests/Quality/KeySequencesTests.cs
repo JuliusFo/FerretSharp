@@ -114,6 +114,10 @@ public sealed class KeySequencesTests
 
         Assert.Equal("ALTER TABLE \"SHOP\".\"B\" MODIFY (\"ID\" GENERATED ALWAYS AS IDENTITY (START WITH LIMIT VALUE INCREMENT BY 1 CACHE 20))", Sql(1, 20));
         Assert.Equal("ALTER TABLE \"SHOP\".\"B\" MODIFY (\"ID\" GENERATED ALWAYS AS IDENTITY (START WITH 501 INCREMENT BY 10 NOCACHE))", Sql(10, 0));
+
+        // Oracle's documentation: a new START WITH sets what is not named to its default (review WP-43, second pass).
+        var limited = Of([Sequence("ISEQ$$_1") with { MinValue = 0, MaxValue = 99999, IsOrdered = true }], [Key("B", identity: "ISEQ$$_1")])[0];
+        Assert.EndsWith("(START WITH LIMIT VALUE INCREMENT BY 1 MINVALUE 0 MAXVALUE 99999 CACHE 20 ORDER))", QualityDdl.Restart("SHOP", new(limited, 500, limited.Targets[0]))!.Sql);
     }
 
     /// <summary>The table that could not be read may hold higher keys: behind for sure, but nothing says how far (review WP-43, 3).</summary>

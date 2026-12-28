@@ -9,7 +9,18 @@ namespace FerretSharp.Core.Quality;
 /// value was 17). So the next value is at most this.
 /// </param>
 /// <param name="IsScalable"><c>SCALE</c>: a prefix of instance and session stands before every value, which <paramref name="LastNumber"/> does not have.</param>
-public sealed record SequenceInfo(string Name, decimal LastNumber, decimal IncrementBy, decimal CacheSize, bool Cycles, bool IsScalable = false);
+public sealed record SequenceInfo(string Name, decimal LastNumber, decimal IncrementBy, decimal CacheSize, bool Cycles, bool IsScalable = false)
+{
+    /// <summary>What Oracle gives an ascending sequence without MAXVALUE.</summary>
+    public const decimal DefaultMaxValue = 9999999999999999999999999999m;
+
+    public decimal MinValue { get; init; } = 1;
+
+    public decimal MaxValue { get; init; } = DefaultMaxValue;
+
+    /// <summary><c>ORDER</c>: numbers in the order they are asked for, across the instances of a cluster.</summary>
+    public bool IsOrdered { get; init; }
+}
 
 /// <summary>A number column that is a primary or unique key on its own, with what fills it as far as the column itself says.</summary>
 /// <param name="IdentitySequence">The sequence of an identity column.</param>

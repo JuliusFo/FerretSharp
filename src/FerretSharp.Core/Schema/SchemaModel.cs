@@ -316,6 +316,9 @@ public interface ISchemaReader
     /// </summary>
     Task<Quality.SequenceFacts> GetSequencesAsync(string owner, CancellationToken cancellationToken);
 
+    /// <summary>Only the sequences of <paramref name="owner"/> with their numbers, in one round trip: a second look at them.</summary>
+    Task<IReadOnlyList<Quality.SequenceInfo>> GetSequenceNumbersAsync(string owner, CancellationToken cancellationToken);
+
     Task<TableDetails> GetDetailsAsync(TableSummary table, CancellationToken cancellationToken);
 
     /// <summary>Status, dates, comment and statistics of one object.</summary>

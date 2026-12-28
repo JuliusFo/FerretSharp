@@ -1509,4 +1509,15 @@
     <value>{0} is no longer behind, nothing to correct</value>
     <comment>{0}: sequence</comment>
   </data>
+  <data name="Quality_ReadingAgain" xml:space="preserve">
+    <value>Reading the numbers again …</value>
+  </data>
+  <data name="Quality_SequenceGone" xml:space="preserve">
+    <value>Sequence {0} is gone</value>
+    <comment>{0}: sequence</comment>
+  </data>
+  <data name="Quality_NumbersChanged" xml:space="preserve">
+    <value>{0}: the numbers have changed, nothing ran. Look at the statement again.</value>
+    <comment>{0}: sequence</comment>
+  </data>
 </root>

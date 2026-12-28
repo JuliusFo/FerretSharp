@@ -272,36 +272,66 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         Changed?.Invoke();
     }
 
+    /// <summary>The sequence <see cref="RecheckAsync"/> looks at now; null if none. What offers a statement waits for it.</summary>
+    public string? Rechecking { get; private set; }
+
+    private CancellationTokenSource? _recheck;
+
     /// <summary>
     /// Looks at one sequence again: before it is set anew – the numbers of the check may be hours old, and a start worked out from them set a
-    /// sequence back that somebody had moved on since (review WP-43, 1) – and after. Beside a run, on the session of the short reads.
+    /// sequence back that somebody had moved on since (review WP-43, 1) – and after. On the session of the check; beside a run, which may hold that
+    /// one for minutes, on that of the short reads.
     /// </summary>
-    /// <returns>The finding as it is now; null in it if the sequence is gone.</returns>
+    /// <returns>
+    /// The finding as it is now; null in it if the sequence is gone. An error also if its highest key could not be read: nothing is known then, and
+    /// what the check found stays. Cancelled while another sequence is looked at.
+    /// </returns>
     public async Task<DbResult<SequenceFinding?>> RecheckAsync(ShellState shell, string sequence)
     {
         ArgumentNullException.ThrowIfNull(shell);
-        if (active.Schema is not { } schema || active.Profile is not { } profile)
+        if (_recheck is not null || active.Schema is not { } schema || active.Profile is not { } profile)
         {
             return new(null, null, Cancelled: true);
         }
 
-        var read = await shell.RunDbAsync(logger, active, () => ReadSequencesAsync(active.Reads, schema.Owner, sequence, CancellationToken.None));
-        if (read.Value is not { } found)
+        using var cancel = _recheck = new CancellationTokenSource();
+        var reads = Running ? active.Reads : active.CheckReads;
+        using var hold = Running ? null : reads.Hold(); // closed again with it
+        Rechecking = sequence;
+        Changed?.Invoke();
+        try
         {
-            return new(null, read.Error, read.Cancelled) { MaskValues = read.MaskValues, Source = read.Source };
-        }
+            DatabaseException? unread = null;
+            var read = await shell.RunDbAsync(logger, active, () => QualityReads.SequencesAsync(reads, schema.Owner, sequence, error => unread = error, cancel.Token), cancel.Token);
+            if (read.Succeeded && unread is not null)
+            {
+                read = await shell.RunDbAsync<IReadOnlyList<SequenceFinding>>(logger, active, () => throw unread); // logged and shown like any failed statement
+            }
 
-        var now = found.FirstOrDefault();
-        if (Sequences is { Findings: { } findings } known)
+            if (read.Value is not { } found)
+            {
+                return new(null, read.Error, read.Cancelled) { MaskValues = read.MaskValues, Source = read.Source };
+            }
+
+            var now = found.FirstOrDefault();
+            if (Sequences is { Findings: { } findings } known)
+            {
+                var updated = findings.Select(f => f.Sequence.Sequence.Name == sequence ? now : f).OfType<SequenceFinding>().ToList();
+                Sequences = known with { Findings = updated, Behind = BehindOf(updated) };
+                await SaveAsync(profile, schema);
+            }
+
+            return new(now, null, false);
+        }
+        finally
         {
-            var updated = findings.Select(f => f.Sequence.Sequence.Name == sequence ? now : f).OfType<SequenceFinding>().ToList();
-            Sequences = known with { Findings = updated, Behind = BehindOf(updated) };
-            await SaveAsync(profile, schema);
+            (_recheck, Rechecking) = (null, null);
             Changed?.Invoke();
         }
-
-        return new(now, null, false);
     }
+
+    /// <summary>Nobody waits for the look at a sequence any more.</summary>
+    public void CancelRecheck() => CancelOffThread.Run(_recheck);
 
     private static IReadOnlyList<string> BehindOf(IReadOnlyList<SequenceFinding> findings) => [.. findings.Where(f => f.IsBehind).Select(f => f.Sequence.Sequence.Name)];
 
@@ -459,6 +489,7 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
     {
         _disposed = true;
         Cancel();
+        CancelRecheck();
     }
 }
 
