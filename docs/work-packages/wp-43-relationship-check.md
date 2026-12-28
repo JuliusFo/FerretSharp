@@ -65,3 +65,20 @@ Vor dem Start gemessen: `LAST_NUMBER` ist das Ende des Cache-Blocks, einen lesba
 Eigene Instanz und eigener Container mit verknüpftem Beispielprojekt, dazu eine Verbindung ohne Modell und eine gesperrte als Prod.
 - Geändert nach dem Ansehen: Abstände in den Zeilen, Innenabstand des Dialogs, lange Wörter in den schmaleren Kacheln.
 - Mit echter Windows-Eingabe: Häkchen einer Zeile und einer Gruppe, Zuklappen, „nur Befunde“, „Zeilen zeigen“; die Dialoge per CDP. Nicht geprüft: Lauf über ein echtes VPN, ein Schema mit Hunderten Beziehungen.
+
+## Nachtrag: Code-Review (2026-12-28)
+Eigener Reviewer-Agent über `0f069193..e920a22f`, zwölf Befunde (einer S, einer M, zehn K), alle am Code oder an der Datenbank bestätigt. Entscheidung des Nutzers: „Alle beheben – Alle zwölf mit Tests, danach zweiter Durchgang des Reviewers und Vorlage“.
+1. S – „Korrigieren …“ rechnete mit den Zahlen der Prüfung und stellte eine inzwischen weitergesetzte Sequenz zurück: behoben, `QualityService.RecheckAsync` liest sie beim Klick neu (auf `Reads`, also auch neben einem Lauf), der Dialog nennt den Zeitpunkt; liegt sie nicht mehr zurück, kommt nur eine Meldung.
+2. M – `LAST_NUMBER` wurde vor den Höchstwerten gelesen, auf Prod aus dem Snapshot des vorigen Scans (gemessen): behoben, ein Rückstand wird danach noch einmal gelesen, `ReadSession.ReadSchemaAsync` beginnt einen neuen Snapshot.
+3. K – Angebot trotz einer nicht lesbaren Tabelle: behoben, `StartWith` ist dann null.
+4. K – Skalierbare Sequenzen galten immer als zurück (gemessen: 1011770…01 bei `LAST_NUMBER` 21): behoben, nicht verglichen.
+5. K – Der neue Start verließ die Zahlenreihe bei `INCREMENT BY` ungleich 1: behoben, auch bei Identity (dort mit ausgeschriebenem Start statt `LIMIT VALUE`).
+6. K – „Aktivieren …“ für FKs von Views, das DDL scheitert dort immer (gemessen): behoben.
+7. K – Die Identity-Korrektur setzt laut Oracle-Doku Schrittweite und Cache zurück; Oracle 23 behält sie (gemessen), 19c nicht gemessen: beide stehen jetzt im Statement, der Dialog nennt die Tabellensperre. `MINVALUE`/`MAXVALUE` und `ORDER` stehen nicht darin.
+8. K – Fehler beim Lesen der Höchstwerte fehlten im Log: behoben.
+9. K – Eine beim Laden gesperrte Datei verlor ihre alten Zahlen: behoben, zusammengeführt.
+10. K – Kein Test hielt fest, dass Trennen `CheckReads` schließt: ergänzt.
+11. K – `QualityService` fehlte in `ui-state.md`: ergänzt.
+12. K – Zwei Kommentare am falschen Ort bzw. mit falschem Namen: behoben.
+
+`SCALE_FLAG` in `ALL_SEQUENCES` ist nur gegen Oracle 23 geprüft.
