@@ -1,4 +1,4 @@
-# WP-120 Verlauf der Schema-Änderungen
+# WP-120 Verlauf der Schema-Änderungen → Release 3.86.0
 
 Branch `wp/120-schema-history`, ADR 0078. Baut auf WP-47 (ADR 0059) und dem Schema-Vergleich (WP-20) auf.
 

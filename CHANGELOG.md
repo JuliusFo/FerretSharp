@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [3.86.0] - 2026-12-28
+
 ### Added
 - *Data quality* on the report page, also without a C# model: *Check* counts orphaned values of every relationship without an enabled and validated constraint, values your enums do not know and sequences that are not above their highest key. *Show rows* opens the table filtered to them, *Create constraint*, *Enable…* and *Correct…* offer the DDL that puts it right. It reads on a session of its own, goes on while you work elsewhere, and keeps the numbers of the last check (no values) to show what changed.
 - *Schema history* of each connection: what changed in tables, views, columns, constraints, indexes and PL/SQL units, by day, with before and after and a search for a name. Open it from the status bar, the command palette or the menu of the connection.
@@ -17,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 ### Fixed
 - Data diff and time travel on a table of another owner explain the missing right `FLASHBACK` with a newer Oracle 23, too (ORA-41900).
 - Form: the tooltip of the footprints below "Referenced by" announced a linked tab even when they open the detail pane under the grid. All tooltips of the footprints follow at once when another window changes *Open linked in*.
+
+### Internal
+- A test of the MCP server no longer fails now and then: the last answer to an agent may still arrive when the agent is gone. It had stopped the first release run of 3.85.0.
 
 ## [3.85.0] - 2026-12-27
 
