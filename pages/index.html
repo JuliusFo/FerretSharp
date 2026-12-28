@@ -161,7 +161,7 @@ footer nav { margin: 0; }
     <ul class="safe">
       <li><b>Production is read-only</b>Such connections run in a read-only transaction – Oracle rejects DML. You unlock a single workspace on purpose by typing the connection’s name.</li>
       <li><b>Nothing committed behind your back</b>Every change waits in the workspace’s own transaction until you commit or roll back. Schema changes run only after a confirmation.</li>
-      <li><b>Passwords stay in Windows</b>They live in the Windows Credential Manager, never in files. On production connections the log holds no values.</li>
+      <li><b>Passwords stay in Windows</b>They live in the Windows Credential Manager, never in files. On production connections the log holds neither bind values nor text literals.</li>
     </ul>
     <p class="note"><b>Tip:</b> the only real guarantee is on the database side. For production, use a database user with SELECT grants only.</p>
   </section>

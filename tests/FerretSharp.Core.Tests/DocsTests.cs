@@ -20,6 +20,19 @@ public sealed partial class DocsTests
     public void Relative_links_in_the_docs_lead_somewhere() =>
         Findings.AssertNone(LinkProblems(Repository.Root));
 
+    /// <summary>Review 3.86.0, D3: four reviews in a row found actions missing in the table of shortcuts.</summary>
+    [Fact]
+    public void Every_shortcut_action_stands_in_the_table_of_the_architecture()
+    {
+        var text = File.ReadAllText(Path.Combine(Repository.Root, "docs", "architecture.md"));
+        var table = text[text.IndexOf("## 3. Shortcuts", StringComparison.Ordinal)..];
+        var rows = table.Split('\n').Where(l => l.StartsWith('|')).ToList();
+        string[] workspaces = [.. Enumerable.Range(2, 7).Select(i => $"SwitchWorkspace{i}")]; // the row names the first and the last
+
+        Findings.AssertNone([.. Enum.GetNames<Core.Settings.ShortcutAction>().Except(workspaces)
+            .Where(a => !rows.Any(r => r.Contains($"`{a}`", StringComparison.Ordinal))).Select(a => $"docs/architecture.md, section 3: no row names {a}")]);
+    }
+
     [Fact]
     public void The_package_check_finds_every_kind_of_problem()
     {

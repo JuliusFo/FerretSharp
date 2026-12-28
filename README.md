@@ -160,7 +160,7 @@ developer works with an Oracle database day to day:
 - **Nothing is committed behind your back**: every write runs in the workspace's own transaction until you commit or
   roll back; schema changes run only after a confirmation and outside any transaction.
 - **Passwords stay in the Windows Credential Manager**, never in files. On production connections the log holds neither
-  bind values nor literals.
+  bind values nor text literals; a number written into a statement stays.
 
 > [!IMPORTANT]
 > FerretSharp guards against accidental writes in many places, but the only real guarantee is on the database side – a
