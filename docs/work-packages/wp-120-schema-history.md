@@ -112,11 +112,12 @@ Entscheidung des Nutzers: „Alle beheben. Alle 12 Punkte; durch dich ungültig 
 - **M2** Trigger einer selbst gelöschten Tabelle und Fremdschlüssel auf sie zählten als fremd: behoben, auch beim Umbenennen (`OwnChanges.Mark`, `PlSqlObjectSummary.TriggerOn`). Durch eigenes DDL ungültig Gewordenes zählt weiter (Entscheidung oben).
 - **K1** Die Prüfung, die eine gescheiterte nachholt, nahm die alte PL/SQL-Liste: behoben, eine Liste, die nicht zu den Stempeln passt, wird neu gelesen (`ObjectStamps.Agree`).
 - **K2** Die Einstellung einzuschalten wirkte erst nach dem Neuverbinden: behoben.
-- **K3** „Höchstens alle 30 min“ galt je Verbindungsaufbau: behoben, gilt je Verbindung. Folge: Hat sich während einer kurzen Unterbrechung etwas bewegt, wird es sofort gelesen, sobald die 30 min um sind.
+- **K3** „Höchstens alle 30 min“ galt je Verbindungsaufbau: behoben für die Hintergrundprüfung, gilt dort je Verbindung; das Verbinden selbst liest nach einer längeren Pause wie bisher sofort (ADR 0078). Folge: Hat sich während einer kurzen Unterbrechung etwas bewegt, wird es sofort gelesen, sobald die 30 min um sind.
 - **K4** Der Dialog blendete Einträge aus, die oben nur teilweise standen: behoben.
 - **K5** Ein leerer Bericht galt als angesehen, später geladene Modelleinträge fehlten: behoben.
 - **K6** Zwei DDL in derselben Sekunde: behoben, eine Zeit der laufenden Sekunde kommt als „nicht bekannt“ und zählt beim nächsten Mal als bewegt.
 - **K7** (Verdacht) Cache-Datei nach dem Löschen der Verbindung: nicht als Wettlauf nachgestellt, der Weg ist aber eindeutig; behoben wie im `HistoryFileStore`, mit Test auf das Schreiben nach dem Löschen.
 - **K8** Eine nicht lesbare Verlaufsdatei sah aus wie ein leerer Verlauf: behoben, eigener Text.
 - **K9** `FLASHBACK … RENAME TO` und `CREATE VIEW` mit vielen Zusätzen: behoben.
+- **N1** (zweiter Durchgang, durch die Korrektur zu M1 entstanden) Eine View, die als ungültig gesehen war, zeigte nach dem Wiedergültigwerden jede Spalte als geändert (`UNDEFINED → …`): behoben.
 - **K10** Tests für belegte Session, Trennen während der Prüfung und abgelehnte Anmeldung ergänzt.
