@@ -64,4 +64,4 @@ Vor dem Start gemessen: `LAST_NUMBER` ist das Ende des Cache-Blocks, einen lesba
 ## E2E (2026-12-28)
 Eigene Instanz und eigener Container mit verknüpftem Beispielprojekt, dazu eine Verbindung ohne Modell und eine gesperrte als Prod.
 - Geändert nach dem Ansehen: Abstände in den Zeilen, Innenabstand des Dialogs, lange Wörter in den schmaleren Kacheln.
-- Nicht mit echter Windows-Eingabe geprüft (die Probe `Test-InjectedInput.ps1` scheiterte mit „Zugriff verweigert“), nur per CDP. Nicht geprüft: Lauf über ein echtes VPN, ein Schema mit Hunderten Beziehungen.
+- Mit echter Windows-Eingabe: Häkchen einer Zeile und einer Gruppe, Zuklappen, „nur Befunde“, „Zeilen zeigen“; die Dialoge per CDP. Nicht geprüft: Lauf über ein echtes VPN, ein Schema mit Hunderten Beziehungen.
