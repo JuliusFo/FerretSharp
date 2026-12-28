@@ -216,8 +216,12 @@ public sealed class DdlRunTests
         var compileError = new TriggerCompileException("APP_USER", "KUNDEN_AUD",
             [new PlSqlError(PlSqlPart.Spec, 1, 99, "PLS-00201: Bezeichner 'X' muss deklariert werden", false)], isEnabled: false, statement: null);
         app.FailDdl = sql => sql == trigger ? compileError : null;
+        var noted = new List<(Guid, string)>();
+        app.Lifecycle.DdlRan = (connection, sql) => noted.Add((connection, sql));
 
         var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(trigger, Second), null, null, null, Ct);
+
+        Assert.Equal([(scope.Id, trigger)], noted); // it is there, so it is the user's own change in the schema history (review 3.86.0, C3)
 
         Assert.Empty(result.Ran);
         Assert.Equal(trigger, result.Failed);

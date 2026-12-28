@@ -1,3 +1,4 @@
+using FerretSharp.Core.ClrModel;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Quality;
@@ -25,6 +26,9 @@ public sealed class QualityServiceTests : IAsyncLifetime
     /// <summary>What a statement does before it is answered.</summary>
     private Func<QuerySpec, CancellationToken, Task> _on = (_, _) => Task.CompletedTask;
     private SequenceFacts _facts = new([], [], []);
+
+    /// <summary>The numbers read once more after the highest keys; null: as in <see cref="_facts"/>.</summary>
+    private IReadOnlyList<SequenceInfo>? _numbers;
     private readonly List<string> _asked = [];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -37,7 +41,7 @@ public sealed class QualityServiceTests : IAsyncLifetime
         _app.Dictionary = reader =>
         {
             reader.GetSequencesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => _facts);
-            reader.GetSequenceNumbersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => _facts.Sequences);
+            reader.GetSequenceNumbersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => _numbers ?? _facts.Sequences);
         };
         _app.ReadSql = async (query, ct) =>
         {
@@ -344,18 +348,91 @@ public sealed class QualityServiceTests : IAsyncLifetime
         return opened;
     }
 
-    /// <summary>Second pass of the review: it said "no longer behind" when the highest key could not be read, and kept that in the file.</summary>
+    /// <summary>Review 3.86.0, C9: dropped between its highest key and the second look at its number.</summary>
     [Fact]
-    public async Task A_look_that_cannot_read_the_highest_key_is_an_error_and_leaves_the_finding()
+    public async Task A_sequence_dropped_during_the_check_is_left_out()
     {
-        var (_, quality) = await BehindAsync();
-        _on = (_, _) => throw new DatabaseException("no rights", "ORA-00942");
+        _numbers = [];
+        _facts = new([new("SEQ_A", 1, 1, 20, false)], Keys, []);
+        _app.ReadSql = (query, _) => Task.FromResult(Page(query.Sql.Contains("MAX(", StringComparison.Ordinal) ? [[0m, 500m, null, null]] : []));
+        var (_, quality) = await OpenAsync();
 
-        var now = await quality.RecheckAsync(_app.Shell, "SEQ_A");
+        await quality.StartAsync(_app.Shell);
 
-        Assert.Equal("ORA-00942", now.Error?.ErrorCode);
-        Assert.Equal(["SEQ_A"], quality.Sequences!.Behind);
-        Assert.Null(quality.Rechecking);
+        Assert.Null(quality.SequencesError);
+        Assert.Empty(quality.Sequences!.Findings!);
+    }
+
+    /// <summary>Review 3.86.0, C9: the app may be closed in the middle of a check of hours.</summary>
+    [Fact]
+    public async Task What_a_long_run_found_is_in_the_file_before_it_ends()
+    {
+        var profile = TestApp.Profile("Test");
+        var (scope, quality) = await OpenAsync(profile);
+        _orphans["AUFTRAG"] = 5;
+        QualityState? during = null;
+        _on = async (query, ct) =>
+        {
+            if (query.Sql.Contains("\"AUFTRAG\" t", StringComparison.Ordinal))
+            {
+                _app.Time.AdjustTime(_app.Time.GetUtcNow().AddSeconds(31));
+            }
+            else
+            {
+                during ??= await _app.Services.GetRequiredService<QualityStore>().ReadAsync(profile.Id, SchemaStateStore.SourceOf(scope.Active.Profile!), Owner, ct);
+            }
+        };
+
+        await quality.StartAsync(_app.Shell);
+
+        Assert.Equal(("AUFTRAG", 5L), (Assert.Single(during!.Relations).From.Name, during.Relations[0].Rows));
+    }
+
+    private static readonly PropertyExport Art = new("Art", "Shop.Auftragsart", false, false, "ART", null, null, null, false, [new ValueMapping("Kauf", "1", "1"), new ValueMapping("Miete", "2", "2")]);
+
+    /// <summary>
+    /// Review 3.86.0, C1: the enum half of the check above its query. The column of a view is left out, "enums" unticked reads nothing, and
+    /// the number is there after a restart without the values.
+    /// </summary>
+    [Fact]
+    public async Task Values_the_enum_does_not_know_are_counted_for_tables_when_chosen_and_kept()
+    {
+        ColumnInfo Column(string name) => new(name, "NUMBER", null, false, 10, 0, false, false, null, 1);
+        foreach (var table in _app.Tables.Where(t => t.Name.EndsWith("AUFTRAG", StringComparison.Ordinal)))
+        {
+            _app.OtherDetails[table.Name] = new(table, [Column("ID"), Column("ART")], ["ID"], [], false);
+        }
+
+        EntityExport Entity(string name, string? table, string? view) => new("Shop." + name, "Shop." + name, false, null, table, null, view, null,
+            [new("Id", "int", false, false, "ID", null, null, null, false, null), Art], ["Id"], []);
+        _app.ReadSql = (query, _) =>
+        {
+            lock (_asked)
+            {
+                _asked.Add(query.Sql);
+            }
+
+            return Task.FromResult(new SqlPage([new("ART", Column("ART"))], query.Sql.Contains("DISTINCT", StringComparison.Ordinal) ? [[1m], [7m], [9m]] : [], IsLastPage: true, TimeSpan.Zero));
+        };
+        var scope = await _app.OpenWithProjectAsync(new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null, [Entity("Auftrag", "AUFTRAG", null), Entity("Sicht", null, "V_AUFTRAG")]));
+        var quality = scope.Quality;
+        var column = Assert.Single(quality.Columns);
+        Assert.Equal(("AUFTRAG", "ART"), (column.Table.Name, column.Column.Name));
+        quality.Choose(quality.Relations.All, false);
+        quality.ChooseSequences(false);
+        quality.ChooseEnums(false);
+        Assert.False(quality.CanStart);
+        await quality.StartAsync(_app.Shell);
+        Assert.Empty(_asked);
+
+        quality.ChooseEnums(true);
+        await quality.StartAsync(_app.Shell);
+
+        Assert.Single(_asked);
+        Assert.Equal((2, "7, 9"), (quality.ResultOf(column)!.Unknown, string.Join(", ", quality.ResultOf(column)!.Values!.Shown)));
+        Assert.Equal((0, 1, 0), quality.Findings);
+        var kept = await _app.Services.GetRequiredService<QualityStore>().ReadAsync(scope.Id, SchemaStateStore.SourceOf(scope.Active.Profile!), Owner, Ct);
+        Assert.Equal(("AUFTRAG", "ART", 2), (Assert.Single(kept.Enums).Table.Name, kept.Enums[0].Column, kept.Enums[0].Unknown));
     }
 
     [Fact]

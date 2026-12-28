@@ -341,6 +341,23 @@ public class UndoRedoTests
         Assert.False(tracker.IsPendingAsUndone(batch));
     }
 
+    /// <summary>Review 3.86.0, C2: nothing noticed when the redo of a written delete left the delete out – the row stayed in the database without a word.</summary>
+    [Fact]
+    public void A_delete_taken_back_is_among_the_operations_of_its_redo()
+    {
+        var tracker = new ChangeTracker(Kunden);
+        var row = Row(1, "Meier");
+        tracker.Delete(row);
+        tracker.SetValue(Row(2, "Lang"), 1, "Kurz");
+        var batch = tracker.MarkFlushed(tracker.PendingOperations(), new Dictionary<Guid, RowKey>());
+        tracker.UndoFlush(batch);
+
+        var again = tracker.PendingOperations(batch);
+
+        Assert.Equal([(OperationKind.Delete, row.Key), (OperationKind.Update, new RowKey.PrimaryKey([2m]))], again.Select(o => (o.Kind, o.Key)));
+        Assert.Equal(new Dictionary<int, object?> { [0] = 1m, [1] = "Meier", [2] = "Bonn" }, again[0].Expected); // the whole row, as the first time
+    }
+
     /// <summary>
     /// R4a: two writes of one row taken back together left both their values pending; the redo of the first compared them
     /// with its own and was refused for good – and would have written the second's values with it.

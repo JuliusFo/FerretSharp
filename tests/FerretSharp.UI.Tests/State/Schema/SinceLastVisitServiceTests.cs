@@ -836,6 +836,40 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Equal(["MEINE", "FREMD MEINE*"], await EntriesAsync());
     }
 
+    /// <summary>Review 3.86.0, C3: the same decision for a trigger, which the schema path runs (WP-26) – also changed, invalid by it, or dropped here.</summary>
+    [Fact]
+    public async Task A_trigger_changed_here_does_not_count_either()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        var before = _app.PlSqlObjects;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        async Task RunAsync(string statement, int moved, params PlSqlObjectSummary[] units)
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+            service.NoteOwnDdl(_profile.Id, statement);
+            _time.Advance(TimeSpan.FromSeconds(1));
+            _app.PlSqlObjects = [.. before, .. units];
+            _app.Stamps = [_app.Stamps[0], .. units.Select(u => new ObjectStamp(u.Name, "TRIGGER", u.Status, DateTime.UnixEpoch.AddMinutes(moved)))];
+            await service.CheckAgainAsync(scope, schema, Ct);
+        }
+
+        PlSqlObjectSummary Trigger(string name, string status) => new(schema.Owner, name, PlSqlKind.Trigger, status);
+        await RunAsync("CREATE OR REPLACE TRIGGER meiner BEFORE INSERT ON kunden FOR EACH ROW BEGIN x; END;", 1, Trigger("FREMDER", "VALID"), Trigger("MEINER", "INVALID"));
+
+        Assert.Equal(["FREMDER MEINER*"], await EntriesAsync());
+        Assert.Equal(["FREMDER"], service.ReportOf(_profile.Id, schema)!.Changes.PlSql.Select(u => u.Unit.Name));
+        var restarted = await ServiceAsync();
+        await restarted.CheckAsync(scope, schema, Ct);
+        Assert.Equal(["FREMDER"], restarted.ReportOf(_profile.Id, schema)!.Changes.PlSql.Select(u => u.Unit.Name));
+
+        await RunAsync("DROP TRIGGER meiner", 1, Trigger("FREMDER", "VALID"));
+        Assert.Equal(["MEINER*", "FREMDER MEINER*"], await EntriesAsync());
+        Assert.Equal(["FREMDER"], service.ReportOf(_profile.Id, schema)!.Changes.PlSql.Select(u => u.Unit.Name));
+    }
+
     /// <summary>The dialog shows what was found when it opened; a check that found more meanwhile must not count that as looked at.</summary>
     [Fact]
     public async Task Looking_at_a_report_leaves_what_was_found_since_as_new()

@@ -79,9 +79,29 @@ public class ArchitectureTests
         ("src/FerretSharp.UI/State/Settings/SettingsCatalog.cs", "LockWaitClause = "),
     ];
 
-    /// <summary>A string that starts a statement, as written by hand: keywords upper case, as everywhere in FerretSharp.</summary>
+    /// <summary>
+    /// A string that starts a statement, as written by hand: keywords upper case, as everywhere in FerretSharp. Also a raw string whose text
+    /// begins in the next line (review 3.86.0, C5).
+    /// </summary>
     private static readonly System.Text.RegularExpressions.Regex StatementText = new(
-        "\"[$@]?\\s*(SELECT |INSERT INTO |UPDATE [A-Za-z\"]|DELETE FROM |MERGE INTO |ALTER (TABLE|USER|SESSION) |CREATE (OR REPLACE )?(TABLE|INDEX|VIEW|TRIGGER|SEQUENCE) |DROP (TABLE|INDEX|VIEW|TRIGGER) |COMMENT ON )");
+        "(?:\"\"\"[ \\t]*\\r?\\n[ \\t]*|\"[ ]*)(?:SELECT |INSERT INTO |UPDATE [A-Za-z\"]|DELETE FROM |MERGE INTO |GRANT [A-Z]+[ ,]|REVOKE [A-Z]+[ ,]|ALTER (?:TABLE|USER|SESSION|INDEX|TRIGGER|SEQUENCE) "
+        + "|CREATE (?:OR REPLACE )?(?:TABLE|INDEX|VIEW|TRIGGER|SEQUENCE) |DROP (?:TABLE|INDEX|VIEW|TRIGGER) |COMMENT ON )");
+
+    /// <summary>The lines of <paramref name="text"/> in which a statement's text starts, without comments.</summary>
+    private static IEnumerable<string> StatementLines(string text) => StatementText.Matches(text)
+        .Select(m => (Start: text.LastIndexOf('\n', m.Index) + 1, End: text.IndexOf('\n', m.Index + m.Length) is >= 0 and var end ? end : text.Length))
+        .Select(l => string.Join(' ', text[l.Start..l.End].Split('\n', StringSplitOptions.TrimEntries)))
+        .Where(line => !line.StartsWith("//", StringComparison.Ordinal) && !line.StartsWith('*') && !line.StartsWith("@*", StringComparison.Ordinal))
+        .Distinct();
+
+    [Theory]
+    [InlineData("    var sql = \"SELECT 1 FROM dual\";", true)]
+    [InlineData("    var sql = $\"\"\"\n        SELECT {x}\n        \"\"\";", true)]
+    [InlineData("    var sql = \"\"\"\r\n\tMERGE INTO t\r\n\t\"\"\";", true)]
+    [InlineData("    var sql = \"GRANT SELECT ON t TO u\";", true)]
+    [InlineData("    // as \"SELECT 1\"", false)]
+    [InlineData("    var text = \"\"\"\n        Selected rows\n        \"\"\";", false)]
+    public void The_tripwire_for_sql_sees_every_kind_of_string(string code, bool found) => Assert.Equal(found, StatementLines(code).Any());
 
     /// <summary>
     /// Review 3.44.0, C11: only the reference to WPF had a tripwire. SQL in a component or a state class would pass the
@@ -96,11 +116,7 @@ public class ArchitectureTests
             .Select(f => (File: f, Relative: Path.GetRelativePath(root, f).Replace('\\', '/')))
             .Where(f => !f.Relative.Contains("/obj/", StringComparison.Ordinal) && !f.Relative.Contains("/bin/", StringComparison.Ordinal)
                         && !SqlFolders.Any(folder => f.Relative.StartsWith(folder, StringComparison.Ordinal)))
-            .SelectMany(f => File.ReadLines(f.File)
-                .Select(line => line.Trim())
-                .Where(line => !line.StartsWith("//", StringComparison.Ordinal) && !line.StartsWith('*') && !line.StartsWith("@*", StringComparison.Ordinal))
-                .Where(line => StatementText.IsMatch(line))
-                .Select(line => f.Relative + ": " + line))
+            .SelectMany(f => StatementLines(File.ReadAllText(f.File)).Select(line => f.Relative + ": " + line))
             .Where(hit => !SqlShownOnly.Any(allowed => hit.StartsWith(allowed.File + ": ", StringComparison.Ordinal) && hit.Contains(allowed.Text, StringComparison.Ordinal)))
             .ToList();
 

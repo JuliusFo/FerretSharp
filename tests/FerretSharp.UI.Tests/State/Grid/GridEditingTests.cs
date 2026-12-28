@@ -255,6 +255,19 @@ public sealed class GridEditingTests
         Assert.Equal(key is null ? [] : [new RowKey.PrimaryKey([(decimal)key])], changes.PendingOperations().Select(o => o.Key));
     }
 
+    /// <summary>Review 3.86.0, C6: the text typed for the LOB of a new row goes into its INSERT.</summary>
+    [Fact]
+    public async Task A_lob_of_a_new_row_is_written_with_it()
+    {
+        var added = _grid.Changes!.AddRow();
+
+        Assert.Null(await Editing.SetContentAsync(null, added, 3, null, "Text", _opened, ChangeTracker.Now));
+
+        var operation = Assert.Single(_grid.Changes.PendingOperations());
+        Assert.Equal((OperationKind.Insert, "Text"), (operation.Kind, operation.Values[3]));
+        Assert.Equal(1, _grid.ChangesMadeCount);
+    }
+
     /// <summary>A6: the LOB of a new row, saved after its row was committed – a value on a change nobody held, and no word about it.</summary>
     [Fact]
     public async Task A_lob_of_a_new_row_committed_meanwhile_goes_to_the_row_it_became()
