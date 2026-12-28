@@ -40,7 +40,9 @@ Vor dem Bauen, je Frage der Planung:
 - Im Zellmenü ein Symbol der Schnellleiste statt einer Textzeile (`ui-menus.md`: Einzelaktionen).
 
 ## E2E
-(folgt)
+2026-12-28, eigener Container (`ferret-e2e-wp124`), Testinstanz mit verknüpftem Projekt, deutsch/hell und englisch/dunkel, echte Klicks.
+- Gefunden und behoben: Das Symbol im Daten-Diff stand auf einer eigenen Zeile und machte die virtualisierten Zeilen höher (40 statt 26 px); der Schlüssel stand im Titel ohne Spaltennamen.
+- Nicht geprüft: Abbrechen über eine langsame Leitung (nur Komponententest), Prod mit read-only Lese-Session in der App (nur Integrationstest), eine Tabelle eines anderen Owners ohne `FLASHBACK` (Fehlernummer im Container gemessen, Text im Unit-Test).
 
 ## Offen
 - 19c ist nicht gemessen (kein Image im Zugriff): Verhalten von `VERSIONS` nach DDL und die Fehlernummern.
