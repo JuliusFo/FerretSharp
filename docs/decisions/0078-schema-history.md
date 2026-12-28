@@ -12,7 +12,7 @@
 
 - Nur Schema-Änderungen, keine Daten. Wer es war, fehlt; der Zeitpunkt ist ein Zeitraum zwischen zwei Prüfungen; geänderter PL/SQL-Quelltext fällt nicht auf.
 - Eine billige Vorabfrage entscheidet, ob die Struktur gelesen wird, im Hintergrund und **auch beim Verbinden**.
-- DDL aus FerretSharp steht im Verlauf als eigenes und zählt nicht im Chip, mit dem, was Oracle dabei mitnimmt (Trigger einer gelöschten Tabelle, Fremdschlüssel auf sie). Was dadurch ungültig wird, zählt weiter.
+- DDL aus FerretSharp steht im Verlauf als eigenes und zählt nicht im Chip, mit dem, was Oracle dabei mitnimmt (Trigger einer gelöschten Tabelle, Fremdschlüssel auf sie oder auf einen gelöschten Schlüssel). Was dadurch ungültig wird, zählt weiter, ebenso ein INSTEAD-OF-Trigger, den `CREATE OR REPLACE VIEW` still löscht.
 - Etwa alle 15 min je offener Verbindung auf der Explorer-Session, nach der Messung über sein VPN (387 ms).
 
 ## Umsetzung (Vorschlag, nicht bestätigt)

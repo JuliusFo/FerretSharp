@@ -137,6 +137,30 @@ public sealed class SchemaHistoryTests : IDisposable
     }
 
     /// <summary>
+    /// Decision of the user, 2026-12-28: the foreign keys that go with an own <c>DROP PRIMARY KEY CASCADE</c> are own. One dropped while the
+    /// user only added a column to the parent is someone else's, and so is a lost trigger of a view replaced here: easily missed, it stays news.
+    /// </summary>
+    [Theory]
+    [InlineData("ALTER TABLE eltern DROP PRIMARY KEY CASCADE", true)]
+    [InlineData("ALTER TABLE eltern ADD (neu DATE)", false)]
+    public void Foreign_keys_that_go_with_an_own_key_are_own(string statement, bool own)
+    {
+        ColumnInfo[] parent = [Column("ID", "NUMBER")];
+        ColumnInfo[] child = [Column("ID", "NUMBER"), Column("P_ID", "NUMBER")];
+        ObjectSnapshot V(string query) => Table("V", [Column("ID", "NUMBER")], kind: TableKind.View) with { Definition = query };
+        var before = Snapshot(Owner, Table("ELTERN", parent, [PrimaryKey("PK_E", "ID")]), Table("KIND", child, [ForeignKey("FK_P", ["P_ID"], new TableRef(Owner, "ELTERN"), ["ID"])]), V("SELECT id FROM eltern"));
+        var now = Snapshot(Owner, own ? Table("ELTERN", parent) : Table("ELTERN", [.. parent, Column("NEU", "DATE")], [PrimaryKey("PK_E", "ID")]), Table("KIND", child), V("SELECT id FROM kind"));
+        PlSqlObjectSummary[] units = [new(Owner, "TR_V", PlSqlKind.Trigger, "VALID") { TriggerOn = new TableRef(Owner, "V") }];
+        var entry = new SchemaHistoryEntry(Owner, "APP@db", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, SinceLastVisitRows.Of(SinceLastVisit.ObjectChanges(before, now), Owner),
+            SinceLastVisitRows.Of(SinceLastVisit.PlSqlChanges(units, [])));
+
+        var marked = OwnChanges.Mark(entry, [.. OwnDdl.Of(statement), .. OwnDdl.Of("CREATE OR REPLACE VIEW v AS SELECT id FROM kind")], Owner, before, now, units);
+
+        Assert.Equal(["ELTERN*", own ? "KIND*" : "KIND", "V*"], marked.Objects.Select(o => o.Name + (o.Own ? "*" : "")));
+        Assert.False(marked.Units.Single().Own);
+    }
+
+    /// <summary>
     /// Own changes become seen – but not on an object with a change of someone else the user has not looked at: taking over its state of
     /// now would hide that one, too.
     /// </summary>

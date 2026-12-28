@@ -41,8 +41,9 @@ public static class OwnChanges
     /// <param name="before">The structure of the check before and of this one: an index is known by its table there.</param>
     /// <param name="unitsBefore">The units of the check before: a trigger is known by its table there.</param>
     /// <remarks>
-    /// What Oracle takes along with a dropped (or renamed) table is the user's own as well: its triggers, and the foreign keys to it. Not
-    /// what becomes invalid by it (decision of the user, 2026-12-28): a side effect easily missed.
+    /// What Oracle takes along with a dropped (or renamed) table is the user's own as well: its triggers, and the foreign keys to it; also
+    /// those that go with a key (<c>DROP PRIMARY KEY CASCADE</c>). Not what becomes invalid by it, nor the INSTEAD OF triggers
+    /// <c>CREATE OR REPLACE VIEW</c> drops (decisions of the user, 2026-12-28): side effects easily missed.
     /// </remarks>
     public static SchemaHistoryEntry Mark(
         SchemaHistoryEntry entry, IReadOnlyCollection<OwnDdl> own, string login, SchemaSnapshot before, SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> unitsBefore)
@@ -65,24 +66,29 @@ public static class OwnChanges
         }
 
         var gone = entry.Objects.Where(o => o.Change == VisitChange.Removed && objects.Contains(o.Name)).Select(o => new TableRef(entry.Owner, o.Name)).ToHashSet();
+        var lostKey = entry.Objects.Where(o => o.Change == VisitChange.Changed && objects.Contains(o.Name)
+            && o.Lines.Any(l => l.Kind is CompareKind.PrimaryKey or CompareKind.Unique && l.Change != VisitChange.Added)).Select(o => new TableRef(entry.Owner, o.Name)).ToHashSet();
         var triggers = unitsBefore.Where(u => u.TriggerOn is { } table && gone.Contains(table)).Select(u => u.Ref).ToHashSet();
         return entry with
         {
-            Objects = [.. entry.Objects.Select(o => objects.Contains(o.Name) || objects.Contains(o.Table.Name) || LostOnlyKeysTo(gone, o, before, now) ? o with { Own = true } : o)],
+            Objects = [.. entry.Objects.Select(o => objects.Contains(o.Name) || objects.Contains(o.Table.Name) || LostOnlyKeysTo(gone, lostKey, o, before, now) ? o with { Own = true } : o)],
             Units = [.. entry.Units.Select(u => units.Contains(u.Unit.Name) || (u.Change == PlSqlChangeKind.Removed && triggers.Contains(u.Unit)) ? u with { Own = true } : u)],
         };
     }
 
-    /// <summary>Without the foreign keys that referenced one of <paramref name="gone"/>, the table did not change.</summary>
-    private static bool LostOnlyKeysTo(HashSet<TableRef> gone, VisitObjectRow row, SchemaSnapshot before, SchemaSnapshot now)
+    /// <summary>
+    /// Without the foreign keys that referenced one of <paramref name="gone"/>, or went with a key of one of <paramref name="lostKey"/>, the table did not change.
+    /// </summary>
+    private static bool LostOnlyKeysTo(HashSet<TableRef> gone, HashSet<TableRef> lostKey, VisitObjectRow row, SchemaSnapshot before, SchemaSnapshot now)
     {
-        if (gone.Count == 0 || row.Change != VisitChange.Changed
+        if (gone.Count + lostKey.Count == 0 || row.Change != VisitChange.Changed
             || before.Objects.FirstOrDefault(o => o.Name == row.Name) is not { } then || now.Objects.FirstOrDefault(o => o.Name == row.Table.Name) is not { } after)
         {
             return false;
         }
 
-        var keys = then.Constraints.Where(c => c.References is { } table && gone.Contains(table)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var left = after.Constraints.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var keys = then.Constraints.Where(c => c.References is { } table && (gone.Contains(table) || (lostKey.Contains(table) && !left.Contains(c.Name)))).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         return keys.Count > 0 && Same(now, Without(then), Without(after));
 
         ObjectSnapshot Without(ObjectSnapshot table) => table with { Constraints = [.. table.Constraints.Where(c => !keys.Contains(c.Name))] };
