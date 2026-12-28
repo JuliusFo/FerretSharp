@@ -11,7 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - *Look for changes in the background* (*Settings › Connection*, on): while a connection is open, a short query asks about every 15 minutes whether something moved in the schema; only then its structure is read again. The status bar and the schema history show what changed.
 
 ### Changed
-- *Changes since your last visit*: connecting reads the structure of the schema only if something moved since it was read last. DDL that ran in FerretSharp no longer counts; the schema history marks it.
+- *Changes since your last visit*: connecting reads the structure of the schema only if something moved since it was read last. DDL that ran in FerretSharp no longer counts (what became invalid by it does); the schema history marks it. A PL/SQL unit or view that became valid again and then invalid once more counts again.
 
 ### Fixed
 - Form: the tooltip of the footprints below "Referenced by" announced a linked tab even when they open the detail pane under the grid. All tooltips of the footprints follow at once when another window changes *Open linked in*.

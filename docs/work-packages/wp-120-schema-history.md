@@ -93,7 +93,7 @@ Als Idee im Backlog (`docs/backlog/compare-designer-audit.md`).
 
 - **Kein Eintrag „Package X geändert“**: Es gäbe einen Fehlalarm nach jeder Änderung an einer Tabelle, die das Package benutzt (siehe Messung).
 - **Der erste Verlauf beginnt mit dem gesehenen Stand**, wenn es noch keinen gelesenen gibt: Nach dem Update gehen gesammelte, noch nicht angesehene Änderungen nicht am Verlauf vorbei.
-- **Ein Eintrag, der ganz oben unter „Neu seit …“ steht, erscheint darunter nicht noch einmal.** Mit einer Suche zeigt der Dialog alle Einträge, mit Zeitraum.
+- **Ein Eintrag, der vollständig oben unter „Neu seit …“ steht, erscheint darunter nicht noch einmal.** Mit einer Suche zeigt der Dialog alle Einträge, mit Zeitraum.
 - **Eine Änderung eines anderen am selben Objekt in derselben Prüfung** wie ein eigenes DDL steht im Verlauf als eigene und fehlt im Chip: Auseinanderhalten lassen sie sich nicht. Hatte das Objekt schon ungesehene Änderungen, zählt es weiter.
 - **Nach dem Beenden der App** weiß sie nicht mehr, welches DDL seit der letzten Prüfung von hier kam; es zählt dann wie fremdes.
 - **Der Zeitraum beginnt nach einem Neustart bei der letzten Prüfung, die den Stand geschrieben hat** (Verbinden oder eine Bewegung), nicht bei der letzten Vorabfrage: Dafür müsste sie alle 15 min einige Megabyte schreiben.
@@ -102,3 +102,21 @@ Als Idee im Backlog (`docs/backlog/compare-designer-audit.md`).
 ## Fallen
 
 - `CREATE INDEX` auf einer Tabelle ohne Segment (nie eine Zeile) bewegt nur den Index, nicht die Tabelle. Die erste Messung hatte Zeilen in der Tabelle und zeigte das nicht; gefunden hat es `ObjectStampTests`, das jedes DDL mit dem echten Vergleich gegenprüft.
+- Eine View, die Oracle still wieder gültig macht, bewegt ihr `LAST_DDL_TIME`; `DROP TABLE` nimmt die Trigger der Tabelle mit (gemessen, Oracle 23).
+
+## Nachtrag: Code-Review (2026-12-28)
+
+Entscheidung des Nutzers: „Alle beheben. Alle 12 Punkte; durch dich ungültig gewordene Views und Packages zählen weiter im Chip“.
+
+- **M1** Eine PL/SQL-Einheit, die ungültig, still wieder gültig und erneut ungültig wurde, fehlte beim zweiten Mal in Verlauf und Chip: behoben. Jeder Wechsel des Status liest die Liste, „wieder gültig“ geht in den gesehenen Stand über (`SinceLastVisit.WithRecovered`; damit auch der ältere Fall aus WP-47), und ein nicht angesehener Bericht wird neu gerechnet. Views waren im Verlauf nicht betroffen (gemessen: Ihre Zeit bewegt sich beim Neukompilieren).
+- **M2** Trigger einer selbst gelöschten Tabelle und Fremdschlüssel auf sie zählten als fremd: behoben, auch beim Umbenennen (`OwnChanges.Mark`, `PlSqlObjectSummary.TriggerOn`). Durch eigenes DDL ungültig Gewordenes zählt weiter (Entscheidung oben).
+- **K1** Die Prüfung, die eine gescheiterte nachholt, nahm die alte PL/SQL-Liste: behoben, eine Liste, die nicht zu den Stempeln passt, wird neu gelesen (`ObjectStamps.Agree`).
+- **K2** Die Einstellung einzuschalten wirkte erst nach dem Neuverbinden: behoben.
+- **K3** „Höchstens alle 30 min“ galt je Verbindungsaufbau: behoben, gilt je Verbindung. Folge: Hat sich während einer kurzen Unterbrechung etwas bewegt, wird es sofort gelesen, sobald die 30 min um sind.
+- **K4** Der Dialog blendete Einträge aus, die oben nur teilweise standen: behoben.
+- **K5** Ein leerer Bericht galt als angesehen, später geladene Modelleinträge fehlten: behoben.
+- **K6** Zwei DDL in derselben Sekunde: behoben, eine Zeit der laufenden Sekunde kommt als „nicht bekannt“ und zählt beim nächsten Mal als bewegt.
+- **K7** (Verdacht) Cache-Datei nach dem Löschen der Verbindung: nicht als Wettlauf nachgestellt, der Weg ist aber eindeutig; behoben wie im `HistoryFileStore`, mit Test auf das Schreiben nach dem Löschen.
+- **K8** Eine nicht lesbare Verlaufsdatei sah aus wie ein leerer Verlauf: behoben, eigener Text.
+- **K9** `FLASHBACK … RENAME TO` und `CREATE VIEW` mit vielen Zusätzen: behoben.
+- **K10** Tests für belegte Session, Trennen während der Prüfung und abgelehnte Anmeldung ergänzt.

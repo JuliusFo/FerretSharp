@@ -12,17 +12,17 @@
 
 - Nur Schema-Änderungen, keine Daten. Wer es war, fehlt; der Zeitpunkt ist ein Zeitraum zwischen zwei Prüfungen; geänderter PL/SQL-Quelltext fällt nicht auf.
 - Eine billige Vorabfrage entscheidet, ob die Struktur gelesen wird, im Hintergrund und **auch beim Verbinden**.
-- DDL aus FerretSharp steht im Verlauf als eigenes und zählt nicht im Chip.
+- DDL aus FerretSharp steht im Verlauf als eigenes und zählt nicht im Chip, mit dem, was Oracle dabei mitnimmt (Trigger einer gelöschten Tabelle, Fremdschlüssel auf sie). Was dadurch ungültig wird, zählt weiter.
 - Etwa alle 15 min je offener Verbindung auf der Explorer-Session, nach der Messung über sein VPN (387 ms).
 
 ## Umsetzung (Vorschlag, nicht bestätigt)
 
 - **Zwei Stände:** Der gesehene (`SeenState`) beantwortet „was ist neu für mich“, der zuletzt gelesene (`LastReadState`) „was ist seit der letzten Prüfung passiert“. Gegen den gesehenen verglichen stünde eine Änderung bei jeder Prüfung erneut im Verlauf.
 - **Erst der Verlauf, dann der gelesene Stand.** Bricht die App dazwischen ab oder nimmt die Verlaufsdatei den Eintrag nicht an, findet die nächste Prüfung die Änderung noch einmal – schlimmstenfalls steht sie doppelt da, nie fehlt sie.
-- **Die Vorabfrage** (`ObjectStamps`) liest Name, Art, Status und `LAST_DDL_TIME` der Tabellen, Indizes, Views und PL/SQL-Einheiten aus `ALL_OBJECTS`, als ganze Liste: Gelöschtes fiele sonst nicht auf. Die Stempel werden **vor** der Struktur gelesen; eine Änderung dazwischen löst bei der nächsten Prüfung noch ein Lesen aus. Keine Antwort oder eine leere heißt „nicht bekannt“, nie „nichts bewegt“.
+- **Die Vorabfrage** (`ObjectStamps`) liest Name, Art, Status und `LAST_DDL_TIME` der Tabellen, Indizes, Views und PL/SQL-Einheiten aus `ALL_OBJECTS`, als ganze Liste: Gelöschtes fiele sonst nicht auf. Die Stempel werden **vor** Struktur und PL/SQL-Liste gelesen; eine Änderung dazwischen löst bei der nächsten Prüfung noch ein Lesen aus. `LAST_DDL_TIME` zählt nur Sekunden: Eine Zeit der laufenden Sekunde wird weggelassen und gilt beim nächsten Mal als bewegt. Keine Antwort oder eine leere heißt „nicht bekannt“, nie „nichts bewegt“.
 - **Belegt durch einen Test, nicht durch die Doku:** `ObjectStampTests` führt jedes DDL aus, das der Schema-Vergleich sieht, und verlangt, dass sich ein Stempel bewegt. Das trägt die Entscheidung, beim Verbinden nicht zu lesen.
-- **Nur PL/SQL bewegt:** Dann wird nur dessen Liste gelesen. Beim PL/SQL zählen neu, weg und ungültig geworden, nicht die Zeit – Grants und Kompilieren bewegen sie ständig.
-- **Eine Verbindung je Minute** (`SchemaWatch`), die am längsten wartende zuerst, höchstens alle 15 min je Verbindung, die Struktur höchstens alle 30 min. Damit gibt es weder nach dem Start noch nach dem Aufwachen einen Stau; direkt nach dem Aufwachen prüft zuerst der Keep-alive. Nie, wenn auf der Explorer-Session gerade etwas läuft, mit einer eigenen Grenze von 20 s.
+- **Nur PL/SQL bewegt:** Dann wird nur dessen Liste gelesen. Beim PL/SQL zählen neu, weg und der Status, nicht die Zeit – Grants und Kompilieren bewegen sie ständig. Auch „wieder gültig“ wird übernommen, sonst fiele das nächste Ungültigwerden nicht auf.
+- **Eine Verbindung je Minute** (`SchemaWatch`), die am längsten wartende zuerst, höchstens alle 15 min je Verbindung, die Struktur höchstens alle 30 min je Verbindung, auch über Neuverbinden hinweg. Damit gibt es weder nach dem Start noch nach dem Aufwachen einen Stau; direkt nach dem Aufwachen prüft zuerst der Keep-alive. Nie, wenn auf der Explorer-Session gerade etwas läuft, mit einer eigenen Grenze von 20 s.
 - **Anmelden:** Die Vorabfrage öffnet keine Session; die Struktur liest der Weg des Schema-Vergleichs, der nach einer abgelehnten Anmeldung keinen weiteren Versuch macht (`connections.md`).
 - **Der Verlauf ist kein Cache** und liegt im Datenordner; er hält Namen und Definitionen, auf Prod auch den Text von Check-Bedingungen und Defaults (wie bisher der gesehene Stand), nie Zeilenwerte.
 

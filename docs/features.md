@@ -113,7 +113,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or went, or the C# model report has
   new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do either they keep
   counting, also across restarts. Once looked at, they stay in the status bar, muted, until you hide them. DDL you ran in
-  FerretSharp does not count. Off in *Settings › Connection*.
+  FerretSharp does not count, but what became invalid by it does. Off in *Settings › Connection*.
 - **Schema history**: every change found stays in the history of its connection, by day, with the time between the two checks
   and what was there before and after; a search finds what happened to a table, column or PL/SQL unit. Open it from the
   status bar, the command palette or the menu of the connection. While a connection is open, a short query asks about every
