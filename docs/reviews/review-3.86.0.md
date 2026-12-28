@@ -6,7 +6,7 @@ Auftrag des Nutzers (2026-12-28): `/complete-code-review`, ohne eigenen Schwerpu
 
 Acht parallele Agenten nach Themen, nur lesend, auf `87e4c290` (Tag v3.86.0): DB-Zugriff (DB), Zustand/Nebenläufigkeit (ST), UI/JS/CSS (UI), Host/Prozesse/Build (PH), Sicherheit (SE), Wiederverwendung/toter Code (RE), Tests (TE), Doku (DO). Befunde aus `docs/reviews/review-3.83.0.md`, den Tiefen-Reviews seither und dem Backlog wurden nur gemeldet, wenn ihre Umsetzung fehlt oder fehlerhaft ist. Doppelte Befunde sind zusammengeführt (alle IDs genannt). **Nachgeprüft** = zusätzlich von Hand im Code bestätigt; sonst die Einschätzung des Agenten.
 
-**Stand:** offen, Entscheidungen des Nutzers stehen aus.
+**Stand:** entschieden, in Umsetzung als R36.
 
 Schwere: **S** falsche Daten, Datenverlust, Sicherheitslücke, Hänger · **M** falsches Verhalten in realistischen Fällen oder klare Wartungslast · **K** Kleinkram.
 
@@ -125,3 +125,15 @@ Nicht aufgenommen: Umzug von `SequenceInfo`/`SequenceFacts` und Teilen langer Me
 5. **D2** – Regeln jetzt mitkürzen oder als eigenes Thema? Und eine Obergrenze je Regel in `DocsTests`? Vorschlag: eigenes Thema direkt danach, mit Obergrenze.
 6. **D9** – Zuordnung der neuen Pakete zu den Abläufen: `CheckReads` und Datenqualität zu `connection-sessions`, Schema-Verlauf zu `schema-objects`, Verlauf einer Zeile zu `copy-export-restore`? Vorschlag: ja.
 7. **Umfang und Reihenfolge** – alles in einem Paket R36, wie bei R7 bis R15? Vorschlag: ja, ohne D2 (eigenes Thema), D7 (braucht neue Aufnahmen) und den zweiten Teil von C9 (Backlog).
+
+## Entscheidungen des Nutzers (2026-12-28)
+
+„Alles wie vorgeschlagen. Paket R36 mit allen Vorschlägen; Regeln kürzen, Bilder und Testreste bleiben draußen.“ Damit gelten die Vorschläge zu allen sieben Fragen:
+
+1. **A2:** Wortliste erweitern, in Abfragen und DML die Argumente solcher Aufrufe maskieren.
+2. **A8:** in die Liste „nie ausführen“, falls die Messung es bestätigt.
+3. **A10:** in Antworten an Agenten alle unsichtbaren Zeichen markieren (erweitert die Entscheidung vom 2026-12-15).
+4. **D1:** Text an den Code anpassen; Zahlen im Statement bleiben im Prod-Log.
+5. **D2:** eigenes Thema direkt danach, mit einer Obergrenze je Regel in `DocsTests`.
+6. **D9:** `CheckReads` und Datenqualität zu `connection-sessions`, Schema-Verlauf zu `schema-objects`, Verlauf einer Zeile zu `copy-export-restore`.
+7. **Umfang:** ein Paket R36 ohne D2, D7 und den zweiten Teil von C9 (Backlog).
