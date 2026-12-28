@@ -67,18 +67,28 @@ Eigene Instanz und eigener Container mit verknüpftem Beispielprojekt, dazu eine
 - Mit echter Windows-Eingabe: Häkchen einer Zeile und einer Gruppe, Zuklappen, „nur Befunde“, „Zeilen zeigen“; die Dialoge per CDP. Nicht geprüft: Lauf über ein echtes VPN, ein Schema mit Hunderten Beziehungen.
 
 ## Nachtrag: Code-Review (2026-12-28)
-Eigener Reviewer-Agent über `0f069193..e920a22f`, zwölf Befunde (einer S, einer M, zehn K), alle am Code oder an der Datenbank bestätigt. Entscheidung des Nutzers: „Alle beheben – Alle zwölf mit Tests, danach zweiter Durchgang des Reviewers und Vorlage“.
+Eigener Reviewer-Agent über `0f069193..e920a22f`, zwölf Befunde (einer S, zwei M, neun K); Nr. 7 war als M gemeldet und ist nach der Messung ein K, die übrigen sind am Code oder an der Datenbank bestätigt. Entscheidung des Nutzers: „Alle beheben – Alle zwölf mit Tests, danach zweiter Durchgang des Reviewers und Vorlage“.
 1. S – „Korrigieren …“ rechnete mit den Zahlen der Prüfung und stellte eine inzwischen weitergesetzte Sequenz zurück: behoben, `QualityService.RecheckAsync` liest sie beim Klick neu (auf `Reads`, also auch neben einem Lauf), der Dialog nennt den Zeitpunkt; liegt sie nicht mehr zurück, kommt nur eine Meldung.
 2. M – `LAST_NUMBER` wurde vor den Höchstwerten gelesen, auf Prod aus dem Snapshot des vorigen Scans (gemessen): behoben, ein Rückstand wird danach noch einmal gelesen, `ReadSession.ReadSchemaAsync` beginnt einen neuen Snapshot.
 3. K – Angebot trotz einer nicht lesbaren Tabelle: behoben, `StartWith` ist dann null.
 4. K – Skalierbare Sequenzen galten immer als zurück (gemessen: 1011770…01 bei `LAST_NUMBER` 21): behoben, nicht verglichen.
 5. K – Der neue Start verließ die Zahlenreihe bei `INCREMENT BY` ungleich 1: behoben, auch bei Identity (dort mit ausgeschriebenem Start statt `LIMIT VALUE`).
 6. K – „Aktivieren …“ für FKs von Views, das DDL scheitert dort immer (gemessen): behoben.
-7. K – Die Identity-Korrektur setzt laut Oracle-Doku Schrittweite und Cache zurück; Oracle 23 behält sie (gemessen), 19c nicht gemessen: beide stehen jetzt im Statement, der Dialog nennt die Tabellensperre. `MINVALUE`/`MAXVALUE` und `ORDER` stehen nicht darin.
+7. K – Die Identity-Korrektur setzt laut Oracle-Doku Schrittweite und Cache zurück; Oracle 23 behält sie (gemessen), 19c nicht gemessen: beide stehen jetzt im Statement, der Dialog nennt die Tabellensperre. `MINVALUE`/`MAXVALUE` und `ORDER` kamen im zweiten Durchgang dazu.
 8. K – Fehler beim Lesen der Höchstwerte fehlten im Log: behoben.
 9. K – Eine beim Laden gesperrte Datei verlor ihre alten Zahlen: behoben, zusammengeführt.
 10. K – Kein Test hielt fest, dass Trennen `CheckReads` schließt: ergänzt.
 11. K – `QualityService` fehlte in `ui-state.md`: ergänzt.
 12. K – Zwei Kommentare am falschen Ort bzw. mit falschem Namen: behoben.
 
-`SCALE_FLAG` in `ALL_SEQUENCES` ist nur gegen Oracle 23 geprüft.
+`SCALE_FLAG` in `ALL_SEQUENCES` ist nur gegen Oracle 23 geprüft; laut Oracle-Referenz gibt es die Spalte auch in 12.2 und 19c.
+
+### Zweiter Durchgang (über die Fixes, sieben Befunde)
+Entscheidung des Nutzers: „Alle beheben – Alle sieben mit Tests, dann dritter Durchgang nur über diese Korrekturen“.
+- N1 (M) – „Korrigieren …“ las unsichtbar, ohne Abbruch und auf `Reads`, also hinter einem Daten-Diff: behoben, Anzeige mit „Abbrechen“ an der Zeile und im Dialog, Ende beim Verlassen der Seite. Gelesen wird auf der Check-Session; **Abweichung von der Entscheidung „nicht `ActiveConnection.Reads`“:** nur solange eine Prüfung läuft, die die Check-Session minutenlang halten kann, nimmt dieser eine kurze Blick `Reads`. Das zweite Lesen holt nur die Zahlen (`GetSequenceNumbersAsync`).
+- N2 (K) – Gerettete Zahlen einer gesperrten Datei überlebten nur ein Speichern: behoben, der Store mischt sie bei jedem Schreiben bei, bis jemand die Datei wieder liest.
+- N3 (K) – Ein nicht lesbarer Höchstwert hieß „liegt nicht mehr zurück“: behoben, der Fehler wird gezeigt, der Befund bleibt; eine gelöschte Sequenz wird als solche gemeldet.
+- N4 (K) – Ein spätes Ergebnis ersetzte einen inzwischen offenen Dialog und brach dessen DDL ab: behoben, die übrigen Angebote sind solange gesperrt, ein offener Dialog wird nie ersetzt.
+- N5 (K) – Der Startwert alterte im offenen Dialog weiter: behoben, `DdlDraftPanel.BeforeRun` fragt nach der Bestätigung noch einmal; passt das Statement nicht mehr, läuft nichts, und der Dialog zeigt das neue.
+- N6 (K) – `MINVALUE`, `MAXVALUE` und `ORDER` einer Identity-Spalte: ausgeschrieben, wo sie vom Standard abweichen.
+- N7 (K) – ADR und Architektur nannten `Reads` nicht: ergänzt.
