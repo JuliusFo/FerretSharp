@@ -1,4 +1,4 @@
-# WP-124 Verlauf einer Zeile ohne Audit-Tabelle
+# WP-124 Verlauf einer Zeile ohne Audit-Tabelle → Release 3.86.0
 
 Branch `wp/124-row-history`, ADR 0079. Baut auf WP-44 (Daten-Diff, Lese-Session, ADR 0047) und WP-78 (Zeitreise, ADR 0048) auf.
 

@@ -1,4 +1,4 @@
-# WP-43 Datenqualität der Beziehungen
+# WP-43 Datenqualität der Beziehungen → Release 3.86.0
 
 Branch `wp/43-relationship-check`. Ausgewählt mit dem Nutzer am 2026-10-14 aus einer Ideensammlung, am 2026-12-28 mit ihm auf den Stand nach WP-80, WP-87 und WP-109 gebracht. Baut auf dem Beziehungsgraphen auf (WP-42, released); erscheint als Bereich der Berichtsseite (WP-72, released). Die ganze Planung ist entschieden: Der Nutzer hat am 2026-12-28 auch die Vorschläge in den Abschnitten unten bestätigt („Alle bestätigen“). Offen ist nur, was unter „Zuerst messen“ steht.
 
