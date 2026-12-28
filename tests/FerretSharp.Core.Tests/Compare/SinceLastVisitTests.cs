@@ -85,4 +85,26 @@ public class SinceLastVisitTests
 
         Assert.Equal([own], SinceLastVisit.OwnUnits(units, Owner));
     }
+
+    /// <summary>
+    /// Review WP-120, M1 and its second pass, N1: a view seen as invalid, its columns UNDEFINED, is no news once it is valid again – and
+    /// news when it breaks once more. A column it did not have before still is.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void A_view_valid_again_is_taken_over_without_a_change(bool another, int changes)
+    {
+        ColumnInfo Of(string name, string type) => new(name, type, null, false, type == "NUMBER" ? 10 : null, type == "NUMBER" ? 0 : null, true, false, null, 1);
+        SchemaSnapshot View(bool invalid, params ColumnInfo[] columns) =>
+            new("APP", DateTimeOffset.UnixEpoch, [new ObjectSnapshot("V", TableKind.View, columns, [], []) { Definition = "SELECT id FROM t", Invalid = invalid }]);
+        var seen = new SeenState("APP", DateTimeOffset.UnixEpoch, View(invalid: true, Of("ID", "UNDEFINED")), [], null);
+        var valid = View(invalid: false, another ? [Of("ID", "NUMBER"), Of("NEU", "NUMBER")] : [Of("ID", "NUMBER")]);
+
+        var taken = SinceLastVisit.WithRecovered(seen, valid, []);
+
+        Assert.Equal(changes, SinceLastVisit.ObjectChanges(taken.Snapshot, valid).Count);
+        Assert.Single(SinceLastVisit.ObjectChanges(taken.Snapshot, View(invalid: true, Of("ID", "UNDEFINED"))));
+        Assert.Same(taken, SinceLastVisit.WithRecovered(taken, valid, [])); // nothing more to take over, nothing to save
+    }
 }
