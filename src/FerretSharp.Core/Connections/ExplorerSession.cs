@@ -57,9 +57,9 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
             {
                 return await ping.WaitAsync(cancellationToken);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !ping.IsCompleted)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                try
+                try // what came of it, also if it ended just now: a loss told in that moment got lost
                 {
                     return await ping.WaitAsync(SessionWaits.CancelGrace, time);
                 }

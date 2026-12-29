@@ -1047,11 +1047,9 @@ public sealed class SessionLifetimeTests : IDisposable
         await limit.CancelAsync();
 
         Assert.Null(await ping.WaitAsync(Limit, Ct));
-        await Wait.UntilAsync(() =>
-        {
-            _time.Advance(SessionWaits.CancelGrace);
-            return Disposed(_opened[0].Connection);
-        }, "the session given up");
+        await Wait.UntilAsync(() => _time.DueTimes.Contains(SessionWaits.CancelGrace), "the grace");
+        _time.Advance(SessionWaits.CancelGrace); // once: its idle time closes it as well
+        await Wait.UntilAsync(() => Disposed(_opened[0].Connection), "the session given up");
         await reads.ReadAsync((_, _) => Task.FromResult(1), Ct).WaitAsync(Limit, Ct);
         Assert.Equal(2, _opened.Count);
     }

@@ -179,6 +179,7 @@ public sealed class QualityServiceTests : IAsyncLifetime
 
         Assert.False(quality.Running);
         Assert.Equal(QualityProgress.None, quality.ProgressOf(Of(quality, "FK_BELEG")));
+        Assert.Equal(QualityProgress.None, quality.SequencesProgress); // it waited for its turn
         var kept = await _app.Services.GetRequiredService<QualityStore>()
             .ReadAsync(profile.Id, SchemaStateStore.SourceOf(scope.Active.Profile!), Owner, Ct);
         Assert.Equal(("AUFTRAG", 5L), (Assert.Single(kept.Relations).From.Name, kept.Relations[0].Rows));

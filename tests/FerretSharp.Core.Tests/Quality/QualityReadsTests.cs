@@ -60,6 +60,7 @@ public sealed class QualityReadsTests
 
         Answers(_ => Page(columns));
         Assert.Equal(0, (await QualityReads.OrphansAsync(_data, Lieferung, Ct)).Rows);
+        await _data.DidNotReceive().ReadSqlAsync(Arg.Is<QuerySpec>(q => !q.LongScan), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()); // deep review 3.86.0 connection-sessions, A16
     }
 
     [Fact]
@@ -70,6 +71,7 @@ public sealed class QualityReadsTests
         Answers(_ => Page([new("KUNDENART", Art)], [1m], [2m], [7m], [9m]) with { IsLastPage = false });
 
         var unknown = await QualityReads.UnknownValuesAsync(_data, new("SHOP", "KUNDEN"), Art, kundenart, Ct);
+        await _data.DidNotReceive().ReadSqlAsync(Arg.Is<QuerySpec>(q => !q.LongScan), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
 
         Assert.Equal(["7", "9"], unknown.Values);
         Assert.Equal(["7", "9"], unknown.Shown);

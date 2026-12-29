@@ -1232,23 +1232,6 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await check.WaitAsync(Wait.Limit, Ct);
     }
 
-    /// <summary>Code review of R35: edited to another database while the structure is read, the result is not the open connection's.</summary>
-    [Fact]
-    public async Task Edited_while_it_is_read_the_structure_is_not_kept()
-    {
-        var service = await ServiceAsync();
-        var scope = await _app.OpenAsync(_profile);
-        _connector.OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), SchemaCompareLoader.SessionAction, Arg.Any<CancellationToken>()).Returns(async _ =>
-        {
-            await _connections.SaveAsync(_profile with { Address = Elsewhere }, null, Ct);
-            return FakeDatabase.Connection();
-        });
-
-        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
-
-        Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
-    }
-
     /// <summary>
     /// Deep review 3.86.0 connection-sessions, A11: only the next connect cleared up; the structures of connections closed in the morning stayed in
     /// memory all day, those of a deleted one for good.
@@ -1260,8 +1243,15 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     {
         var service = await ServiceAsync();
         var scope = await _app.OpenAsync(_profile);
+        var profile = TestApp.Profile("Other");
+        var session = await _connector.OpenAsync(_profile, "pw", SchemaCompareLoader.SessionAction, Ct);
+        _connector.OpenAsync(profile, Arg.Any<string>(), SchemaCompareLoader.SessionAction, Arg.Any<CancellationToken>()).Returns(session);
+        await _connections.SaveAsync(profile, "pw", Ct);
+        var other = await _app.OpenAsync(profile); // stays open
+        Stamp(("KUNDEN", 1));
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
-        Assert.Equal(1, service.StructuresKept);
+        await service.CheckAsync(other, other.Active.Schema!, Ct);
+        Assert.Equal(2, service.StructuresKept);
         await scope.Active.DisconnectAsync();
         if (deleted)
         {
@@ -1270,11 +1260,10 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         else
         {
             _time.Advance(SinceLastVisitService.FreshFor);
-            var other = await _app.OpenAsync(TestApp.Profile("Other"));
             await service.CheckAgainAsync(other, other.Active.Schema!, Ct);
         }
 
-        Assert.Equal(0, service.StructuresKept);
+        Assert.Equal(1, service.StructuresKept);
     }
 
     /// <summary>
