@@ -75,7 +75,7 @@ public sealed class SinceLastVisitService(
     private readonly OwnDdlNotes _own = new();
 
     /// <summary>What the file of the state read last holds, as far as it was written in this run.</summary>
-    private readonly Dictionary<Guid, (string Source, LastReadState State)> _inFile = [];
+    private readonly Dictionary<Guid, LastReadState> _inFile = [];
 
     /// <summary>Counts the entries of this run per connection.</summary>
     private readonly Dictionary<Guid, int> _historyVersion = [];
@@ -554,7 +554,7 @@ public sealed class SinceLastVisitService(
 
         lock (_lock)
         {
-            if (_inFile.TryGetValue(profile.Id, out var file) && file.Source == source && ReferenceEquals(file.State.Snapshot, now.Snapshot) && file.State.PlSqlObjects.SequenceEqual(now.PlSqlObjects))
+            if (_inFile.TryGetValue(profile.Id, out var file) && ReferenceEquals(file.Snapshot, now.Snapshot) && file.PlSqlObjects.SequenceEqual(now.PlSqlObjects))
             {
                 return;
             }
@@ -564,7 +564,7 @@ public sealed class SinceLastVisitService(
         {
             lock (_lock)
             {
-                _inFile[profile.Id] = (source, now);
+                _inFile[profile.Id] = now;
             }
         }
         else

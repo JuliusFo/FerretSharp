@@ -1888,7 +1888,13 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         _time.Advance(TimeSpan.FromSeconds(1));
         service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
         _time.Advance(TimeSpan.FromSeconds(1));
-        await scope.Models.LoadAsync(); // a build in between, the schema is not read yet (K11)
+        for (var i = 0; i < 2; i++)
+        {
+            await scope.Models.LoadAsync(); // builds in between, the schema is not read yet (K11)
+            await service.ModelTaken;
+        }
+
+        await _app.Lifecycle.RefreshSchemaAsync(scope); // under way as the DDL ran: without its table
         await service.ModelTaken;
         await CreatedAsync("MEINE");
         Assert.Equal("", News());
