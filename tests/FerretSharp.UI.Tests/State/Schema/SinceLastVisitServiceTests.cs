@@ -1629,7 +1629,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     {
         var owner = _profile with { Id = Guid.NewGuid(), Name = "Eigentuemer" };
         _profile = _profile with { User = "leser", DefaultSchema = owner.User };
-        owner = sameDatabase ? owner : owner with { Address = new HostPortAddress("elsewhere", 1521, "ORCLPDB", null) };
+        owner = sameDatabase ? owner with { Address = new HostPortAddress("DB01.example.com", 1521, "orclpdb", "") } : owner with { Address = new HostPortAddress("elsewhere", 1521, "ORCLPDB", null) };
         var service = await ServiceAsync();
         var scope = await _app.OpenAsync(_profile);
         Stamp(("KUNDEN", 1));
@@ -1755,11 +1755,18 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     }
 
     /// <summary>Deep review 3.86.0 schema-objects, A19: a VPN dropped for a moment: the structure is taken over from the connect before and nothing is different – the file, up to dozens of megabytes, stays as it is.</summary>
-    [Fact]
-    public async Task Connected_again_at_once_nothing_is_written()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Connected_again_at_once_nothing_is_written(bool stamps)
     {
         var service = await ServiceAsync();
         var scope = await _app.OpenAsync(_profile);
+        if (stamps)
+        {
+            Stamp(("KUNDEN", 1)); // the usual case: nothing moved (code review of R38, M3)
+        }
+
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
         var path = Store().ReadPath(_profile.Id);
         File.SetLastWriteTimeUtc(path, DateTime.UnixEpoch);
@@ -1769,6 +1776,12 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         Assert.NotNull(service.ReportOf(_profile.Id, scope.Active.Schema));
         Assert.Equal(DateTime.UnixEpoch, File.GetLastWriteTimeUtc(path));
+
+        // A unit valid again is no news, but the next time it breaks is told against it.
+        _app.PlSqlObjects = [Unit("VALID")];
+        await ConnectAgainAsync(scope);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        Assert.NotEqual(DateTime.UnixEpoch, File.GetLastWriteTimeUtc(path));
     }
 
     /// <summary>Deep review 3.86.0 schema-objects, A22: over a line too slow for the limit the structure was read for nothing every half an hour; each time in vain doubles the pause.</summary>
@@ -1807,6 +1820,14 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await TickAsync(3 * SinceLastVisitService.BetweenReads, reads: false);
         Assert.Equal(2, reads);
 
+        // A connection lost says nothing of the line: the pause stays (code review of R38, K6).
+        var hang = _onRead;
+        (_hang, _onRead) = (false, () => throw TestApp.LostError());
+        await TickAsync(SinceLastVisitService.BetweenReads, reads: false);
+        (_hang, _onRead) = (true, hang);
+        await TickAsync(3 * SinceLastVisitService.BetweenReads, reads: false);
+        Assert.Equal(2, reads);
+
         _hang = false;
         await TickAsync(SinceLastVisitService.BetweenReads, reads: false);
         Stamp(("KUNDEN", 3));
@@ -1831,5 +1852,96 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         var report = service.ReportOf(_profile.Id, scope.Active.Schema)!;
         Assert.Equal((1, false, false), (report.Changes.Count, report.Seen, report.Dismissed));
+    }
+
+    /// <summary>
+    /// Code review of R38, M1: with a C# model a table created here is an entry of its report at once ("no entity"), by the user's own change: no news either
+    /// (decision of the user, 2026-12-28). What a build of the model brings later is.
+    /// </summary>
+    [Fact]
+    public async Task What_the_model_reports_of_an_own_change_is_no_news()
+    {
+        var file = _folder.Combine("shop.ferretmodel.json");
+        Task WriteModelAsync(params string[] tables) => ModelFile.WriteAsync(file, new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
+            [.. tables.Select(t => new EntityExport("Shop." + t, "Shop." + t, false, null, t, null, null, null, [new PropertyExport("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], null))]),
+            new ModelFileOrigin("Shop.Data", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
+        await WriteModelAsync("KUNDEN");
+        var scope = await _app.OpenAsync(_profile with { ClrModelFile = file });
+        await TestApp.SettleModelAsync(scope);
+        var service = await ServiceAsync();
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await service.ModelTaken;
+        string News()
+        {
+            var report = service.ReportOf(_profile.Id, scope.Active.Schema)!;
+            return report.Seen ? "" : string.Join(' ', report.Changes.ModelIssues.Select(i => i.Subject));
+        }
+
+        async Task CreatedAsync(string table)
+        {
+            _app.Tables = [.. _app.Tables, new TableSummary("APP_USER", table, TableKind.Table)];
+            await _app.Lifecycle.RefreshSchemaAsync(scope);
+            await service.ModelTaken;
+        }
+
+        service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
+        await CreatedAsync("MEINE");
+        Assert.Equal("", News());
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await CreatedAsync("FREMD");
+        Assert.Equal("FREMD", News());
+
+        // The entity comes and goes with the project: not by the change here any more.
+        await WriteModelAsync("KUNDEN", "MEINE");
+        await scope.Models.LoadAsync();
+        await service.ModelTaken;
+        await WriteModelAsync("KUNDEN");
+        await scope.Models.LoadAsync();
+        await service.ModelTaken;
+        Assert.Equal(["FREMD", "MEINE"], News().Split(' ').Order());
+    }
+
+    /// <summary>
+    /// Code review of R38, K3: a login that sees only a part is not told that an index of another schema moved; "nothing moved" must not use up what the user did
+    /// – found with the next change of someone else, it was theirs.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "FREMD MEINE*")]
+    [InlineData(false, "FREMD MEINE")]
+    public async Task What_a_part_of_the_schema_does_not_show_moving_stays_own(bool partial, string expected)
+    {
+        _partial = partial;
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct); // the stamps say nothing
+
+        await FindAsync(service, scope, 2, "FREMD", "KUNDEN", "MEINE");
+
+        Assert.Equal([expected], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A11, A19: connected again at once, with an entry the file did not take before: it is written, and with it the state it leads to.</summary>
+    [Fact]
+    public async Task Connected_again_at_once_an_entry_still_waiting_is_written()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        Directory.CreateDirectory(_folder.Combine("history"));
+        var file = Path.Combine(_folder.Combine("history"), _profile.Id.ToString("D") + ".json");
+        await File.WriteAllTextAsync(file, """{ "version": 99, "entries": [] }""", Ct); // as if held: not to be written
+        await FindAsync(service, scope, 2, "KUNDEN", "NEU");
+        File.Delete(file);
+
+        await ConnectAgainAsync(scope);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(["NEU"], await EntriesAsync());
+        Assert.Contains("NEU", await File.ReadAllTextAsync(Store().ReadPath(_profile.Id), Ct), StringComparison.Ordinal);
     }
 }

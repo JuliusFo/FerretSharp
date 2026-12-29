@@ -288,7 +288,7 @@ public sealed class SinceLastVisitStatusTests : ComponentTest
         await dialog.WaitForAssertionAsync(() => Assert.Single(dialog.FindAll(".visit-entry"))); // 1,020 rows each, 2,000 a page
         await FireAsync(dialog, ".dialog-body > .btn.ghost", b => b.ClickAsync());
 
-        Assert.Equal(3, dialog.FindAll(".visit-entry").Count);
+        Assert.Equal(2, dialog.FindAll(".visit-entry").Count);
         Assert.Single(dialog.FindAll(".dialog-body > .btn.ghost"));
     }
 
@@ -306,7 +306,7 @@ public sealed class SinceLastVisitStatusTests : ComponentTest
         await HistoryStore.TryAddAsync(scope.Id, Entry(scope, 0, [Kunden(VisitChange.Changed)]), Ct); // in the file only: seen if it is read again
 
         await visits.DismissAsync(scope.Id);
-        await dialog.InvokeAsync(() => Task.CompletedTask);
+        await Task.Delay(100, Ct); // a read would be on its way
         await FireAsync(dialog, ".visit-tools input", i => i.InputAsync("kunden"));
         Assert.DoesNotContain("KUNDEN", dialog.Markup, StringComparison.Ordinal);
 

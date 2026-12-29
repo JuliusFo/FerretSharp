@@ -162,6 +162,33 @@ public sealed class SchemaChangeRunTests : ComponentTest
         Assert.Contains("ERP", view.Find(".synonym-kind").TextContent, StringComparison.Ordinal);
     }
 
+    /// <summary>Deep review 3.86.0 schema-objects, A23: made a public one in the form while the private one was refused: the privilege named is the one the statement lacked.</summary>
+    [Fact]
+    public async Task The_privilege_missed_is_that_of_the_statement_that_ran()
+    {
+        App.FailDdl = _ => Refused;
+        App.Dictionary += reader => reader.GetNameTakenAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        var (view, _) = await SynonymsOfAsync(TestApp.Profile("Test"));
+        await view.WaitForElementAsync("button.btn");
+        await FireAsync(view, "button.btn", b => b.ClickAsync());
+        await view.WaitForAssertionAsync(() => Assert.False(view.Find(".ddl-buttons .btn.primary").HasAttribute("disabled")), Wait.Limit); // the name is asked for once typing rests
+        var atDatabase = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        App.OnDdl = () =>
+        {
+            atDatabase.TrySetResult();
+            return _held.Task;
+        };
+        await FireAsync(view, ".ddl-buttons .btn.primary", b => b.ClickAsync());
+        var run = FireAsync(view, ".modal .danger-solid, .modal .btn.danger", b => b.ClickAsync());
+        await atDatabase.Task.WaitAsync(Wait.Limit, Ct);
+
+        await FireAsync(view, ".synonym-kind label:last-child input", r => r.ChangeAsync("on"));
+        _held.SetResult();
+        await run;
+
+        await view.WaitForAssertionAsync(() => Assert.Contains("CREATE SYNONYM", view.Find(".index-draft > .hint").TextContent, StringComparison.Ordinal));
+    }
+
     /// <summary>OT3: "Drop synonym" from the object menu asks once; taken from the tab, the next render does not ask again.</summary>
     [Fact]
     public async Task A_drop_asked_for_from_the_menu_is_confirmed_once()

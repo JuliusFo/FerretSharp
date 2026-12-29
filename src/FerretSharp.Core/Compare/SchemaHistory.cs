@@ -106,6 +106,11 @@ public sealed class SchemaHistoryStore(string directory) : HistoryFileStore<Sche
             entries.RemoveRange(MaxEntries, entries.Count - MaxEntries);
         }
 
+        for (var i = 1; i < entries.Count; i++)
+        {
+            entries[i] = entries[i].Limited(); // one of 3.86 without a limit for lines pushed out all before it (code review of R38)
+        }
+
         var rows = 0;
         var tooMuch = entries.FindIndex(e => (rows += e.Rows) > MaxRows); // never the newest: one alone has at most a tenth
         if (tooMuch >= 0)

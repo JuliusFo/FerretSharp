@@ -9,16 +9,13 @@ namespace FerretSharp.UI.State;
 /// </summary>
 internal sealed class SchemaFollower
 {
-    private (SchemaCache? Schema, DateTimeOffset? ReadAt, bool FromCache)? _seen;
+    private (SchemaCache? Schema, int Reads)? _seen;
 
-    /// <summary>Whether the schema was read anew since the last question; false the first time.</summary>
+    /// <summary>Whether the schema was read anew since the last question; false the first time, and for another connect: the views are built anew.</summary>
     public bool Moved(SchemaCache? schema)
     {
-        var now = (schema, schema?.LoadedAt, schema?.IsFromCache == true);
         var before = _seen;
-        _seen = now;
-
-        // The check of a schema shown from the cache is no change: the view did not read that from the cache.
-        return before is { } seen && ReferenceEquals(seen.Schema, schema) && seen.ReadAt != now.LoadedAt && !seen.FromCache;
+        _seen = (schema, schema?.Reads ?? 0);
+        return before is { } seen && ReferenceEquals(seen.Schema, schema) && seen.Reads != _seen.Value.Reads;
     }
 }

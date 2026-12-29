@@ -187,6 +187,7 @@ public sealed class SinceLastVisitService(
         {
             // Decision of the user (2026-12-28): nothing moved since the structure was read, so it is not read again.
             now = last with { CheckedAt = at, PlSqlObjects = units, Stamps = stamps };
+            structureChecked = !last.Snapshot.Partial; // see CheckOpenAsync
             how = "structure unchanged";
         }
         else if (fresh is not null)
@@ -217,7 +218,7 @@ public sealed class SinceLastVisitService(
 
         // Before WP-120 only what was seen was kept: the changes since then are the first entry.
         var before = last ?? (seen is null ? null : new LastReadState(owner, seen.SeenAt, seen.Snapshot, seen.PlSqlObjects, null));
-        var found = await RememberAsync(profile, source, before, now, at, began, structureChecked);
+        var found = await RememberAsync(profile, source, before, now, at, began, structureChecked, fresh);
         var taken = seen is null ? null : SeenNow(seen, found, before!, now);
         await ReportAsync(scope, profile, schema, now, taken, save: seen is null || !ReferenceEquals(taken, seen), source, how);
     }
@@ -308,7 +309,9 @@ public sealed class SinceLastVisitService(
             lock (_lock)
             {
                 Keep(before with { CheckedAt = at, Stamps = stamps });
-                _own.Compared(profile.Id, began, unitsOnly: false);
+
+                // A login that sees only a part is not told of every object that moved (an index of another schema): own DDL on it is still to be found.
+                _own.Compared(profile.Id, began, unitsOnly: before.Snapshot.Partial);
             }
 
             if (HasUnwritten(profile.Id))
@@ -501,9 +504,10 @@ public sealed class SinceLastVisitService(
     /// </summary>
     /// <param name="began">When the check began (<see cref="TimeProvider.GetTimestamp"/>): DDL that ran since may not be in it.</param>
     /// <param name="structureChecked">The structure is that of now, not one of a connect before taken over unasked.</param>
+    /// <param name="inFile">The state read last by a connect before in this run, which its check wrote; null if there is none.</param>
     /// <returns>What was found; null if nothing differs, or there was no check before.</returns>
     private async Task<SchemaHistoryEntry?> RememberAsync(
-        ConnectionProfile profile, string source, LastReadState? before, LastReadState now, DateTimeOffset at, long began, bool structureChecked)
+        ConnectionProfile profile, string source, LastReadState? before, LastReadState now, DateTimeOffset at, long began, bool structureChecked, LastReadState? inFile = null)
     {
         SchemaHistoryEntry? found = null;
         if (before is not null)
@@ -530,9 +534,10 @@ public sealed class SinceLastVisitService(
             _own.Compared(profile.Id, began, unitsOnly: !structureChecked);
         }
 
-        // Taken over from the connect before and nothing found: the file holds it. A VPN dropped for a moment wrote the structures of all
-        // connections anew, dozens of megabytes (deep review 3.86.0 schema-objects, A19).
-        await KeepAsync(profile, source, found, found is null && !structureChecked && !HasUnwritten(profile.Id) ? null : now);
+        // Taken over from the connect before and nothing is different: the file holds it, but for the time of this check. A VPN dropped for a
+        // moment wrote the structures of all connections anew, dozens of megabytes (deep review 3.86.0 schema-objects, A19).
+        var held = found is null && inFile is not null && ReferenceEquals(inFile.Snapshot, now.Snapshot) && inFile.PlSqlObjects.SequenceEqual(now.PlSqlObjects);
+        await KeepAsync(profile, source, found, held && !HasUnwritten(profile.Id) ? null : now);
         return found;
     }
 
@@ -692,7 +697,11 @@ public sealed class SinceLastVisitService(
             }
         }
 
-        NoteReadEnded(profile.Id, tooSlow: false);
+        if (side.Snapshot is not null)
+        {
+            NoteReadEnded(profile.Id, tooSlow: false); // a lost connection says nothing of the line
+        }
+
         if (side.Snapshot is not { } now || !string.Equals(now.Owner, owner, StringComparison.Ordinal))
         {
             logger.LogInformation("Changes since the last visit of {Connection} not checked: {Error}", profile.Name, side.Error?.LogText(profile.MasksValues) ?? "other schema");
@@ -848,11 +857,12 @@ public sealed class SinceLastVisitService(
     private void WatchModel(Entry entry)
     {
         ClrModelMapping? taken = null;
+        var since = long.MinValue;
         void OnModelChanged()
         {
             if (entry.Models.State is { Phase: not ClrModelPhase.Loading, Mapping: { } mapping } && !ReferenceEquals(Interlocked.Exchange(ref taken, mapping), mapping))
             {
-                ModelTaken = TakeAsync(entry, mapping);
+                ModelTaken = TakeAsync(entry, mapping, Interlocked.Exchange(ref since, _time.GetTimestamp()));
             }
         }
 
@@ -860,7 +870,8 @@ public sealed class SinceLastVisitService(
         OnModelChanged();
     }
 
-    private async Task TakeAsync(Entry entry, ClrModelMapping mapping)
+    /// <param name="since">When the model was taken before: what it reports of a table the user changed here since is by that change, and no news either (decision of the user, 2026-12-28).</param>
+    private async Task TakeAsync(Entry entry, ClrModelMapping mapping, long since)
     {
         IReadOnlyList<ModelIssue> issues;
         try
@@ -903,6 +914,14 @@ public sealed class SinceLastVisitService(
                 }
 
                 var added = SinceLastVisit.NewModelIssues(entry.Baseline.ModelIssues, issues);
+                var changedHere = _own.Tables(entry.Profile, since);
+                if (added.Where(i => i.Table is { } table && changedHere.Contains(table)).ToList() is { Count: > 0 } own)
+                {
+                    entry.Baseline = entry.Baseline with { ModelIssues = [.. entry.Baseline.ModelIssues, .. own.Select(i => i.Key)] };
+                    added = [.. added.Except(own)];
+                    save = true;
+                }
+
                 if (!entry.Report.Seen)
                 {
                     entry.Report = entry.Report with { Changes = entry.Report.Changes with { ModelIssues = added } };

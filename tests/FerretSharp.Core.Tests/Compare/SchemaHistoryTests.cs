@@ -377,4 +377,17 @@ public sealed class SchemaHistoryTests : IDisposable
         Assert.True(await store.TryAddAsync(Connection, Entry(Row("SPAET")), Ct));
         Assert.False(System.IO.File.Exists(File));
     }
+
+    /// <summary>Code review of R38, K5: an entry written before the lines were limited is cut, not dropped with all before it.</summary>
+    [Fact]
+    public async Task A_long_entry_of_an_older_version_does_not_push_out_the_others()
+    {
+        VisitChangeLine[] lines = [.. Enumerable.Range(0, 40).Select(i => new VisitChangeLine(CompareKind.Column, "C" + i, VisitChange.Added, null, "NUMBER"))];
+        var old = Entry([.. Enumerable.Range(0, SchemaHistoryEntry.MaxChanges).Select(i => Row("T" + i, lines))]);
+        await System.IO.File.WriteAllTextAsync(File, System.Text.Json.JsonSerializer.Serialize(new { Version = 1, Entries = new[] { old, Entry(Row("ALT")) } }, FerretSharp.Core.IO.JsonFiles.Options), Ct);
+
+        await new SchemaHistoryStore(_folder.Path).TryAddAsync(Connection, Entry(Row("NEU")), Ct);
+
+        Assert.Equal(["NEU", "T0", "ALT"], (await new SchemaHistoryStore(_folder.Path).LoadAsync(Connection, Ct)).Select(e => e.Objects[0].Name));
+    }
 }

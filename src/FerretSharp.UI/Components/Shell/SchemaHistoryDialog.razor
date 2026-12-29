@@ -70,7 +70,7 @@
         @if (_entries is not null)
         {
             var found = Found;
-            var page = SchemaHistoryView.Page(found, _limit, _limit / PerPage * RowsPerPage, MaxPerEntry);
+            var page = SchemaHistoryView.Page(found, _pages, PerPage, MaxPerEntry);
             @foreach (var day in SchemaHistoryView.ByDay(page))
             {
                 <section class="visit-day">
@@ -98,7 +98,7 @@
             }
             @if (found.Count > page.Count)
             {
-                <button class="btn ghost" @onclick="() => _limit += PerPage">@ShellText.History_Older</button>
+                <button class="btn ghost" @onclick="() => _pages++">@ShellText.History_Older</button>
             }
             @if (Query.Length > 0 && _entries.Any(e => !e.IsComplete))
             {
@@ -123,8 +123,6 @@
 @code {
     private const int PerPage = 30;
 
-    /// <summary>Rows drawn per page; see <see cref="SchemaHistoryView.Page"/>.</summary>
-    private const int RowsPerPage = 2000;
     private const int MaxPerEntry = 100;
     private const int MaxIssues = 300;
 
@@ -149,14 +147,14 @@
     /// <summary>Null until read.</summary>
     private IReadOnlyList<SchemaHistoryEntry>? _entries;
     private bool _known = true;
-    private int _limit = PerPage;
+    private int _pages = 1;
     private int _reads;
     private bool _disposed;
 
     private string Query
     {
         get;
-        set => (field, _limit) = (value, PerPage);
+        set => (field, _pages) = (value, 1);
     } = "";
 
     private string? Source => Active.Profile is { } profile ? SchemaStateStore.SourceOf(profile) : null;

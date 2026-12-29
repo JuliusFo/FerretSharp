@@ -5,12 +5,13 @@
 
 @if (Objects.Count > 0)
 {
+    var drawn = SchemaHistoryView.Drawn(Objects, Max);
     @if (Headings)
     {
         <h4>@ShellText.Visit_Objects</h4>
     }
     <ul class="visit-list">
-        @foreach (var row in Objects.Take(Max))
+        @foreach (var row in drawn)
         {
             <li>
                 <div class="visit-head">
@@ -61,7 +62,7 @@
             </li>
         }
     </ul>
-    @More(Objects.Count)
+    @More(Objects.Count, drawn.Count)
 }
 @if (Units.Count > 0)
 {
@@ -88,7 +89,7 @@
             </li>
         }
     </ul>
-    @More(Units.Count)
+    @More(Units.Count, Max)
 }
 
 @if (Partial && (Objects.Any(o => o.Change != VisitChange.Changed) || Units.Any(u => u.Change != PlSqlChangeKind.NowInvalid)))
@@ -124,11 +125,11 @@
     [Parameter]
     public EventCallback<PlSqlObjectSummary> OnOpenUnit { get; set; }
 
-    private RenderFragment More(int count) => __builder =>
+    private RenderFragment More(int count, int drawn) => __builder =>
     {
-        if (count > Max)
+        if (count > drawn)
         {
-            <p class="muted">@TextFormat.Format(ShellText.Visit_More, count - Max)</p>
+            <p class="muted">@TextFormat.Format(ShellText.Visit_More, count - drawn)</p>
         }
     };
 

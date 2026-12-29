@@ -1,6 +1,7 @@
 using FerretSharp.Core.Compare;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Oracle;
+using FerretSharp.Core.Schema;
 
 namespace FerretSharp.UI.State;
 
@@ -35,7 +36,7 @@ internal sealed class OwnDdlNotes
     public IReadOnlyList<OwnDdl> For(ConnectionProfile connection)
     {
         var (structure, units) = _compared.TryGetValue(connection.Id, out var known) ? known : (long.MinValue, long.MinValue);
-        return [.. _notes.Where(n => n.Address == connection.Address && n.At >= (n.Ddl.Kind == OwnDdlKind.Unit ? units : structure)).Select(n => n.Ddl)];
+        return [.. _notes.Where(n => n.Address.SameAs(connection.Address) && n.At >= (n.Ddl.Kind == OwnDdlKind.Unit ? units : structure)).Select(n => n.Ddl)];
     }
 
     /// <summary>A check of the connection compared all that ran before <paramref name="began"/>; only DDL that came later is still to be found.</summary>
@@ -46,5 +47,7 @@ internal sealed class OwnDdlNotes
         _compared[connection] = (unitsOnly ? known.Structure : began, began);
     }
 
-    public void Forget(Guid connection) => _compared.Remove(connection);
+    /// <summary>The tables and views changed here on the connection's database since <paramref name="since"/>.</summary>
+    public IReadOnlySet<TableRef> Tables(ConnectionProfile connection, long since) =>
+        _notes.Where(n => n.At >= since && n.Ddl.Kind == OwnDdlKind.Object && n.Address.SameAs(connection.Address)).Select(n => new TableRef(n.Ddl.Owner!, n.Ddl.Name)).ToHashSet();
 }

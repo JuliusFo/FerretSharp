@@ -29,5 +29,13 @@ public sealed class SchemaFollowerTests
         Assert.False(follower.Moved(cached));
         await cached.RefreshAsync(Ct);
         Assert.True(follower.Moved(cached));
+
+        // Hidden from before the check until after DDL (code review of R38, M2).
+        var hidden = Schema();
+        hidden.Fill(schema.State!);
+        follower.Moved(hidden);
+        await hidden.LoadAsync(Ct);
+        await hidden.RefreshAsync(Ct);
+        Assert.True(follower.Moved(hidden));
     }
 }

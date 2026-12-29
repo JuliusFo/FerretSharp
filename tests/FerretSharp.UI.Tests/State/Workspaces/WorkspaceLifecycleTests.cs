@@ -638,5 +638,13 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         await _app.Connections.SaveAsync(profile, "pw", Ct);
         await controller.Lifecycle.ConnectInBackgroundAsync(profile);
         Assert.Equal((true, true), await KeepAsync());
+
+        // A file another program holds stays, and is named (A12); Linux removes it all the same.
+        if (OperatingSystem.IsWindows())
+        {
+            await using var held = File.Open(states.ReadPath(profile.Id), FileMode.Open, FileAccess.Read, FileShare.None);
+            await controller.Lifecycle.DeleteAsync(profile);
+            Assert.Contains(_app.Shell.Work.Notices.Entries, n => n.Warnings.Contains(states.ReadPath(profile.Id)));
+        }
     }
 }

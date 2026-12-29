@@ -61,17 +61,40 @@ public static class SchemaHistoryView
         return string.IsNullOrWhiteSpace(query) ? units : [.. units.Where(u => search.Matches(u.Unit.Name))];
     }
 
-    /// <summary>
-    /// The first entries of a page: <paramref name="entries"/> at most, and no more than <paramref name="rows"/> list rows in all – thirty entries of
-    /// a schema imported anew each night drew a hundred thousand elements with each key of the search (deep review 3.86.0 schema-objects, A6).
-    /// At least one.
-    /// </summary>
+    /// <summary>Rows drawn of one list, and per page of the history: a schema imported anew each night drew a hundred thousand elements with each key of the search (deep review 3.86.0 schema-objects, A6).</summary>
+    public const int MaxRows = 2000;
+
+    /// <summary>The first <paramref name="max"/> objects, as many as <see cref="MaxRows"/> allows with their lines; at least one.</summary>
+    public static IReadOnlyList<VisitObjectRow> Drawn(IReadOnlyList<VisitObjectRow> objects, int max)
+    {
+        var rows = 0;
+        return [.. objects.Take(max).TakeWhile((o, i) => (rows += RowsOf(o)) <= MaxRows || i == 0)];
+    }
+
+    private static int RowsOf(VisitObjectRow row) => 1 + Math.Min(row.Lines.Count, SchemaHistoryEntry.MaxLines);
+
+    /// <summary>The entries of the first <paramref name="pages"/> pages: each has at most <paramref name="entries"/> and <see cref="MaxRows"/>, and at least one.</summary>
     /// <param name="perEntry">Objects and units drawn of one entry.</param>
-    public static IReadOnlyList<SchemaHistoryEntry> Page(IReadOnlyList<SchemaHistoryEntry> found, int entries, int rows, int perEntry)
+    public static IReadOnlyList<SchemaHistoryEntry> Page(IReadOnlyList<SchemaHistoryEntry> found, int pages, int entries, int perEntry)
     {
         ArgumentNullException.ThrowIfNull(found);
-        var drawn = 0;
-        return [.. found.Take(entries).TakeWhile((e, i) => (drawn += e.Objects.Take(perEntry).Sum(o => o.Rows) + Math.Min(e.Units.Count, perEntry)) <= rows || i == 0)];
+        var shown = 0;
+        for (var page = 0; page < pages && shown < found.Count; page++)
+        {
+            var (rows, first) = (0, shown);
+            while (shown < found.Count && shown - first < entries)
+            {
+                rows += Drawn(found[shown].Objects, perEntry).Sum(RowsOf) + Math.Min(found[shown].Units.Count, perEntry);
+                if (rows > MaxRows && shown > first)
+                {
+                    break;
+                }
+
+                shown++;
+            }
+        }
+
+        return [.. found.Take(shown)];
     }
 
     /// <summary>By the day the changes were found, newest first, in the time zone here.</summary>

@@ -123,14 +123,23 @@ public class SchemaHistoryViewTests
         Assert.Empty(SchemaHistoryView.Older(entries[..2], shown, "APP", "APP@db"));
     }
 
-    /// <summary>Deep review 3.86.0 schema-objects, A6: a page is as long as what it draws – the lines count, an entry too long for it comes alone.</summary>
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, A6: a page is as long as what it draws – the lines count. Code review of R38, K1: each further page has
+    /// at least one entry more, or "Older" did nothing for some clicks.
+    /// </summary>
     [Fact]
     public void A_page_ends_with_the_rows_it_draws()
     {
-        SchemaHistoryEntry[] entries = [.. Enumerable.Range(0, 5).Select(i => Entry(i, "A", "B", "C"))]; // three objects with a line each: six rows
-        int Page(int rows, int perEntry = 100) => SchemaHistoryView.Page(entries, 4, rows, perEntry).Count;
+        VisitObjectRow Row(string name, int lines) => new(name, CompareKind.Table, VisitChange.Changed, [.. Enumerable.Range(0, lines).Select(i => Added("C" + i))], new("APP", name));
+        SchemaHistoryEntry Long(int hour, int objects) => Entry(hour) with { Objects = [.. Enumerable.Range(0, objects).Select(i => Row("T" + i, 29))] }; // 30 rows each
+        IEnumerable<int> Pages(params SchemaHistoryEntry[] found) => Enumerable.Range(1, 4).Select(p => SchemaHistoryView.Page(found, p, 3, perEntry: 100).Count);
 
-        Assert.Equal([4, 3, 2, 1], [Page(100), Page(18), Page(17), Page(1)]);
-        Assert.Equal(4, Page(8, perEntry: 1)); // only what is drawn of an entry counts
+        Assert.Equal([1, 2, 3, 3], Pages(Long(3, 100), Long(2, 100), Long(1, 100)));
+        Assert.Equal([2, 4, 4, 4], Pages(Long(4, 30), Long(3, 30), Long(2, 30), Long(1, 30)));
+        Assert.Equal([3, 4, 4, 4], Pages(Long(4, 1), Long(3, 1), Long(2, 1), Long(1, 1)));
+
+        Assert.Equal(66, SchemaHistoryView.Drawn(Long(1, 100).Objects, 300).Count);
+        Assert.Equal(5, SchemaHistoryView.Drawn(Long(1, 100).Objects, 5).Count);
+        Assert.Equal(39, SchemaHistoryView.Drawn([.. Enumerable.Range(0, 60).Select(i => Row("T" + i, 5000))], 300).Count); // 50 lines of each are drawn
     }
 }

@@ -433,4 +433,22 @@ public sealed class DdlRunTests
         Assert.True(result.Uncertain);
         Assert.Equal([First], noted);
     }
+
+    /// <summary>Code review of R38, K4: cancelled while the run still waited for the check of the cached schema, the statement never reached the database.</summary>
+    [Fact]
+    public async Task Ddl_that_did_not_reach_the_database_is_not_noted()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        scope.Active.Schema!.Fill(scope.Active.Schema.State!); // from the cache, not checked yet
+        using var cancel = new CancellationTokenSource();
+        var noted = new List<string>();
+        app.Lifecycle.DdlRan = (_, sql) => noted.Add(sql);
+
+        var running = app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First), null, null, null, cancel.Token);
+        await cancel.CancelAsync();
+
+        Assert.True((await running.WaitAsync(Wait.Limit, Ct)).Cancelled);
+        Assert.Empty(noted);
+    }
 }
