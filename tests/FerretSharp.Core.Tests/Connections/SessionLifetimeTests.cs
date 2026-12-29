@@ -945,8 +945,8 @@ public sealed class SessionLifetimeTests : IDisposable
     [InlineData("ORA-01045", true)]
     [InlineData("ORA-01005", true)]
     [InlineData("ORA-28040", true)]
-    [InlineData("ORA-20001", true)] // a logon trigger says no
-    [InlineData("ORA-00604", false)] // one that failed (code review R37, 2)
+    [InlineData("ORA-20001", true)] // a code nobody listed
+    [InlineData("ORA-00604", false)] // around an error of a logon trigger (code review R37, 2)
     [InlineData("ORA-01035", false)] // maintenance
     [InlineData("ORA-02391", false)]
     [InlineData("ORA-00020", false)]
@@ -1156,6 +1156,7 @@ public sealed class SessionLifetimeTests : IDisposable
     [Theory]
     [InlineData("answers", false)]
     [InlineData("busy", false)]
+    [InlineData("busy, its cancel unanswered", true)]
     [InlineData("gone", true)]
     [InlineData("silent", true)]
     public async Task When_only_new_sessions_fail_the_connection_lives_as_long_as_a_workspace_answers(string workspace, bool isLost)
@@ -1167,10 +1168,15 @@ public sealed class SessionLifetimeTests : IDisposable
         _opened[^1].Connection.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(_ => workspace switch
         {
             "answers" => Task.FromResult(true),
-            "busy" => Task.FromResult(false),
             "gone" => Task.FromException<bool>(new DatabaseException("gone", "ORA-03113")),
-            _ => new TaskCompletionSource<bool>().Task,
+            "silent" => new TaskCompletionSource<bool>().Task,
+            _ => Task.FromResult(false),
         });
+        if (workspace.EndsWith("unanswered", StringComparison.Ordinal))
+        {
+            _opened[^1].Connection.CancelUnansweredSince.Returns(_time.GetUtcNow() - SessionWaits.CancelGrace);
+        }
+
         await GiveExplorerUpAsync(active);
         _connector.Configure().OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(Task.FromException<IDatabaseConnection>(new DatabaseException("no listener", "ORA-12541")));
 
@@ -1189,6 +1195,7 @@ public sealed class SessionLifetimeTests : IDisposable
         if (workspace == "answers")
         {
             Assert.Null(await active.FindLossAsync());
+            Assert.False((await Assert.ThrowsAsync<DatabaseException>(() => active.Schema!.GetObjectStampsAsync(Ct))).IsConnectionLost); // the check of the schema, a click
             var error = await Assert.ThrowsAsync<DatabaseException>(
                 () => active.CheckReads.ReadAsync<int>((_, _) => throw new DatabaseException("killed", "ORA-00028"), Ct).WaitAsync(Limit, Ct));
             Assert.False(error.IsConnectionLost);

@@ -19,7 +19,12 @@ namespace FerretSharp.Core.Connections;
 /// </summary>
 /// <param name="first">The session opened by connecting.</param>
 /// <param name="open">Opens another explorer session (attempts with limits, <see cref="SessionOpening"/>).</param>
-public sealed class ExplorerSession(IDatabaseConnection first, Func<CancellationToken, Task<IDatabaseConnection>> open, TimeProvider time)
+/// <param name="othersAnswer">
+/// Asked when the network lets no new session open: whether another session of the connection still answers – then nothing is lost, only
+/// new sessions fail (code review R37). Null: none does (tests).
+/// </param>
+public sealed class ExplorerSession(
+    IDatabaseConnection first, Func<CancellationToken, Task<IDatabaseConnection>> open, TimeProvider time, Func<Task<bool>>? othersAnswer = null)
     : IAsyncDisposable
 {
     private readonly SemaphoreSlim _opening = new(1, 1);
@@ -246,8 +251,10 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
             catch (DatabaseException ex) when (ReconnectPolicy.IsUnreachable(ex))
             {
                 // The network does not answer a new session either: the connection is lost (banner, reconnecting). A refused login
-                // or a passing limit (too many sessions) is an error, not a loss (review WP-101, 7; second review, C).
-                throw new DatabaseException(ex.Message, ex.ErrorCode, ex) { IsConnectionLost = true };
+                // or a passing limit (too many sessions) is an error, not a loss (review WP-101, 7; second review, C). Nor while a workspace
+                // still answers: said as lost, the banner called its transaction gone, and connecting again rolled it back.
+                var lost = othersAnswer is null || !await othersAnswer();
+                throw new DatabaseException(ex.Message, ex.ErrorCode, ex) { IsConnectionLost = lost };
             }
 
             var held = new Held(session);

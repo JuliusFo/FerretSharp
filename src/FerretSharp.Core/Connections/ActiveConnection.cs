@@ -270,7 +270,7 @@ public sealed class ActiveConnection(
             connections.PasswordWorked(profile.Id); // a password entered with "save" is saved only now (A11)
             var clock = time ?? TimeProvider.System;
             _explorer = new ExplorerSession(
-                first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock);
+                first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock, WorkspaceAnswersAsync);
             _explorer.GivenUp += byLimit => ExplorerGivenUp?.Invoke(byLimit);
 
             // WP-86: the password works, so the active workspace's session opens beside the schema – not after it, in front
@@ -483,10 +483,7 @@ public sealed class ActiveConnection(
             }
             catch (DatabaseException ex) when (ex.IsConnectionLost)
             {
-                if (!await OnlyNewSessionsFailAsync(held))
-                {
-                    return ex;
-                }
+                return ex;
             }
             catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
             {
@@ -525,20 +522,21 @@ public sealed class ActiveConnection(
     }
 
     /// <summary>
-    /// The explorer session was given up and no other opens (the listener is down) – but a workspace's session still answers or is in use:
-    /// nothing is lost. Said as lost, the banner called its transaction gone, and connecting again rolled it back (code review R37, 1).
+    /// Whether a workspace's session answers or works. One in use counts, unless it left a cancel unanswered: then it hangs on the same
+    /// silent line, and counted as alive the loss was never told (code review R37, second pass).
     /// </summary>
-    private async Task<bool> OnlyNewSessionsFailAsync(ExplorerSession explorer)
+    private async Task<bool> WorkspaceAnswersAsync()
     {
-        if (explorer.Current is not null)
-        {
-            return false; // that session itself was found gone
-        }
-
-        using var limit = new CancellationTokenSource(SessionWaits.CancelGrace, time ?? TimeProvider.System);
+        var clock = time ?? TimeProvider.System;
+        using var limit = new CancellationTokenSource(SessionWaits.CancelGrace, clock);
         var token = limit.Token;
         var answers = await Task.WhenAll(workspaces.OpenSessions().Select(async session =>
         {
+            if (session.CancelUnansweredSince + SessionWaits.CancelGrace <= clock.GetUtcNow())
+            {
+                return false;
+            }
+
             var ping = Task.Run(() => session.PingIfIdleAsync(TimeSpan.Zero, token), CancellationToken.None);
             try
             {
@@ -590,7 +588,7 @@ public sealed class ActiveConnection(
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost && ReferenceEquals(_explorer, explorer))
         {
-            return await OnlyNewSessionsFailAsync(explorer) ? null : ex;
+            return ex;
         }
         catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
         {
@@ -622,7 +620,7 @@ public sealed class ActiveConnection(
         {
             _ = ping.ContinueWith(left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             return ReferenceEquals(_explorer, explorer) // connected again meanwhile: nothing to say about the new sessions
-                && !await OnlyNewSessionsFailAsync(explorer);
+                && !(explorer.Current is null && await WorkspaceAnswersAsync()); // given up, and the next one takes its time to open
         }
     }
 

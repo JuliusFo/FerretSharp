@@ -54,6 +54,18 @@ internal sealed class WorkspaceSaver(
         }
     }
 
+    /// <summary>A save was waited for in vain and has not ended yet: another one would only wait behind it.</summary>
+    public bool IsUnanswered
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _unanswered is not null;
+            }
+        }
+    }
+
     private bool IsUnsaved(Guid workspaceId) =>
         _failed.Contains(workspaceId) || _unanswered is not null && (_dirty.Contains(workspaceId) || _writing.Contains(workspaceId));
 
@@ -61,14 +73,13 @@ internal sealed class WorkspaceSaver(
     /// Writes all dirty workspaces now and waits at most <paramref name="limit"/>: a share behind a silent VPN does not fail, it does not
     /// answer.
     /// </summary>
-    /// <returns>Whether the files answered in time, also with an error.</returns>
-    public async Task<bool> SaveWithinAsync(TimeSpan limit)
+    public async Task SaveWithinAsync(TimeSpan limit)
     {
         var run = new Run();
         var flush = Task.Run(() => SaveAsync(run));
         if (await Task.WhenAny(flush, Task.Delay(limit, time)) == flush)
         {
-            return true;
+            return;
         }
 
         List<Guid> waiting;
@@ -76,7 +87,7 @@ internal sealed class WorkspaceSaver(
         {
             if (run.Ended)
             {
-                return true; // just now
+                return; // just now
             }
 
             _unanswered = run;
@@ -85,21 +96,20 @@ internal sealed class WorkspaceSaver(
 
         if (current(waiting) is not [var first, ..]) // outside the lock: the manager's comes first
         {
-            return false;
+            return;
         }
 
         lock (_lock)
         {
             if (_unanswered != run)
             {
-                return true;
+                return;
             }
 
             Error = TextFormat.Format(WorkspaceText.SaveFailed, first.Name, CoreText.FileNotAnswering);
         }
 
         errorChanged();
-        return false;
     }
 
     /// <summary>Saves the dirty workspaces after <see cref="WorkspaceManager.SaveDelay"/>; changes until then go along.</summary>

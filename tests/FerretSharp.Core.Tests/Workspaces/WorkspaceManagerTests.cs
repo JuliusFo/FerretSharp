@@ -1004,4 +1004,36 @@ public sealed class WorkspaceManagerTests
         await leaving.WaitAsync(Wait.Limit, Ct);
         Assert.Contains(id, _manager.Unsaved.Select(w => w.Id));
     }
+
+    /// <summary>Code review R37, second pass: a save that was only slow ended while the sessions closed; what the tabs recorded after it was lost.</summary>
+    [Fact]
+    public async Task Changes_while_the_sessions_close_after_a_slow_save_are_saved()
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var id = _manager.Active!.Id;
+        await _manager.GetDataAsync(id, Ct);
+        var closing = new TaskCompletionSource();
+        Assert.Single(_opened).Connection.DisposeAsync().Returns(new ValueTask(closing.Task));
+        var (saving, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _store.OnSave = _ =>
+        {
+            saving.TrySetResult();
+            return answer.Task;
+        };
+        _manager.UpdateTabs(id, [Tab("KUNDEN")], 0);
+        var waits = _time.DueTimes.Count(d => d == WorkspaceManager.SaveWait);
+        var detaching = _manager.DetachAsync();
+        await saving.Task.WaitAsync(Wait.Limit, Ct);
+        await Wait.UntilAsync(() => _time.DueTimes.Count(d => d == WorkspaceManager.SaveWait) > waits, "the wait for the file");
+        _time.Advance(WorkspaceManager.SaveWait);
+        await Wait.UntilAsync(() => _manager.SaveError is not null, "the wait to end");
+        answer.SetResult();
+        await Wait.UntilAsync(() => _manager.SaveError is null, "the slow save to end");
+
+        _manager.UpdateTabs(id, [Tab("KUNDEN"), Tab("AUFTRAG")], 0);
+        closing.SetResult();
+        await detaching.WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal(2, _store.Saved[id].Tabs.Count);
+    }
 }

@@ -20,7 +20,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-connection-sessions.
 ## Abweichungen vom Review
 - **A4:** nur im Gate, nicht zusätzlich an den drei Stellen.
 - **A7:** Die Serverlast behält ihre strengere Regel: Sie hält auch bei ORA-02391 an, bis der Nutzer sie anstößt.
-- **A14:** Statt der Workspace-Sessions wird die Explorer-Session ersetzt und gefragt; so braucht es keinen zweiten Weg.
+- **A14:** Zuerst wird die Explorer-Session ersetzt; nur wenn keine neue aufgeht, zählt, ob ein Workspace noch antwortet.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
 - **A7:** welche Codes vorübergehen (`ConnectionManager.PassingErrors`, aus Oracles Fehlertexten, nicht gemessen). Bei jedem anderen hilft erst Trennen und Verbinden oder ein neues Passwort, auch wenn er gar nicht das Konto betraf. Alternative: eine Liste der Ablehnungen wie bisher, nur länger, oder ein „Noch einmal versuchen“ ohne Trennen.
@@ -33,7 +33,7 @@ A9 Gedächtnis je Konto · A15 Ruhezustand in der Frist des automatischen Neuver
 
 ## Nachtrag: Code-Review (2026-12-29)
 Ein eigener Reviewer am Stand `b687ccd9`: 0 S, 2 M, 9 K. Alle behoben (Auto-Modus).
-- **1, M:** Ging nach dem Aufgeben keine neue Explorer-Session auf (Listener weg), galt die ganze Verbindung als verloren, obwohl die Workspaces lebten; „Neu verbinden“ hätte eine lebende Transaktion verworfen. Jetzt fragt `ActiveConnection.OnlyNewSessionsFailAsync` sie vorher.
+- **1, M:** Ging nach dem Aufgeben keine neue Explorer-Session auf (Listener weg), galt die ganze Verbindung als verloren, obwohl die Workspaces lebten; „Neu verbinden“ hätte eine lebende Transaktion verworfen. Jetzt werden sie vorher gefragt (`ActiveConnection.WorkspaceAnswersAsync`).
 - **2, M:** Ein vorübergehender Fehler beim Login (Logon-Trigger, Speicher, Wartung) sperrte alle weiteren Sessions. Die Liste ist länger; was nicht darin steht, sperrt weiter (siehe oben).
 - **3, K:** `SessionGate` startete Arbeit noch, nachdem das Schließen begonnen hatte; ein DDL wäre nach „abgebrochen“ gelaufen.
 - **4, K:** Einen Verlust in der Gnadenfrist eines Pings überhörte die Lese-Session.
@@ -42,5 +42,11 @@ Ein eigener Reviewer am Stand `b687ccd9`: 0 S, 2 M, 9 K. Alle behoben (Auto-Modu
 - **7, K:** Trennen wartete hinter einer toten Freigabe zweimal 3 s.
 - **8, K:** Changelog zur Serverlast und Regel zu ORA-01555 berichtigt; die Logzeile war es schon.
 - **9, K:** „Vorzeitig beendet“ hat einen Test der Seite.
+
+Durchgang 2 am Stand `f8d7a4ea`: 0 S, 3 M, 3 K. Alle behoben.
+- **M:** Ein hängender Workspace galt als lebend, weil er belegt war; der Verlust wäre nie gemeldet worden. Wer einen Abbruch nicht beantwortet, zählt nicht.
+- **M:** Schema-Prüfung und ein Klick im Explorer meldeten den Verlust weiter an den Workspaces vorbei. Die Frage steht jetzt an der einen Stelle, die den Verlust ausspricht (`ExplorerSession.SessionAsync`).
+- **M:** Endete ein langsames Speichern erst, während die Sessions schlossen, gingen Tab-Änderungen von danach still verloren. Gefragt wird der Stand nach dem Schließen (`WorkspaceSaver.IsUnanswered`).
+- **K:** Dieselbe Ursache ließ das Beenden manchmal doch 6 s warten; ein Testkommentar und ein Satz hier waren falsch. Ein Nein des Logon-Triggers kommt vermutlich als ORA-00604 an und sperrt dann nicht – wie vor R37, das Konto zählt es nicht (nicht gemessen).
 
 Vorher schon da, im Backlog (`docs/backlog/connections.md`): Anlegen und Wiederöffnen eines Workspaces warten ohne Grenze auf die Datei; hängt der Ping eines Workspaces, bleiben die Neben-Sessions in dieser Runde ungepingt; ein gescheitertes Öffnen lässt jeden wartenden Explorer-Aufruf noch einmal 43 s öffnen.

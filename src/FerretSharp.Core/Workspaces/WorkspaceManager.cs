@@ -121,8 +121,7 @@ public sealed class WorkspaceManager : IAsyncDisposable
     /// Writes all pending changes now and waits at most <paramref name="limit"/>; what is not written by then counts as
     /// <see cref="Unsaved"/> until it is.
     /// </summary>
-    /// <returns>Whether the files answered in time.</returns>
-    public Task<bool> SaveWithinAsync(TimeSpan limit) => _saver.SaveWithinAsync(limit);
+    public Task SaveWithinAsync(TimeSpan limit) => _saver.SaveWithinAsync(limit);
 
     /// <summary>Transaction of the workspace's session; null while the session is not open (yet).</summary>
     public TransactionInfo? TransactionOf(Guid workspaceId) => _sessions.Connection(workspaceId)?.Transaction;
@@ -319,11 +318,11 @@ public sealed class WorkspaceManager : IAsyncDisposable
         // Side by side, each on its own (review 3.31.0, A7): one after another, every silent session added its wait. Saving beside them and
         // with a limit: in front, files on a share behind the same silent VPN kept every session and its locks open (deep review 3.86.0
         // connection-sessions, A5).
-        var saving = SaveWithinAsync(SaveWait);
-        await Task.WhenAll([.. sessions.Select(WorkspaceSessions.CloseAsync), saving]);
+        await Task.WhenAll([.. sessions.Select(WorkspaceSessions.CloseAsync), SaveWithinAsync(SaveWait)]);
 
-        // Rolling back can take a while; tab changes recorded meanwhile are saved too – not behind a save that still waits.
-        if (await saving)
+        // Rolling back can take a while; tab changes recorded meanwhile are saved too. Not behind a save that still waits – asked now: one
+        // that was only slow ended while the sessions closed, and those changes got lost without a word (code review R37, second pass).
+        if (!_saver.IsUnanswered)
         {
             await SaveWithinAsync(SaveWait);
         }
