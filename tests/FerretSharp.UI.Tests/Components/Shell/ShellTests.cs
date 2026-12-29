@@ -308,6 +308,25 @@ public sealed class ShellTests : ComponentTest
         await Wait.UntilAsync(() => scope.Lost is not null, "the loss reported");
     }
 
+    /// <summary>Deep review 3.86.0 connection-sessions, C2: the service lives as long as the app, a shell loaded anew does not.</summary>
+    [Fact]
+    public async Task A_shell_gone_hears_no_more_of_the_schema_check()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("ERP Test"));
+        Render<FerretSharp.UI.Shell>();
+        await DisposeComponentsAsync();
+        App.OnStamps = _ => throw TestApp.LostError();
+        var visits = Services.GetRequiredService<SinceLastVisitService>();
+        var told = false;
+        visits.ConnectionLost += (_, _) => told = true;
+
+        await visits.CheckAsync(scope, scope.Active.Schema!, Xunit.TestContext.Current.CancellationToken);
+        await Renderer.Dispatcher.InvokeAsync(() => { }); // behind what a shell still listening had posted there
+
+        Assert.True(told);
+        Assert.Null(scope.Lost);
+    }
+
     /// <summary>Deep review 3.86.0 connection-sessions, C2: without it the schema was never looked at again, and no test noticed.</summary>
     [Fact]
     public async Task The_shell_starts_the_watch()
