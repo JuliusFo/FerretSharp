@@ -32,3 +32,9 @@
 - Ein Schema, in dem ein Job ständig `TRUNCATE` oder Grants macht, wird alle 30 min gelesen, ohne dass etwas im Verlauf steht. Das Log nennt es („moved … 0 changes“).
 - Nicht erkannt: ein Trigger eines fremden Schemas, den nur `ALL_TRIGGERS` zeigt (erst beim nächsten Verbinden), und ein Index, der in einem anderen Schema als seine Tabelle liegt (mit der nächsten anderen Bewegung). Vergleicht der Schema-Vergleich künftig mehr, muss der Test das DDL dazu bekommen.
 - Eine App ohne diesen Stand (Update, neuer Rechner) liest einmal wie bisher.
+
+## Nachtrag (R38, 2026-12-29; Vorschlag, nicht bestätigt)
+
+- **Eigenes DDL gehört zur Datenbank, nicht zur Verbindung** (`OwnDdlNotes`): Zwei Verbindungen zu einem Schema meldeten es einander als fremd. Jede hat ihren eigenen Zeitpunkt, bis zu dem ihre Prüfung verglichen hat. Zum Mitgenommenen gehören auch Fremdschlüssel, die einem umbenannten oder abgeschalteten Schlüssel folgen (gemessen, `ObjectStampTests`).
+- **Sicht ist kein Schema:** Wechselt ein Login zwischen „sieht alles“ und „sieht einen Teil“, wird nur verglichen, was beide Male da war. Einzelne Rechte unterscheidet der Verlauf nicht, er sagt es dazu. Ein Login mit reinen SELECT-Grants sieht in `ALL_OBJECTS` keine fremden Indizes: Eine Änderung nur an einem Index bewegt für ihn keinen Stempel und kommt mit der nächsten anderen.
+- **Die Grenzen zählen gezeichnete Zeilen**, nicht Objekte.

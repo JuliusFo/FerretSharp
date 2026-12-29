@@ -29,6 +29,7 @@ Muster der Komponenten: `ui.md`; Fenster, Satelliten, Tabs: `ui-windows.md`; Sch
 
 ## DB-Aufrufe
 - **Was niemand sieht, liest nicht:** Ein verborgener Tabellen-Tab ohne eigene Änderungen bekommt nach einem Schreiben `ReloadDue` statt des Befehls und liest beim Zeigen (`ShellState.ReloadTableTabs`, R35). Ausnahme: die Quelle eines verknüpften Tabs, der sonst die Zeilen zur alten Zeile zeigt. Ein neuer Weg, der „alle Tabs“ neu lesen lässt, geht darüber.
+- Eine Ansicht, die das Dictionary selbst liest und offen bleibt, folgt dem neu gelesenen Schema über `SchemaFollower` (R38).
 - Aus Komponenten über `Shell.RunDbAsync(Logger, Active, …)` (bzw. `CallDbAsync` auf dem UI-Thread) mit der kaskadierten `ActiveConnection`: einheitlich `DbResult` mit Fehler (geloggt, Verbindungsverlust an genau diese Verbindung), Ablehnung (`RefusedException` → Meldung) oder Abbruch (still). Fachliche Ablehnungen im Core sind `RefusedException`, Programmierfehler-Sperren `InvalidOperationException`.
 - Der Aufruf in `RunDbAsync` läuft auf dem Threadpool: Darin nur lesen und sammeln, was er braucht vorher und was er ändert nachher auf dem UI-Thread. Zustand, den eine laufende Abfrage liest, als Momentaufnahme herausgeben – ein Kind bekommt ihn dann als `Func`, nicht als Wert vom letzten Zeichnen (Review WP-80).
 - Eine Tabelle, die fehlt oder für die die Rechte fehlen, ist bei `GetDetailsAsync` kein Fehler, sondern `TableDetails` ohne Spalten: abfragen, bevor jemand `Columns[0]` nimmt (Review WP-80).
