@@ -424,8 +424,10 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     }
 
     /// <summary>The connection was edited to another database meanwhile: what was read of the first one says nothing about it.</summary>
-    [Fact]
-    public async Task Another_database_is_read_even_if_the_last_reading_is_fresh()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Another_database_or_schema_is_read_even_if_the_last_reading_is_fresh(bool schemaOnly)
     {
         var service = await ServiceAsync();
         var scope = await _app.OpenAsync(_profile);
@@ -434,7 +436,11 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
 
         await scope.Active.DisconnectAsync();
-        await scope.Active.ConnectAsync(_profile with { Address = Elsewhere }, Ct, byUser: false);
+        var edited = schemaOnly ? _profile with { DefaultSchema = "OTHER" } : _profile with { Address = Elsewhere };
+        await _connections.SaveAsync(edited, null, Ct);
+        _connector.OpenAsync(edited, Arg.Any<string>(), SchemaCompareLoader.SessionAction, Arg.Any<CancellationToken>())
+            .Returns(_ => _connector.OpenAsync(_profile, "pw", SchemaCompareLoader.SessionAction, Ct));
+        await scope.Active.ConnectAsync(edited, Ct, byUser: false);
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
 
         Assert.Equal(2, reads);
@@ -444,7 +450,8 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
     /// <summary>
     /// The loader reads with the connection as saved now. Edited to another database while the old one is still open, that is
-    /// not the open one's structure: nothing is compared, and nothing kept for the next connect (code review of R35).
+    /// not the open one's structure: nothing is compared or kept for the next connect (code review of R35), nor read at all – for
+    /// minutes, every half an hour (deep review 3.86.0 connection-sessions, A19).
     /// </summary>
     [Fact]
     public async Task What_was_read_of_another_database_is_neither_compared_nor_kept()
@@ -457,9 +464,10 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
 
         Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
+        Assert.Equal(0, reads);
         await scope.Active.ConnectAsync(_profile, Ct, byUser: false);
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
-        Assert.Equal(2, reads);
+        Assert.Equal(1, reads);
         Assert.True(service.ReportOf(_profile.Id, scope.Active.Schema)!.Seen, "the first visit: nothing was remembered before");
     }
 
@@ -1979,5 +1987,169 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await (await ServiceAsync()).CheckAsync(scope, scope.Active.Schema!, Ct);
 
         Assert.Equal(["NEU"], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C5.</summary>
+    [Fact]
+    public async Task On_prod_the_log_names_only_the_code()
+    {
+        await ServiceAsync();
+        var log = new ListLogger();
+        var service = new SinceLastVisitService(Store(_settings), History(), new SchemaCompareLoader(_connections, _connector),
+            new ReportExceptionSource(_settings, _folder.Combine("report-exceptions.json")), Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<SinceLastVisitService>(new ListLoggerFactory(log)), _time);
+        var scope = await _app.OpenAsync(TestApp.Profile("Prod", ConnectionKind.Prod));
+        _app.OnStamps = _ => throw new DatabaseException("secret value 4711", "ORA-01555");
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+        Assert.Contains(log.Lines, l => l.Contains("ORA-01555", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Lines, l => l.Contains("4711", StringComparison.Ordinal));
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C2.</summary>
+    [Fact]
+    public async Task A_loss_while_the_units_are_read_is_told()
+    {
+        var service = await ServiceAsync();
+        ISchemaReader? reader = null;
+        _app.Dictionary = r => reader ??= r;
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        var lost = 0;
+        service.ConnectionLost += (_, _) => lost++;
+        _app.Stamps = [.. _app.Stamps, new ObjectStamp("P_NEU", "PROCEDURE", "VALID", DateTime.UnixEpoch)];
+        scope.Active.Explorer!.Current!.Schema.GetPlSqlObjectsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<PlSqlObjectSummary>>(new DatabaseException("gone", "ORA-03113")));
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+        Assert.Equal(1, lost);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C7.</summary>
+    [Fact]
+    public async Task The_end_of_the_app_ends_a_check()
+    {
+        var service = await ServiceAsync();
+        var watch = new SchemaWatch(_app.Hub, service, _app.Settings, NullLogger<SchemaWatch>.Instance, _time);
+        watch.Start();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        _time.AdjustTime(_time.GetUtcNow() + SinceLastVisitService.BetweenReads);
+        await watch.TickAsync(); // as after sleep
+        Stamp(("KUNDEN", 2));
+        _hang = true;
+        await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle, "idle");
+        var tick = watch.TickAsync();
+        await _reading.Task.WaitAsync(Wait.Limit, Ct);
+        watch.Dispose();
+        await tick.WaitAsync(Wait.Limit, Ct);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C7.</summary>
+    [Fact]
+    public async Task One_check_at_a_time_and_none_waits()
+    {
+        var service = await ServiceAsync();
+        using var watch = new SchemaWatch(_app.Hub, service, _app.Settings, NullLogger<SchemaWatch>.Instance, _time);
+        watch.Start();
+        var scope = await _app.OpenAsync(_profile);
+        var other = await _app.OpenAsync(TestApp.Profile("Other"));
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await service.CheckAsync(other, other.Active.Schema!, Ct);
+        _time.AdjustTime(_time.GetUtcNow() + SinceLastVisitService.BetweenReads);
+        await watch.TickAsync(); // as after sleep
+        await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle && other.Active.ExplorerIsIdle, "idle");
+        var asked = 0;
+        var (entered, go) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _app.OnStamps = _ => { Interlocked.Increment(ref asked); entered.TrySetResult(); return go.Task; };
+        var first = watch.TickAsync();
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+        var second = watch.TickAsync();
+        Assert.True(second.IsCompleted, "P39: a second tick asks beside the first");
+        var busy = scope.Active.ExplorerIsIdle ? other : scope;
+        Assert.True(service.CheckAgainAsync(busy, busy.Active.Schema!, Ct).IsCompleted, "P46: a check waits behind the one that runs");
+        Assert.Equal(1, asked);
+        go.SetResult();
+        await Task.WhenAll(first, second).WaitAsync(Wait.Limit, Ct);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A10: while the connection was opened again the structure was read on, and the check of the new
+    /// connect waited behind it.
+    /// </summary>
+    [Fact]
+    public async Task Connecting_again_ends_the_reading_at_once()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        _hang = true;
+        var check = service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await _reading.Task.WaitAsync(Wait.Limit, Ct);
+
+        scope.Active.BeginReconnect();
+
+        await check.WaitAsync(Wait.Limit, Ct);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A11: only the next connect cleared up; the structures of connections closed in the morning stayed in
+    /// memory all day, those of a deleted one for good.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_was_read_of_a_connection_long_gone_or_deleted_is_let_go(bool deleted)
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var profile = TestApp.Profile("Other");
+        var session = await _connector.OpenAsync(_profile, "pw", SchemaCompareLoader.SessionAction, Ct);
+        _connector.OpenAsync(profile, Arg.Any<string>(), SchemaCompareLoader.SessionAction, Arg.Any<CancellationToken>()).Returns(session);
+        await _connections.SaveAsync(profile, "pw", Ct);
+        var other = await _app.OpenAsync(profile); // stays open
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await service.CheckAsync(other, other.Active.Schema!, Ct);
+        Assert.Equal(2, service.StructuresKept);
+        await scope.Active.DisconnectAsync();
+        if (deleted)
+        {
+            service.Forget(_profile.Id);
+        }
+        else
+        {
+            _time.Advance(SinceLastVisitService.FreshFor);
+            await service.CheckAgainAsync(other, other.Active.Schema!, Ct);
+        }
+
+        Assert.Equal(1, service.StructuresKept);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A14: a check without an answer said nothing of the line; with the keep-alive off nobody told the loss
+    /// until the next click.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_check_without_an_answer_asks_whether_the_line_is_gone(bool gone)
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var lost = 0;
+        service.ConnectionLost += (_, _) => lost++;
+        _app.OnStamps = _ => new TaskCompletionSource().Task;
+        _app.FailOpen = gone ? () => new DatabaseException("no listener", "ORA-12541") : null;
+
+        var check = service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(TimeSpan.FromSeconds(5));
+            return check.IsCompleted;
+        }, "the check to end");
+
+        await check;
+        Assert.Equal(gone ? 1 : 0, lost);
+        Assert.Equal(gone, scope.Active.Explorer!.Current is null);
     }
 }

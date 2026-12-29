@@ -9,6 +9,7 @@ using FerretSharp.Core.Workspaces;
 using FerretSharp.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using NSubstitute.Extensions;
 
 namespace FerretSharp.Core.Tests.Connections;
 
@@ -359,14 +360,14 @@ public sealed class SessionLifetimeTests : IDisposable
     {
         var active = Active();
         await active.ConnectAsync(_profile, Ct);
-        foreach (var reads in new[] { active.Reads, active.AgentReads, active.WatchReads })
+        foreach (var reads in new[] { active.Reads, active.AgentReads, active.WatchReads, active.CheckReads })
         {
             await reads.ReadAsync((_, _) => Task.FromResult(1), Ct);
         }
 
         await active.PingIdleSessionsAsync(TimeSpan.Zero, Ct);
 
-        Assert.Equal(4, _opened.Count);
+        Assert.Equal(5, _opened.Count);
         Assert.All(_opened, o => o.Connection.Received(1).PingIfIdleAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()));
     }
 
@@ -376,11 +377,12 @@ public sealed class SessionLifetimeTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("answers", false)]
+    [InlineData("answers", false, true)]
     [InlineData("busy", false)]
     [InlineData("gone", true)]
     [InlineData("silent", true)]
     [InlineData("connected again", false)]
-    public async Task A_read_on_a_lost_side_session_loses_the_connection_only_with_the_explorer_session(string explorer, bool lost)
+    public async Task A_read_on_a_lost_side_session_loses_the_connection_only_with_the_explorer_session(string explorer, bool lost, bool check = false)
     {
         var active = Active();
         await active.ConnectAsync(_profile, Ct);
@@ -399,7 +401,8 @@ public sealed class SessionLifetimeTests : IDisposable
         var gone = new DatabaseException("gone", "ORA-02396") { Statement = new("SELECT 1 FROM DUAL", []) };
         var reads = 0;
 
-        var reading = active.WatchReads.ReadAsync<int>((_, _) => { reads++; throw gone; }, Ct);
+        var side = check ? active.CheckReads : active.WatchReads;
+        var reading = side.ReadAsync<int>((_, _) => { reads++; throw gone; }, Ct);
         if (explorer is "silent" or "connected again")
         {
             await asked.Task.WaitAsync(Limit, Ct);
@@ -415,7 +418,7 @@ public sealed class SessionLifetimeTests : IDisposable
         Assert.Equal((lost, "ORA-02396", gone.Statement), (error.IsConnectionLost, error.ErrorCode, error.Statement));
         Assert.Equal(lost, active.ReportLost(error));
         Assert.Equal(1, reads); // never again by itself
-        Assert.False(active.WatchReads.HasSession);
+        Assert.False(side.HasSession);
     }
 
     /// <summary>Review 3.83.0, C12.</summary>
@@ -593,9 +596,9 @@ public sealed class SessionLifetimeTests : IDisposable
     [Fact]
     public void A_refused_login_blocks_every_session_until_the_password_changes_or_the_user_connects()
     {
-        void Refuse() => _connections.LoginRefused(_profile, new DatabaseException("invalid credential", "ORA-01017"));
+        void Refuse() => _connections.LoginRefused(_profile, _connections.GetPassword(_profile.Id)!, new DatabaseException("invalid credential", "ORA-01017"));
 
-        _connections.LoginRefused(_profile, new DatabaseException("too many sessions", "ORA-02391"));
+        _connections.LoginRefused(_profile, _connections.GetPassword(_profile.Id)!, new DatabaseException("too many sessions", "ORA-02391"));
         _connections.RequireLoginAllowed(_profile);
 
         Refuse();
@@ -617,7 +620,7 @@ public sealed class SessionLifetimeTests : IDisposable
     [InlineData(false, 0)]
     public async Task Connecting_after_a_refused_login_logs_in_only_for_the_user(bool byUser, int logins)
     {
-        _connections.LoginRefused(_profile, new DatabaseException("invalid credential", "ORA-01017"));
+        _connections.LoginRefused(_profile, _connections.GetPassword(_profile.Id)!, new DatabaseException("invalid credential", "ORA-01017"));
         var active = Active();
 
         await active.ConnectAsync(_profile, Ct, byUser);
@@ -846,5 +849,451 @@ public sealed class SessionLifetimeTests : IDisposable
         Assert.Equal(("gone", false, 1), (error.Message, error.IsConnectionLost, blocks));
         Assert.True(reads.HasSession);
         Assert.Equal(2, opened);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C10.</summary>
+    [Fact]
+    public async Task A_session_silent_after_its_login_ends_at_the_limit_and_closes()
+    {
+        var session = Substitute.For<IDatabaseConnection>();
+        session.UseReadOnlySnapshotsAsync(Ct).ReturnsForAnyArgs(new TaskCompletionSource().Task);
+        var opening = OwnSession.OpenAsync(FakeDatabase.Connector(session), _connections, _profile, "X", _time, readOnlySnapshots: true, Ct);
+        await Wait.UntilAsync(() => session.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IDatabaseConnection.UseReadOnlySnapshotsAsync)), "locking");
+        await Wait.UntilAsync(() => { _time.Advance(SessionWaits.LockLimit); return opening.IsCompleted; }, "the open to give up");
+        await Assert.ThrowsAsync<SessionOpenTimeoutException>(() => opening);
+        await Wait.UntilAsync(() => Disposed(session), "the session to close");
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C14.</summary>
+    [Fact]
+    public async Task A_read_behind_a_lost_session_ends_cancelled_once_the_connection_closed()
+    {
+        var reads = new ReadSession(_connections, _connector, _time);
+        reads.Attach(_profile);
+        var gone = new DatabaseException("gone", "ORA-03113");
+        var (waits, go) = (new TaskCompletionSource(), new TaskCompletionSource());
+        var behind = reads.ReadAsync<int>(async (_, _) => { waits.TrySetResult(); await go.Task; throw new OperationCanceledException(); }, Ct);
+        await waits.Task.WaitAsync(Wait.Limit, Ct);
+        await Assert.ThrowsAsync<DatabaseException>(() => reads.ReadAsync<int>((_, _) => throw gone, Ct));
+        await reads.DetachAsync();
+        go.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => behind.WaitAsync(Wait.Limit, Ct));
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C14.</summary>
+    [Fact]
+    public async Task Lost_twice_under_a_waiting_read_it_says_so()
+    {
+        var reads = new ReadSession(_connections, _connector, _time);
+        reads.Attach(_profile);
+        var gone = new DatabaseException("gone", "ORA-03113");
+        TaskCompletionSource[] waits = [new(), new()], go = [new(), new()];
+        var runs = 0;
+        var behind = reads.ReadAsync<int>(async (_, _) => { var run = runs++; waits[run].TrySetResult(); await go[run].Task; throw gone; }, Ct);
+        for (var i = 0; i < 2; i++)
+        {
+            await waits[i].Task.WaitAsync(Wait.Limit, Ct);
+            await Assert.ThrowsAsync<DatabaseException>(() => reads.ReadAsync<int>((_, _) => throw gone, Ct));
+            go[i].SetResult();
+        }
+
+        await Assert.ThrowsAsync<DatabaseException>(() => behind.WaitAsync(Wait.Limit, Ct));
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C14.</summary>
+    [Fact]
+    public async Task Past_its_limit_a_cancelled_attempt_ends_nothing()
+    {
+        var race = new SessionOpening.Race();
+        var attempt = new TaskCompletionSource<IDatabaseConnection>();
+        race.Start(1, attempt.Task);
+        race.PastLimit();
+        attempt.SetCanceled(Ct.IsCancellationRequested ? Ct : new CancellationToken(true));
+        await Task.Yield();
+        Assert.False(race.Winner.IsCompleted);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C13.</summary>
+    [Fact]
+    public async Task A_late_loss_of_the_connect_before_is_not_reported()
+    {
+        var active = Active();
+        await active.ConnectAsync(_profile, Ct);
+        var open = Substitute.For<IOpenConnections>();
+        open.All.Returns([active]);
+        var lost = 0;
+        using var keepAlive = new ConnectionKeepAlive(open, new AppSettingsService(new SettingsStore(_folder.Combine("s.json")), AppSettings.Default), _time);
+        keepAlive.ConnectionLost += (_, _) => lost++;
+        var ping = new TaskCompletionSource<bool>();
+        _opened.Single(o => o.Action == ActiveConnection.ExplorerAction).Connection.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(ping.Task);
+        var round = keepAlive.TickAsync();
+        await Wait.UntilAsync(() => _opened[0].Connection.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IDatabaseConnection.PingIfIdleAsync)), "the ping");
+        await active.ConnectAsync(_profile, Ct);
+        ping.SetException(new DatabaseException("gone", "ORA-12570"));
+        await round.WaitAsync(Limit, Ct);
+        Assert.Equal(0, lost);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A7 and C11: only four codes counted, with any other each grid block logged in again. What passes by
+    /// itself or is the network does not count.
+    /// </summary>
+    [Theory]
+    [InlineData("ORA-01017", true)]
+    [InlineData("ORA-28000", true)]
+    [InlineData("ORA-28001", true)]
+    [InlineData("ORA-01045", true)]
+    [InlineData("ORA-01005", true)]
+    [InlineData("ORA-28040", true)]
+    [InlineData("ORA-20001", true)] // a code nobody listed
+    [InlineData("ORA-00604", false)] // around an error of a logon trigger (code review R37, 2)
+    [InlineData("ORA-01035", false)] // maintenance
+    [InlineData("ORA-02391", false)]
+    [InlineData("ORA-00020", false)]
+    [InlineData("ORA-12541", false)]
+    [InlineData("ORA-01033", false)]
+    [InlineData(null, false)]
+    public void What_the_database_refuses_a_login_with_blocks_the_next(string? code, bool blocks)
+    {
+        _connections.LoginRefused(_profile, "pw", new DatabaseException("refused", code));
+
+        Assert.Equal(blocks, Record.Exception(() => _connections.RequireLoginAllowed(_profile)) is LoginRefusedBeforeException);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A8: ODP.NET goes on with a login nobody waits for any more; its refusal was forgotten, and the next
+    /// view logged in again. Said of a password replaced meanwhile, it means nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_refusal_that_comes_after_the_cancel_counts_unless_the_password_changed(bool changed)
+    {
+        var login = new TaskCompletionSource<IDatabaseConnection>();
+        var asked = new TaskCompletionSource();
+        var connector = Substitute.For<IDatabaseConnector>();
+        connector.OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(_ =>
+        {
+            asked.TrySetResult();
+            return login.Task;
+        });
+        _connections.SetPassword(_profile.Id, "typed", remember: false);
+        _secrets.DeletePassword(_profile.Id);
+        using var cancel = new CancellationTokenSource();
+        var opening = OwnSession.OpenAsync(connector, _connections, _profile, "X", _time, readOnlySnapshots: false, cancel.Token);
+        await asked.Task.WaitAsync(Limit, Ct);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(Limit, Ct));
+        if (changed)
+        {
+            _connections.SetPassword(_profile.Id, "right", remember: false);
+        }
+
+        login.SetException(new DatabaseException("invalid credential", "ORA-01017"));
+
+        if (changed)
+        {
+            await Task.Yield();
+            _connections.RequireLoginAllowed(_profile);
+            Assert.Equal("right", _connections.GetPassword(_profile.Id));
+            return;
+        }
+
+        await Wait.UntilAsync(() => Record.Exception(() => _connections.RequireLoginAllowed(_profile)) is not null, "the refusal to count");
+        await Wait.UntilAsync(() => _connections.GetPassword(_profile.Id) is null, "the typed password to be forgotten");
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A1: a side session that does not open because of the network is a loss if the explorer session does
+    /// not answer either; if it does, the error stays what it was. Either way one open per read, also for those that waited for it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_side_session_the_network_does_not_open_is_a_loss_only_with_the_explorer_session(bool gone)
+    {
+        var active = Active();
+        await active.ConnectAsync(_profile, Ct);
+        var explorer = _opened.Single(o => o.Action == ActiveConnection.ExplorerAction).Connection;
+        explorer.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(_ => gone ? Task.FromException<bool>(new DatabaseException("gone", "ORA-03113")) : Task.FromResult(true));
+        var login = new TaskCompletionSource<IDatabaseConnection>();
+        _connector.Configure().OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(login.Task);
+        var before = Opens(_connector);
+
+        Task<int>[] reads = [active.CheckReads.ReadAsync((_, _) => Task.FromResult(1), Ct), active.CheckReads.ReadAsync((_, _) => Task.FromResult(1), Ct)];
+        login.SetException(new DatabaseException("no listener", "ORA-12541"));
+
+        foreach (var read in reads)
+        {
+            var error = await Assert.ThrowsAsync<DatabaseException>(() => read.WaitAsync(Limit, Ct));
+            Assert.Equal((gone, "ORA-12541"), (error.IsConnectionLost, error.ErrorCode));
+        }
+
+        Assert.True(active.CheckReads.OpenFailed);
+        Assert.Equal(1, Opens(_connector) - before);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A2: a ping the line swallowed kept the session, and every read behind it waited until TCP gave up.
+    /// </summary>
+    [Fact]
+    public async Task A_read_session_whose_ping_does_not_answer_is_given_up()
+    {
+        var reads = new ReadSession(_connections, _connector, _time);
+        reads.Attach(_profile);
+        await reads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+        _opened[0].Connection.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(new TaskCompletionSource<bool>().Task);
+        using var limit = new CancellationTokenSource();
+        var ping = reads.PingIfIdleAsync(TimeSpan.Zero, limit.Token);
+        await limit.CancelAsync();
+        await Wait.UntilAsync(() => _time.DueTimes.Contains(SessionWaits.CancelGrace), "the grace");
+        _time.Advance(SessionWaits.CancelGrace); // once: its idle time closes it as well
+
+        Assert.Null(await ping.WaitAsync(Limit, Ct));
+        await Wait.UntilAsync(() => Disposed(_opened[0].Connection), "the session given up");
+        await reads.ReadAsync((_, _) => Task.FromResult(1), Ct).WaitAsync(Limit, Ct);
+        Assert.Equal(2, _opened.Count);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A14: with the explorer session given up and nobody using the explorer, the loss of one side session
+    /// counted as that of the whole connection.
+    /// </summary>
+    [Fact]
+    public async Task A_side_session_lost_after_the_explorer_session_was_given_up_leaves_the_connection()
+    {
+        var active = Active();
+        await active.ConnectAsync(_profile, Ct);
+        await GiveExplorerUpAsync(active);
+
+        var error = await Assert.ThrowsAsync<DatabaseException>(
+            () => active.CheckReads.ReadAsync<int>((_, _) => throw new DatabaseException("killed", "ORA-00028"), Ct).WaitAsync(Limit, Ct));
+
+        Assert.False(error.IsConnectionLost);
+        Assert.NotNull(active.Explorer!.Current);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, A14: the keep-alive replaces an explorer session given up, and tells the loss if none opens.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_round_of_pings_replaces_an_explorer_session_given_up(bool gone)
+    {
+        var active = Active();
+        await active.ConnectAsync(_profile, Ct);
+        await GiveExplorerUpAsync(active);
+        Assert.True(active.ExplorerIsIdle); // the check of the schema looks there again, too
+        if (gone)
+        {
+            _connector.Configure().OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(Task.FromException<IDatabaseConnection>(new DatabaseException("no listener", "ORA-12541")));
+        }
+
+        var lost = await active.PingIdleSessionsAsync(TimeSpan.Zero, Ct).WaitAsync(Limit, Ct);
+
+        Assert.Equal(gone, lost?.IsConnectionLost == true);
+        Assert.Equal(gone, active.Explorer!.Current is null);
+    }
+
+    private async Task GiveExplorerUpAsync(ActiveConnection active)
+    {
+        var hanging = new TaskCompletionSource<IReadOnlyList<TableSummary>>();
+        _reader.GetTablesAsync(default!, Ct).ReturnsForAnyArgs(hanging.Task);
+        using var cancel = new CancellationTokenSource();
+        var call = active.Schema!.LoadAsync(null, cancel.Token);
+        await cancel.CancelAsync();
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(SessionWaits.CancelGrace);
+            return active.Explorer!.Current is null;
+        }, "the explorer session given up");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(Limit, Ct));
+        _reader.GetTablesAsync(default!, Ct).ReturnsForAnyArgs([]);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, A17: after an answer that came too late for it, no later one counted any more.</summary>
+    [Fact]
+    public async Task After_a_long_gap_the_answers_count_again()
+    {
+        var active = Active();
+        await active.ConnectAsync(_profile, Ct);
+        _opened[0].Connection.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(true);
+        var before = active.Life!;
+        var connected = before.AnsweredAt;
+
+        _time.Advance(ConnectLife.LongestGap);
+        await active.PingIdleSessionsAsync(TimeSpan.Zero, Ct);
+        _time.Advance(ConnectionKeepAlive.Interval);
+        await active.PingIdleSessionsAsync(TimeSpan.Zero, Ct);
+
+        Assert.Equal(connected, before.AnsweredAt); // what was read before stays old
+        Assert.Equal(_time.GetUtcNow(), active.Life!.AnsweredAt);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, A21: marked as production while it opened, the log still got the whole text.</summary>
+    [Fact]
+    public async Task An_attempt_that_ends_after_the_connection_became_production_is_told_by_its_code()
+    {
+        var login = new TaskCompletionSource<IDatabaseConnection>();
+        _connector.Configure().OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(login.Task);
+        var active = Active();
+        string? told = null;
+        active.SessionOpenEnded += ended => told = ended.Error;
+        var connecting = active.ConnectAsync(_profile, Ct);
+        await Wait.UntilAsync(() => Opens(_connector) > 0, "the login");
+
+        active.UseSaved(_profile.InEnvironment(new ConnectionEnvironment(_profile.Kind, IsProduction: true)));
+        login.SetException(new DatabaseException("secret 4711", "ORA-01017"));
+        await connecting.WaitAsync(Limit, Ct);
+
+        await Wait.UntilAsync(() => told is not null, "the end told");
+        Assert.DoesNotContain("4711", told, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Code review R37, 1: with the explorer session given up and the listener down, the keep-alive called the whole connection lost – and
+    /// "Connect again" rolled back a transaction that was alive. Without an answer of the workspace it is lost.
+    /// </summary>
+    [Theory]
+    [InlineData("answers", false)]
+    [InlineData("busy", false)]
+    [InlineData("busy, its cancel unanswered", true)]
+    [InlineData("gone", true)]
+    [InlineData("silent", true)]
+    public async Task When_only_new_sessions_fail_the_connection_lives_as_long_as_a_workspace_answers(string workspace, bool isLost)
+    {
+        var manager = new WorkspaceManager(new InMemoryWorkspaceStore(), _connections, _connector);
+        var active = new ActiveConnection(_connections, _connector, new RecentConnections(_folder.Combine("recent.json")), manager, _time);
+        await active.ConnectAsync(_profile, Ct);
+        await manager.GetDataAsync(manager.Active!.Id, Ct);
+        _opened[^1].Connection.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(_ => workspace switch
+        {
+            "answers" => Task.FromResult(true),
+            "gone" => Task.FromException<bool>(new DatabaseException("gone", "ORA-03113")),
+            "silent" => new TaskCompletionSource<bool>().Task,
+            _ => Task.FromResult(false),
+        });
+        if (workspace.EndsWith("unanswered", StringComparison.Ordinal))
+        {
+            _opened[^1].Connection.CancelUnansweredSince.Returns(_time.GetUtcNow() - SessionWaits.CancelGrace);
+        }
+
+        await GiveExplorerUpAsync(active);
+        _connector.Configure().OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(Task.FromException<IDatabaseConnection>(new DatabaseException("no listener", "ORA-12541")));
+
+        var round = active.PingIdleSessionsAsync(TimeSpan.Zero, Ct);
+        await Wait.UntilAsync(() =>
+        {
+            if (workspace == "silent")
+            {
+                _time.Advance(SessionWaits.CancelGrace);
+            }
+
+            return round.IsCompleted;
+        }, "the round to end");
+
+        Assert.Equal(isLost, (await round)?.IsConnectionLost == true);
+        if (workspace == "answers")
+        {
+            Assert.Null(await active.FindLossAsync());
+            Assert.False((await Assert.ThrowsAsync<DatabaseException>(() => active.Schema!.GetObjectStampsAsync(Ct))).IsConnectionLost); // the check of the schema, a click
+            var error = await Assert.ThrowsAsync<DatabaseException>(
+                () => active.CheckReads.ReadAsync<int>((_, _) => throw new DatabaseException("killed", "ORA-00028"), Ct).WaitAsync(Limit, Ct));
+            Assert.False(error.IsConnectionLost);
+        }
+    }
+
+    /// <summary>Code review R37, 5: behind the banner each round logged in again, up to five attempts every two minutes.</summary>
+    [Fact]
+    public async Task Once_the_loss_is_told_no_round_opens_another_session()
+    {
+        var active = Active();
+        await active.ConnectAsync(_profile, Ct);
+        await GiveExplorerUpAsync(active);
+        _connector.Configure().OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(Task.FromException<IDatabaseConnection>(new DatabaseException("no listener", "ORA-12541")));
+        var before = Opens(_connector);
+
+        active.ReportLost((await active.PingIdleSessionsAsync(TimeSpan.Zero, Ct))!);
+        await active.PingIdleSessionsAsync(TimeSpan.Zero, Ct);
+
+        Assert.Equal(1, Opens(_connector) - before);
+    }
+
+    /// <summary>Code review R37, 4: a loss the ping told within its grace was swallowed, and the next read ran into the dead session.</summary>
+    [Fact]
+    public async Task A_loss_a_read_session_tells_after_the_cancel_of_its_ping_counts()
+    {
+        var reads = new ReadSession(_connections, _connector, _time);
+        reads.Attach(_profile);
+        await reads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+        var ping = new TaskCompletionSource<bool>();
+        _opened[0].Connection.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(ping.Task);
+        using var limit = new CancellationTokenSource();
+        var pinging = reads.PingIfIdleAsync(TimeSpan.Zero, limit.Token);
+        await limit.CancelAsync();
+
+        ping.SetException(new DatabaseException("gone", "ORA-03113"));
+
+        Assert.Equal("ORA-03113", (await pinging.WaitAsync(Limit, Ct))?.ErrorCode);
+        Assert.False(reads.HasSession);
+    }
+
+    /// <summary>
+    /// The explorer session given up, no new session opens, and the workspace's session hangs as the real one does: its first ping holds the
+    /// gate, the next sees it in use, the cancel stays unanswered.
+    /// </summary>
+    private async Task<(ActiveConnection Active, IDatabaseConnection Workspace)> DeadLineAsync()
+    {
+        var manager = new WorkspaceManager(new InMemoryWorkspaceStore(), _connections, _connector);
+        var active = new ActiveConnection(_connections, _connector, new RecentConnections(_folder.Combine("recent.json")), manager, _time);
+        await active.ConnectAsync(_profile, Ct);
+        await manager.GetDataAsync(manager.Active!.Id, Ct);
+        var session = _opened[^1].Connection;
+        await active.CheckReads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+        var held = 0;
+        DateTimeOffset? since = null;
+        session.CancelUnansweredSince.Returns(_ => since);
+        session.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(call =>
+        {
+            if (Interlocked.Exchange(ref held, 1) == 1)
+            {
+                return Task.FromResult(false);
+            }
+
+            call.Arg<CancellationToken>().Register(() => since ??= _time.GetUtcNow());
+            return new TaskCompletionSource<bool>().Task;
+        });
+        await GiveExplorerUpAsync(active);
+        _connector.Configure().OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(Task.FromException<IDatabaseConnection>(new DatabaseException("host unreachable", "ORA-12543")));
+        return (active, session);
+    }
+
+    /// <summary>Code review R37, third pass: two questions shortly after each other, the ping of the first made the second call the dead workspace alive.</summary>
+    [Fact]
+    public async Task A_side_session_lost_on_a_dead_line_is_a_loss_also_while_the_workspaces_are_asked()
+    {
+        var (active, _) = await DeadLineAsync();
+
+        var read = active.CheckReads.ReadAsync<int>((_, _) => throw new DatabaseException("gone", "ORA-03113"), Ct);
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+            return read.IsCompleted;
+        }, "the read to end");
+
+        Assert.True((await Assert.ThrowsAsync<DatabaseException>(() => read)).IsConnectionLost);
+    }
+
+    /// <summary>Code review R37, third pass: the click waited on for the workspaces' answer and ended with an error.</summary>
+    [Fact]
+    public async Task A_click_cancelled_while_the_workspaces_are_asked_ends_at_once()
+    {
+        var (active, session) = await DeadLineAsync();
+        using var cancel = new CancellationTokenSource();
+        var click = active.Schema!.GetObjectStampsAsync(cancel.Token);
+        await Wait.UntilAsync(() => session.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IDatabaseConnection.PingIfIdleAsync)), "the question");
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => click.WaitAsync(Limit, Ct)); // the clock stands still
     }
 }

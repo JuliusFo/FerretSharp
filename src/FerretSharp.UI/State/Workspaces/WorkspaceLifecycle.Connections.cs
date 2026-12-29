@@ -466,6 +466,7 @@ public sealed partial class WorkspaceLifecycle
     private async Task DeleteCoreAsync(ConnectionProfile profile)
     {
         await connections.DeleteAsync(profile.Id, CancellationToken.None);
+        ConnectionDeleted?.Invoke(profile.Id);
         foreach (var satellite in shell.Work.Satellites.Open.Where(s => s.IsWaiting && s.ConnectionId == profile.Id).ToList())
         {
             satellite.End(); // it waited for a connection that is gone now (WP-115)

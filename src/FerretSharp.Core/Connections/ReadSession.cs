@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using FerretSharp.Core.Data;
 using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
@@ -106,9 +107,22 @@ public sealed class ReadSession(
         }
     }
 
+    /// <summary>The last session did not open: the next read tries again, with as many logins (deep review 3.86.0 connection-sessions, A1).</summary>
+    public bool OpenFailed
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _current is { Failed: true };
+            }
+        }
+    }
+
     /// <summary>
     /// Keep-alive: pings the session if one is open and idle. One found gone is dropped – it holds nothing to lose, the next read
-    /// opens another – and its error returned; other failures are left to the next read.
+    /// opens another – and its error returned; other failures are left to the next read. One that does not answer the cancel is given up as
+    /// under a read (deep review 3.86.0 connection-sessions, A2).
     /// </summary>
     internal async Task<DatabaseException?> PingIfIdleAsync(TimeSpan idleFor, CancellationToken cancellationToken)
     {
@@ -123,9 +137,18 @@ public sealed class ReadSession(
             return null;
         }
 
+        var ping = Task.Run(() => session.Result.PingIfIdleAsync(idleFor, cancellationToken), CancellationToken.None);
         try
         {
-            await session.Result.PingIfIdleAsync(idleFor, cancellationToken);
+            try
+            {
+                await ping.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                await ping.WaitAsync(SessionWaits.CancelGrace, _time); // a loss told now is one, too
+            }
+
             return null;
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost)
@@ -133,7 +156,12 @@ public sealed class ReadSession(
             DropLost(lease);
             return ex;
         }
-        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
+        catch (TimeoutException) when (!ping.IsCompleted)
+        {
+            GiveUp(lease, ping);
+            return null;
+        }
+        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException or TimeoutException)
         {
             return null; // cancelled, closed meanwhile or another error: not a lost session
         }
@@ -412,6 +440,12 @@ public sealed class ReadSession(
         }
     }
 
+    /// <summary>The session did not open: no call ran.</summary>
+    private sealed class NotOpenedException(DatabaseException error) : Exception(error.Message, error)
+    {
+        public DatabaseException Error => error;
+    }
+
     /// <summary>The session went under a read that only waited there, given up for another one.</summary>
     private sealed class WaitedBehindHangException(Exception inner) : OperationCanceledException(inner.Message, inner);
 
@@ -440,7 +474,16 @@ public sealed class ReadSession(
         {
             try
             {
-                var connection = await lease.Session.WaitAsync(cancellationToken);
+                IDatabaseConnection connection;
+                try
+                {
+                    connection = await lease.Session.WaitAsync(cancellationToken);
+                }
+                catch (DatabaseException ex)
+                {
+                    throw new NotOpenedException(ex);
+                }
+
                 return await read(connection, cancellationToken);
             }
             finally
@@ -462,6 +505,17 @@ public sealed class ReadSession(
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && MayRunAgain(lease))
         {
             throw new WaitedBehindHangException(ex);
+        }
+        catch (NotOpenedException ex)
+        {
+            // The network does not answer a new session: a loss like one under a read, if the explorer session does not answer either.
+            if (ReconnectPolicy.IsUnreachable(ex.Error) && (lineGone is null || await lineGone()))
+            {
+                throw new DatabaseException(ex.Error.Message, ex.Error.ErrorCode, ex.Error) { IsConnectionLost = true };
+            }
+
+            ExceptionDispatchInfo.Throw(ex.Error);
+            throw; // never reached
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost)
         {
@@ -507,18 +561,24 @@ public sealed class ReadSession(
         }
         catch (TimeoutException) when (!reading.IsCompleted)
         {
-            lock (_lock)
-            {
-                lease.GivenUp = true;
-            }
-
-            Drop(lease);
-            _ = reading.ContinueWith(ended => _ = ended.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            GiveUp(lease, reading);
         }
         catch (Exception)
         {
             // It ended; its caller has been told already.
         }
+    }
+
+    /// <summary>The session does not answer: the next read opens another, what is <paramref name="left"/> behind is observed.</summary>
+    private void GiveUp(Lease lease, Task left)
+    {
+        lock (_lock)
+        {
+            lease.GivenUp = true;
+        }
+
+        Drop(lease);
+        _ = left.ContinueWith(ended => _ = ended.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     private void Ended(Lease lease)

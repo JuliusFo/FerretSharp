@@ -19,8 +19,9 @@
         @* The row of what runs may be behind "show all", in a closed group or filtered out. *@
         @if (Quality.CurrentName is { } current)
         {
+            var step = Quality.Step;
             <span class="quality-current"><span class="mono" title="@current">@current</span> <span class="muted">@Since(Quality.StepStartedAt)</span></span>
-            <button class="report-act quiet" @onclick="Quality.Skip">@ModelViewText.Quality_Skip</button>
+            <button class="report-act quiet" @onclick="() => Quality.Skip(step)">@ModelViewText.Quality_Skip</button>
         }
     }
     else
@@ -43,6 +44,10 @@
     <button class="report-chip @(View.QualityFindingsOnly ? "on" : "")" aria-pressed="@(View.QualityFindingsOnly ? "true" : "false")"
             @onclick="() => View.QualityFindingsOnly = !View.QualityFindingsOnly">@ModelViewText.Quality_FindingsOnly</button>
 </div>
+@if (Quality.Stopped is { } stopped)
+{
+    <div class="report-empty" role="alert"><span class="report-tag bad">@ModelViewText.Quality_Stopped</span> @stopped</div>
+}
 
 <h4 class="quality-head">
     @ModelViewText.Quality_Orphans <span class="what">@ModelViewText.Quality_OrphansWhat</span>

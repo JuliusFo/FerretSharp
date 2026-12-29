@@ -458,6 +458,7 @@ public sealed class FerretMcpServerTests
     /// </summary>
     [Theory]
     [InlineData("network", "ORA-50201: the database could not be reached")]
+    [InlineData("driver login", "ORA-50127: the login failed.")] // code review R37, 6: no network error any more, but the driver's text
     [InlineData("open timed out", "the database could not be reached")] // review WP-101, 12: no code, the driver's last error
     [InlineData("lost", "the database could not be reached")]
     [InlineData("only its session lost", "the database could not be reached")]
@@ -469,6 +470,7 @@ public sealed class FerretMcpServerTests
         Exception ex = kind switch
         {
             "network" => new DatabaseException("Failed to connect to db-prod.example:1521", "ORA-50201"),
+            "driver login" => new DatabaseException(@"No entry found for db-prod.example in wallet located by C:\Users\someone\wallet", "ORA-50127"),
             "open timed out" => new SessionOpenTimeoutException(SessionOpening.AttemptLimits, "Failed to connect to db-prod.example:1521"),
             "lost" => new DatabaseException("Failed to connect to db-prod.example:1521", null,
                 new SessionOpenTimeoutException(SessionOpening.AttemptLimits, "Failed to connect to db-prod.example:1521")) { IsConnectionLost = true },

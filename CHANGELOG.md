@@ -20,6 +20,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Schema history: *changed* says what changed when it is the object itself (partitioned, a view in place of the table). Something that happened twice is listed twice, and a search says when entries do not hold all of their changes. Its file stays small when a whole schema is imported anew.
 - An open tab of a PL/SQL unit and the lists of synonyms and grants of a schema follow DDL and *Reload schema*.
 - Deleting a connection names files of the schema cache that could not be removed.
+- An idle session whose line a firewall had dropped was not replaced: every click in the explorer waited 60 seconds, time travel and data diff without end. The keep-alive now opens a new one.
+- *Disconnect session …* is offered for read-only workspaces, too, when their session no longer answers.
+- Disconnecting, closing a workspace and quitting no longer wait for workspace files on a share that does not answer; the sessions close at once.
+- After a refused login no session tries again by itself, whatever the reason the database gives, except those that pass by themselves – and also when the answer comes after you left the view. Only a few codes counted, so an account could be locked.
+- A data quality check ends when no session can be opened or the connection is lost, and keeps the numbers of before; it went on for hours with every entry failed. A double click on *Skip* no longer skips two entries.
+- On a read-only connection, a check that takes longer than the database's undo reaches is reported at once instead of running up to four times.
+- *Server load*: after a long pause the first look no longer hangs, and one connection that does not answer no longer holds up the pages of the others without end.
 - Connecting again while a data quality check ran marked everything not checked yet as failed and hid the numbers of the last check.
 - The C# model of a project on EF Core 11 did not load. Columns used by the named query filters of EF Core 10 count as needed.
 - The hint that a script file is gone could vanish, and *Save* asked whether to replace a file that is not there.
@@ -28,7 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Escape and Tab no longer leave a dialog when the button just pressed goes away.
 - *New since …* names nested and generic classes as the report does.
 - The labels of inserted rows, unique keys and synonyms are easier to read in the light theme.
-- The history of a row of a wide table reads in two round trips instead of dozens.
+- The history of a row of a wide table reads in two round trips instead of dozens. After DDL on the table it more often reaches back to that DDL instead of a shorter period.
 
 ### Internal
 - The compiler checks every reference in documentation comments. A later .NET SDK that reports .NET 8 as out of support no longer breaks the build.

@@ -343,4 +343,51 @@ public sealed class ExplorerSessionTests
             return [];
         });
     }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C17.</summary>
+    [Fact]
+    public async Task A_slow_call_beside_a_long_one_ends_after_the_grace()
+    {
+        var connection = FakeDatabase.Connection();
+        await using var explorer = new ExplorerSession(connection, _ => throw new InvalidOperationException("nothing was given up"), _time) { Limited = true };
+        var longRun = new TaskCompletionSource<int>();
+        var beside = explorer.RunAsync((_, _) => longRun.Task, null, Ct); // a source search the user started: no limit
+        var entered = new TaskCompletionSource();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = explorer.RunAsync<int>(async (_, token) => { entered.TrySetResult(); try { await Task.Delay(Timeout.Infinite, token); } finally { ended.TrySetResult(); } return 1; }, SessionWaits.ExplorerCallLimit, Ct);
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+        _time.Advance(SessionWaits.ExplorerCallLimit);
+        await ended.Task.WaitAsync(Wait.Limit, Ct);
+        await Wait.UntilAsync(() => { _time.Advance(TimeSpan.FromSeconds(1)); return slow.IsCompleted; }, "the slow call to end");
+        await Assert.ThrowsAsync<DatabaseException>(() => slow);
+        longRun.SetResult(1);
+        await beside.WaitAsync(Wait.Limit, Ct);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A2: a ping whose cancel the line swallowed held the session's gate without counting as a call – each
+    /// click waited its 60 s behind it, and nobody gave the session up.
+    /// </summary>
+    [Fact]
+    public async Task A_ping_that_does_not_answer_its_cancel_gives_the_session_up_and_opens_the_next()
+    {
+        var hanging = StandIn.Hanging();
+        hanging.Connection.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(new TaskCompletionSource<bool>().Task);
+        var next = StandIn.Answering();
+        await using var explorer = Explorer(hanging, next);
+        using var limit = new CancellationTokenSource();
+        var ping = explorer.PingIfIdleAsync(TimeSpan.Zero, limit.Token);
+
+        await limit.CancelAsync();
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(SessionWaits.CancelGrace);
+            return ping.IsCompleted;
+        }, "the ping to end");
+
+        Assert.True(await ping);
+        Assert.Same(next.Connection, explorer.Current);
+        Assert.Equal((1, 1), (explorer.Replaced, _opened));
+        await Wait.UntilAsync(() => hanging.Closed, "the session given up is closed");
+    }
 }

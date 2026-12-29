@@ -7,6 +7,7 @@ Was offen blieb, steht im Backlog (`docs/backlog.md`) mit der Nummer des Reviews
 | Review | Datum | Art | Umgesetzt als | Release |
 |---|---|---|---|---|
 | [3.86.0-schema-objects](review-3.86.0-schema-objects.md) | 2026-12-29 | Tiefen-Review Schemaobjekte und Schema-Verlauf (zum zweiten Mal), vier Agenten nach Blickwinkel | [R38](../work-packages/r38-review-schema-objects.md) | – |
+| [3.86.0-connection-sessions](review-3.86.0-connection-sessions.md) | 2026-12-29 | Tiefen-Review Sessions und stilles VPN (zum zweiten Mal), vier Agenten nach Blickwinkel | [R37](../work-packages/r37-review-connection-sessions.md) | – |
 | [3.86.0](review-3.86.0.md) | 2026-12-28 | Gesamt, acht Agenten nach Themen | [R36](../work-packages/r36-review-3.86.md) | – |
 | [3.84.0-schema-objects](review-3.84.0-schema-objects.md) | 2026-12-27 | Tiefen-Review Schemaobjekte (Explorer, Cache, Rechte, Synonyme, PL/SQL-Ansichten), vier Agenten nach Blickwinkel | [R29](../work-packages/r29-review-schema-objects.md) | 3.85.0 |
 | [3.84.0-relations](review-3.84.0-relations.md) | 2026-12-27 | Tiefen-Review Beziehungen (Diagramme, Wege, Abfrage-Designer, Anzeigenamen), drei Agenten nach Blickwinkel | [R30](../work-packages/r30-review-relations.md) | 3.85.0 |
@@ -46,7 +47,7 @@ Wann ein Ablauf zuletzt vollständig gelesen wurde. Grenzen und Invarianten: `.c
 | Ablauf | Zuletzt | Review |
 |---|---|---|
 | `write-path` – Schreibweg | 2026-12-25 | [3.84.0-write-path](review-3.84.0-write-path.md) (davor: [3.75.0](review-3.75.0-write-path.md)) |
-| `connection-sessions` – Verbindung: Sessions und stilles VPN | 2026-12-22 | [3.83.0-connection-sessions](review-3.83.0-connection-sessions.md) |
+| `connection-sessions` – Verbindung: Sessions und stilles VPN | 2026-12-29 | [3.86.0-connection-sessions](review-3.86.0-connection-sessions.md) (davor: [3.83.0](review-3.83.0-connection-sessions.md)) |
 | `connection-windows` – Verbindung: Fenster und Beenden | 2026-12-22 | [3.83.0-connection-windows](review-3.83.0-connection-windows.md) |
 | `read-path` – Leseweg | 2026-12-23 | [3.83.0-read-path](review-3.83.0-read-path.md) |
 | `sql-run` – SQL-Editor und LINQ-Konsole | 2026-12-23 | [3.83.0-sql-run](review-3.83.0-sql-run.md) |

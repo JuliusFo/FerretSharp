@@ -289,6 +289,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [WP-120](wp-120-schema-history.md) | Verlauf der Schema-Änderungen je Verbindung, auch im Hintergrund geprüft | Core `ObjectStamps`, `SchemaHistoryStore`, `OwnDdl`; UI `SinceLastVisitService`, `SchemaWatch`, `SchemaHistoryDialog` | 3.86.0 | 0078 |
 | [WP-124](wp-124-row-history.md) | Verlauf einer Zeile ohne Audit-Tabelle (Flashback Version Query) | Core `QueryBuilder.Versions`, `RowHistory`; UI `RowHistoryDialog`, `RowHistoryRows` | 3.86.0 | 0079 |
 | [R36](r36-review-3.86.md) | Fehler, Struktur, Tests, Doku nach dem Gesamt-Review 3.86.0 | Core `SqlRedaction`, `ModelConstraintOffers`, `OwnDdl`; ModelHost `FilterMembers`; UI `QualityService`, `SqlView.Scripts`, `keyboard.js keepFocus`, `TimeText.Short` | – | – |
+| [R37](r37-review-connection-sessions.md) | Fehler und Tests nach dem zweiten Tiefen-Review der Sessions | Core `ExplorerSession`, `SessionGate`, `ConnectionManager`, `OwnSession`, `WorkspaceManager`; UI `QualityService`, `ServerLoadService` | – | (0067) |
 | [R38](r38-review-schema-objects.md) | Fehler und Tests nach dem zweiten Tiefen-Review der Schemaobjekte | Core `OwnDdl`, `SchemaHistory`, `SinceLastVisitRows`; UI `SinceLastVisitService`, `OwnDdlNotes`, `SchemaFollower`, `SchemaHistoryDialog` | – | (0078) |
 
 ## Neues Protokoll

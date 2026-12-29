@@ -111,7 +111,7 @@ public sealed class ActiveConnection(
 
     public SchemaCache? Schema { get; private set; }
 
-    /// <summary>The connect <see cref="Schema"/> belongs to, a new one per connect; null before the first. Stays after closing.</summary>
+    /// <summary>The connect <see cref="Schema"/> belongs to, a new one per connect and after a long gap (<see cref="Answered"/>); null before the first. Stays after closing.</summary>
     public ConnectLife? Life { get; private set; }
 
     /// <summary>
@@ -270,7 +270,7 @@ public sealed class ActiveConnection(
             connections.PasswordWorked(profile.Id); // a password entered with "save" is saved only now (A11)
             var clock = time ?? TimeProvider.System;
             _explorer = new ExplorerSession(
-                first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock);
+                first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock, WorkspaceAnswersAsync);
             _explorer.GivenUp += byLimit => ExplorerGivenUp?.Invoke(byLimit);
 
             // WP-86: the password works, so the active workspace's session opens beside the schema – not after it, in front
@@ -337,12 +337,6 @@ public sealed class ActiveConnection(
         }
         catch (DatabaseException ex)
         {
-            connections.LoginRefused(profile, ex);
-            if (ex.ErrorCode == ConnectionManager.WrongPasswordCode)
-            {
-                connections.ForgetSessionPassword(profile.Id); // asked again next time instead of failing the same way
-            }
-
             FinishSteps();
             await CloseAsync();
             SetSaved(ConnectionStatus.Failed, profile, new ConnectionError(ex.Message, ex.ErrorCode) { TimedOut = ex is SessionOpenTimeoutException });
@@ -476,18 +470,34 @@ public sealed class ActiveConnection(
             return null;
         }
 
-        // An explorer session given up and not replaced yet is skipped – the others are still pinged (review WP-101, 3).
-        IDatabaseConnection[] sessions =
-        [
-            .. held.Current is { } explorer ? [explorer] : Array.Empty<IDatabaseConnection>(), .. workspaces.OpenSessions(),
-        ];
-        foreach (var session in sessions)
+        // The explorer session replaces itself if it does not answer – not once the loss is told: each round logged in again behind the
+        // banner. The others are pinged all the same (review WP-101, 3).
+        if (Lost is null || held.Current is not null)
+        {
+            try
+            {
+                if (await held.PingIfIdleAsync(idleFor, cancellationToken))
+                {
+                    Answered(life);
+                }
+            }
+            catch (DatabaseException ex) when (ex.IsConnectionLost)
+            {
+                return ex;
+            }
+            catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
+            {
+                // As below.
+            }
+        }
+
+        foreach (var session in workspaces.OpenSessions())
         {
             try
             {
                 if (await session.PingIfIdleAsync(idleFor, cancellationToken))
                 {
-                    life?.Answered((time ?? TimeProvider.System).GetUtcNow());
+                    Answered(life);
                 }
             }
             catch (DatabaseException ex) when (ex.IsConnectionLost)
@@ -512,21 +522,108 @@ public sealed class ActiveConnection(
     }
 
     /// <summary>
+    /// Whether a workspace's session answers or works. One in use counts, unless it left a cancel unanswered: then it hangs on the same
+    /// silent line, and counted as alive the loss was never told (code review R37, second pass). Who asks meanwhile shares the answer: the
+    /// ping of the first one made the session look in use to the second.
+    /// </summary>
+    private Task<bool> WorkspaceAnswersAsync()
+    {
+        lock (_askLock)
+        {
+            return _asking is { IsCompleted: false } running ? running : _asking = Task.Run(AskWorkspacesAsync);
+        }
+    }
+
+    private readonly Lock _askLock = new();
+    private Task<bool>? _asking;
+
+    private async Task<bool> AskWorkspacesAsync()
+    {
+        var clock = time ?? TimeProvider.System;
+        using var limit = new CancellationTokenSource(SessionWaits.CancelGrace, clock);
+        var token = limit.Token;
+        var answers = await Task.WhenAll(workspaces.OpenSessions().Select(async session =>
+        {
+            if (session.CancelUnansweredSince + SessionWaits.CancelGrace <= clock.GetUtcNow())
+            {
+                return false;
+            }
+
+            var ping = Task.Run(() => session.PingIfIdleAsync(TimeSpan.Zero, token), CancellationToken.None);
+            try
+            {
+                if (await ping.WaitAsync(token) || session.CancelUnansweredSince is null)
+                {
+                    return true;
+                }
+
+                await Task.Delay(SessionWaits.CancelGrace, clock, CancellationToken.None); // a cancel just sent: answered within its grace, or not
+                return session.CancelUnansweredSince is null;
+            }
+            catch (DatabaseException ex)
+            {
+                return !ex.IsConnectionLost;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+            {
+                _ = ping.ContinueWith(left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                return false;
+            }
+        }));
+        return answers.Contains(true);
+    }
+
+    /// <summary>
+    /// The database answered in <paramref name="life"/>. After a gap too long for it (<see cref="ConnectLife.LongestGap"/>) a new one
+    /// begins with this answer: what is read from here on counts again (deep review 3.86.0 connection-sessions, A17).
+    /// </summary>
+    private void Answered(ConnectLife? life)
+    {
+        var now = (time ?? TimeProvider.System).GetUtcNow();
+        if (life?.Answered(now) == false && ReferenceEquals(Life, life))
+        {
+            Life = new ConnectLife(now);
+        }
+    }
+
+    /// <summary>
+    /// Asks the explorer session at once, for a caller that got no answer from it (<see cref="ExplorerSession.PingIfIdleAsync"/>): the loss
+    /// if the line is gone, null if it answered, is in use or the connection closed.
+    /// </summary>
+    public async Task<DatabaseException?> FindLossAsync()
+    {
+        if (!IsConnected || _explorer is not { } explorer)
+        {
+            return null;
+        }
+
+        using var limit = new CancellationTokenSource(ConnectionKeepAlive.PingTimeout, time ?? TimeProvider.System);
+        try
+        {
+            await explorer.PingIfIdleAsync(TimeSpan.Zero, limit.Token);
+            return null;
+        }
+        catch (DatabaseException ex) when (ex.IsConnectionLost && ReferenceEquals(_explorer, explorer))
+        {
+            return ex;
+        }
+        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
+        {
+            return null; // refused, closed meanwhile or another error: not a lost connection
+        }
+    }
+
+    /// <summary>
     /// A side session was lost: is the whole connection gone, or did only that session die (killed, its idle limit)? Asks the
     /// explorer session at once, so a line that broke is still reported without waiting for the next click. Only an answer clears
-    /// it: none within <see cref="SessionWaits.CancelGrace"/>, or an explorer session given up, counts as gone.
+    /// it – also of a session opened in place of one given up: none within <see cref="SessionWaits.CancelGrace"/> counts as gone.
     /// </summary>
     /// <param name="explorer">The explorer session of the connect the side session belonged to.</param>
     private async Task<bool> LineGoneAsync(ExplorerSession explorer)
     {
-        if (explorer.Current is not { } session)
-        {
-            return ReferenceEquals(_explorer, explorer);
-        }
-
         using var limit = new CancellationTokenSource(SessionWaits.CancelGrace, time ?? TimeProvider.System);
         var token = limit.Token;
-        var ping = Task.Run(() => session.PingIfIdleAsync(TimeSpan.Zero, token), CancellationToken.None);
+        var ping = explorer.PingIfIdleAsync(TimeSpan.Zero, token);
         try
         {
             await ping.WaitAsync(token);
@@ -539,7 +636,8 @@ public sealed class ActiveConnection(
         catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
         {
             _ = ping.ContinueWith(left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-            return ReferenceEquals(_explorer, explorer); // connected again meanwhile: nothing to say about the new sessions
+            return ReferenceEquals(_explorer, explorer) // connected again meanwhile: nothing to say about the new sessions
+                && !(explorer.Current is null && await WorkspaceAnswersAsync()); // given up, and the next one takes its time to open
         }
     }
 
@@ -597,14 +695,14 @@ public sealed class ActiveConnection(
     private Task<IDatabaseConnection> OpenAsync(int attempt, ConnectionProfile profile, string password, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
-        var opening = connector.OpenAsync(profile, password, ExplorerAction, cancellationToken);
+        var opening = OwnSession.LogInAsync(connector, connections, profile, password, ExplorerAction, cancellationToken);
         var synchronous = opening.IsCompleted;
         _ = opening.ContinueWith(opened => SessionOpenEnded?.Invoke(new SessionOpenOutcome(
                 attempt,
                 Stopwatch.GetElapsedTime(started),
                 synchronous,
                 opened.IsCanceled ? "cancelled"
-                : opened.Exception?.GetBaseException() is DatabaseException error ? error.LogText(profile.MasksValues)
+                : opened.Exception?.GetBaseException() is DatabaseException error ? error.LogText((Profile ?? profile).MasksValues) // as it is now: marked as production meanwhile
                 : opened.Exception?.GetBaseException().Message)),
             CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         return opening;

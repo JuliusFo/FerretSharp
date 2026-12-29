@@ -309,7 +309,7 @@ public sealed partial class WorkspaceLifecycle
         foreach (var tab in tabs)
         {
             var current = await shell.RunDbAsync(logger, scope.Active, () => schema.GetDetailsAsync(tab.Table, CancellationToken.None));
-            if (current.Error is { IsConnectionLost: true } || !ReferenceEquals(scope.Active.Schema, schema))
+            if (current.Error is { } error && ReconnectPolicy.IsUnreachable(error) || !ReferenceEquals(scope.Active.Schema, schema))
             {
                 return (stale, true);
             }

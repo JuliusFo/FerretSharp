@@ -1,7 +1,7 @@
 namespace FerretSharp.Core.Connections;
 
 /// <summary>
-/// One connect of a connection, from the first session to the last: until when the database is known to have answered. Whoever
+/// One connect of a connection, from the first session to the last – or to a gap longer than <see cref="LongestGap"/>: until when the database is known to have answered. Whoever
 /// keeps something read in it can tell later how long the connection was gone – when the loss is noticed says little: after a
 /// night asleep that is in the morning (code review of R35).
 /// </summary>
@@ -26,11 +26,15 @@ public sealed class ConnectLife(DateTimeOffset connected)
     /// Not after a <see cref="LongestGap"/>: a session opened in the morning, in place of one gone silent over night, answers
     /// before the loss of the others is noticed – yesterday's last answer stays the last.
     /// </summary>
-    internal void Answered(DateTimeOffset at)
+    /// <returns>Whether it counted.</returns>
+    internal bool Answered(DateTimeOffset at)
     {
-        if (at - AnsweredAt < LongestGap)
+        if (at - AnsweredAt >= LongestGap)
         {
-            Interlocked.Exchange(ref _answered, at.UtcTicks);
+            return false;
         }
+
+        Interlocked.Exchange(ref _answered, at.UtcTicks);
+        return true;
     }
 }

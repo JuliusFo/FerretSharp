@@ -1195,6 +1195,10 @@
   <data name="Quality_CancelRun" xml:space="preserve">
     <value>Cancel check</value>
   </data>
+  <data name="Quality_Stopped" xml:space="preserve">
+    <value>Ended early, no session opened</value>
+    <comment>In front of the error; the entries not checked keep their numbers</comment>
+  </data>
   <data name="Quality_Progress" xml:space="preserve">
     <value>Check {0} of {1} · {2}</value>
     <comment>{0}: step; {1}: steps; {2}: running time</comment>

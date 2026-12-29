@@ -42,7 +42,24 @@ public sealed class ReconnectPolicyTests
     [InlineData("ORA-28001")] // password expired
     [InlineData("ORA-01045")] // no CREATE SESSION
     [InlineData("ORA-12899")] // not TNS, whatever it is
+    [InlineData("ORA-50109")] // the driver's own, but a login token (deep review 3.86.0 connection-sessions, A20)
+    [InlineData("ORA-50210")] // Kerberos
+    [InlineData("ORA-50215")] // native authentication
     [InlineData(null)] // no password saved, bad configuration, anything else
     public void Stops_on_everything_else(string? code) =>
         Assert.False(ReconnectPolicy.IsWorthRetrying(new ConnectionError("refused", code)));
+
+    /// <summary>
+    /// Code review R37, third pass: with a workspace still answering nothing is lost, but a loop over tabs, tables or schemas waited 43 s for each –
+    /// it stopped only at a loss.
+    /// </summary>
+    [Fact]
+    public void A_session_that_did_not_open_is_unreachable_without_being_a_loss()
+    {
+        var timeout = new SessionOpenTimeoutException(SessionOpening.AttemptLimits, null);
+        Assert.True(ReconnectPolicy.IsUnreachable(new DatabaseException(timeout.Message, null, timeout) { IsConnectionLost = false }));
+        Assert.True(ReconnectPolicy.IsUnreachable(new DatabaseException("no listener", "ORA-12541") { IsConnectionLost = false }));
+        Assert.True(ReconnectPolicy.IsUnreachable(new DatabaseException("gone") { IsConnectionLost = true }));
+        Assert.False(ReconnectPolicy.IsUnreachable(new DatabaseException("no such table", "ORA-00942")));
+    }
 }

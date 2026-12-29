@@ -41,6 +41,9 @@ public sealed class SchemaCompareLoader(ConnectionManager connections, IDatabase
         return results;
     }
 
+    /// <summary>The connection as saved now: what a side of it is read with; null if it is gone.</summary>
+    public ConnectionProfile? SavedProfile(Guid connectionId) => connections.Profiles.FirstOrDefault(p => p.Id == connectionId);
+
     private async Task LoadConnectionAsync(
         Guid connectionId,
         IReadOnlyList<(CompareSide Side, int Index)> sides,
@@ -56,7 +59,7 @@ public sealed class SchemaCompareLoader(ConnectionManager connections, IDatabase
             }
         }
 
-        if (connections.Profiles.FirstOrDefault(p => p.Id == connectionId) is not { } profile)
+        if (SavedProfile(connectionId) is not { } profile)
         {
             FailAll(new SideResult(null, new DatabaseException(CompareText.ConnectionGone)));
             return;

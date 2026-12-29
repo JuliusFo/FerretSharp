@@ -545,4 +545,19 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         Assert.True(scope.Active.IsConnected);
         Assert.Null(_reconnect.RunOf(scope));
     }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C11.</summary>
+    [Fact]
+    public async Task Switched_off_during_the_pause_it_tries_no_more()
+    {
+        await SwitchOnAsync();
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.FailOpen = NoListener;
+        await LoseAsync(test);
+        await _app.Settings.UpdateAsync(s => s with { AutoReconnect = false }, Ct);
+        var attempts = _app.OpenAttempts;
+        await AdvanceAsync(TimeSpan.FromMinutes(1));
+        Assert.Equal(attempts, _app.OpenAttempts);
+        Assert.Null(_reconnect.RunOf(test));
+    }
 }

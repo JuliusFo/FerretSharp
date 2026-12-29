@@ -30,7 +30,14 @@ public enum RowKeyKind
 
 public sealed record ResultColumn(ColumnInfo Column, Projection Projection);
 
-public sealed record QuerySpec(string Sql, IReadOnlyList<QueryParameter> Parameters);
+public sealed record QuerySpec(string Sql, IReadOnlyList<QueryParameter> Parameters)
+{
+    /// <summary>
+    /// A scan that takes minutes, in a snapshot of its own: too old at its end (ORA-01555), it is told and not run again – that took up to
+    /// four times as long on Prod with the same end (deep review 3.86.0 connection-sessions, A16).
+    /// </summary>
+    public bool LongScan { get; init; }
+}
 
 /// <param name="HasRowId">The first result column is the ROWID (tables and materialized views).</param>
 public sealed record SelectQuery(
