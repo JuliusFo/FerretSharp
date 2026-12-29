@@ -1760,6 +1760,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     [InlineData(false)]
     public async Task Connected_again_at_once_nothing_is_written(bool stamps)
     {
+        _app.PlSqlObjects = [Unit("INVALID")];
         var service = await ServiceAsync();
         var scope = await _app.OpenAsync(_profile);
         if (stamps)
@@ -1884,7 +1885,11 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
             await service.ModelTaken;
         }
 
+        _time.Advance(TimeSpan.FromSeconds(1));
         service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await scope.Models.LoadAsync(); // a build in between, the schema is not read yet (K11)
+        await service.ModelTaken;
         await CreatedAsync("MEINE");
         Assert.Equal("", News());
         _time.Advance(TimeSpan.FromSeconds(1));
@@ -1918,6 +1923,10 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
         _time.Advance(TimeSpan.FromMinutes(1));
         await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct); // the stamps say nothing
+        _app.Stamps = [.. _app.Stamps, new("P", "PROCEDURE", "VALID", new DateTime(2026, 1, 1))];
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct); // only PL/SQL moved (K12)
+        await ConnectAgainAsync(scope);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct); // nor on connecting
 
         await FindAsync(service, scope, 2, "FREMD", "KUNDEN", "MEINE");
 
@@ -1943,5 +1952,26 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
 
         Assert.Equal(["NEU"], await EntriesAsync());
         Assert.Contains("NEU", await File.ReadAllTextAsync(Store().ReadPath(_profile.Id), Ct), StringComparison.Ordinal);
+    }
+
+    /// <summary>Code review of R38, K13: the file of the state read last was held as a change was found: connected again at once it is written, or the next start tells the change again.</summary>
+    [Fact]
+    public async Task A_state_the_file_did_not_take_is_written_on_the_next_connect()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "File locks are advisory on Linux.");
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await using (File.Open(Store().ReadPath(_profile.Id), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await FindAsync(service, scope, 2, "KUNDEN", "NEU");
+        }
+
+        await ConnectAgainAsync(scope);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await (await ServiceAsync()).CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(["NEU"], await EntriesAsync());
     }
 }

@@ -74,6 +74,9 @@ public sealed class SinceLastVisitService(
     /// <summary>DDL that ran here. Inside the lock.</summary>
     private readonly OwnDdlNotes _own = new();
 
+    /// <summary>What the file of the state read last holds, as far as it was written in this run.</summary>
+    private readonly Dictionary<Guid, (string Source, LastReadState State)> _inFile = [];
+
     /// <summary>Counts the entries of this run per connection.</summary>
     private readonly Dictionary<Guid, int> _historyVersion = [];
 
@@ -218,7 +221,7 @@ public sealed class SinceLastVisitService(
 
         // Before WP-120 only what was seen was kept: the changes since then are the first entry.
         var before = last ?? (seen is null ? null : new LastReadState(owner, seen.SeenAt, seen.Snapshot, seen.PlSqlObjects, null));
-        var found = await RememberAsync(profile, source, before, now, at, began, structureChecked, fresh);
+        var found = await RememberAsync(profile, source, before, now, at, began, structureChecked);
         var taken = seen is null ? null : SeenNow(seen, found, before!, now);
         await ReportAsync(scope, profile, schema, now, taken, save: seen is null || !ReferenceEquals(taken, seen), source, how);
     }
@@ -341,7 +344,7 @@ public sealed class SinceLastVisitService(
         }
 
         var now = new LastReadState(schema.Owner, at, structure, units, stamps);
-        var found = await RememberAsync(profile, entry.Source, before, now, at, began, structureChecked: true);
+        var found = await RememberAsync(profile, entry.Source, before, now, at, began, structureChecked: move.Structure || !before.Snapshot.Partial);
         var save = false;
 
         // Compared outside the lock, the status bar asks for the report on the UI thread; the user may have looked meanwhile. Also without
@@ -504,10 +507,9 @@ public sealed class SinceLastVisitService(
     /// </summary>
     /// <param name="began">When the check began (<see cref="TimeProvider.GetTimestamp"/>): DDL that ran since may not be in it.</param>
     /// <param name="structureChecked">The structure is that of now, not one of a connect before taken over unasked.</param>
-    /// <param name="inFile">The state read last by a connect before in this run, which its check wrote; null if there is none.</param>
     /// <returns>What was found; null if nothing differs, or there was no check before.</returns>
     private async Task<SchemaHistoryEntry?> RememberAsync(
-        ConnectionProfile profile, string source, LastReadState? before, LastReadState now, DateTimeOffset at, long began, bool structureChecked, LastReadState? inFile = null)
+        ConnectionProfile profile, string source, LastReadState? before, LastReadState now, DateTimeOffset at, long began, bool structureChecked)
     {
         SchemaHistoryEntry? found = null;
         if (before is not null)
@@ -534,18 +536,38 @@ public sealed class SinceLastVisitService(
             _own.Compared(profile.Id, began, unitsOnly: !structureChecked);
         }
 
-        // Taken over from the connect before and nothing is different: the file holds it, but for the time of this check. A VPN dropped for a
-        // moment wrote the structures of all connections anew, dozens of megabytes (deep review 3.86.0 schema-objects, A19).
-        var held = found is null && inFile is not null && ReferenceEquals(inFile.Snapshot, now.Snapshot) && inFile.PlSqlObjects.SequenceEqual(now.PlSqlObjects);
-        await KeepAsync(profile, source, found, held && !HasUnwritten(profile.Id) ? null : now);
+        await KeepAsync(profile, source, found, now);
         return found;
     }
 
-    /// <summary>The entry into the history, then the state to compare with next; also what an earlier check could not write.</summary>
-    /// <param name="now">Null: the file holds it, unless the history still has something to take.</param>
-    private async Task KeepAsync(ConnectionProfile profile, string source, SchemaHistoryEntry? found, LastReadState? now)
+    /// <summary>
+    /// The entry into the history, then the state to compare with next; also what an earlier check could not write. The state only if the file
+    /// does not hold it, but for the time and the stamps of units: a VPN dropped for a moment wrote the structures of all connections anew,
+    /// dozens of megabytes (deep review 3.86.0 schema-objects, A19).
+    /// </summary>
+    private async Task KeepAsync(ConnectionProfile profile, string source, SchemaHistoryEntry? found, LastReadState now)
     {
-        if (await WriteHistoryAsync(profile, found) && now is not null && !await store.SaveLastAsync(profile.Id, now, source, CancellationToken.None))
+        if (!await WriteHistoryAsync(profile, found))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (_inFile.TryGetValue(profile.Id, out var file) && file.Source == source && ReferenceEquals(file.State.Snapshot, now.Snapshot) && file.State.PlSqlObjects.SequenceEqual(now.PlSqlObjects))
+            {
+                return;
+            }
+        }
+
+        if (await store.SaveLastAsync(profile.Id, now, source, CancellationToken.None))
+        {
+            lock (_lock)
+            {
+                _inFile[profile.Id] = (source, now);
+            }
+        }
+        else
         {
             logger.LogWarning("The structure of {Connection} read last could not be saved", profile.Name);
         }
@@ -857,12 +879,11 @@ public sealed class SinceLastVisitService(
     private void WatchModel(Entry entry)
     {
         ClrModelMapping? taken = null;
-        var since = long.MinValue;
         void OnModelChanged()
         {
             if (entry.Models.State is { Phase: not ClrModelPhase.Loading, Mapping: { } mapping } && !ReferenceEquals(Interlocked.Exchange(ref taken, mapping), mapping))
             {
-                ModelTaken = TakeAsync(entry, mapping, Interlocked.Exchange(ref since, _time.GetTimestamp()));
+                ModelTaken = TakeAsync(entry, mapping);
             }
         }
 
@@ -870,8 +891,7 @@ public sealed class SinceLastVisitService(
         OnModelChanged();
     }
 
-    /// <param name="since">When the model was taken before: what it reports of a table the user changed here since is by that change, and no news either (decision of the user, 2026-12-28).</param>
-    private async Task TakeAsync(Entry entry, ClrModelMapping mapping, long since)
+    private async Task TakeAsync(Entry entry, ClrModelMapping mapping)
     {
         IReadOnlyList<ModelIssue> issues;
         try
@@ -914,7 +934,9 @@ public sealed class SinceLastVisitService(
                 }
 
                 var added = SinceLastVisit.NewModelIssues(entry.Baseline.ModelIssues, issues);
-                var changedHere = _own.Tables(entry.Profile, since);
+
+                // Of a table the user changed here it is by that change, and no news either (decision of the user, 2026-12-28).
+                var changedHere = _own.Tables(entry.Profile, entry.ModelSince);
                 if (added.Where(i => i.Table is { } table && changedHere.Contains(table)).ToList() is { Count: > 0 } own)
                 {
                     entry.Baseline = entry.Baseline with { ModelIssues = [.. entry.Baseline.ModelIssues, .. own.Select(i => i.Key)] };
@@ -932,6 +954,8 @@ public sealed class SinceLastVisitService(
                     entry.Report = ReportOf(entry, ChangesOf(entry.Baseline, entry.Now, issues), entry.Now);
                 }
             }
+
+            entry.ModelTaken(_time.GetTimestamp());
         }
 
         Changed?.Invoke();
@@ -1018,6 +1042,24 @@ public sealed class SinceLastVisitService(
         public LastReadState Now { get; set; } = now;
 
         public IReadOnlyList<ModelIssue>? ModelNow { get; set; }
+
+        /// <summary>From when on DDL that ran here may still show in the model's entries.</summary>
+        public long ModelSince { get; private set; } = long.MinValue;
+
+        private (DateTimeOffset? Schema, long At) _modelTaken = (null, long.MinValue);
+
+        /// <summary>
+        /// The model was compared with the schema as it is. Only the reading after next has surely seen what ran before now: a build of the model
+        /// between DDL and the reading of the schema used the DDL up (code review of R38, K11).
+        /// </summary>
+        public void ModelTaken(long now)
+        {
+            if (schema.LoadedAt is var read && read != _modelTaken.Schema)
+            {
+                ModelSince = _modelTaken.At;
+                _modelTaken = (read, now);
+            }
+        }
 
         public required SinceLastVisitReport Report { get; set; }
 
