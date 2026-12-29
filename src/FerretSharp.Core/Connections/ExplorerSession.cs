@@ -253,7 +253,18 @@ public sealed class ExplorerSession(
                 // The network does not answer a new session either: the connection is lost (banner, reconnecting). A refused login
                 // or a passing limit (too many sessions) is an error, not a loss (review WP-101, 7; second review, C). Nor while a workspace
                 // still answers: said as lost, the banner called its transaction gone, and connecting again rolled it back.
-                var lost = othersAnswer is null || !await othersAnswer();
+                bool lost;
+                try
+                {
+                    lost = othersAnswer is null || !await othersAnswer().WaitAsync(linked.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    ThrowIfClosed();
+                    throw;
+                }
+
                 throw new DatabaseException(ex.Message, ex.ErrorCode, ex) { IsConnectionLost = lost };
             }
 

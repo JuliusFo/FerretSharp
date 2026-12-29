@@ -49,4 +49,9 @@ Durchgang 2 am Stand `f8d7a4ea`: 0 S, 3 M, 3 K. Alle behoben.
 - **M:** Endete ein langsames Speichern erst, während die Sessions schlossen, gingen Tab-Änderungen von danach still verloren. Gefragt wird der Stand nach dem Schließen (`WorkspaceSaver.IsUnanswered`).
 - **K:** Dieselbe Ursache ließ das Beenden manchmal doch 6 s warten; ein Testkommentar und ein Satz hier waren falsch. Ein Nein des Logon-Triggers kommt vermutlich als ORA-00604 an und sperrt dann nicht – wie vor R37, das Konto zählt es nicht (nicht gemessen).
 
+Durchgang 3 am Stand `c1f024c3`: 0 S, 0 M, 3 K, alle behoben. Diese letzten Fixes hat niemand unabhängig geprüft.
+- **K:** Fragten zwei kurz nacheinander nach den Workspaces, hielt die zweite Frage den toten für lebend. Sie teilen sich jetzt eine.
+- **K:** Ein Abbruch wirkte nicht, solange die Workspaces gefragt wurden.
+- **K:** Schleifen über Tabs, Tabellen oder Schemas hörten nur bei „verloren“ auf und warteten sonst je Eintrag 43 s (`ReconnectPolicy.IsUnreachable`).
+
 Vorher schon da, im Backlog (`docs/backlog/connections.md`): Anlegen und Wiederöffnen eines Workspaces warten ohne Grenze auf die Datei; hängt der Ping eines Workspaces, bleiben die Neben-Sessions in dieser Runde ungepingt; ein gescheitertes Öffnen lässt jeden wartenden Explorer-Aufruf noch einmal 43 s öffnen.

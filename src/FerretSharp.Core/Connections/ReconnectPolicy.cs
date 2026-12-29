@@ -44,8 +44,13 @@ public static class ReconnectPolicy
     public static bool IsNetworkError(string? code) =>
         code is not null && (DatabaseException.IsConnectionLostCode(code) || Unavailable.Contains(code) || IsOfNetworkLayer(code) && !Authentication.Contains(int.Parse(code.AsSpan(4), CultureInfo.InvariantCulture)));
 
-    /// <summary>A session did not open because nothing answered in time, or the network, the listener or the instance is away.</summary>
-    public static bool IsUnreachable(DatabaseException error) => error is SessionOpenTimeoutException || IsNetworkError(error?.ErrorCode);
+    /// <summary>
+    /// Nothing answered in time, or the network, the listener or the instance is away – also if only new sessions fail and the connection
+    /// itself is not lost (<see cref="DatabaseException.IsConnectionLost"/>). Whoever reads one thing after the other stops then: each further
+    /// one waited 43 s for a session of its own.
+    /// </summary>
+    public static bool IsUnreachable(DatabaseException error) =>
+        error is SessionOpenTimeoutException or { IsConnectionLost: true } or { InnerException: SessionOpenTimeoutException } || IsNetworkError(error?.ErrorCode);
 
     /// <summary>
     /// Within the TNS range or among the driver's own errors, but no matter of the network: native authentication and encryption refused (review 3.83.0, A18) –

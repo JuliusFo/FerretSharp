@@ -86,7 +86,7 @@ public static class RelatedTableLoader
                     failures.Add((table, null)); // the dictionary answers for a table that is gone or not visible with no column
                 }
             }
-            catch (DatabaseException ex) when (!ex.IsConnectionLost)
+            catch (DatabaseException ex) when (!ReconnectPolicy.IsUnreachable(ex))
             {
                 failures.Add((table, ex));
             }

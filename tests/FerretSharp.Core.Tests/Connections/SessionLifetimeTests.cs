@@ -1236,4 +1236,64 @@ public sealed class SessionLifetimeTests : IDisposable
         Assert.Equal("ORA-03113", (await pinging.WaitAsync(Limit, Ct))?.ErrorCode);
         Assert.False(reads.HasSession);
     }
+
+    /// <summary>
+    /// The explorer session given up, no new session opens, and the workspace's session hangs as the real one does: its first ping holds the
+    /// gate, the next sees it in use, the cancel stays unanswered.
+    /// </summary>
+    private async Task<(ActiveConnection Active, IDatabaseConnection Workspace)> DeadLineAsync()
+    {
+        var manager = new WorkspaceManager(new InMemoryWorkspaceStore(), _connections, _connector);
+        var active = new ActiveConnection(_connections, _connector, new RecentConnections(_folder.Combine("recent.json")), manager, _time);
+        await active.ConnectAsync(_profile, Ct);
+        await manager.GetDataAsync(manager.Active!.Id, Ct);
+        var session = _opened[^1].Connection;
+        await active.CheckReads.ReadAsync((_, _) => Task.FromResult(1), Ct);
+        var held = 0;
+        DateTimeOffset? since = null;
+        session.CancelUnansweredSince.Returns(_ => since);
+        session.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(call =>
+        {
+            if (Interlocked.Exchange(ref held, 1) == 1)
+            {
+                return Task.FromResult(false);
+            }
+
+            call.Arg<CancellationToken>().Register(() => since ??= _time.GetUtcNow());
+            return new TaskCompletionSource<bool>().Task;
+        });
+        await GiveExplorerUpAsync(active);
+        _connector.Configure().OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(Task.FromException<IDatabaseConnection>(new DatabaseException("host unreachable", "ORA-12543")));
+        return (active, session);
+    }
+
+    /// <summary>Code review R37, third pass: two questions shortly after each other, the ping of the first made the second call the dead workspace alive.</summary>
+    [Fact]
+    public async Task A_side_session_lost_on_a_dead_line_is_a_loss_also_while_the_workspaces_are_asked()
+    {
+        var (active, _) = await DeadLineAsync();
+
+        var read = active.CheckReads.ReadAsync<int>((_, _) => throw new DatabaseException("gone", "ORA-03113"), Ct);
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+            return read.IsCompleted;
+        }, "the read to end");
+
+        Assert.True((await Assert.ThrowsAsync<DatabaseException>(() => read)).IsConnectionLost);
+    }
+
+    /// <summary>Code review R37, third pass: the click waited on for the workspaces' answer and ended with an error.</summary>
+    [Fact]
+    public async Task A_click_cancelled_while_the_workspaces_are_asked_ends_at_once()
+    {
+        var (active, session) = await DeadLineAsync();
+        using var cancel = new CancellationTokenSource();
+        var click = active.Schema!.GetObjectStampsAsync(cancel.Token);
+        await Wait.UntilAsync(() => session.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IDatabaseConnection.PingIfIdleAsync)), "the question");
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => click.WaitAsync(Limit, Ct)); // the clock stands still
+    }
 }

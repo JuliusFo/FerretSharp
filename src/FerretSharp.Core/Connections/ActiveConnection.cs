@@ -523,9 +523,21 @@ public sealed class ActiveConnection(
 
     /// <summary>
     /// Whether a workspace's session answers or works. One in use counts, unless it left a cancel unanswered: then it hangs on the same
-    /// silent line, and counted as alive the loss was never told (code review R37, second pass).
+    /// silent line, and counted as alive the loss was never told (code review R37, second pass). Who asks meanwhile shares the answer: the
+    /// ping of the first one made the session look in use to the second.
     /// </summary>
-    private async Task<bool> WorkspaceAnswersAsync()
+    private Task<bool> WorkspaceAnswersAsync()
+    {
+        lock (_askLock)
+        {
+            return _asking is { IsCompleted: false } running ? running : _asking = Task.Run(AskWorkspacesAsync);
+        }
+    }
+
+    private readonly Lock _askLock = new();
+    private Task<bool>? _asking;
+
+    private async Task<bool> AskWorkspacesAsync()
     {
         var clock = time ?? TimeProvider.System;
         using var limit = new CancellationTokenSource(SessionWaits.CancelGrace, clock);
@@ -540,8 +552,13 @@ public sealed class ActiveConnection(
             var ping = Task.Run(() => session.PingIfIdleAsync(TimeSpan.Zero, token), CancellationToken.None);
             try
             {
-                await ping.WaitAsync(token);
-                return true;
+                if (await ping.WaitAsync(token) || session.CancelUnansweredSince is null)
+                {
+                    return true;
+                }
+
+                await Task.Delay(SessionWaits.CancelGrace, clock, CancellationToken.None); // a cancel just sent: answered within its grace, or not
+                return session.CancelUnansweredSince is null;
             }
             catch (DatabaseException ex)
             {
