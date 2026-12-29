@@ -74,8 +74,8 @@ public sealed class SinceLastVisitService(
     /// <summary>DDL that ran here. Inside the lock.</summary>
     private readonly OwnDdlNotes _own = new();
 
-    /// <summary>What the file of the state read last holds, as far as it was written in this run.</summary>
-    private readonly Dictionary<Guid, LastReadState> _inFile = [];
+    /// <summary>What the file of the state read last holds, as far as it was written in this run. Weak: a structure is megabytes, and a connection may be gone for good.</summary>
+    private readonly Dictionary<Guid, (WeakReference<SchemaSnapshot> Snapshot, IReadOnlyList<PlSqlObjectSummary> PlSqlObjects)> _inFile = [];
 
     /// <summary>Counts the entries of this run per connection.</summary>
     private readonly Dictionary<Guid, int> _historyVersion = [];
@@ -554,7 +554,7 @@ public sealed class SinceLastVisitService(
 
         lock (_lock)
         {
-            if (_inFile.TryGetValue(profile.Id, out var file) && ReferenceEquals(file.Snapshot, now.Snapshot) && file.PlSqlObjects.SequenceEqual(now.PlSqlObjects))
+            if (_inFile.TryGetValue(profile.Id, out var file) && file.Snapshot.TryGetTarget(out var snapshot) && ReferenceEquals(snapshot, now.Snapshot) && file.PlSqlObjects.SequenceEqual(now.PlSqlObjects))
             {
                 return;
             }
@@ -564,7 +564,7 @@ public sealed class SinceLastVisitService(
         {
             lock (_lock)
             {
-                _inFile[profile.Id] = now;
+                _inFile[profile.Id] = (new(now.Snapshot), now.PlSqlObjects);
             }
         }
         else

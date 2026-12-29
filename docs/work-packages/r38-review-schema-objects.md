@@ -16,7 +16,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-schema-objects.md`),
 - **Wacklig (C11):** `A_run_cancelled_by_closing_the_tab_is_said` gab das Statement frei, bevor der Abbruch angekommen war. Jetzt endet es nur durch ihn.
 
 ## Geprüft
-- **Gegenprobe:** jeden Fix einzeln zurückgenommen, GEGENPROBE
+- **Gegenprobe:** jeden Fix einzeln zurückgenommen, 72 Fälle. Jeder wird jetzt gefangen, bis auf zwei sehr schmale Fenster: dass ein überholter Modellstand noch übernommen wird (`TakeAsync`) und dass der gesehene Stand unter der Adresse des vorigen Eintrags gespeichert wird (A23, zweiter Teil).
 - **Gemessen (Oracle 23.26, `ObjectStampTests`):** Umbenennen der Schlüsselspalte und `DISABLE PRIMARY KEY CASCADE` ändern die Kindtabelle, sie gilt jetzt als eigene; eine Tabelle, die zwischen zwei Abfragen der Struktur gelöscht wird, ist weg.
 - **An der laufenden App (eigene Instanz, eigener Container):** Von außen angelegte, umbenannte und gelöschte Objekte und eine Tabelle mit 70 neuen Spalten stehen im Dialog, 50 davon mit „… und 20 weitere“. Die Suche nennt unvollständige Einträge. Ein offener PL/SQL-Tab zeigte nach „Schema neu laden“ den neuen Quelltext und die Fehlerzahl. Dabei fiel auf, dass ein langer Eintrag oben und unten stand; behoben.
 - **Nicht geprüft:** echte Maus (bedient per CDP), der Dialog mit einem wirklich nachts neu eingespielten Schema, der Verlauf eines Logins mit reinen SELECT-Grants (nur im Test).
