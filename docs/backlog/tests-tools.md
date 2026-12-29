@@ -54,3 +54,4 @@ Umbauten ohne sichtbare Wirkung: am ehesten, wenn ein Schritt den Bereich ohnehi
 Braucht eine Antwort des Nutzers.
 
 - NuGet-Lockfiles (Review WP-96, vorher schon da): Es gibt kein `packages.lock.json`, Restores sind nicht an Hashes gebunden (gilt für alle Pakete). Mit `RestorePackagesWithLockFile` und `--locked-mode` in der CI wären die transitiven Pakete samt Hash festgehalten. Nutzen mäßig (Versionen auf nuget.org sind unveränderlich und signiert, CPM legt die direkten fest), Aufwand spürbar: Lockfile je Projekt bei jedem Paket-Update mitpflegen, die App (`net10.0-windows`) wird nur unter Windows wiederhergestellt (Linux-Job), der ModelHost läuft auf .NET 8. Zu entscheiden: welche Projekte, `--locked-mode` in CI und Release.
+- `SqlViewScriptFileTests.Saving_while_the_file_is_overwritten_waits_for_it` war unter voller Last einmal rot (der Hinweis auf die geänderte Datei stand noch da; R38).

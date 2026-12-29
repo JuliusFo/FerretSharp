@@ -115,6 +115,7 @@ public sealed class PlSqlTabViewTests : ComponentTest
         view.Render();
         if (!shown)
         {
+            await Task.Delay(100, Ct); // a read would be on its way
             Assert.Single(view.FindComponent<PlSqlSourceView>().Instance.Errors);
             App.Shell.ActivateTab((WorkspaceTab)view.Instance.Tab);
             view.Render();
