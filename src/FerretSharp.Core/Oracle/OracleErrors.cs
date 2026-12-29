@@ -44,6 +44,9 @@ internal static class OracleErrorCodes
     /// </summary>
     public const int ArrayDmlErrors = 24381;
 
+    /// <summary>ORA-01555: the undo no longer holds what the snapshot needs.</summary>
+    public const int SnapshotTooOld = 1555;
+
     /// <summary>ORA-01466: table definition changed since the snapshot (also within about a second after DDL).</summary>
     public const int DefinitionChanged = 1466;
 
@@ -51,7 +54,7 @@ internal static class OracleErrorCodes
     /// A read-only snapshot that cannot serve the query, fixed by a new one: snapshot too old (ORA-01555), table definition
     /// changed (ORA-01466), segment created since the snapshot (ORA-08176, first row of a table with deferred segments).
     /// </summary>
-    public static readonly IReadOnlySet<int> SnapshotUnusable = new HashSet<int> { 1555, DefinitionChanged, 8176 };
+    public static readonly IReadOnlySet<int> SnapshotUnusable = new HashSet<int> { SnapshotTooOld, DefinitionChanged, 8176 };
 
     /// <summary>Row locked by another session: WAIT timeout (ORA-30006; Oracle 23 reports ORA-00054 instead) or NOWAIT.</summary>
     public static readonly IReadOnlySet<int> RowLocked = new HashSet<int> { 30006, ResourceBusy };

@@ -34,6 +34,9 @@ public sealed partial class WorkspaceLifecycle(
     /// <summary>DDL ran on the connection (its id, the statement): the schema history tells it as the user's own (WP-120).</summary>
     internal Action<Guid, string>? DdlRan { get; set; }
 
+    /// <summary>The connection was deleted (its id): what is kept of its schema in memory goes, too.</summary>
+    internal Action<Guid>? ConnectionDeleted { get; set; }
+
     /// <summary>The clock of time travel and diff points (review 3.70.0, C11: the tests computed with the real one).</summary>
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -464,9 +467,6 @@ public sealed partial class WorkspaceLifecycle(
         return (question is null ? null : answer(question))?.Invoke() ?? Task.CompletedTask;
     }
 
-    /// <summary>How long leaving waits for the workspace files; behind a silent VPN a share answers after its timeout.</summary>
-    internal static readonly TimeSpan SaveWait = TimeSpan.FromSeconds(3);
-
     /// <summary>
     /// Before connections close: their workspaces are saved now, so that what cannot be written is asked about while it is still
     /// there (review 3.84.0 saved-state, GS2).
@@ -478,7 +478,7 @@ public sealed partial class WorkspaceLifecycle(
         _leaving.AddRange(scopes);
         try
         {
-            await Task.WhenAll(scopes.Select(s => s.Workspaces.SaveWithinAsync(SaveWait)));
+            await Task.WhenAll(scopes.Select(s => s.Workspaces.SaveWithinAsync(WorkspaceManager.SaveWait)));
         }
         finally
         {

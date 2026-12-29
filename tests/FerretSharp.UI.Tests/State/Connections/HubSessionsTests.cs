@@ -1,4 +1,5 @@
 using FerretSharp.Core.Connections;
+using FerretSharp.Core.Workspaces;
 using FerretSharp.UI.State;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -40,6 +41,31 @@ public sealed class HubSessionsTests : IAsyncDisposable
         await Wait.UntilAsync(() => Volatile.Read(ref closing) == 2, "both explorer sessions closing");
         silent.SetResult();
         await ending.WaitAsync(Wait.Limit, Ct);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, A5: the exit waits five seconds in all, and a share that did not answer took them.</summary>
+    [Fact]
+    public async Task At_the_end_of_the_app_sessions_close_beside_a_save_that_does_not_answer()
+    {
+        var scope = await _app.OpenAsync(TestApp.Profile("Test"));
+        var closed = new TaskCompletionSource();
+        _app.OnClose = () =>
+        {
+            closed.TrySetResult();
+            return Task.CompletedTask;
+        };
+        _app.WorkspaceStore.OnSave = _ => new TaskCompletionSource().Task;
+        scope.Workspaces.UpdateTabs(scope.Workspaces.Active!.Id, [new TabState(TestApp.Kunden.Ref, TabMode.Data, [], [], [])], 0);
+
+        var ending = _app.Hub.DisposeAsync().AsTask();
+
+        await closed.Task.WaitAsync(Wait.Limit, Ct);
+        await Wait.UntilAsync(() =>
+        {
+            _app.Time.Advance(WorkspaceManager.SaveWait);
+            return ending.IsCompleted;
+        }, "the end");
+        await ending;
     }
 
     /// <summary>Review 3.83.0, C10.</summary>

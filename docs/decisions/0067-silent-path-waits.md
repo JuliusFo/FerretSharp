@@ -24,6 +24,10 @@
 - **Ein Text für den Verlust** (`SessionLoss`): Laufanzeige, Statusleiste und Schließen-Dialog nennen dieselben Folgen (Zahl der Änderungen, Statements weg, Grid-Änderungen wieder ausstehend, sonst „es geht nichts verloren“); ein hängender Commit ergänzt den Hinweis, ein hängender Rollback wird ohne Rückfrage getrennt, und die App verwirft danach, was er verworfen hätte (geschriebene und ausstehende Änderungen) – der Rollback selbst endet auf der geschlossenen Session still als abgebrochen.
 - **Verbinden:** Eine `OperationCanceledException`, die niemand ausgelöst hat, ist ein Fehler mit Text („ohne Antwort der Datenbank … VPN“), nicht „getrennt“.
 
+### Nachtrag R37 (2026-12-29, Vorschlag, nicht bestätigt)
+
+- **Auch ein Ping gibt auf:** Beantwortet er seinen Abbruch in `CancelGrace` nicht, wird die Session aufgegeben wie unter einem Aufruf, und die nächste geht gleich auf – ohne dass jemand klickt. Öffnet keine und antwortet auch kein Workspace mehr, meldet der Keep-alive den Verlust. Leben die Workspaces (Listener weg), versucht es die nächste Runde wieder; nach einem gemeldeten Verlust oder einer abgelehnten Anmeldung niemand.
+
 ## Folgen
 
 - Ein neuer Weg, der über die Explorer-Session liest, geht über `ActiveConnection.Schema` und bekommt Grenze und Ersatz mit; wer die Session selbst braucht, nimmt `ExplorerSession.Current` und muss mit einem Wechsel rechnen.

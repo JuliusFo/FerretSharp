@@ -1011,6 +1011,9 @@
   <data name="Quality_CancelRun" xml:space="preserve">
     <value>Prüfung abbrechen</value>
   </data>
+  <data name="Quality_Stopped" xml:space="preserve">
+    <value>Vorzeitig beendet, keine Session geöffnet</value>
+  </data>
   <data name="Quality_Progress" xml:space="preserve">
     <value>Prüfung {0} von {1} · {2}</value>
   </data>

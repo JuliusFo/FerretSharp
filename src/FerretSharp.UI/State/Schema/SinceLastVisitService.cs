@@ -258,6 +258,7 @@ public sealed class SinceLastVisitService(
             Entry? entry;
             lock (_lock)
             {
+                ForgetOld();
                 entry = _entries.TryGetValue(profile.Id, out var current) && ReferenceEquals(current.Schema, schema) ? current : null;
             }
 
@@ -448,7 +449,9 @@ public sealed class SinceLastVisitService(
         }
         catch (Exception ex) when (ex is DatabaseException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            NotChecked(active, profile, schema, ex);
+            // No answer in time says nothing of the line; without the keep-alive nobody else would ask (deep review 3.86.0
+            // connection-sessions, A14).
+            NotChecked(active, profile, schema, limit.IsCancellationRequested && await active.FindLossAsync() is { } lost ? lost : ex);
             return null;
         }
     }
@@ -578,15 +581,9 @@ public sealed class SinceLastVisitService(
     /// </summary>
     private LastReadState? FreshOf(ConnectionProfile profile, string owner, ConnectLife life)
     {
-        var now = _time.GetUtcNow();
         lock (_lock)
         {
-            // A clock set back counts as too old, too: how long the connection was gone would be unknown.
-            foreach (var (id, _) in _lastRead.Where(r => now - r.Value.Life.AnsweredAt is var gone && (gone < TimeSpan.Zero || gone >= FreshFor)).ToList())
-            {
-                _lastRead.Remove(id);
-            }
-
+            ForgetOld();
             if (!_lastRead.TryGetValue(profile.Id, out var last) || !last.Profile.SameDatabase(profile) || !string.Equals(last.Read.Owner, owner, StringComparison.Ordinal))
             {
                 return null;
@@ -597,20 +594,68 @@ public sealed class SinceLastVisitService(
         }
     }
 
+    /// <summary>
+    /// Whole structures of connections gone for too long. Also with each check of an open connection: only with the next connect, those
+    /// disconnected in the morning stayed until the app ended (deep review 3.86.0 connection-sessions, A11). Inside the lock.
+    /// </summary>
+    private void ForgetOld()
+    {
+        var now = _time.GetUtcNow();
+
+        // A clock set back counts as too old, too: how long the connection was gone would be unknown.
+        foreach (var (id, _) in _lastRead.Where(r => now - r.Value.Life.AnsweredAt is var gone && (gone < TimeSpan.Zero || gone >= FreshFor)).ToList())
+        {
+            _lastRead.Remove(id);
+        }
+    }
+
+    /// <summary>How many whole structures are held for connects to come (tests).</summary>
+    internal int StructuresKept
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _lastRead.Count;
+            }
+        }
+    }
+
+    /// <summary>The connection was deleted: nothing of it is asked for any more.</summary>
+    public void Forget(Guid connectionId)
+    {
+        lock (_lock)
+        {
+            _lastRead.Remove(connectionId);
+            _own.Remove(connectionId);
+            _unwritten.Remove(connectionId);
+            _structureRead.Remove(connectionId);
+            _checking.Remove(connectionId); // a check still running holds its own turn
+        }
+    }
+
     /// <summary>Reads the structure on a session of its own; null (logged) if it could not be read or is of no use any more.</summary>
     private async Task<SchemaSnapshot?> ReadAsync(
         ConnectionScope scope, ConnectionProfile profile, SchemaCache schema, CancellationToken cancellationToken)
     {
+        if (loader.SavedProfile(profile.Id)?.SameDatabase(profile) == false)
+        {
+            // Read with the connection as saved now: minutes on another database, for nothing (deep review 3.86.0 connection-sessions, A19).
+            logger.LogInformation("Changes since the last visit of {Connection} not checked: edited since it connected", profile.Name);
+            return null;
+        }
+
         var owner = schema.Owner;
         var started = _time.GetTimestamp();
         SideResult side;
         using (var limit = new CancellationTokenSource(SnapshotLimit, _time))
         using (var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token))
         {
-            // Disconnected or connected again: the snapshot is of no use any more, and its session should not stay open.
+            // Disconnected or connected again: the snapshot is of no use any more, and its session should not stay open. While it connects
+            // again the schema of before is still there (deep review 3.86.0 connection-sessions, A10).
             void OnActiveChanged()
             {
-                if (!ReferenceEquals(scope.Active.Schema, schema))
+                if (!scope.Active.IsConnected || !ReferenceEquals(scope.Active.Schema, schema))
                 {
                     try
                     {

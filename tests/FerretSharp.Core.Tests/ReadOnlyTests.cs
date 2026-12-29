@@ -435,9 +435,11 @@ public class ReadOnlyTests
     [InlineData(false, false, 1, 1555, false)] // not locked: no snapshot of ours
     [InlineData(true, false, 1, 942, false)] // another error
     [InlineData(true, false, 1, null, false)]
+    [InlineData(true, false, 1, 1555, false, true)] // a scan of minutes outlived its own snapshot (deep review 3.86.0 connection-sessions, A16)
+    [InlineData(true, false, 1, 1466, true, true)]
     public void A_read_runs_again_in_a_new_snapshot_only_before_rows_were_handed_on(
-        bool readOnlySnapshots, bool handedOn, int attempt, int? error, bool again) =>
-        Assert.Equal(again, OracleSession.ShouldRetry(readOnlySnapshots, handedOn, attempt, error));
+        bool readOnlySnapshots, bool handedOn, int attempt, int? error, bool again, bool longScan = false) =>
+        Assert.Equal(again, OracleSession.ShouldRetry(readOnlySnapshots, handedOn, attempt, error, longScan));
 
     [Fact]
     public void Session_runs_statements_only_through_the_guarded_reader()

@@ -36,25 +36,8 @@ public static class OwnSession
     {
         var password = connections.GetPassword(profile.Id) ?? throw new MissingPasswordException(profile);
         connections.RequireLoginAllowed(profile);
-        IDatabaseConnection connection;
-        try
-        {
-            connection = await SessionOpening.OpenAsync(
-                (_, token) => connector.OpenAsync(profile, password, action, token), time, retrying: null, cancellationToken);
-        }
-        catch (DatabaseException ex)
-        {
-            connections.LoginRefused(profile, ex);
-            if (ex.ErrorCode == ConnectionManager.WrongPasswordCode)
-            {
-                // A password entered for this run is forgotten and asked for again. Tried again, each attempt counts towards
-                // FAILED_LOGIN_ATTEMPTS – the server load's "Refresh" could lock the account (review 3.70.0, A5).
-                connections.ForgetSessionPassword(profile.Id);
-            }
-
-            throw;
-        }
-
+        var connection = await SessionOpening.OpenAsync(
+            (_, token) => LogInAsync(connector, connections, profile, password, action, token), time, retrying: null, cancellationToken);
         connections.PasswordWorked(profile.Id); // a password entered with "save" is saved once it worked (A11)
         if (!readOnlySnapshots)
         {
@@ -89,6 +72,25 @@ public static class OwnSession
         }
 
         async Task LockAsync() => await connection.UseReadOnlySnapshotsAsync(cancellationToken); // a throw at once is its failure too
+    }
+
+    /// <summary>
+    /// One login. What it is refused with is remembered here and not where the open ends: ODP.NET goes on with a login nobody waits for any
+    /// more, and Oracle counts it towards <c>FAILED_LOGIN_ATTEMPTS</c> all the same – each view left early logged in once more (deep review
+    /// 3.86.0 connection-sessions, A8).
+    /// </summary>
+    internal static async Task<IDatabaseConnection> LogInAsync(
+        IDatabaseConnector connector, ConnectionManager connections, ConnectionProfile profile, string password, string action, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await connector.OpenAsync(profile, password, action, cancellationToken);
+        }
+        catch (DatabaseException ex)
+        {
+            connections.LoginRefused(profile, password, ex);
+            throw;
+        }
     }
 
     /// <summary>

@@ -295,4 +295,47 @@ public sealed class ShellTests : ComponentTest
 
         await Wait.UntilAsync(() => scope.Lost is not null, "the loss reported");
     }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C2.</summary>
+    [Fact]
+    public async Task A_loss_found_by_the_schema_check_marks_the_connection()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("ERP Test"));
+        Render<FerretSharp.UI.Shell>();
+        App.OnStamps = _ => throw TestApp.LostError();
+        App.Time.Advance(SinceLastVisitService.BetweenReads);
+        await Services.GetRequiredService<SinceLastVisitService>().CheckAsync(scope, scope.Active.Schema!, Xunit.TestContext.Current.CancellationToken);
+        await Wait.UntilAsync(() => scope.Lost is not null, "the loss reported");
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C2: the service lives as long as the app, a shell loaded anew does not.</summary>
+    [Fact]
+    public async Task A_shell_gone_hears_no_more_of_the_schema_check()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("ERP Test"));
+        Render<FerretSharp.UI.Shell>();
+        await DisposeComponentsAsync();
+        App.OnStamps = _ => throw TestApp.LostError();
+        var visits = Services.GetRequiredService<SinceLastVisitService>();
+        var told = false;
+        visits.ConnectionLost += (_, _) => told = true;
+
+        await visits.CheckAsync(scope, scope.Active.Schema!, Xunit.TestContext.Current.CancellationToken);
+        await Renderer.Dispatcher.InvokeAsync(() => { }); // behind what a shell still listening had posted there
+
+        Assert.True(told);
+        Assert.Null(scope.Lost);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C2: without it the schema was never looked at again, and no test noticed.</summary>
+    [Fact]
+    public async Task The_shell_starts_the_watch()
+    {
+        var asked = 0;
+        var scope = await App.OpenAsync(TestApp.Profile("ERP Test"));
+        Render<FerretSharp.UI.Shell>();
+        await Services.GetRequiredService<SinceLastVisitService>().CheckAsync(scope, scope.Active.Schema!, Xunit.TestContext.Current.CancellationToken);
+        App.OnStamps = _ => { Interlocked.Increment(ref asked); return Task.CompletedTask; };
+        await Wait.UntilAsync(() => { App.Time.Advance(SchemaWatch.Tick); return Volatile.Read(ref asked) >= 3; }, "the watch asks");
+    }
 }

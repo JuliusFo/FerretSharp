@@ -89,6 +89,18 @@ public sealed class ReportQualityTests : ComponentTest
         Assert.Equal("ALTER TABLE \"APP_USER\".\"AUFTRAG\" ENABLE VALIDATE CONSTRAINT \"FK_AUFTRAG\"", Assert.Single(_fixes).Step.Sql);
     }
 
+    /// <summary>Code review R37, 9: without the line a run that got no session ended without a word.</summary>
+    [Fact]
+    public async Task A_run_that_got_no_session_says_so_at_the_head()
+    {
+        var (section, _) = await ShowAsync();
+        App.FailOpen = () => new DatabaseException("too many sessions", "ORA-02391");
+
+        await FireAsync(section, ".btn.primary", b => b.ClickAsync(new()));
+
+        await section.WaitForAssertionAsync(() => Assert.Contains("ORA-02391", section.Find("[role=alert]").TextContent, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Orphans_open_the_table_with_the_filter_that_finds_them()
     {

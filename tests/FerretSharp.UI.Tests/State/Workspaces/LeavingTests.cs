@@ -814,7 +814,7 @@ public sealed class LeavingTests : IAsyncDisposable
 
         var approved = false;
         var exit = _app.Lifecycle.RequestExitAsync(() => approved = true);
-        _app.Time.Advance(WorkspaceLifecycle.SaveWait);
+        _app.Time.Advance(WorkspaceManager.SaveWait);
         await exit.WaitAsync(Wait.Limit, Ct);
         var named = _app.Lifecycle.ConfirmDrop?.Unsaved.Select(u => u.State.Name).ToList();
         answer.SetResult(); // before the asserts: the app waits for the save when it is disposed
@@ -866,8 +866,14 @@ public sealed class LeavingTests : IAsyncDisposable
     {
         var scope = await _app.OpenAsync(TestApp.Profile("Test"));
         var closing = new TaskCompletionSource();
-        _app.OnClose = () => closing.Task;
+        var began = new TaskCompletionSource();
+        _app.OnClose = () =>
+        {
+            began.TrySetResult();
+            return closing.Task;
+        };
         var disconnecting = _app.Lifecycle.DisconnectAsync(scope);
+        await began.Task.WaitAsync(Wait.Limit, Ct); // before that it still saves the tabs, on another thread
         _app.Shell.ShowSettings();
 
         closing.SetResult();

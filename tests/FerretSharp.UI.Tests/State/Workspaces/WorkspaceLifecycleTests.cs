@@ -290,9 +290,13 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
         Lifecycle.CancelLeave();
         Assert.Same(scope, _app.Hub.Find(profile.Id));
 
+        List<Guid> deleted = [];
+        Lifecycle.ConnectionDeleted = deleted.Add; // what is kept of its schema in memory (deep review 3.86.0 connection-sessions, A11)
         await Lifecycle.DeleteAsync(profile);
+        Assert.Empty(deleted);
         await Lifecycle.LeaveAsync(commit: false);
         Assert.Null(_app.Hub.Find(profile.Id));
+        Assert.Equal([profile.Id], deleted);
     }
 
     [Fact]

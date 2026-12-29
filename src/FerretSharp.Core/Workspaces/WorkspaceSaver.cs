@@ -54,6 +54,18 @@ internal sealed class WorkspaceSaver(
         }
     }
 
+    /// <summary>A save was waited for in vain and has not ended yet: another one would only wait behind it.</summary>
+    public bool IsUnanswered
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _unanswered is not null;
+            }
+        }
+    }
+
     private bool IsUnsaved(Guid workspaceId) =>
         _failed.Contains(workspaceId) || _unanswered is not null && (_dirty.Contains(workspaceId) || _writing.Contains(workspaceId));
 

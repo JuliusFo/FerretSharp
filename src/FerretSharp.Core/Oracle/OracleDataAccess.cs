@@ -108,7 +108,7 @@ public sealed class OracleDataAccess(OracleSession session, long? asOf = null) :
 
             // One row more tells whether this was the last page.
             return (columns, rows, rows.Count < take || !await reader.ReadAsync(ct));
-        }, QueryBuilder.ClobPreviewLength, cancellationToken);
+        }, QueryBuilder.ClobPreviewLength, cancellationToken, longScan: query.LongScan);
 
         var snapshot = session.Transaction is { Mode: TransactionMode.ReadOnly } transaction ? transaction.StartedAt : null;
         return new SqlPage(columns, rows, last, stopwatch.Elapsed, snapshot);

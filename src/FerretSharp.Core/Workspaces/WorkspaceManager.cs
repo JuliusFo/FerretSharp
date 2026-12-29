@@ -112,6 +112,12 @@ public sealed class WorkspaceManager : IAsyncDisposable
     }
 
     /// <summary>
+    /// How long connecting, disconnecting, closing a workspace and quitting wait for the files; behind a silent VPN a share answers after
+    /// its timeout.
+    /// </summary>
+    public static readonly TimeSpan SaveWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>
     /// Writes all pending changes now and waits at most <paramref name="limit"/>; what is not written by then counts as
     /// <see cref="Unsaved"/> until it is.
     /// </summary>
@@ -238,7 +244,7 @@ public sealed class WorkspaceManager : IAsyncDisposable
             _activeId = active.Id;
         }
 
-        await FlushAsync();
+        await SaveWithinAsync(SaveWait);
         RaiseChanged();
     }
 
@@ -309,13 +315,18 @@ public sealed class WorkspaceManager : IAsyncDisposable
             return;
         }
 
-        await FlushAsync();
+        // Side by side, each on its own (review 3.31.0, A7): one after another, every silent session added its wait. Saving beside them and
+        // with a limit: in front, files on a share behind the same silent VPN kept every session and its locks open (deep review 3.86.0
+        // connection-sessions, A5).
+        await Task.WhenAll([.. sessions.Select(WorkspaceSessions.CloseAsync), SaveWithinAsync(SaveWait)]);
 
-        // Side by side, each on its own (review 3.31.0, A7): one after another, every silent session added its wait.
-        await Task.WhenAll(sessions.Select(WorkspaceSessions.CloseAsync));
+        // Rolling back can take a while; tab changes recorded meanwhile are saved too. Not behind a save that still waits – asked now: one
+        // that was only slow ended while the sessions closed, and those changes got lost without a word (code review R37, second pass).
+        if (!_saver.IsUnanswered)
+        {
+            await SaveWithinAsync(SaveWait);
+        }
 
-        // Rolling back can take a while; tab changes recorded meanwhile are saved too.
-        await FlushAsync();
         lock (_lock)
         {
             // Dropped here, the tabs came back from the older file, and the notice went, too (review 3.84.0 saved-state, GS2).
@@ -417,12 +428,10 @@ public sealed class WorkspaceManager : IAsyncDisposable
             session = _sessions.Remove(workspaceId);
         }
 
-        await FlushAsync();
+        var closing = session is null ? Task.CompletedTask : WorkspaceSessions.CloseAsync(session); // not behind the file (A5, as in DetachCoreAsync)
+        await SaveWithinAsync(SaveWait);
         RaiseChanged();
-        if (session is not null)
-        {
-            await WorkspaceSessions.CloseAsync(session);
-        }
+        await closing;
     }
 
     /// <summary>

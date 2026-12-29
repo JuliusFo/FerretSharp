@@ -246,24 +246,37 @@ public sealed class ServerLoadService(
     public static readonly TimeSpan CloseUnseenAfter = TimeSpan.FromMinutes(5);
 
     /// <summary>The window of <paramref name="page"/> was minimized or restored; restored, it looks at once.</summary>
-    public async Task SetMinimizedAsync(Guid profileId, object page, bool minimized)
+    public Task SetMinimizedAsync(Guid profileId, object page, bool minimized) => InTurnAsync(async () =>
     {
-        await _switching.WaitAsync();
-        try
+        if (!_pages.TryGetValue(profileId, out var shown) || !shown.Contains(page))
         {
-            if (!_pages.TryGetValue(profileId, out var shown) || !shown.Contains(page))
-            {
-                return; // it left meanwhile: counted as minimized for good, the page never looked again (code review of R35, 1)
-            }
+            return; // it left meanwhile: counted as minimized for good, the page never looked again (code review of R35, 1)
+        }
 
-            var pages = _minimized.TryGetValue(profileId, out var known) ? known : _minimized[profileId] = [];
-            _ = minimized ? pages.Add(page) : pages.Remove(page);
-            Follow(profileId);
-        }
-        finally
+        var pages = _minimized.TryGetValue(profileId, out var known) ? known : _minimized[profileId] = [];
+        _ = minimized ? pages.Add(page) : pages.Remove(page);
+        Follow(profileId);
+    });
+
+    /// <summary>
+    /// One after the other, in the order asked for, and off the caller's thread: a page of a second window left as the app ended took the turn
+    /// on the UI thread, which waited in the exit for the same turn – until its limit (deep review 3.86.0 connection-sessions, A13).
+    /// </summary>
+    private Task InTurnAsync(Func<Task> work)
+    {
+        var turn = _switching.WaitAsync();
+        return Task.Run(async () =>
         {
-            _switching.Release();
-        }
+            await turn;
+            try
+            {
+                await work();
+            }
+            finally
+            {
+                _switching.Release();
+            }
+        });
     }
 
     private void Follow(Guid profileId)
@@ -314,40 +327,32 @@ public sealed class ServerLoadService(
 
     /// <summary>The page shows <paramref name="profile"/>: look at its server from now on.</summary>
     /// <param name="page">The page, if it says when its window is minimized (<see cref="SetMinimizedAsync"/>).</param>
-    public async Task ShowAsync(ConnectionProfile profile, object? page = null)
+    public Task ShowAsync(ConnectionProfile profile, object? page = null) => InTurnAsync(async () =>
     {
-        await _switching.WaitAsync();
-        try
+        var view = For(profile.Id);
+        _shown[profile.Id] = _shown.GetValueOrDefault(profile.Id) + 1;
+        if (page is not null)
         {
-            var view = For(profile.Id);
-            _shown[profile.Id] = _shown.GetValueOrDefault(profile.Id) + 1;
-            if (page is not null)
-            {
-                _ = (_pages.TryGetValue(profile.Id, out var pages) ? pages : _pages[profile.Id] = []).Add(page);
-            }
-
-            Follow(profile.Id);
-            if (_running.TryGetValue(profile.Id, out var running) && !running.Loop.IsCompleted)
-            {
-                return; // a loop that ended (missing rights) is replaced below
-            }
-
-            await StopAsync(profile.Id);
-            if (view.Mode == ServerLoadMode.SinceLoad)
-            {
-                (view.SinceLoadDue, view.SinceLoadError) = (true, null);
-            }
-
-            if (!view.Stopped) // rights and a refused login do not mend by themselves; „Refresh“ tries again
-            {
-                Start(view, profile);
-            }
+            _ = (_pages.TryGetValue(profile.Id, out var pages) ? pages : _pages[profile.Id] = []).Add(page);
         }
-        finally
+
+        Follow(profile.Id);
+        if (_running.TryGetValue(profile.Id, out var running) && !running.Loop.IsCompleted)
         {
-            _switching.Release();
+            return; // a loop that ended (missing rights) is replaced below
         }
-    }
+
+        await StopAsync(profile.Id);
+        if (view.Mode == ServerLoadMode.SinceLoad)
+        {
+            (view.SinceLoadDue, view.SinceLoadError) = (true, null);
+        }
+
+        if (!view.Stopped) // rights and a refused login do not mend by themselves; „Refresh“ tries again
+        {
+            Start(view, profile);
+        }
+    });
 
     private void Start(ServerLoadView view, ConnectionProfile profile)
     {
@@ -359,39 +364,31 @@ public sealed class ServerLoadService(
     /// A page of <paramref name="profileId"/> was left: with the last one no more looks, the session closes. What was seen stays.
     /// </summary>
     /// <param name="page">The page that goes, if it may have been minimized (<see cref="SetMinimizedAsync"/>).</param>
-    public async Task HideAsync(Guid profileId, object? page = null)
+    public Task HideAsync(Guid profileId, object? page = null) => InTurnAsync(async () =>
     {
-        await _switching.WaitAsync();
-        try
+        var left = _shown.GetValueOrDefault(profileId) - 1;
+        if (page is not null)
         {
-            var left = _shown.GetValueOrDefault(profileId) - 1;
-            if (page is not null)
-            {
-                _ = _pages.GetValueOrDefault(profileId)?.Remove(page);
-                _ = _minimized.GetValueOrDefault(profileId)?.Remove(page);
-            }
+            _ = _pages.GetValueOrDefault(profileId)?.Remove(page);
+            _ = _minimized.GetValueOrDefault(profileId)?.Remove(page);
+        }
 
-            if (left > 0)
-            {
-                _shown[profileId] = left;
-                Follow(profileId);
-                return;
-            }
-
-            _shown.Remove(profileId);
+        if (left > 0)
+        {
+            _shown[profileId] = left;
             Follow(profileId);
-            await StopAsync(profileId);
+            return;
+        }
 
-            // The statement dialog does not open by itself when the page is shown again (review: it came back as a modal).
-            var view = For(profileId);
-            view.CancelLookup();
-            (view.Selected, view.Cursor, view.FullText, view.KeptText, view.CursorError, view.CursorLoading) = (null, null, null, null, null, false);
-        }
-        finally
-        {
-            _switching.Release();
-        }
-    }
+        _shown.Remove(profileId);
+        Follow(profileId);
+        await StopAsync(profileId);
+
+        // The statement dialog does not open by itself when the page is shown again (review: it came back as a modal).
+        var view = For(profileId);
+        view.CancelLookup();
+        (view.Selected, view.Cursor, view.FullText, view.KeptText, view.CursorError, view.CursorLoading) = (null, null, null, null, null, false);
+    });
 
     /// <summary>
     /// Looks now instead of at the next interval, also once while paused; after missing rights it tries again. After a refused
@@ -663,6 +660,10 @@ public sealed class ServerLoadService(
                         await WithinLimitAsync(view, _ => LoadSinceLoadAsync(profile), LookTimeout, cancellationToken);
                     }
                 }
+                else if (!view.Unseen && view.Connection is { } paused && !await AnswersAsync(view, paused, cancellationToken))
+                {
+                    closedAtRest = true;
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -735,6 +736,25 @@ public sealed class ServerLoadService(
         }
     }
 
+    /// <summary>
+    /// Paused in sight, the session is kept for the details of a statement and pinged: nobody else does, a firewall drops an idle line without
+    /// a word, and the first look after hours hung (deep review 3.86.0 connection-sessions, A12). One that does not answer is closed quietly,
+    /// as at rest.
+    /// </summary>
+    private async Task<bool> AnswersAsync(ServerLoadView view, IDatabaseConnection connection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await WithinLimitAsync(view, token => connection.PingIfIdleAsync(ConnectionKeepAlive.IdleFor, token), ConnectionKeepAlive.PingTimeout, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is LookTimedOutException or DatabaseException or OperationCanceledException)
+        {
+            await CloseAsync(view);
+            return false;
+        }
+    }
+
     private async Task OpenAsync(ServerLoadView view, ConnectionProfile profile, CancellationToken cancellationToken)
     {
         Set(view, ServerLoadStatus.Connecting);
@@ -744,7 +764,7 @@ public sealed class ServerLoadService(
             // Reads only V$ views, without read-only snapshots as before; a missing password or a refused login stops the loop.
             opened = await OwnSession.OpenAsync(connector, connections, profile, SessionAction, _time, readOnlySnapshots: false, cancellationToken);
         }
-        catch (DatabaseException ex) when (ex is not SessionOpenTimeoutException && !ReconnectPolicy.IsNetworkError(ex.ErrorCode))
+        catch (DatabaseException ex) when (!ReconnectPolicy.IsUnreachable(ex))
         {
             throw new LoginRefusedException(ex);
         }

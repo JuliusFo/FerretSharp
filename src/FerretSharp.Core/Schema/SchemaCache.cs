@@ -560,7 +560,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
             {
                 byOwner[owner] = await GetColumnsAsync(owner, cancellationToken);
             }
-            catch (DatabaseException ex) when (owner != Owner && !ex.IsConnectionLost)
+            catch (DatabaseException ex) when (owner != Owner && !Connections.ReconnectPolicy.IsUnreachable(ex))
             {
                 notRead.Add(owner);
             }
