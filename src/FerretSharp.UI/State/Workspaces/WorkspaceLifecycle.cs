@@ -31,8 +31,8 @@ public sealed partial class WorkspaceLifecycle(
     FerretSharp.Core.Quality.QualityStore? quality = null,
     FerretSharp.Core.Compare.SchemaHistoryStore? schemaHistory = null)
 {
-    /// <summary>DDL ran on the connection (its id, the statement): the schema history tells it as the user's own (WP-120).</summary>
-    internal Action<Guid, string>? DdlRan { get; set; }
+    /// <summary>DDL ran on the connection (the statement): the schema history tells it as the user's own (WP-120).</summary>
+    internal Action<ConnectionProfile, string>? DdlRan { get; set; }
 
     /// <summary>The connection was deleted (its id): what is kept of its schema in memory goes, too.</summary>
     internal Action<Guid>? ConnectionDeleted { get; set; }

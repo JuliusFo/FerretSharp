@@ -77,4 +77,8 @@ public class ObjectStampsTests
         Assert.False(ObjectStamps.Compare(Before, null).Known);
         Assert.False(ObjectStamps.Compare([], []).Known);
     }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: a list of now without any object (the rights went) is not "everything is gone".</summary>
+    [Fact]
+    public void An_empty_list_after_a_full_one_says_nothing() => Assert.Equal(default, ObjectStamps.Compare(Before, []));
 }

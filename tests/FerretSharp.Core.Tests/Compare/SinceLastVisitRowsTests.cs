@@ -1,7 +1,6 @@
 using FerretSharp.Core.Compare;
 using FerretSharp.Core.Schema;
 
-
 namespace FerretSharp.Core.Tests.Compare;
 
 /// <summary>WP-47: the object rows of the changes as the dialog lists them.</summary>
@@ -51,5 +50,32 @@ public class SinceLastVisitRowsTests
 
         var line = Assert.Single(row.Lines);
         Assert.Equal((CompareKind.Definition, VisitChange.Changed, null, null), (line.Kind, line.Change, line.Before, line.After));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: renamed in letter case only, the row opens the table under the name it has now.</summary>
+    [Fact]
+    public void A_table_now_spelled_otherwise_opens_under_its_new_name()
+    {
+        var row = Assert.Single(Rows([Table("Kunden", Column("ID"))], [Table("KUNDEN", Column("ID"), Column("NEU"))]));
+
+        Assert.Equal((VisitChange.Changed, "KUNDEN"), (row.Change, row.Table.Name));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A17: "changed" said nothing of what: a view in place of the table, now partitioned, another spelling.</summary>
+    [Fact]
+    public void What_differs_of_the_object_itself_has_a_line()
+    {
+        VisitChangeLine Self(ObjectSnapshot seen, ObjectSnapshot now) => Assert.Single(Assert.Single(Rows([seen], [now])).Lines);
+        var table = Table("KUNDEN", Column("ID"));
+
+        var partitioned = Self(table, table with { Partitioned = true });
+        Assert.NotEqual(partitioned.Before, partitioned.After);
+        Assert.Equal((CompareKind.Table, VisitChange.Changed), (partitioned.Kind, partitioned.Change));
+
+        var spelled = Self(table with { Name = "Kunden" }, table);
+        Assert.Equal(("Kunden", "KUNDEN"), (spelled.Before, spelled.After));
+
+        var column = Self(table with { Columns = [Column("Id") with { Position = 1 }] }, table);
+        Assert.Equal((CompareKind.Column, "Id", "ID"), (column.Kind, column.Before, column.After));
     }
 }

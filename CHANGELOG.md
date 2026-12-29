@@ -16,6 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - The search of the schema history finds every word in any order, like the explorer (`kunde adr` finds `KUNDE_ADRESSE`). With *Changes since your last visit* switched off, the dialog says that nothing is recorded.
 
 ### Fixed
+- Schema history and *Changes since your last visit*: tables that come into sight or leave it with another right no longer count as new or removed, and a login that sees only a part of the schema is told what that means. DDL that ran in FerretSharp counts as yours on every connection to that database, also when it ended with the connection, and with it the foreign keys that follow a renamed or disabled key. Entries of a C# model that loads or is built later count, mended ones no longer do.
+- Schema history: *changed* says what changed when it is the object itself (partitioned, a view in place of the table). Something that happened twice is listed twice, and a search says when entries do not hold all of their changes. Its file stays small when a whole schema is imported anew.
+- An open tab of a PL/SQL unit and the lists of synonyms and grants of a schema follow DDL and *Reload schema*.
+- Deleting a connection names files of the schema cache that could not be removed.
 - An idle session whose line a firewall had dropped was not replaced: every click in the explorer waited 60 seconds, time travel and data diff without end. The keep-alive now opens a new one.
 - *Disconnect session …* is offered for read-only workspaces, too, when their session no longer answers.
 - Disconnecting, closing a workspace and quitting no longer wait for workspace files on a share that does not answer; the sessions close at once.

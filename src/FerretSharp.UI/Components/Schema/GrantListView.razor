@@ -241,12 +241,15 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (!_loaded)
+        // Not while a change of this view runs: it reads once more itself when it is over.
+        if (!_loaded || Shell.Shows(Tab) && !_run.Busy && _follower.Moved(Active.Schema))
         {
             _loaded = true;
             await LoadAsync();
         }
     }
+
+    private readonly SchemaFollower _follower = new();
 
     /// <summary>The schema's objects with their grants, then the users (suggestions; the list works without them).</summary>
     private async Task LoadAsync()
@@ -256,6 +259,7 @@
             return;
         }
 
+        _follower.Moved(schema); // what is read now is of this state
         _cts?.Cancel();
         _cts?.Dispose();
         var cts = _cts = new CancellationTokenSource();

@@ -234,6 +234,8 @@ public sealed class StatementRunner(
         }
 
         using var running = ddl;
+        var on = scope.Active.Profile; // gone once the connection is
+        var started = false;
         var ran = await shell.RunDbAsync(logger, scope.Active, async () =>
         {
             // The schema shown from the cache (WP-47): DDL builds on it and waits for its check against the database
@@ -243,6 +245,7 @@ public sealed class StatementRunner(
                 await schema.WhenCheckedAsync(cancellationToken);
             }
 
+            started = true;
             await scope.Workspaces.ExecuteDdlAsync(workspaceId, statement, cancellationToken);
         }, cancellationToken);
         if (!ran.Succeeded)
@@ -253,16 +256,29 @@ public sealed class StatementRunner(
             // whose status could not be read.
             if (ran.Error is not (TriggerCompileException or TriggerNotCheckedException))
             {
+                if (started && (ran.Cancelled || ran.Error is { IsConnectionLost: true }))
+                {
+                    Noted(); // Oracle may have run it all the same; only what a check really finds is marked (deep review 3.86.0 schema-objects, A7)
+                }
+
                 return failed;
             }
 
-            lifecycle.DdlRan?.Invoke(scope.Id, statement);
+            Noted();
             return failed with { SchemaChanged = true };
         }
 
-        lifecycle.DdlRan?.Invoke(scope.Id, statement);
+        Noted();
         var logged = await LogAsync(scope, log, at, DateTimeOffset.Now - at, ddl: true);
         return new StatementOutcome(at, DateTimeOffset.Now - at) { SchemaChanged = true, History = logged };
+
+        void Noted()
+        {
+            if (on is not null)
+            {
+                lifecycle.DdlRan?.Invoke(on, statement);
+            }
+        }
     }
 
     /// <summary>

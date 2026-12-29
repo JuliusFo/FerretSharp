@@ -81,6 +81,12 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
     /// <summary>When the dictionary was read for what the cache holds now (also when it came from <see cref="Fill"/>).</summary>
     public DateTimeOffset? LoadedAt { get; private set; }
 
+    /// <summary>
+    /// Counts the reads that may tell something new to a view that asked the database itself: all but the check of a schema shown from the cache,
+    /// for the view asked as late (deep review 3.86.0 schema-objects, A5).
+    /// </summary>
+    public int Reads { get; private set; }
+
     /// <summary>What the cache holds now, to keep for the next connect (WP-47); null before the first load.</summary>
     public SchemaState? State { get; private set; }
 
@@ -170,6 +176,7 @@ public sealed class SchemaCache(ISchemaReader reader, string owner)
 
         var state = new SchemaState(Owner, DateTimeOffset.Now, tables, plSql, foreignKeys, primaryKeys, keyNamed, Others(synonymTargets, tables, plSql));
         Apply(state);
+        Reads += IsChecking ? 0 : 1;
         CachedAt = null;
         _checked.TrySetResult();
         _read.TrySetResult();

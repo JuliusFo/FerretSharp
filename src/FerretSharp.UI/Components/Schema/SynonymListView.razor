@@ -5,6 +5,7 @@
 @using FerretSharp.Core.Ddl
 @using FerretSharp.Core.Oracle
 @using FerretSharp.Core.Schema
+@using Microsoft.AspNetCore.Components.Web.Virtualization
 @inherits FerretComponent
 @implements IDisposable
 @inject ILogger<SynonymListView> Logger
@@ -43,7 +44,7 @@
 
                 @if (_synonyms is { } all)
                 {
-                    var shown = Tab.OnlyBroken ? all.Where(IsBroken).ToList() : all;
+                    var shown = Shown;
                     <section>
                         <div class="structure-columns-head">
                             <h2>@TextFormat.Format(SchemaViewText.SynonymList_Heading, Owner) <span class="count">@shown.Count</span></h2>
@@ -54,15 +55,13 @@
                         }
                         else
                         {
-                            <table class="columns">
+                            <table class="columns virtual">
                                 <thead>
                                     <tr><th>@SchemaViewText.Head_Name</th><th>@SchemaViewText.Head_Target</th><th>@SchemaViewText.Head_Type</th><th>@SchemaViewText.Head_Status</th><th></th></tr>
                                 </thead>
                                 <tbody>
-                                    @foreach (var row in shown)
-                                    {
-                                        var s = row;
-                                        <tr class="@(s.Synonym == _drop ? "selected" : "")">
+                                    <Virtualize TItem="SchemaSynonym" Items="shown" ItemSize="RowHeight" SpacerElement="tr" Context="s">
+                                        <tr @key="s" class="@(s.Synonym == _drop ? "selected" : "")">
                                             <td class="mono">@s.Name</td>
                                             <td class="mono">@s.Target</td>
                                             <td>@s.TargetType</td>
@@ -72,7 +71,7 @@
                                                         @onclick="() => (_drop, _missingPrivilege) = (s.Synonym, null)">@SchemaViewText.Synonyms_Drop</button>
                                             </td>
                                         </tr>
-                                    }
+                                    </Virtualize>
                                 </tbody>
                             </table>
                         }
@@ -99,6 +98,28 @@
     public SynonymListTab Tab { get; set; } = null!;
 
     private IReadOnlyList<SchemaSynonym>? _synonyms;
+
+    /// <summary>Estimated height of a row, for the space the rows not drawn take.</summary>
+    private const float RowHeight = 29;
+
+    private (IReadOnlyList<SchemaSynonym>? Of, bool OnlyBroken, List<SchemaSynonym> Rows)? _list;
+
+    /// <summary>
+    /// Worked out once per read and filter, and only the rows in view are drawn, as in the list of grants: a login with a synonym on each of 5,000
+    /// tables had them all drawn with every edit in any tab (deep review 3.86.0 schema-objects, A21).
+    /// </summary>
+    private List<SchemaSynonym> Shown
+    {
+        get
+        {
+            if (_list is not { } known || !ReferenceEquals(known.Of, _synonyms) || known.OnlyBroken != Tab.OnlyBroken)
+            {
+                _list = known = (_synonyms, Tab.OnlyBroken, [.. (_synonyms ?? []).Where(s => !Tab.OnlyBroken || IsBroken(s))]);
+            }
+
+            return known.Rows;
+        }
+    }
     private DatabaseException? _error;
     private bool _loading;
     private bool _loaded;
@@ -160,12 +181,15 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (!_loaded)
+        // Not while a change of this view runs: it reads once more itself when it is over.
+        if (!_loaded || Shell.Shows(Tab) && !_run.Busy && _follower.Moved(Active.Schema))
         {
             _loaded = true;
             await LoadAsync();
         }
     }
+
+    private readonly SchemaFollower _follower = new();
 
     private async Task LoadAsync()
     {
@@ -174,6 +198,7 @@
             return;
         }
 
+        _follower.Moved(schema); // what is read now is of this state
         _cts?.Cancel();
         _cts?.Dispose();
         var cts = _cts = new CancellationTokenSource();

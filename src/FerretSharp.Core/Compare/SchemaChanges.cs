@@ -114,11 +114,32 @@ public static class SinceLastVisit
     /// The columns of an invalid view can have the type UNDEFINED, which counts as unknown only while it is invalid: they take the type of now,
     /// or a view that is only valid again would show every column as changed (second pass, N1). What else differs stays a difference.
     /// </summary>
-    private static ObjectSnapshot Valid(ObjectSnapshot view, ObjectSnapshot now) => view with
+    internal static ObjectSnapshot Valid(ObjectSnapshot view, ObjectSnapshot now) => view with
     {
         Invalid = false,
         Columns = [.. view.Columns.Select(c => c.DataType == "UNDEFINED" && now.Columns.FirstOrDefault(n => n.Name == c.Name) is { } known ? known : c)],
     };
+
+    /// <summary>
+    /// <paramref name="before"/> for a comparison with <paramref name="now"/>, if the login sees all of the schema in one of them and only a part in
+    /// the other: what came into sight or left it says nothing of the schema, so only the objects both have are compared
+    /// (deep review 3.86.0 schema-objects, A1).
+    /// </summary>
+    public static (SchemaSnapshot Snapshot, IReadOnlyList<PlSqlObjectSummary> Units) InSameSight(
+        SchemaSnapshot before, IReadOnlyList<PlSqlObjectSummary> unitsBefore, SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> units)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(now);
+        if (before.Partial == now.Partial)
+        {
+            return (before, unitsBefore);
+        }
+
+        var known = before.Objects.ToDictionary(o => o.Name, StringComparer.Ordinal);
+        var knownUnits = unitsBefore.GroupBy(u => u.Ref).ToDictionary(g => g.Key, g => g.First());
+        return (before with { Partial = now.Partial, Objects = [.. now.Objects.Select(o => known.GetValueOrDefault(o.Name) ?? o)] },
+            [.. units.Select(u => knownUnits.GetValueOrDefault(u.Ref) ?? u)]);
+    }
 
     /// <summary>Entries of <paramref name="now"/> whose key <paramref name="seen"/> does not have; none if nothing was seen of a model.</summary>
     public static IReadOnlyList<ModelIssue> NewModelIssues(IReadOnlyCollection<string>? seen, IReadOnlyList<ModelIssue> now)

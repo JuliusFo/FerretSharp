@@ -463,4 +463,18 @@ public sealed class ShellStateTabsTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _app.DisposeAsync();
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the dialog of the schema history goes with the connection shown: back there, it does not come up again unasked.</summary>
+    [Fact]
+    public async Task Showing_another_connection_closes_the_schema_history()
+    {
+        var first = await _app.OpenAsync(TestApp.Profile("A"));
+        var second = await _app.OpenAsync(TestApp.Profile("B"));
+        _app.Shell.OpenSchemaHistory(second.Id);
+
+        _app.Shell.ShowConnection(first.Id);
+        _app.Shell.ShowConnection(second.Id);
+
+        Assert.Null(_app.Shell.SchemaHistoryOf);
+    }
 }

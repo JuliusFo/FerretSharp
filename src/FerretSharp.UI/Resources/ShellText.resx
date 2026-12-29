@@ -1968,6 +1968,12 @@
   <data name="Visit_OwnTitle" xml:space="preserve">
     <value>DDL that ran in FerretSharp named this object since the check before. It does not count as new.</value>
   </data>
+  <data name="Visit_Partial" xml:space="preserve">
+    <value>The login sees only a part of this schema: “removed” can also mean that it lost a right, “new” that it was given one.</value>
+  </data>
+  <data name="History_SearchIncomplete" xml:space="preserve">
+    <value>Some entries do not hold all of their changes; the search cannot find what was left out.</value>
+  </data>
   <data name="History_Title" xml:space="preserve">
     <value>Schema history</value>
     <comment>Title of the dialog (WP-120)</comment>

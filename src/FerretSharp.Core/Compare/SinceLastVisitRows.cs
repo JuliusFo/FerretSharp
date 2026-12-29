@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using FerretSharp.Core.Schema;
 
 namespace FerretSharp.Core.Compare;
@@ -20,6 +21,13 @@ public sealed record VisitObjectRow(string Name, CompareKind Kind, VisitChange C
 {
     /// <summary>DDL that ran in FerretSharp named the object since the check before (WP-120).</summary>
     public bool Own { get; init; }
+
+    /// <summary>Lines left out beyond <see cref="SchemaHistoryEntry.MaxLines"/> (in the history).</summary>
+    public int MoreLines { get; init; }
+
+    /// <summary>What it takes in a list: itself and its lines.</summary>
+    [JsonIgnore]
+    public int Rows => 1 + Lines.Count;
 }
 
 /// <summary>A PL/SQL unit that is new, gone or became invalid.</summary>
@@ -54,13 +62,24 @@ public static class SinceLastVisitRows
             return [];
         }
 
-        return row.Children.Where(child => child.Differs).Select(child =>
+        // What differs of the object itself: partitioned, a view in place of a table, another spelling – "changed" alone told nothing (deep
+        // review 3.86.0 schema-objects, A17).
+        IEnumerable<VisitChangeLine> self = row.Differs ? [new VisitChangeLine(row.Kind, NameNow(row), VisitChange.Changed, Then(row), Now(row))] : [];
+        return self.Concat(row.Children.Where(child => child.Differs).Select(child =>
         {
             var change = ChangeOf(child);
+            if (child.Cells[1].State == CellState.OtherCase && child.Cells[0].Definition == child.Cells[1].Definition)
+            {
+                return new VisitChangeLine(child.Kind, child.Name, change, Then(child), Now(child));
+            }
+
             var text = child.Kind != CompareKind.Definition;
             return new VisitChangeLine(child.Kind, child.Name, change,
                 text && change != VisitChange.Added ? child.Cells[0].Definition : null,
                 text && change != VisitChange.Removed ? child.Cells[1].Definition : null);
-        }).ToList();
+        })).ToList();
+
+        static string? Then(CompareRow of) => of.Cells[1].State == CellState.OtherCase ? of.Cells[0].Name ?? of.Name : of.Cells[0].Definition;
+        static string? Now(CompareRow of) => of.Cells[1].State == CellState.OtherCase ? NameNow(of) : of.Cells[1].Definition;
     }
 }

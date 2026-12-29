@@ -620,7 +620,7 @@
     <value>Änderungen seit dem letzten Besuch</value>
   </data>
   <data name="Settings_SinceLastVisitHint" xml:space="preserve">
-    <value>Nach dem Verbinden wird die Struktur des Schemas (Tabellen, Views, Spalten, Constraints, Indizes, PL/SQL) im Hintergrund mit dem verglichen, was du zuletzt gesehen hast. Gelesen wird sie über eine eigene Session, aber nur, wenn eine kurze Abfrage sagt, dass sich seit dem letzten Lesen etwas bewegt hat. Hat sich etwas geändert, zeigt die Statusleiste, wie viele Änderungen es sind; sie zählen, bis du sie ansiehst, außer denen aus FerretSharp. Der Schema-Verlauf der Verbindung hält alle fest. Mit C#-Modell zählen auch neue Einträge im Modellbericht. War die Verbindung weniger als eine Stunde weg, wird nicht sofort neu gelesen.</value>
+    <value>Nach dem Verbinden wird die Struktur des Schemas (Tabellen, Views, Spalten, Constraints, Indizes, PL/SQL) im Hintergrund mit dem verglichen, was du zuletzt gesehen hast. Gelesen wird sie über eine eigene Session, aber nur, wenn eine kurze Abfrage sagt, dass sich seit dem letzten Lesen etwas bewegt hat. Hat sich etwas geändert, zeigt die Statusleiste, wie viele Änderungen es sind; sie zählen, bis du sie ansiehst, außer denen aus FerretSharp. Der Schema-Verlauf der Verbindung hält alle fest. Mit C#-Modell zählen auch neue Einträge im Modellbericht. War die Verbindung weniger als eine Stunde weg, wird nicht sofort neu gelesen. Bei offener Verbindung eingeschaltet, wirkt es mit der nächsten Prüfung im Hintergrund oder dem nächsten Verbinden.</value>
   </data>
   <data name="Settings_WatchSchema" xml:space="preserve">
     <value>Im Hintergrund auf Änderungen prüfen</value>

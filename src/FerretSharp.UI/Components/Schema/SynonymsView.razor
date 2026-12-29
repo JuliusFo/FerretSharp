@@ -31,7 +31,7 @@
         </div>
         <DdlDraftPanel WorkspaceId="WorkspaceId" State="_run" StopsWhenClosed="true" Steps="draft.Steps" Problems="draft.Problems" Warnings="draft.Warnings" ConfirmNotes="draft.Warnings"
                        FileName="@($"{DateTime.Now:yyyy-MM-dd}_{draft.Synonym?.Name ?? "SYNONYM"}.sql")"
-                       OnRan="OnRanAsync" OnFailed="r => OnFailed(r, draft.Synonym, create: true)" OnClose="Close" />
+                       OnRan="OnRanAsync" OnFailed="r => OnFailed(r, draft.Of(r.Failed), create: true)" OnClose="Close" />
         @PrivilegeHint()
     </section>
 }

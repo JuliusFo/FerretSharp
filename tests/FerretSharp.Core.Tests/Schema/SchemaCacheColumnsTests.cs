@@ -193,4 +193,17 @@ public class SchemaCacheColumnsTests
 
         Assert.True(cache.WhenRead.IsCompletedSuccessfully);
     }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the schema's own columns first, also if a synonym into another one is listed before.</summary>
+    [Fact]
+    public async Task The_own_columns_are_read_first()
+    {
+        _reader.GetSynonymTargetsAsync(Owner, Arg.Any<CancellationToken>()).Returns(new SynonymTargets([Produkt with { Synonym = new SynonymInfo(Owner, "A_PRODUKT") }], []));
+        var asked = new List<string>();
+        _reader.GetColumnsAsync(Arg.Do<string>(asked.Add), Arg.Any<CancellationToken>()).Returns(Columns(("X", "ID")));
+
+        await (await LoadedAsync()).GetSearchColumnsAsync(Ct);
+
+        Assert.Equal([Owner, "ERP"], asked);
+    }
 }
