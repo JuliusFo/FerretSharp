@@ -126,6 +126,14 @@ public sealed partial class OracleSchemaReader
         progress?.Report(OracleText.SnapshotStepColumns);
         var columns = await ReadColumnsByTableAsync(SnapshotColumnsSql, parameters, many: true, cancellationToken);
 
+        if (objects.Exists(o => !columns.ContainsKey(o.Name)))
+        {
+            // Dropped between the two queries: it stood there with all of its columns gone, and as removed only the next time (deep review
+            // 3.86.0 schema-objects, A18). Asked again, not guessed: a table can have no column the user made.
+            var still = (await GetTablesAsync(owner, cancellationToken)).Select(o => o.Name).ToHashSet(StringComparer.Ordinal);
+            objects.RemoveAll(o => !columns.ContainsKey(o.Name) && !still.Contains(o.Name));
+        }
+
         progress?.Report(OracleText.SnapshotStepConstraints);
         var constraintColumns = await ReadNameListsAsync(SnapshotConstraintColumnsSql, parameters, cancellationToken, many: true);
         var referenced = await ReadNameListsAsync(SnapshotReferencedColumnsSql, parameters, cancellationToken, many: true);

@@ -43,7 +43,25 @@ public sealed class SynonymDraft(TableRef target, string schemaOwner, Func<strin
             ? new SynonymInfo(Public ? SynonymInfo.PublicOwner : schemaOwner, name)
             : null;
 
-    public IReadOnlyList<DdlStep> Steps => Synonym is { } synonym ? [SynonymDdl.Create(synonym, Target)] : [];
+    public IReadOnlyList<DdlStep> Steps
+    {
+        get
+        {
+            if (Synonym is not { } synonym)
+            {
+                return [];
+            }
+
+            var step = SynonymDdl.Create(synonym, Target);
+            _statements[step.Sql] = synonym;
+            return [step];
+        }
+    }
+
+    private readonly Dictionary<string, SynonymInfo> _statements = new(StringComparer.Ordinal);
+
+    /// <summary>The synonym a statement of <see cref="Steps"/> creates: name and kind may have changed while it ran (deep review 3.86.0 schema-objects, A23).</summary>
+    public SynonymInfo? Of(string? statement) => statement is null ? null : _statements.GetValueOrDefault(statement);
 
     /// <summary>What keeps it from running: no name, a name Oracle cannot take, the check still running, the name taken.</summary>
     public IReadOnlyList<string> Problems

@@ -39,11 +39,14 @@ public abstract class HistoryFileStore<TEntry>(string directory, int fileVersion
     }
 
     /// <summary>As <see cref="AddAsync"/>, for who has to know whether the file holds the entry now (WP-120).</summary>
-    /// <returns>False if it does not: locked for the moment, or a newer FerretSharp's.</returns>
+    /// <returns>
+    /// False if it does not: locked for the moment, or a newer FerretSharp's. True for a connection deleted meanwhile: there is nothing to keep
+    /// it for (deep review 3.86.0 schema-objects, A13).
+    /// </returns>
     public Task<bool> TryAddAsync(Guid connectionId, TEntry entry, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return _gate.SaveAsync(async () => (await AddToFileAsync(connectionId, entry, null, cancellationToken)).Stored, cancellationToken);
+        return _gate.SaveAsync(async () => _deleted.Contains(connectionId) || (await AddToFileAsync(connectionId, entry, null, cancellationToken)).Stored, cancellationToken);
     }
 
     private async Task<(IReadOnlyList<TEntry> Entries, bool Stored)> AddToFileAsync(Guid connectionId, TEntry entry, Func<TEntry, TEntry>? each, CancellationToken cancellationToken)

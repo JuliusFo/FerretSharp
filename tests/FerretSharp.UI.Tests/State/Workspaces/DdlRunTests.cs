@@ -217,7 +217,7 @@ public sealed class DdlRunTests
             [new PlSqlError(PlSqlPart.Spec, 1, 99, "PLS-00201: Bezeichner 'X' muss deklariert werden", false)], isEnabled: false, statement: null);
         app.FailDdl = sql => sql == trigger ? compileError : null;
         var noted = new List<(Guid, string)>();
-        app.Lifecycle.DdlRan = (connection, sql) => noted.Add((connection, sql));
+        app.Lifecycle.DdlRan = (connection, sql) => noted.Add((connection.Id, sql));
 
         var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(trigger, Second), null, null, null, Ct);
 
@@ -395,4 +395,42 @@ public sealed class DdlRunTests
     }
 
     private static IReadOnlyList<DdlStep> Steps(params string[] statements) => [.. statements.Select(s => new DdlStep("KUNDEN", DdlStepKind.AddColumn, s))];
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: every statement that ran is noted as the user's own for the schema history (WP-120), one that failed is not.</summary>
+    [Fact]
+    public async Task Ddl_that_ran_is_noted_for_the_schema_history_and_ddl_that_failed_is_not()
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        app.FailDdl = sql => sql == Third ? new DatabaseException("ORA-01430", "ORA-01430") : null;
+        var noted = new List<(Guid, string)>();
+        app.Lifecycle.DdlRan = (connection, sql) => noted.Add((connection.Id, sql));
+
+        await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First, Second, Third), null, null, null, Ct);
+
+        Assert.Equal([(scope.Id, First), (scope.Id, Second)], noted);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, A7: the connection went, or the run was cancelled, while the statement was at the database: it may have run all the same, and then the
+    /// change is the user's own. One refused is not noted.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Ddl_whose_end_is_not_known_is_noted_as_well(bool cancelled)
+    {
+        await using var app = new TestApp();
+        var scope = await app.OpenAsync(TestApp.Profile("Test"));
+        using var cancel = new CancellationTokenSource();
+        app.OnDdl = cancelled ? () => cancel.CancelAsync() : null;
+        app.FailDdl = _ => cancelled ? null : TestApp.LostError();
+        var noted = new List<string>();
+        app.Lifecycle.DdlRan = (_, sql) => noted.Add(sql);
+
+        var result = await app.Lifecycle.Statements.RunDdlAsync(scope.Workspaces.Active!.Id, Steps(First, Second), null, null, null, cancel.Token);
+
+        Assert.True(result.Uncertain);
+        Assert.Equal([First], noted);
+    }
 }

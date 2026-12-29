@@ -26,6 +26,9 @@ public sealed record OwnDdl(OwnDdlKind Kind, string? Owner, string Name)
     /// <summary>A <c>DROP</c>: what hangs on the object goes with it, known before the structure is read again.</summary>
     public bool Drops { get; init; }
 
+    /// <summary>With the schema a statement without owner means: that of the login it ran as.</summary>
+    public OwnDdl On(string login) => this with { Owner = Owner ?? login };
+
     /// <summary>
     /// The objects <paramref name="statement"/> changes itself: the table of <see cref="SqlAnalysis.DdlTableOf"/>, else what <c>CREATE</c>,
     /// <c>ALTER</c> or <c>DROP</c> names; two for a rename, none for what the history does not know (a sequence, GRANT). Not what it only refers to (the parent of a foreign key), nor what becomes invalid by it – that is news.
@@ -87,7 +90,14 @@ public sealed record OwnDdl(OwnDdlKind Kind, string? Owner, string Name)
 
                 if (token.IsWord("PACKAGE") || token.IsWord("PROCEDURE") || token.IsWord("FUNCTION") || token.IsWord("TRIGGER"))
                 {
-                    Take(OwnDdlKind.Unit, SqlAnalysis.DdlTargetAt(tokens, tokens[i + 1].IsWord("BODY") ? i + 2 : i + 1));
+                    var unit = SqlAnalysis.DdlTargetAt(tokens, tokens[i + 1].IsWord("BODY") ? i + 2 : i + 1);
+                    Take(OwnDdlKind.Unit, unit);
+                    if (tokens[0].IsWord("ALTER") && tokens.FindIndex(t => t.IsWord("RENAME")) is var rename and > 0 && rename + 2 < tokens.Count
+                        && tokens[rename + 1].IsWord("TO") && SqlAnalysis.DdlName(tokens, rename + 2) is { } renamed)
+                    {
+                        found.Add(new(OwnDdlKind.Unit, unit?.Owner, renamed)); // ALTER TRIGGER … RENAME TO (deep review 3.86.0 schema-objects, A8)
+                    }
+
                     break;
                 }
 
@@ -108,7 +118,7 @@ public sealed record OwnDdl(OwnDdlKind Kind, string? Owner, string Name)
 /// <summary>Finds the user's own changes among those of a check; pure.</summary>
 public static class OwnChanges
 {
-    /// <param name="login">The schema a statement without owner means.</param>
+    /// <param name="own">With their owner: only the connection a statement ran on knows whose schema one without it meant.</param>
     /// <param name="before">The structure of the check before and of this one: an index is known by its table there.</param>
     /// <param name="unitsBefore">The units of the check before: a trigger is known by its table there.</param>
     /// <remarks>
@@ -117,11 +127,11 @@ public static class OwnChanges
     /// <c>CREATE OR REPLACE VIEW</c> drops (decisions of the user, 2026-12-28): side effects easily missed.
     /// </remarks>
     public static SchemaHistoryEntry Mark(
-        SchemaHistoryEntry entry, IReadOnlyCollection<OwnDdl> own, string login, SchemaSnapshot before, SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> unitsBefore)
+        SchemaHistoryEntry entry, IReadOnlyCollection<OwnDdl> own, SchemaSnapshot before, SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> unitsBefore)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(own);
-        var mine = own.Where(o => (o.Owner ?? login) == entry.Owner).ToList();
+        var mine = own.Where(o => o.Owner == entry.Owner).ToList();
         if (mine.Count == 0)
         {
             return entry;
@@ -151,6 +161,8 @@ public static class OwnChanges
 
     /// <summary>
     /// Without the foreign keys that referenced one of <paramref name="gone"/>, or went with a key of one of <paramref name="lostKey"/>, the table did not change.
+    /// Nor without those that only follow such a key: its column renamed, or it was disabled with <c>CASCADE</c> – each child table counted as
+    /// news (deep review 3.86.0 schema-objects, A3; measured).
     /// </summary>
     private static bool LostOnlyKeysTo(HashSet<TableRef> gone, HashSet<TableRef> lostKey, VisitObjectRow row, SchemaSnapshot before, SchemaSnapshot now)
     {
@@ -160,9 +172,15 @@ public static class OwnChanges
             return false;
         }
 
-        var left = after.Constraints.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
-        var keys = then.Constraints.Where(c => c.References is { } table && (gone.Contains(table) || (lostKey.Contains(table) && !left.Contains(c.Name)))).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var left = after.Constraints.ToDictionary(c => c.Name, StringComparer.Ordinal);
+        var keys = then.Constraints.Where(c => c.References is { } table && (gone.Contains(table) || (lostKey.Contains(table) && (!left.TryGetValue(c.Name, out var kept) || Follows(c, kept)))))
+            .Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         return keys.Count > 0 && Same(now, Without(then), Without(after));
+
+        // Only what comes with the key: the columns it references, and whether it is enabled and validated.
+        static bool Follows(ConstraintInfo then, ConstraintInfo now) =>
+            then.References == now.References && then.Columns.SequenceEqual(now.Columns, StringComparer.Ordinal) && then.OnDelete == now.OnDelete
+            && then.Deferrable == now.Deferrable && then.InitiallyDeferred == now.InitiallyDeferred;
 
         ObjectSnapshot Without(ObjectSnapshot table) => table with { Constraints = [.. table.Constraints.Where(c => !keys.Contains(c.Name))] };
     }
@@ -180,9 +198,17 @@ public static class OwnChanges
         var after = now.Objects.ToDictionary(o => o.Name, StringComparer.Ordinal);
         foreach (var name in entry.Objects.Where(o => o.Own).SelectMany(o => new[] { o.Name, o.Table.Name }).Distinct(StringComparer.Ordinal))
         {
-            if (Same(seen.Snapshot, objects.GetValueOrDefault(name), then.GetValueOrDefault(name)))
+            var (known, old, current) = (objects.GetValueOrDefault(name), then.GetValueOrDefault(name), after.GetValueOrDefault(name));
+
+            // A view that broke meanwhile and that the user repaired: valid again it is no news, only their own query is left (A9).
+            if (current is { Kind: TableKind.View, Invalid: false } && known is not null && old is not null)
             {
-                Put(objects, name, after.GetValueOrDefault(name));
+                (known, old) = (SinceLastVisit.Valid(known, current), SinceLastVisit.Valid(old, current));
+            }
+
+            if (Same(seen.Snapshot, known, old))
+            {
+                Put(objects, name, current);
             }
         }
 

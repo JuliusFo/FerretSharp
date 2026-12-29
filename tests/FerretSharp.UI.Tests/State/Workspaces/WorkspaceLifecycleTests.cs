@@ -604,4 +604,39 @@ public sealed class WorkspaceLifecycleTests : IAsyncDisposable
 
         Assert.Equal((1, 2), (commits, later.Changes!.PendingCount));
     }
+
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, part C: deleting a connection takes its schema history, the structure read last and what was seen along, and a check still on its way does not
+    /// bring them back – until the connection is saved once more from another window and connects.
+    /// </summary>
+    [Fact]
+    public async Task A_deleted_connection_leaves_no_schema_history_and_gets_one_again_when_it_is_back()
+    {
+        using var folder = new FerretSharp.Testing.TestFolder();
+        var history = new FerretSharp.Core.Compare.SchemaHistoryStore(folder.Combine("history"));
+        var states = new FerretSharp.Core.Schema.SchemaStateStore(folder.Combine("schema"));
+        var controller = new ShellController(_app.Shell, _app.Hub, _app.Window, _app.Connections, _app.Settings, _app.History,
+            new FerretSharp.Core.Workspaces.ConditionHistoryStore(folder.Combine("conditions")), new FerretSharp.Core.Workspaces.RecentObjectStore(folder.Combine("recent")),
+            new QueuedShellHost(), Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, _app.Time, schemaStates: states, schemaHistory: history);
+        var profile = TestApp.Profile("ERP Test");
+        await _app.Connections.SaveAsync(profile, "pw", Ct);
+        var none = new FerretSharp.Core.Compare.SchemaSnapshot("APP_USER", DateTimeOffset.UnixEpoch, []);
+        async Task<(bool History, bool Read)> KeepAsync()
+        {
+            await history.TryAddAsync(profile.Id, new("APP_USER", "APP_USER@db", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, [], []), Ct);
+            await states.SaveLastAsync(profile.Id, new("APP_USER", DateTimeOffset.UnixEpoch, none, [], null), "APP_USER@db", Ct);
+            return Files();
+        }
+
+        (bool, bool) Files() => ((File.Exists(Path.Combine(history.Directory, profile.Id.ToString("D") + ".json"))), File.Exists(states.ReadPath(profile.Id)));
+        Assert.Equal((true, true), await KeepAsync());
+
+        await controller.Lifecycle.DeleteAsync(profile);
+        Assert.Equal((false, false), Files());
+        Assert.Equal((false, false), await KeepAsync());
+
+        await _app.Connections.SaveAsync(profile, "pw", Ct);
+        await controller.Lifecycle.ConnectInBackgroundAsync(profile);
+        Assert.Equal((true, true), await KeepAsync());
+    }
 }

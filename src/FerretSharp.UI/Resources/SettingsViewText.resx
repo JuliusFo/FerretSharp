@@ -726,7 +726,7 @@
     <comment>Setting label (WP-47).</comment>
   </data>
   <data name="Settings_SinceLastVisitHint" xml:space="preserve">
-    <value>After connecting, the structure of the schema (tables, views, columns, constraints, indexes, PL/SQL) is compared in the background with what you saw last. It is read on a session of its own, but only if a short query says that something moved since it was read last. If something changed, the status bar shows how many changes there are; they count until you look at them, except those made in FerretSharp. The schema history of the connection keeps them all. With a C# model, new entries of the model report count too. A connection that was gone for less than an hour is not read again at once.</value>
+    <value>After connecting, the structure of the schema (tables, views, columns, constraints, indexes, PL/SQL) is compared in the background with what you saw last. It is read on a session of its own, but only if a short query says that something moved since it was read last. If something changed, the status bar shows how many changes there are; they count until you look at them, except those made in FerretSharp. The schema history of the connection keeps them all. With a C# model, new entries of the model report count too. A connection that was gone for less than an hour is not read again at once. Switched on while a connection is open, it takes effect with the next look in the background or the next connect.</value>
   </data>
   <data name="Settings_WatchSchema" xml:space="preserve">
     <value>Look for changes in the background</value>

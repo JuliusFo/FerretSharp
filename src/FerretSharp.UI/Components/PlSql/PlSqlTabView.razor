@@ -111,8 +111,15 @@
     protected override async Task OnParametersSetAsync()
     {
         _visited.Add(Tab.View);
+        if (Shell.Shows(Tab) && _follower.Moved(Active.Schema))
+        {
+            _version++;
+        }
+
         await LoadErrorsAsync();
     }
+
+    private readonly SchemaFollower _follower = new();
 
     /// <summary>The compile errors: the count in the toolbar, markers in the source, the "Errors" view.</summary>
     private async Task LoadErrorsAsync()

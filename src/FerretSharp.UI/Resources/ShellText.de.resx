@@ -1617,6 +1617,12 @@
   <data name="Visit_OwnTitle" xml:space="preserve">
     <value>Ein DDL aus FerretSharp nannte dieses Objekt seit der vorigen Prüfung. Es zählt nicht als neu.</value>
   </data>
+  <data name="Visit_Partial" xml:space="preserve">
+    <value>Der Login sieht nur einen Teil dieses Schemas: „entfernt“ kann auch heißen, dass ihm ein Recht fehlt, „neu“, dass er eines bekommen hat.</value>
+  </data>
+  <data name="History_SearchIncomplete" xml:space="preserve">
+    <value>Einige Einträge halten nicht alle ihre Änderungen; was dort fehlt, findet die Suche nicht.</value>
+  </data>
   <data name="History_Title" xml:space="preserve">
     <value>Schema-Verlauf</value>
   </data>

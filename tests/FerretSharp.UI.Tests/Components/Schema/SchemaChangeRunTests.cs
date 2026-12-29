@@ -72,7 +72,7 @@ public sealed class SchemaChangeRunTests : ComponentTest
         App.FailDdl = _ => Refused;
         var view = await SynonymsAsync();
 
-        var run = await RunFirstRowAsync(view, "tbody tr:nth-child(1) .link-btn");
+        var run = await RunFirstRowAsync(view, "tbody .link-btn");
 
         await view.WaitForAssertionAsync(() => Assert.All(view.FindAll("tbody .link-btn"), b => Assert.True(b.HasAttribute("disabled"))));
         _held.SetResult();
@@ -88,11 +88,10 @@ public sealed class SchemaChangeRunTests : ComponentTest
     {
         App.FailDdl = _ => Refused;
         var view = await SynonymsAsync();
-        var run = await RunFirstRowAsync(view, "tbody tr:nth-child(1) .link-btn");
+        var run = await RunFirstRowAsync(view, "tbody .link-btn");
 
         await DisposeComponentsAsync();
-        _held.SetResult();
-        await run;
+        await run.WaitAsync(Wait.Limit, Ct); // ended by the cancel alone: released, the statement could be through before it (deep review 3.86.0 schema-objects, C11)
 
         // The fake ends with the token: "cancelled"; the text of an Oracle error goes the same way (DdlDraftPanel.Failure).
         await Wait.UntilAsync(() => App.Shell.Work.Notices.Entries.Any(n => n.Text.StartsWith("APP_USER.A: Der Tab wurde geschlossen", StringComparison.Ordinal)
@@ -191,5 +190,58 @@ public sealed class SchemaChangeRunTests : ComponentTest
         Assert.Empty(view.FindComponents<GrantRow>());
         Assert.Contains("FREI", view.Find("tbody").TextContent, StringComparison.Ordinal);
         Assert.DoesNotContain("KUNDEN", view.Find("tbody").TextContent, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, A5: the lists of a schema follow it like the objects' tabs – once for a change of their own, not twice (all grants of a schema are the
+    /// dearest read over the VPN).
+    /// </summary>
+    [Fact]
+    public async Task The_lists_of_a_schema_follow_it_and_read_once_after_their_own_change()
+    {
+        var reads = 0;
+        App.Dictionary += reader => reader.GetSchemaSynonymsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Interlocked.Increment(ref reads);
+            return [new SchemaSynonym("APP_USER", "A", "ERP", "WEG", null, null, SynonymTargetState.Missing), new SchemaSynonym("APP_USER", "B", "ERP", "WEG", null, null, SynonymTargetState.Missing)];
+        });
+        var view = await SynonymsAsync();
+        var scope = App.Window.Shown;
+        async Task ReadAsync(int times)
+        {
+            await Wait.UntilAsync(() => Volatile.Read(ref reads) >= times, "the list is read");
+            await view.InvokeAsync(() => Task.CompletedTask);
+            Assert.Equal(times, Volatile.Read(ref reads));
+        }
+
+        await ReadAsync(1);
+        view.Render();
+        await ReadAsync(1);
+        await App.Lifecycle.RefreshSchemaAsync(scope);
+        view.Render();
+        await ReadAsync(2);
+
+        var run = await RunFirstRowAsync(view, "tbody .link-btn");
+        _held.SetResult();
+        await run;
+        view.Render();
+        await ReadAsync(3);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A21: a login with a synonym on each of 5,000 tables had all of them drawn with every edit in any tab.</summary>
+    [Fact]
+    public async Task Only_the_synonyms_in_view_are_drawn()
+    {
+        App.Dictionary = reader => reader.GetSchemaSynonymsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
+            [.. Enumerable.Range(0, 5000).Select(i => new SchemaSynonym("APP_USER", $"S{i:0000}", "ERP", "T", null, null, i % 2 == 0 ? SynonymTargetState.Missing : SynonymTargetState.Ok))]);
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenSynonymList()!;
+        var view = Render<SynonymListView>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle).Add(c => c.Tab, tab));
+
+        await view.WaitForAssertionAsync(() => Assert.Contains("5000", view.Find("h2 .count").TextContent, StringComparison.Ordinal));
+        Assert.InRange(view.FindAll("tbody .link-btn").Count, 0, 500);
+        await FireAsync(view, ".tab-toolbar input", i => i.ChangeAsync(true));
+        Assert.Equal("2500", view.Find("h2 .count").TextContent);
     }
 }

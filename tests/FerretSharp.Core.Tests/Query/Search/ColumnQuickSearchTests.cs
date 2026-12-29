@@ -28,8 +28,8 @@ public class ColumnQuickSearchTests
 
     private static ColumnInfo Column(string name) => new(name, "VARCHAR2", 50, false, null, null, true, false, null, 1);
 
-    private static List<string> Find(string? query) =>
-        ColumnQuickSearch.Find(Tables, query, t => Entities.GetValueOrDefault(t.Name), (t, c) => Properties.GetValueOrDefault((t.Name, c)))
+    private static List<string> Find(string? query, IEnumerable<TableColumns>? tables = null) =>
+        ColumnQuickSearch.Find([.. tables ?? Tables], query, t => Entities.GetValueOrDefault(t.Name), (t, c) => Properties.GetValueOrDefault((t.Name, c)))
             .Select(h => $"{h.Table.DisplayName}.{h.Column.Name}").ToList();
 
     [Theory]
@@ -79,8 +79,9 @@ public class ColumnQuickSearchTests
     public void Within_a_column_rank_the_better_table_comes_first()
     {
         // ID of KUNDE_ALT is exact; KUNDE_ID starts a word in two tables: KUNDEN (its entity "Kunde" is exact) before
-        // V_KUNDEN_OFFEN (a word start); AUFTRAG does not match the table part although it has KUNDE_ID
-        Assert.Equal(["KUNDE_ALT.ID", "KUNDEN.KUNDE_ID", "V_KUNDEN_OFFEN.KUNDE_ID"], Find("kunde.id"));
+        // V_KUNDEN_OFFEN (a word start); AUFTRAG does not match the table part although it has KUNDE_ID. Whatever the list order
+        // (deep review 3.86.0 schema-objects, part C).
+        Assert.All([Tables, Tables.Reverse()], tables => Assert.Equal(["KUNDE_ALT.ID", "KUNDEN.KUNDE_ID", "V_KUNDEN_OFFEN.KUNDE_ID"], Find("kunde.id", tables)));
     }
 
     [Fact]

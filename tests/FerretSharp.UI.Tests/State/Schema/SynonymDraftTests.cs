@@ -98,4 +98,40 @@ public sealed class SynonymDraftTests
         Assert.Empty(draft.Steps);
         Assert.Empty(_asked);
     }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the answer about a name typed before comes late, after the one for the name of now.</summary>
+    [Fact]
+    public async Task A_late_answer_does_not_count_for_a_newer_name()
+    {
+        var late = new TaskCompletionSource<string?>();
+        var draft = new SynonymDraft(Target, "APP", (_, name, _) => name == "K" ? late.Task : Task.FromResult<string?>(null), _time);
+        var first = draft.SetAsync("K", isPublic: false, CancellationToken.None);
+        _time.Advance(SynonymDraft.CheckDelay);
+        await TypeAsync(draft, "KU");
+        Assert.Empty(draft.Problems);
+
+        late.SetResult("TABLE");
+        await first;
+
+        Assert.Empty(draft.Problems);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: with PUBLIC browsed a "private" synonym is one for everyone (deep review 3.84.0 schema-objects, A29).</summary>
+    [Fact]
+    public void A_synonym_in_the_schema_PUBLIC_warns_that_it_is_for_everyone() =>
+        Assert.Equal(["Ein öffentliches Synonym gilt für alle Benutzer der Datenbank."], new SynonymDraft(Target, "PUBLIC", (_, _, _) => Task.FromResult<string?>(null), _time).Warnings);
+
+    /// <summary>Deep review 3.86.0 schema-objects, A23: name and kind changed while the statement ran: what it needed is told by the synonym it was for.</summary>
+    [Fact]
+    public async Task A_statement_that_ran_is_known_by_its_synonym()
+    {
+        var draft = Draft();
+        await TypeAsync(draft, "K");
+        var ran = Assert.Single(draft.Steps).Sql;
+
+        await draft.SetAsync("K2", isPublic: true, new CancellationToken(canceled: true)).ContinueWith(_ => { }, TaskScheduler.Default);
+
+        Assert.Equal(new SynonymInfo("APP", "K"), draft.Of(ran));
+        Assert.Null(draft.Of(null));
+    }
 }

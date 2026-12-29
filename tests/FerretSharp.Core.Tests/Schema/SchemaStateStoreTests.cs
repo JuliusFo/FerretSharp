@@ -264,8 +264,12 @@ public sealed class SchemaStateStoreTests : IDisposable
 
         await store.SaveLastAsync(Connection, Last(), Source, Ct);
 
-        await store.ForgetAsync(Connection);
-        await store.ForgetAsync(Connection); // nothing left: no error
+        var halfWritten = store.SeenPath(Connection) + ".tmp"; // by a crash (deep review 3.86.0 schema-objects, A12)
+        await File.WriteAllTextAsync(halfWritten, "{", Ct);
+
+        Assert.Empty(await store.ForgetAsync(Connection));
+        Assert.Empty(await store.ForgetAsync(Connection)); // nothing left: no error
+        Assert.False(File.Exists(halfWritten));
 
         Assert.False(File.Exists(store.StatePath(Connection)));
         Assert.False(File.Exists(store.SeenPath(Connection)));
@@ -277,5 +281,60 @@ public sealed class SchemaStateStoreTests : IDisposable
         await store.AllowAsync(Connection);
         await store.SaveLastAsync(Connection, Last(), Source, Ct);
         Assert.True(File.Exists(store.ReadPath(Connection)));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the structure read last is refused like the seen one: a stamp without a name, an object twice, a file of an older version.</summary>
+    [Fact]
+    public async Task An_unusable_file_of_the_structure_read_last_counts_as_none()
+    {
+        var store = Store();
+        async Task<LastReadState?> KeptAsync(LastReadState last)
+        {
+            Assert.True(await store.SaveLastAsync(Connection, last, Source, Ct));
+            return await store.ReadLastAsync(Connection, Owner, Source, Ct);
+        }
+
+        Assert.NotNull(await KeptAsync(Last(new ObjectStamp("KUNDEN", "TABLE", "VALID", null))));
+        Assert.Null(await KeptAsync(Last(new ObjectStamp(null!, "TABLE", "VALID", null))));
+        var last = Last();
+        Assert.Null(await KeptAsync(last with { Snapshot = last.Snapshot with { Objects = [.. last.Snapshot.Objects, last.Snapshot.Objects[0]] } }));
+
+        await KeptAsync(last);
+        var path = store.ReadPath(Connection);
+        var text = await File.ReadAllTextAsync(path, Ct);
+        var older = text.Replace($"\"version\":{SchemaStateStore.CurrentSeenVersion}", $"\"version\":{SchemaStateStore.CurrentSeenVersion - 1}", StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(text, older);
+        await File.WriteAllTextAsync(path, older, Ct);
+        Assert.Null(await store.ReadLastAsync(Connection, Owner, Source, Ct));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A12: a file another program holds stays, and is named – it holds definitions of the schema.</summary>
+    [Fact]
+    public async Task A_file_that_cannot_be_removed_is_named()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Linux removes a file that is held.");
+        var store = Store();
+        Assert.Empty(await store.ForgetAsync(Guid.NewGuid())); // nothing was ever kept
+        await store.SaveLastAsync(Connection, Last(), Source, Ct);
+        await store.SaveSeenAsync(Connection, Seen(), Source, Ct);
+        await using var held = File.Open(store.ReadPath(Connection), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        Assert.Equal([store.ReadPath(Connection)], await store.ForgetAsync(Connection));
+        Assert.False(File.Exists(store.SeenPath(Connection)));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A19: what a column works out from its parts made a third of a file of dozens of megabytes, and nobody reads it back.</summary>
+    [Fact]
+    public async Task What_a_column_works_out_is_not_kept()
+    {
+        var store = Store();
+        await store.SaveLastAsync(Connection, Last(), Source, Ct);
+
+        var text = await File.ReadAllTextAsync(store.ReadPath(Connection), Ct);
+
+        Assert.Contains("\"dataType\"", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("displayType", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("needsValue", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("canStayUnknown", text, StringComparison.OrdinalIgnoreCase);
     }
 }

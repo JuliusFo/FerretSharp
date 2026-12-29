@@ -27,7 +27,7 @@
             <section class="visit-new">
                 <h3>@TextFormat.Format(ShellText.Visit_Title, TimeText.DateAndTime(shown.Changes.Since))</h3>
                 <p class="muted">@TextFormat.Format(ShellText.Visit_Intro, Active.Profile?.Name, shown.Schema.Owner)</p>
-                <SchemaChangeList Objects="NewObjects" Units="NewUnits" Schema="Active.Schema" Headings="true" OnOpenTable="OpenTable" OnOpenUnit="OpenUnit" />
+                <SchemaChangeList Objects="NewObjects" Units="NewUnits" Partial="@(shown.Read?.Snapshot.Partial == true)" Schema="Active.Schema" Headings="true" OnOpenTable="OpenTable" OnOpenUnit="OpenUnit" />
                 @if (NewIssues.Count > 0)
                 {
                     <h4>@ShellText.Visit_Model</h4>
@@ -70,7 +70,8 @@
         @if (_entries is not null)
         {
             var found = Found;
-            @foreach (var day in SchemaHistoryView.ByDay(found.Take(_limit)))
+            var page = SchemaHistoryView.Page(found, _limit, _limit / PerPage * RowsPerPage, MaxPerEntry);
+            @foreach (var day in SchemaHistoryView.ByDay(page))
             {
                 <section class="visit-day">
                     <h3>@TimeText.Date(day.Day)</h3>
@@ -85,7 +86,7 @@
                                     <span> · @entry.Owner · @entry.Source</span>
                                 }
                             </div>
-                            <SchemaChangeList Objects="entry.Objects" Units="entry.Units" Schema="@(here ? Active.Schema : null)" Max="MaxPerEntry"
+                            <SchemaChangeList Objects="entry.Objects" Units="entry.Units" Partial="entry.Partial" Schema="@(here ? Active.Schema : null)" Max="MaxPerEntry"
                                               OnOpenTable="OpenTable" OnOpenUnit="OpenUnit" />
                             @if (entry.More > 0)
                             {
@@ -95,9 +96,13 @@
                     }
                 </section>
             }
-            @if (found.Count > _limit)
+            @if (found.Count > page.Count)
             {
                 <button class="btn ghost" @onclick="() => _limit += PerPage">@ShellText.History_Older</button>
+            }
+            @if (Query.Length > 0 && _entries.Any(e => !e.IsComplete))
+            {
+                <p class="muted">@Icons.Info @ShellText.History_SearchIncomplete</p>
             }
             @if (found.Count == 0 && (_known && Visits.IsOn || Query.Length > 0) && (_new is null || Query.Length > 0 && NewObjects.Count + NewUnits.Count + NewIssues.Count == 0))
             {
@@ -117,6 +122,9 @@
 
 @code {
     private const int PerPage = 30;
+
+    /// <summary>Rows drawn per page; see <see cref="SchemaHistoryView.Page"/>.</summary>
+    private const int RowsPerPage = 2000;
     private const int MaxPerEntry = 100;
     private const int MaxIssues = 300;
 
@@ -153,17 +161,39 @@
 
     private string? Source => Active.Profile is { } profile ? SchemaStateStore.SourceOf(profile) : null;
 
-    private IReadOnlyList<VisitObjectRow> NewObjects => SchemaHistoryView.Search(_newObjects, Query);
+    private IReadOnlyList<VisitObjectRow> NewObjects => Shown.NewObjects;
 
-    private IReadOnlyList<VisitUnitRow> NewUnits => SchemaHistoryView.Search(_newUnits, Query);
+    private IReadOnlyList<VisitUnitRow> NewUnits => Shown.NewUnits;
 
     private IReadOnlyList<ModelIssue> NewIssues =>
         _new is null ? [] : Query.Length == 0 ? _new.Changes.ModelIssues : [.. _new.Changes.ModelIssues.Where(i => new Core.Query.TextSearch(Query).Matches(i.Subject))];
 
-    /// <summary>With a search all entries: "what happened to this table?" wants the times, too.</summary>
-    private IReadOnlyList<SchemaHistoryEntry> Found => Query.Length > 0
-        ? SchemaHistoryView.Search(_entries ?? [], Query)
-        : SchemaHistoryView.Older(_entries ?? [], _new?.Changes, Active.Schema?.Owner, Source);
+    private IReadOnlyList<SchemaHistoryEntry> Found => Shown.Found;
+
+    private sealed record Listed(
+        IReadOnlyList<SchemaHistoryEntry>? Entries, SinceLastVisitReport? New, string Query, string? Owner, string? Source,
+        IReadOnlyList<VisitObjectRow> NewObjects, IReadOnlyList<VisitUnitRow> NewUnits, IReadOnlyList<SchemaHistoryEntry> Found);
+
+    private Listed? _listed;
+
+    /// <summary>
+    /// Worked out once per read and search, not with each rendering (deep review 3.86.0 schema-objects, A20). With a search all entries: "what
+    /// happened to this table?" wants the times, too.
+    /// </summary>
+    private Listed Shown
+    {
+        get
+        {
+            var (owner, source) = (Active.Schema?.Owner, Source);
+            if (_listed is { } known && ReferenceEquals(known.Entries, _entries) && ReferenceEquals(known.New, _new) && known.Query == Query && known.Owner == owner && known.Source == source)
+            {
+                return known;
+            }
+
+            return _listed = new(_entries, _new, Query, owner, source, SchemaHistoryView.Search(_newObjects, Query), SchemaHistoryView.Search(_newUnits, Query),
+                Query.Length > 0 ? SchemaHistoryView.Search(_entries ?? [], Query) : SchemaHistoryView.Older(_entries ?? [], _new?.Changes, owner, source));
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -179,12 +209,26 @@
         await LoadAsync();
     }
 
-    /// <summary>A check found something, or a report was seen: from any thread.</summary>
-    private void OnVisitsChanged() => Fire(LoadAsync);
+    /// <summary>
+    /// A check found something, or a report was seen: from any thread, and for any connection. Read again only for a new entry of this one, and not
+    /// beside the first reading (deep review 3.86.0 schema-objects, A20).
+    /// </summary>
+    private void OnVisitsChanged() => Fire(async () =>
+    {
+        if (_readVersion is { } read && read != Visits.HistoryVersion(ConnectionId))
+        {
+            await LoadAsync();
+        }
+
+        StateHasChanged(); // "checked at"
+    });
+
+    private int? _readVersion;
 
     private async Task LoadAsync()
     {
         var read = ++_reads;
+        _readVersion = Visits.HistoryVersion(ConnectionId);
         var (entries, known) = await Visits.HistoryAsync(ConnectionId, CancellationToken.None);
         if (!_disposed && read == _reads)
         {

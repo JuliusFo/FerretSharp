@@ -29,4 +29,8 @@ public sealed class TextSearchRangesTests
 
     [Fact]
     public void Nothing_in_no_text() => Assert.Empty(new TextSearch("kunde").Ranges(null));
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: a word within another does not shorten what is marked.</summary>
+    [Fact]
+    public void A_word_within_another_is_marked_with_it() => Assert.Equal("[KUNDEN]_ORT", Marked("kunden und", "KUNDEN_ORT"));
 }

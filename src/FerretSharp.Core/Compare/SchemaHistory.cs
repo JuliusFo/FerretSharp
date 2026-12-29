@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using FerretSharp.Core.Schema;
 using FerretSharp.Core.Workspaces;
 
@@ -20,11 +21,34 @@ public sealed record SchemaHistoryEntry(
     IReadOnlyList<VisitObjectRow> Objects,
     IReadOnlyList<VisitUnitRow> Units)
 {
-    /// <summary>Changes left out beyond <see cref="MaxChanges"/>.</summary>
+    /// <summary>Changes left out beyond <see cref="MaxChanges"/> and <see cref="MaxRows"/>.</summary>
     public int More { get; init; }
+
+    /// <summary>
+    /// The login saw only the part of the schema it may read (<see cref="SchemaSnapshot.Partial"/>): "removed" can also mean that it lost a right,
+    /// "new" that it was given one (deep review 3.86.0 schema-objects, A1).
+    /// </summary>
+    public bool Partial { get; init; }
+
+    /// <summary>Whether the entry holds all of its changes; a search cannot find what is left out.</summary>
+    [JsonIgnore]
+    public bool IsComplete => More == 0 && Objects.All(o => o.MoreLines == 0);
+
+    /// <summary>What it takes in a list: each change, and each line of an object.</summary>
+    [JsonIgnore]
+    public int Rows => Objects.Sum(o => o.Rows) + Units.Count;
 
     /// <summary>A delivery can change thousands of objects at once.</summary>
     public const int MaxChanges = 1000;
+
+    /// <summary>
+    /// The changes with their lines: only the objects were counted, and a schema imported anew each night, all constraints gone and back, made a
+    /// file of a hundred megabytes (deep review 3.86.0 schema-objects, A6). Proposal, not confirmed, as <see cref="MaxLines"/>.
+    /// </summary>
+    public const int MaxRows = 4000;
+
+    /// <summary>The lines kept of one object.</summary>
+    public const int MaxLines = 50;
 
     /// <summary>A check condition can have 32,000 characters; the history tells that it changed, not all of it.</summary>
     public const int MaxText = 500;
@@ -32,8 +56,9 @@ public sealed record SchemaHistoryEntry(
     /// <summary>The changes as they are kept: at most <see cref="MaxChanges"/>, long definitions cut.</summary>
     public SchemaHistoryEntry Limited()
     {
-        var objects = Objects.Take(MaxChanges).Select(Limited).ToList();
-        var units = Units.Take(MaxChanges - objects.Count).ToList();
+        var rows = 0;
+        var objects = Objects.Take(MaxChanges).Select(Limited).TakeWhile(o => (rows += o.Rows) <= MaxRows).ToList();
+        var units = Units.Take(Math.Min(MaxChanges - objects.Count, Math.Max(MaxRows - objects.Sum(o => o.Rows), 0))).ToList();
         return this with { Objects = objects, Units = units, More = More + Objects.Count + Units.Count - objects.Count - units.Count };
     }
 
@@ -41,7 +66,11 @@ public sealed record SchemaHistoryEntry(
     public static VisitObjectRow Limited(VisitObjectRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return row with { Lines = [.. row.Lines.Select(l => l with { Before = Cut(l.Before), After = Cut(l.After) })] };
+        return row with
+        {
+            Lines = [.. row.Lines.Take(MaxLines).Select(l => l with { Before = Cut(l.Before), After = Cut(l.After) })],
+            MoreLines = row.MoreLines + Math.Max(row.Lines.Count - MaxLines, 0),
+        };
     }
 
     private static string? Cut(string? text)
@@ -64,8 +93,8 @@ public sealed class SchemaHistoryStore(string directory) : HistoryFileStore<Sche
 {
     public const int MaxEntries = 500;
 
-    /// <summary>The objects and units of all entries together: the file is written anew with each. The newest entry stays, however large. Proposal, not confirmed.</summary>
-    public const int MaxChanges = 20_000;
+    /// <summary>All entries together with their lines (<see cref="SchemaHistoryEntry.Rows"/>), about ten megabytes: the file is written anew with each. Proposal, not confirmed.</summary>
+    public const int MaxRows = 40_000;
 
     private const int FileVersion = 1;
 
@@ -77,11 +106,10 @@ public sealed class SchemaHistoryStore(string directory) : HistoryFileStore<Sche
             entries.RemoveRange(MaxEntries, entries.Count - MaxEntries);
         }
 
-        var changes = 0;
-        var tooMuch = entries.FindIndex(e => (changes += e.Objects.Count + e.Units.Count) > MaxChanges);
+        var rows = 0;
+        var tooMuch = entries.FindIndex(e => (rows += e.Rows) > MaxRows); // never the newest: one alone has at most a tenth
         if (tooMuch >= 0)
         {
-            tooMuch = Math.Max(tooMuch, 1);
             entries.RemoveRange(tooMuch, entries.Count - tooMuch);
         }
     }

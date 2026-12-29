@@ -197,23 +197,32 @@ public sealed class SchemaStateStore(string directory, AppSettingsService? setti
     public Task<bool> SaveSeenAsync(Guid connection, SeenState seen, string source, CancellationToken cancellationToken) =>
         WriteAsync(connection, SeenPath(connection), new SeenFile(CurrentSeenVersion, seen, source), cancellationToken);
 
-    /// <summary>Removes the files of a connection (it was deleted); a file that cannot be removed stays.</summary>
-    public Task ForgetAsync(Guid connection) => _gate.SaveAsync(() =>
+    /// <summary>Removes the files of a connection (it was deleted), also one a crash left half written.</summary>
+    /// <returns>
+    /// The files that could not be removed: nobody writes them any more, and they hold definitions of the schema (deep review 3.86.0
+    /// schema-objects, A12).
+    /// </returns>
+    public Task<IReadOnlyList<string>> ForgetAsync(Guid connection) => _gate.SaveAsync(() =>
     {
         _deleted.Add(connection);
-        foreach (var path in new[] { StatePath(connection), SeenPath(connection), ReadPath(connection) })
+        List<string> left = [];
+        foreach (var path in new[] { StatePath(connection), SeenPath(connection), ReadPath(connection) }.SelectMany(p => new[] { p, p + ".tmp" }))
         {
             try
             {
                 File.Delete(path);
             }
+            catch (DirectoryNotFoundException)
+            {
+                // Nothing was ever kept.
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // A cache file: left for the next write, which replaces it.
+                left.Add(path);
             }
         }
 
-        return Task.CompletedTask;
+        return Task.FromResult<IReadOnlyList<string>>(left);
     }, CancellationToken.None);
 
     /// <summary>The connection is there again (saved once more from another window), as <see cref="Workspaces.HistoryFileStore{TEntry}.AllowAsync"/>.</summary>

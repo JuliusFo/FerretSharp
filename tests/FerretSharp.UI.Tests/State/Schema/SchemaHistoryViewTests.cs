@@ -59,4 +59,78 @@ public class SchemaHistoryViewTests
 
         Assert.Equal([2, 1], days.Select(d => d.Entries.Count));
     }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: an entry is above only if it is of this schema, whole, found since, and all its units and texts are.</summary>
+    [Fact]
+    public void An_entry_with_anything_not_shown_as_new_stays()
+    {
+        var entry = Entry(3, "NEU");
+        var unit = new VisitUnitRow(new("APP", "P", PlSqlKind.Procedure), PlSqlChangeKind.Added);
+        IReadOnlyList<SchemaHistoryEntry> Older(SchemaHistoryEntry e, SchemaChanges shown) => SchemaHistoryView.Older([e], shown, "APP", "APP@db");
+
+        Assert.Empty(Older(entry, Shown("NEU")));
+        Assert.Single(Older(entry with { Owner = "ERP" }, Shown("NEU")));
+        Assert.Single(Older(entry with { More = 1 }, Shown("NEU")));
+        Assert.Single(Older(entry with { To = Noon }, Shown("NEU")));
+        Assert.Single(Older(entry with { Units = [unit] }, Shown("NEU")));
+        Assert.Empty(Older(entry with { Units = [unit] }, Shown("NEU") with { PlSql = [new(new PlSqlObjectSummary("APP", "P", PlSqlKind.Procedure, "VALID"), PlSqlChangeKind.Added)] }));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the history holds a long text cut: it is still the one shown as new above.</summary>
+    [Fact]
+    public void An_entry_with_a_text_cut_is_not_listed_twice()
+    {
+        SchemaSnapshot Side(string condition) => new("APP", Noon, [new ObjectSnapshot("NEU", TableKind.Table, [new ColumnInfo("X", "NUMBER", null, false, 10, 0, true, false, null, 1)],
+            [new ConstraintInfo("CK", ConstraintType.Check, [], condition, null, [], null, true, true, false, false, false)], [])]);
+        var shown = new SchemaChanges(Noon, SinceLastVisit.ObjectChanges(Side("X > 0"), Side("X IN (" + new string('1', 2 * SchemaHistoryEntry.MaxText) + ")")), [], []);
+        var kept = new SchemaHistoryEntry("APP", "APP@db", Noon, Noon.AddHours(1), SinceLastVisitRows.Of(shown.Objects, "APP"), []).Limited();
+        Assert.EndsWith("…", kept.Objects.Single().Lines.Single().After, StringComparison.Ordinal);
+
+        Assert.Empty(SchemaHistoryView.Older([kept], shown, "APP", "APP@db"));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: units are searched by their name, as tables are.</summary>
+    [Fact]
+    public void A_search_leaves_the_units_it_means()
+    {
+        VisitUnitRow Unit(string name) => new(new("APP", name, PlSqlKind.Procedure), PlSqlChangeKind.Added);
+
+        var found = Assert.Single(SchemaHistoryView.Search([Entry(0) with { Units = [Unit("P_ALT"), Unit("P_NEU")] }], "neu"));
+
+        Assert.Equal(["P_NEU"], found.Units.Select(u => u.Unit.Name));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the check before was days ago: the span says so.</summary>
+    [Fact]
+    public void A_span_over_several_days_names_the_day_it_began()
+    {
+        var noon = new DateTimeOffset(new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Local));
+        var entry = Entry(0, "A") with { From = noon.AddDays(-2), To = noon };
+
+        Assert.Equal($"{TimeText.DateAndTime(entry.From)} – {TimeText.ShortTime(entry.To)}", SchemaHistoryView.Span(entry));
+        Assert.Equal($"{TimeText.ShortTime(noon.AddMinutes(-15))} – {TimeText.ShortTime(entry.To)}", SchemaHistoryView.Span(entry with { From = noon.AddMinutes(-15) }));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A15: broken, repaired, broken again: above it stands once, so both times are told below.</summary>
+    [Fact]
+    public void What_happened_twice_is_told_both_times()
+    {
+        var broken = new VisitUnitRow(new("APP", "P", PlSqlKind.Procedure), PlSqlChangeKind.NowInvalid);
+        SchemaHistoryEntry[] entries = [Entry(3) with { Units = [broken] }, Entry(2, "NEU"), Entry(1) with { Units = [broken] }];
+        var shown = Shown("NEU") with { PlSql = [new(new("APP", "P", PlSqlKind.Procedure, "INVALID"), broken.Change)] };
+
+        Assert.Equal([entries[0], entries[2]], SchemaHistoryView.Older(entries, shown, "APP", "APP@db"));
+        Assert.Empty(SchemaHistoryView.Older(entries[..2], shown, "APP", "APP@db"));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A6: a page is as long as what it draws – the lines count, an entry too long for it comes alone.</summary>
+    [Fact]
+    public void A_page_ends_with_the_rows_it_draws()
+    {
+        SchemaHistoryEntry[] entries = [.. Enumerable.Range(0, 5).Select(i => Entry(i, "A", "B", "C"))]; // three objects with a line each: six rows
+        int Page(int rows, int perEntry = 100) => SchemaHistoryView.Page(entries, 4, rows, perEntry).Count;
+
+        Assert.Equal([4, 3, 2, 1], [Page(100), Page(18), Page(17), Page(1)]);
+        Assert.Equal(4, Page(8, perEntry: 1)); // only what is drawn of an entry counts
+    }
 }

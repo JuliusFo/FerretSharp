@@ -29,7 +29,7 @@
                 @if (row.Lines.Count > 0)
                 {
                     <ul class="visit-lines">
-                        @foreach (var line in row.Lines)
+                        @foreach (var line in row.Lines.Take(SchemaHistoryEntry.MaxLines))
                         {
                             <li>
                                 <span class="visit-badge @Badge(line.Change)">@ChangeText(line.Change)</span>
@@ -51,6 +51,10 @@
                                     <span class="mono visit-def">@definition</span>
                                 }
                             </li>
+                        }
+                        @if (row.MoreLines + Math.Max(row.Lines.Count - SchemaHistoryEntry.MaxLines, 0) is > 0 and var left)
+                        {
+                            <li class="muted">@TextFormat.Format(ShellText.Visit_More, left)</li>
                         }
                     </ul>
                 }
@@ -87,7 +91,16 @@
     @More(Units.Count)
 }
 
+@if (Partial && (Objects.Any(o => o.Change != VisitChange.Changed) || Units.Any(u => u.Change != PlSqlChangeKind.NowInvalid)))
+{
+    <p class="muted small">@Icons.Info @ShellText.Visit_Partial</p>
+}
+
 @code {
+    /// <summary>The login sees only a part of the schema (<see cref="SchemaHistoryEntry.Partial"/>): new and removed may be rights.</summary>
+    [Parameter]
+    public bool Partial { get; set; }
+
     [Parameter, EditorRequired]
     public IReadOnlyList<VisitObjectRow> Objects { get; set; } = [];
 

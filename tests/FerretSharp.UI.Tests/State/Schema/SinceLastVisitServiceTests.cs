@@ -54,6 +54,9 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
     /// </summary>
     private DateTimeOffset ReadAt => _time.GetLocalNow().AddMinutes(-1);
 
+    /// <summary>The login sees only a part of the schema.</summary>
+    private bool _partial;
+
     private async Task<SchemaSnapshot> ReadAsync(string owner, CancellationToken cancellationToken)
     {
         _onRead?.Invoke();
@@ -64,7 +67,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         }
 
         return new SchemaSnapshot(owner, ReadAt,
-            _tables.Select(t => new ObjectSnapshot(t, TableKind.Table, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], [], [])).ToList());
+            _tables.Select(t => new ObjectSnapshot(t, TableKind.Table, [new ColumnInfo("ID", "NUMBER", null, false, 10, 0, false, false, null, 1)], [], [])).ToList()) { Partial = _partial };
     }
 
     private async Task<SinceLastVisitService> ServiceAsync(AppSettings? settings = null)
@@ -270,19 +273,6 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         await restarted.CheckAsync(scope, schema, Ct);
 
         Assert.Equal(["KUNDEN", "NEU"], restarted.ReportOf(_profile.Id, schema)!.Changes.Objects.Select(r => r.Name));
-    }
-
-    [Fact]
-    public async Task Switched_off_it_reads_nothing()
-    {
-        var service = await ServiceAsync(AppSettings.Default with { SinceLastVisit = false });
-        var scope = await _app.OpenAsync(_profile);
-
-        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
-
-        Assert.False(service.IsOn);
-        Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
-        await _connector.DidNotReceive().OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -814,7 +804,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Stamp(("KUNDEN", 1));
         await service.CheckAsync(scope, schema, Ct);
         _time.Advance(SinceLastVisitService.BetweenReads);
-        service.NoteOwnDdl(_profile.Id, "CREATE TABLE meine (id NUMBER)");
+        service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
         _time.Advance(TimeSpan.FromSeconds(1));
         _tables = ["FREMD", "KUNDEN", "MEINE"];
         Stamp(("FREMD", 2), ("KUNDEN", 1), ("MEINE", 2));
@@ -849,7 +839,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         async Task RunAsync(string statement, int moved, params PlSqlObjectSummary[] units)
         {
             _time.Advance(TimeSpan.FromSeconds(1));
-            service.NoteOwnDdl(_profile.Id, statement);
+            service.NoteOwnDdl(_profile, statement);
             _time.Advance(TimeSpan.FromSeconds(1));
             _app.PlSqlObjects = [.. before, .. units];
             _app.Stamps = [_app.Stamps[0], .. units.Select(u => new ObjectStamp(u.Name, "TRIGGER", u.Status, DateTime.UnixEpoch.AddMinutes(moved)))];
@@ -1012,7 +1002,9 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         var scope = await _app.OpenAsync(_profile);
         await service.CheckAsync(scope, scope.Active.Schema!, Ct);
         await watch.TickAsync();
+        Assert.False(service.IsOn);
         Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
+        await _connector.DidNotReceive().OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()); // off, it reads nothing
 
         await _settings.UpdateAsync(s => s with { SinceLastVisit = true }, Ct);
         await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle, "the connect is through");
@@ -1031,7 +1023,7 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Stamp(("KUNDEN", 1));
         await service.CheckAsync(scope, schema, Ct);
         _time.Advance(SinceLastVisitService.BetweenReads);
-        service.NoteOwnDdl(_profile.Id, "CREATE TABLE meine (id NUMBER)");
+        service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
         _time.Advance(TimeSpan.FromSeconds(1));
         _tables = ["KUNDEN", "MEINE"];
         Stamp(("KUNDEN", 1), ("MEINE", 2));
@@ -1120,5 +1112,724 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         }
 
         await _connector.ReceivedWithAnyArgs(1).OpenAsync(default!, default!, default!, Ct);
+    }
+
+
+    private async Task ConnectAgainAsync(ConnectionScope scope, ConnectionProfile? profile = null)
+    {
+        await scope.Active.DisconnectAsync();
+        await scope.Active.ConnectAsync(profile ?? _profile, Ct, byUser: false);
+        await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle, "the connect is through");
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the check of a connect that is over, come late, asks nothing and leaves the report of the connect after it alone.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_check_for_the_schema_of_a_connect_before_does_nothing(bool again)
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var old = scope.Active.Schema!;
+        await service.CheckAsync(scope, old, Ct);
+        await ConnectAgainAsync(scope);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        _time.AdjustTime(_time.GetUtcNow() + SinceLastVisitService.BetweenReads);
+        var asked = 0;
+        _app.OnStamps = _ => Task.FromResult(Interlocked.Increment(ref asked));
+
+        await (again ? service.CheckAgainAsync(scope, old, Ct) : service.CheckAsync(scope, old, Ct));
+
+        Assert.Equal(0, asked);
+        Assert.NotNull(service.ReportOf(_profile.Id, scope.Active.Schema));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the connection went while the list of units was read: nothing of it is told or kept.</summary>
+    [Fact]
+    public async Task A_disconnect_while_the_units_are_read_ends_the_check()
+    {
+        ConnectionScope scope = null!;
+        Task? closing = null;
+        var hold = false;
+        _app.Dictionary = reader => reader.GetPlSqlObjectsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            if (hold)
+            {
+                closing = scope.Active.DisconnectAsync();
+                await Wait.UntilAsync(() => scope.Active.Schema is null, "the disconnect began");
+            }
+
+            return _app.PlSqlObjects;
+        });
+        var service = await ServiceAsync();
+        scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        _app.PlSqlObjects = [.. _app.PlSqlObjects, Unit("VALID")];
+        _app.Stamps = [.. _app.Stamps, new ObjectStamp("P", "PROCEDURE", "VALID", DateTime.UnixEpoch)];
+        hold = true;
+
+        await service.CheckAgainAsync(scope, schema, Ct);
+        await closing!;
+
+        Assert.Empty(await EntriesAsync());
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, part C: the stamps name a unit the list does not have, and the list could not be read anew: the stamps must not be kept with the old list,
+    /// or no later check would miss the unit (review WP-120, K1).
+    /// </summary>
+    [Fact]
+    public async Task A_unit_is_found_later_if_the_units_could_not_be_read_at_first()
+    {
+        var fail = false;
+        _app.Dictionary = reader => reader.GetPlSqlObjectsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            fail ? Task.FromException<IReadOnlyList<PlSqlObjectSummary>>(new DatabaseException("ORA-01555", "ORA-01555")) : Task.FromResult(_app.PlSqlObjects));
+        _app.PlSqlObjects = [];
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        _app.PlSqlObjects = [Unit("VALID")];
+        _app.Stamps = [new("KUNDEN", "TABLE", "VALID", DateTime.UnixEpoch), new("P", "PROCEDURE", "VALID", DateTime.UnixEpoch)];
+        fail = true;
+        await service.CheckAsync(scope, schema, Ct);
+
+        fail = false;
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        await service.CheckAgainAsync(scope, schema, Ct);
+
+        Assert.Equal(["P"], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: own changes found by the check after connecting are no news after a restart either.</summary>
+    [Fact]
+    public async Task An_own_change_found_on_connecting_is_no_news_after_a_restart()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
+        _tables = ["KUNDEN", "MEINE"];
+        _time.AdjustTime(_time.GetUtcNow() + SinceLastVisitService.FreshFor);
+        await ConnectAgainAsync(scope);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        Assert.Equal(["MEINE*"], await EntriesAsync());
+
+        var restarted = await ServiceAsync();
+        await restarted.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(0, restarted.ReportOf(_profile.Id, scope.Active.Schema)!.Changes.Count);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: connected again at once the structure is taken over unasked – what the user did to a table before is still to be found, and theirs.</summary>
+    [Fact]
+    public async Task An_own_change_stays_own_when_the_connection_drops_before_it_is_read()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
+        _time.AdjustTime(_time.GetUtcNow().AddSeconds(1));
+        _tables = ["KUNDEN", "MEINE"];
+        Stamp(("KUNDEN", 1), ("MEINE", 2));
+        await ConnectAgainAsync(scope);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        Assert.Empty(await EntriesAsync());
+
+        _time.AdjustTime(_time.GetUtcNow() + SinceLastVisitService.BetweenReads);
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(["MEINE*"], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: what moved while the connection was gone is due at once only when the structure may be read – until then it would take every tick from the others.</summary>
+    [Fact]
+    public async Task What_moved_meanwhile_is_not_due_before_the_structure_may_be_read()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        Stamp(("KUNDEN", 2));
+        await ConnectAgainAsync(scope);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.True(service.SinceAsked(_profile.Id, scope.Active.Schema!) < SchemaWatch.Every);
+        _time.AdjustTime(_time.GetUtcNow() + SinceLastVisitService.BetweenReads);
+        Assert.Equal(TimeSpan.MaxValue, service.SinceAsked(_profile.Id, scope.Active.Schema!));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: an answer without any object says nothing – "checked" would be a lie, and the stamps to compare with would be gone.</summary>
+    [Fact]
+    public async Task An_empty_answer_is_not_nothing_moved()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        var checkedAt = service.CheckedAt(_profile.Id);
+        _app.Stamps = [];
+        _time.Advance(SchemaWatch.Every);
+
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(checkedAt, service.CheckedAt(_profile.Id));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the question failed when the structure was read: the next one with an answer reads the tables and the units.</summary>
+    [Fact]
+    public async Task Without_stamps_of_the_reading_the_next_check_reads_everything()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        _app.OnStamps = _ => throw new DatabaseException("ORA-01555", "ORA-01555");
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        _app.OnStamps = null;
+        _tables = ["KUNDEN", "NEU"];
+        _app.PlSqlObjects = [.. _app.PlSqlObjects, Unit("VALID")];
+        _app.Stamps = [new("KUNDEN", "TABLE", "VALID", DateTime.UnixEpoch), new("P", "PROCEDURE", "VALID", DateTime.UnixEpoch)];
+        _time.Advance(SinceLastVisitService.BetweenReads);
+
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(["NEU P"], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: a table created and dropped here between two checks leaves no mark behind for one of the same name someone else creates later.</summary>
+    [Fact]
+    public async Task Own_ddl_a_check_saw_nothing_of_marks_nothing_later()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        service.NoteOwnDdl(_profile, "CREATE TABLE neu (id NUMBER)");
+        service.NoteOwnDdl(_profile, "DROP TABLE neu");
+        _time.Advance(SchemaWatch.Every);
+        await service.CheckAgainAsync(scope, schema, Ct);
+
+        _tables = ["KUNDEN", "NEU"];
+        Stamp(("KUNDEN", 1), ("NEU", 2));
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        await service.CheckAgainAsync(scope, schema, Ct);
+
+        Assert.Equal(["NEU"], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: DDL that runs while a check reads is not in what it read: the next one finds it, and it is still the user's own.</summary>
+    [Fact]
+    public async Task Own_ddl_during_a_check_is_still_own_in_the_next()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        _tables = ["FREMD", "KUNDEN"];
+        Stamp(("FREMD", 2), ("KUNDEN", 1));
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        _onRead = () =>
+        {
+            _time.AdjustTime(_time.GetUtcNow().AddSeconds(1));
+            service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
+        };
+        await service.CheckAgainAsync(scope, schema, Ct);
+
+        _onRead = null;
+        _tables = ["FREMD", "KUNDEN", "MEINE"];
+        Stamp(("FREMD", 2), ("KUNDEN", 1), ("MEINE", 3));
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        await service.CheckAgainAsync(scope, schema, Ct);
+
+        Assert.Equal(["MEINE*", "FREMD"], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: several entries the file did not take are shown newest first, and written in the order they were found.</summary>
+    [Fact]
+    public async Task Entries_the_file_did_not_take_keep_their_order()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        Directory.CreateDirectory(_folder.Combine("history"));
+        var file = Path.Combine(_folder.Combine("history"), _profile.Id.ToString("D") + ".json");
+        await File.WriteAllTextAsync(file, """{ "version": 99, "entries": [] }""", Ct); // as if held: not to be written
+        async Task FindAsync(params string[] tables)
+        {
+            _tables = tables;
+            Stamp([.. tables.Select(t => (t, 1))]);
+            _time.Advance(SinceLastVisitService.BetweenReads);
+            await service.CheckAgainAsync(scope, schema, Ct);
+        }
+
+        await FindAsync("A", "KUNDEN");
+        await FindAsync("A", "B", "KUNDEN");
+        Assert.Equal(["B", "A"], (await service.HistoryAsync(_profile.Id, Ct)).Entries.Select(e => e.Objects.Single().Name));
+
+        File.Delete(file);
+        await FindAsync("A", "B", "C", "KUNDEN");
+        Assert.Equal(["C", "B", "A"], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the folder of the history cannot be written (a full disk, a share gone): the check goes on, and the entry waits.</summary>
+    [Fact]
+    public async Task A_history_that_cannot_be_written_does_not_end_the_check()
+    {
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await (await ServiceAsync()).CheckAsync(scope, schema, Ct);
+        _tables = ["KUNDEN", "NEU"];
+        await File.WriteAllTextAsync(_folder.Combine("history"), "", Ct); // a file where the folder should be
+        var service = await ServiceAsync();
+
+        await service.CheckAsync(scope, schema, Ct);
+
+        Assert.Equal(1, service.ReportOf(_profile.Id, schema)!.Changes.Count);
+        Assert.Equal("NEU", Assert.Single((await service.HistoryAsync(_profile.Id, Ct)).Entries).Objects.Single().Name);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the connection was edited to browse another schema of the same database while it is open: read is the new one, which says nothing of the old.</summary>
+    [Fact]
+    public async Task What_was_read_of_another_schema_is_not_compared()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile with { DefaultSchema = "ERP" }); // open with the schema before the edit
+
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Null(service.ReportOf(_profile.Id, scope.Active.Schema));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: a statement without owner is about the schema of the login, not the one browsed.</summary>
+    [Theory]
+    [InlineData("CREATE TABLE neu (id NUMBER)", "NEU")]
+    [InlineData("CREATE TABLE erp.neu (id NUMBER)", "NEU*")]
+    public async Task Own_ddl_without_owner_is_about_the_schema_of_the_login(string statement, string expected)
+    {
+        _profile = _profile with { DefaultSchema = "ERP" };
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        service.NoteOwnDdl(_profile, statement);
+        _tables = ["KUNDEN", "NEU"];
+        Stamp(("KUNDEN", 1), ("NEU", 2));
+        _time.Advance(SinceLastVisitService.BetweenReads);
+
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal([expected], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: disconnected while the history was written: the report made after it does not stay for a connect that is over.</summary>
+    [Fact]
+    public async Task A_disconnect_while_the_history_is_written_leaves_no_report()
+    {
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await (await ServiceAsync()).CheckAsync(scope, schema, Ct);
+        _tables = ["KUNDEN", "NEU"];
+        await ServiceAsync();
+        var history = History();
+        history.Adding = () => scope.Active.DisconnectAsync();
+        var service = new SinceLastVisitService(Store(_settings), history, new SchemaCompareLoader(_connections, _connector),
+            new ReportExceptionSource(_settings, _folder.Combine("report-exceptions.json")), NullLogger<SinceLastVisitService>.Instance, _time);
+
+        await service.CheckAsync(scope, schema, Ct);
+
+        Assert.Equal(["NEU"], await EntriesAsync());
+        Assert.Null(service.ReportOf(_profile.Id, schema));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the status bar and the dialog are told when a report goes with its connect.</summary>
+    [Fact]
+    public async Task A_report_that_goes_with_its_connect_is_told()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        var changed = 0;
+        service.Changed += () => Interlocked.Increment(ref changed);
+
+        await scope.Active.DisconnectAsync();
+
+        Assert.Equal(1, changed);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: entries of a model that loads after the user looked are not put into the report looked at (A4: they are a new one, with only them); the next visit counts them, too.</summary>
+    [Fact]
+    public async Task Entries_of_a_model_loaded_after_the_look_are_not_among_the_changes_looked_at()
+    {
+        var file = _folder.Combine("shop.ferretmodel.json");
+        Task WriteModelAsync(params string[] missingTables) => ModelFile.WriteAsync(file, new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
+            [.. missingTables.Select(t => new EntityExport("Shop." + t, "Shop." + t, false, null, t, null, null, null, [new PropertyExport("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], null))]),
+            new ModelFileOrigin("Shop.Data", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
+        await WriteModelAsync("WEG");
+        await using (var before = new TestApp())
+        {
+            var first = await before.OpenAsync(_profile with { ClrModelFile = file });
+            await TestApp.SettleModelAsync(first);
+            var visit = await ServiceAsync();
+            await visit.CheckAsync(first, first.Active.Schema!, Ct);
+            await visit.ModelTaken;
+        }
+
+        File.Delete(file);
+        _tables = ["KUNDEN", "NEU"];
+        var scope = await _app.OpenAsync(_profile with { ClrModelFile = file });
+        await TestApp.SettleModelAsync(scope);
+        var service = await ServiceAsync();
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await service.MarkSeenAsync(_profile.Id);
+        await WriteModelAsync("WEG", "AUCH_WEG");
+        await scope.Models.LoadAsync();
+        Assert.NotNull(scope.Models.Mapping);
+        await service.ModelTaken;
+
+        var report = service.ReportOf(_profile.Id, scope.Active.Schema)!;
+        Assert.Contains("AUCH_WEG", Assert.Single(report.Changes.ModelIssues).Key, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal((1, false), (report.Changes.Count, report.Seen));
+        var next = await ServiceAsync();
+        await next.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await next.ModelTaken;
+        Assert.Contains("AUCH_WEG", Assert.Single(next.ReportOf(_profile.Id, scope.Active.Schema)!.Changes.ModelIssues).Key, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: a lost connection is left to its banner, and one whose explorer still shows the kept lists to the check that reads them.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_watch_leaves_a_lost_connection_and_a_schema_from_the_cache_alone(bool lost)
+    {
+        var service = await ServiceAsync();
+        using var watch = new SchemaWatch(_app.Hub, service, _app.Settings, NullLogger<SchemaWatch>.Instance, _time);
+        watch.Start();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, schema, Ct);
+        for (var i = 0; i < SchemaWatch.Every / SchemaWatch.Tick; i++)
+        {
+            _time.AdjustTime(_time.GetUtcNow() + SchemaWatch.Tick - TimeSpan.FromMilliseconds(1));
+            await watch.TickAsync();
+        }
+
+        if (lost)
+        {
+            Assert.True(scope.Active.ReportLost(TestApp.LostError()));
+        }
+        else
+        {
+            schema.Fill(schema.State!);
+        }
+
+        var asked = 0;
+        _app.OnStamps = _ => Task.FromResult(Interlocked.Increment(ref asked));
+        await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle, "the connect is through");
+        _time.AdjustTime(_time.GetUtcNow() + SchemaWatch.Tick);
+        await watch.TickAsync();
+
+        Assert.Equal(0, asked);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: with several due, the one asked longest ago comes first – or the last of twelve would never get its turn.</summary>
+    [Fact]
+    public async Task The_watch_takes_the_connection_waiting_longest()
+    {
+        var service = await ServiceAsync();
+        using var watch = new SchemaWatch(_app.Hub, service, _app.Settings, NullLogger<SchemaWatch>.Instance, _time);
+        watch.Start();
+        var later = await _app.OpenAsync(TestApp.Profile("Other"));
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        _time.AdjustTime(_time.GetUtcNow() + SchemaWatch.Tick);
+        await service.CheckAsync(later, later.Active.Schema!, Ct);
+        await Wait.UntilAsync(() => scope.Active.ExplorerIsIdle && later.Active.ExplorerIsIdle, "the connects are through");
+        _time.AdjustTime(_time.GetUtcNow() + SchemaWatch.Every);
+        await watch.TickAsync(); // as after sleep: nothing yet
+
+        await watch.TickAsync();
+
+        Assert.Equal(TimeSpan.Zero, service.SinceAsked(scope.Id, scope.Active.Schema!));
+        Assert.True(service.SinceAsked(later.Id, later.Active.Schema!) >= SchemaWatch.Every);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: the shell hands every DDL that ran to the service (WP-120).</summary>
+    [Fact]
+    public async Task Ddl_the_shell_ran_reaches_the_service()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        var shell = new ShellController(_app.Shell, _app.Hub, _app.Window, _app.Connections, _app.Settings, _app.History,
+            new FerretSharp.Core.Workspaces.ConditionHistoryStore(_folder.Combine("conditions")), new FerretSharp.Core.Workspaces.RecentObjectStore(_folder.Combine("recent")),
+            new QueuedShellHost(), NullLoggerFactory.Instance, _time, sinceLastVisit: service);
+
+        shell.Lifecycle.DdlRan?.Invoke(_profile, "CREATE TABLE meine (id NUMBER)");
+        _tables = ["KUNDEN", "MEINE"];
+        Stamp(("KUNDEN", 1), ("MEINE", 2));
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.Equal(["MEINE*"], await EntriesAsync());
+    }
+
+    /// <summary>The next check of the open connection: the tables are these, and the database says that something moved.</summary>
+    private async Task FindAsync(SinceLastVisitService service, ConnectionScope scope, int ddl, params string[] tables)
+    {
+        _tables = tables;
+        Stamp([.. tables.Select(t => (t, ddl))]);
+        _time.Advance(SinceLastVisitService.BetweenReads);
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, A1: a right given or taken shows or hides tables, the schema is the same; the entry of a login that sees only a part says so.
+    /// </summary>
+    [Fact]
+    public async Task Tables_that_come_into_sight_with_another_right_are_no_change()
+    {
+        (_partial, _tables) = (true, ["KUNDEN"]);
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        _partial = false;
+        await FindAsync(service, scope, 2, "FREMD", "KUNDEN");
+        Assert.Empty(await EntriesAsync());
+        Assert.Equal(0, service.ReportOf(_profile.Id, scope.Active.Schema)!.Changes.Count);
+
+        _partial = true;
+        await FindAsync(service, scope, 3, "KUNDEN");
+        await FindAsync(service, scope, 4, "KUNDEN", "NEU");
+        var entry = Assert.Single(await History().LoadAsync(_profile.Id, Ct));
+        Assert.Equal(("NEU", true), (entry.Objects.Single().Name, entry.Partial));
+        var restarted = await ServiceAsync();
+        await restarted.CheckAsync(scope, scope.Active.Schema!, Ct);
+        Assert.Equal(["NEU"], restarted.ReportOf(_profile.Id, scope.Active.Schema)!.Changes.Objects.Select(o => o.Name)); // against what was seen as well
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, A2: the owner's connection creates a table, a reader's to the same database finds it – the user's own there, too; one to another
+    /// database with a schema of that name is told what others did. A statement without owner is about the login it ran as.
+    /// </summary>
+    [Theory]
+    [InlineData("CREATE TABLE meine (id NUMBER)", true, "MEINE*")]
+    [InlineData("CREATE TABLE meine (id NUMBER)", false, "MEINE")]
+    [InlineData("CREATE TABLE leser.meine (id NUMBER)", true, "MEINE")]
+    public async Task Own_ddl_is_own_on_every_connection_to_the_database(string statement, bool sameDatabase, string expected)
+    {
+        var owner = _profile with { Id = Guid.NewGuid(), Name = "Eigentuemer" };
+        _profile = _profile with { User = "leser", DefaultSchema = owner.User };
+        owner = sameDatabase ? owner : owner with { Address = new HostPortAddress("elsewhere", 1521, "ORCLPDB", null) };
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        service.NoteOwnDdl(owner, statement);
+
+        await FindAsync(service, scope, 2, "KUNDEN", "MEINE");
+
+        Assert.Equal([expected], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A2: the check of one connection does not use up what another one is still to find.</summary>
+    [Fact]
+    public void Own_ddl_is_kept_for_each_connection_until_its_check()
+    {
+        var (notes, other) = (new OwnDdlNotes(), _profile with { Id = Guid.NewGuid() });
+        notes.Note(_profile, [new(OwnDdlKind.Object, null, "T"), new(OwnDdlKind.Unit, null, "P")], at: 10);
+        string Of(ConnectionProfile profile) => string.Join(' ', notes.For(profile).Select(o => $"{o.Owner}.{o.Name}"));
+
+        notes.Compared(_profile.Id, began: 20, unitsOnly: true);
+        Assert.Equal(("APP_USER.T", "APP_USER.T APP_USER.P"), (Of(_profile), Of(other)));
+        notes.Compared(_profile.Id, began: 20, unitsOnly: false);
+        Assert.Equal(("", "APP_USER.T APP_USER.P"), (Of(_profile), Of(other)));
+
+        notes.Note(_profile, Enumerable.Range(0, OwnDdlNotes.Most).Select(i => new OwnDdl(OwnDdlKind.Object, "X", "N" + i)), at: 30);
+        Assert.Equal(OwnDdlNotes.Most, notes.For(other).Count); // the oldest went
+        Assert.DoesNotContain(notes.For(other), o => o.Name == "T");
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A10: what the user changed while the setting was off is theirs when it is on again.</summary>
+    [Fact]
+    public async Task Own_ddl_while_switched_off_is_own_all_the_same()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await _settings.UpdateAsync(s => s with { SinceLastVisit = false }, Ct);
+        service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
+        await _settings.UpdateAsync(s => s with { SinceLastVisit = true }, Ct);
+
+        await FindAsync(service, scope, 2, "KUNDEN", "MEINE");
+
+        Assert.Equal(["MEINE*"], await EntriesAsync());
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A4: an own change took the hint of what others did away, looked at but not put away yet; another change of theirs is a new one.</summary>
+    [Fact]
+    public async Task An_own_change_leaves_a_report_looked_at_where_it_is()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        (int Count, bool Seen) Report() => (service.ReportOf(_profile.Id, scope.Active.Schema)!.Changes.Count, service.ReportOf(_profile.Id, scope.Active.Schema)!.Seen);
+        await FindAsync(service, scope, 2, "FREMD", "FREMD2", "KUNDEN");
+        await service.MarkSeenAsync(_profile.Id);
+
+        service.NoteOwnDdl(_profile, "CREATE TABLE meine (id NUMBER)");
+        await FindAsync(service, scope, 3, "FREMD", "FREMD2", "KUNDEN", "MEINE");
+        Assert.Equal((2, true), Report());
+
+        await FindAsync(service, scope, 4, "FREMD", "FREMD2", "FREMD3", "KUNDEN", "MEINE");
+        Assert.Equal((1, false), Report());
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, A4: the model is read again after each build. What is mended no longer counts, and the same entry coming back does – also once it
+    /// was looked at.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Entries_of_the_model_follow_each_reading_of_it(bool looked)
+    {
+        var file = _folder.Combine("shop.ferretmodel.json");
+        Task WriteModelAsync(params string[] missingTables) => ModelFile.WriteAsync(file, new ModelExport(1, "8.0.0", "Shop.Ctx", "options", null,
+            [.. missingTables.Select(t => new EntityExport("Shop." + t, "Shop." + t, false, null, t, null, null, null, [new PropertyExport("Id", "int", false, false, "ID", null, null, null, false, null)], ["Id"], [], null))]),
+            new ModelFileOrigin("Shop.Data", "Debug", null, DateTimeOffset.UnixEpoch, null, null, "1.0.0"), Ct);
+        await WriteModelAsync("WEG");
+        var scope = await _app.OpenAsync(_profile with { ClrModelFile = file });
+        await TestApp.SettleModelAsync(scope);
+        var service = await ServiceAsync();
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await service.ModelTaken;
+        async Task<int> CountAsync(params string[] missingTables)
+        {
+            await WriteModelAsync(missingTables);
+            await scope.Models.LoadAsync();
+            await service.ModelTaken;
+            var report = service.ReportOf(_profile.Id, scope.Active.Schema)!;
+            return report.Seen ? 0 : report.Changes.ModelIssues.Count;
+        }
+
+        Assert.Equal(1, await CountAsync("WEG", "NEU"));
+        if (looked)
+        {
+            await service.MarkSeenAsync(_profile.Id);
+        }
+
+        Assert.Equal(0, await CountAsync("WEG"));
+        Assert.Equal(1, await CountAsync("WEG", "NEU"));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A11: an entry the file did not take waited for the next change; now for the next check – and the state read last with it.</summary>
+    [Fact]
+    public async Task An_entry_the_file_did_not_take_is_written_with_the_next_check()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        Directory.CreateDirectory(_folder.Combine("history"));
+        var file = Path.Combine(_folder.Combine("history"), _profile.Id.ToString("D") + ".json");
+        await File.WriteAllTextAsync(file, """{ "version": 99, "entries": [] }""", Ct); // as if held: not to be written
+        await FindAsync(service, scope, 2, "KUNDEN", "NEU");
+        File.Delete(file);
+
+        await service.CheckAgainAsync(scope, scope.Active.Schema!, Ct); // nothing moved
+
+        Assert.Equal(["NEU"], await EntriesAsync());
+        Assert.Contains("NEU", await File.ReadAllTextAsync(Store().ReadPath(_profile.Id), Ct), StringComparison.Ordinal);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A19: a VPN dropped for a moment: the structure is taken over from the connect before and nothing is different – the file, up to dozens of megabytes, stays as it is.</summary>
+    [Fact]
+    public async Task Connected_again_at_once_nothing_is_written()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        var path = Store().ReadPath(_profile.Id);
+        File.SetLastWriteTimeUtc(path, DateTime.UnixEpoch);
+        await ConnectAgainAsync(scope);
+
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        Assert.NotNull(service.ReportOf(_profile.Id, scope.Active.Schema));
+        Assert.Equal(DateTime.UnixEpoch, File.GetLastWriteTimeUtc(path));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A22: over a line too slow for the limit the structure was read for nothing every half an hour; each time in vain doubles the pause.</summary>
+    [Fact]
+    public async Task A_structure_that_takes_too_long_is_read_less_and_less_often()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        var reads = 0;
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        (_hang, _onRead) = (true, () =>
+        {
+            reads++;
+            Volatile.Read(ref reading).TrySetResult();
+        });
+        Stamp(("KUNDEN", 2));
+        async Task TickAsync(TimeSpan later, bool reads)
+        {
+            _time.Advance(later);
+            var check = service.CheckAgainAsync(scope, scope.Active.Schema!, Ct);
+            if (reads)
+            {
+                await Volatile.Read(ref reading).Task.WaitAsync(Wait.Limit, Ct);
+                Volatile.Write(ref reading, new(TaskCreationOptions.RunContinuationsAsynchronously));
+                await Task.Run(() => _time.Advance(SinceLastVisitService.SnapshotLimit), Ct);
+            }
+
+            await check.WaitAsync(Wait.Limit, Ct);
+        }
+
+        await TickAsync(SinceLastVisitService.BetweenReads, reads: true);
+        await TickAsync(SinceLastVisitService.BetweenReads, reads: false);
+        await TickAsync(SinceLastVisitService.BetweenReads, reads: true);
+        await TickAsync(3 * SinceLastVisitService.BetweenReads, reads: false);
+        Assert.Equal(2, reads);
+
+        _hang = false;
+        await TickAsync(SinceLastVisitService.BetweenReads, reads: false);
+        Stamp(("KUNDEN", 3));
+        await TickAsync(SinceLastVisitService.BetweenReads, reads: false); // read in time, the pause is the old one
+        Assert.Equal(4, reads);
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, A24: the chip of a connect before is clicked just as the connection is there again: nothing of the new report was looked at.</summary>
+    [Fact]
+    public async Task A_report_of_a_connect_before_marks_nothing_as_seen()
+    {
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        Stamp(("KUNDEN", 1));
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+        await FindAsync(service, scope, 2, "KUNDEN", "NEU");
+        var shown = service.ReportOf(_profile.Id, scope.Active.Schema)!;
+        await ConnectAgainAsync(scope);
+        await service.CheckAsync(scope, scope.Active.Schema!, Ct);
+
+        await service.DismissAsync(_profile.Id, shown);
+
+        var report = service.ReportOf(_profile.Id, scope.Active.Schema)!;
+        Assert.Equal((1, false, false), (report.Changes.Count, report.Seen, report.Dismissed));
     }
 }

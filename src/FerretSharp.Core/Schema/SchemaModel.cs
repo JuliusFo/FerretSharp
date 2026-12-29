@@ -102,12 +102,14 @@ public sealed record ColumnInfo(
     bool DefaultNotRead = false)
 {
     /// <summary>The type as shown to the user, e.g. <c>VARCHAR2(50 CHAR)</c>, <c>NUMBER(12,2)</c>, <c>DATE</c> (<see cref="OracleTypes.DisplayType"/>).</summary>
+    [JsonIgnore]
     public string DisplayType => OracleTypes.DisplayType(this);
 
     /// <summary>
     /// An INSERT has to give a value: NOT NULL, and nothing fills the column by itself. A default taken away with
     /// <c>DEFAULT NULL</c> stays in the dictionary as the text <c>null</c> and fills nothing.
     /// </summary>
+    [JsonIgnore]
     public bool NeedsValue => !Nullable && !IsIdentity && !IsVirtual && !DefaultOnNull && !DefaultNotRead
         && (string.IsNullOrWhiteSpace(Default) || Default.Trim().Equals("NULL", StringComparison.OrdinalIgnoreCase));
 
@@ -115,6 +117,7 @@ public sealed record ColumnInfo(
     /// An application can do without knowing the column (WP-119, decision of the user): it is invisible and an insert does not
     /// need it. The C# model does not miss a property for it, and none is suggested.
     /// </summary>
+    [JsonIgnore]
     public bool CanStayUnknown => IsInvisible && !NeedsValue;
 }
 

@@ -81,4 +81,9 @@ public class ObjectSearchTests
             ["KUNDE_ANLEGEN", "AUFTRAG_KUNDE_PRUEFEN", "PKG_KUNDE"],
             ObjectSearch.FindPlSql(units, "kunde").Select(u => u.Name));
     }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: with a model of several entities per table, a further synonym still finds it.</summary>
+    [Fact]
+    public void A_table_of_several_entities_is_found_by_its_further_synonyms() =>
+        Assert.Equal(["KUNDEN"], ObjectSearch.FindTables(Tables, "kd_alle", t => t.Name == "KUNDEN" ? ["Kunde", "Firmenkunde"] : [], t => t.Name == "KUNDEN" ? [new SynonymInfo("PUBLIC", "KD_ALLE")] : []).Select(t => t.Name));
 }

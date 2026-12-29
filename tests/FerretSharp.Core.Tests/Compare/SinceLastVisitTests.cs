@@ -107,4 +107,51 @@ public class SinceLastVisitTests
         Assert.Single(SinceLastVisit.ObjectChanges(taken.Snapshot, View(invalid: true, Of("ID", "UNDEFINED"))));
         Assert.Same(taken, SinceLastVisit.WithRecovered(taken, valid, [])); // nothing more to take over, nothing to save
     }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: a package is valid again with its body: taken over is both, or it would come back valid each time and never break anew.</summary>
+    [Fact]
+    public void A_package_whose_body_is_valid_again_is_taken_over_whole()
+    {
+        PlSqlObjectSummary Package(string body) => new(Owner, "PK", PlSqlKind.Package, "VALID", body);
+        var seen = new SeenState(Owner, DateTimeOffset.UnixEpoch, Snapshot(Owner), [Package("INVALID")], null);
+
+        var taken = SinceLastVisit.WithRecovered(seen, seen.Snapshot, [Package("VALID")]);
+
+        Assert.Equal([Package("VALID")], taken.PlSqlObjects);
+        Assert.Single(SinceLastVisit.PlSqlChanges(taken.PlSqlObjects, [Package("INVALID")]));
+    }
+
+    /// <summary>Deep review 3.86.0 schema-objects, part C: a trigger whose status can no longer be seen is not valid again.</summary>
+    [Fact]
+    public void A_hidden_status_is_not_valid_again()
+    {
+        PlSqlObjectSummary Trigger(string status) => new(Owner, "TR", PlSqlKind.Trigger, status);
+        var seen = new SeenState(Owner, DateTimeOffset.UnixEpoch, Snapshot(Owner), [Trigger("INVALID")], null);
+
+        Assert.Same(seen, SinceLastVisit.WithRecovered(seen, seen.Snapshot, [Trigger(PlSqlObjectSummary.HiddenStatus)]));
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, A1: the login was given the right to read all, or lost it: what came into sight or left it is no change of the schema. The objects seen
+    /// both times are compared.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Another_sight_of_the_schema_is_no_change(bool wider)
+    {
+        SchemaSnapshot Sight(bool partial, params ObjectSnapshot[] objects) => TestComparison.Snapshot("APP", objects) with { Partial = partial };
+        ObjectSnapshot T(string name, params string[] columns) => TestComparison.Table(name, columns.Select(c => TestComparison.Column(c, "NUMBER")));
+        PlSqlObjectSummary U(string name, string status) => new("APP", name, PlSqlKind.Procedure, status);
+        var few = Sight(true, T("A", "ID"));
+        var all = Sight(false, T("A", "ID", "NEU"), T("B", "ID"));
+        var (before, now) = wider ? (few, all) : (all, few);
+
+        var (seen, units) = SinceLastVisit.InSameSight(before, [U("P", "VALID"), .. wider ? new PlSqlObjectSummary[0] : [U("Q", "VALID")]], now, [U("P", "INVALID"), .. wider ? [U("Q", "VALID")] : new PlSqlObjectSummary[0]]);
+
+        Assert.Equal(["A"], SinceLastVisit.ObjectChanges(seen, now).Select(o => o.Name));
+        Assert.Equal(["P"], SinceLastVisit.PlSqlChanges(units, [U("P", "INVALID"), .. wider ? [U("Q", "VALID")] : new PlSqlObjectSummary[0]]).Select(u => u.Unit.Name));
+        Assert.Equal(now.Partial, seen.Partial); // taken over: the next check compares as usual
+        Assert.Same(now, SinceLastVisit.InSameSight(now, [], now, []).Snapshot);
+    }
 }

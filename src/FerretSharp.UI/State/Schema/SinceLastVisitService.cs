@@ -65,11 +65,17 @@ public sealed class SinceLastVisitService(
     /// <summary>When the schema of a connect was last asked about.</summary>
     private readonly ConditionalWeakTable<SchemaCache, Checks> _checks = [];
 
-    /// <summary>When the structure of a connection was last read, also in vain (<see cref="TimeProvider.GetTimestamp"/>).</summary>
-    private readonly Dictionary<Guid, long> _structureRead = [];
+    /// <summary>
+    /// When the structure of a connection was last read, also in vain (<see cref="TimeProvider.GetTimestamp"/>), and how often in a row it took too long:
+    /// over a line too slow for <see cref="SnapshotLimit"/> it was read for nothing every half an hour (deep review 3.86.0 schema-objects, A22).
+    /// </summary>
+    private readonly Dictionary<Guid, (long At, int TooSlow)> _structureRead = [];
 
-    /// <summary>DDL that ran here since the last check, per connection, with the time it ran.</summary>
-    private readonly Dictionary<Guid, List<(OwnDdl Ddl, long At)>> _own = [];
+    /// <summary>DDL that ran here. Inside the lock.</summary>
+    private readonly OwnDdlNotes _own = new();
+
+    /// <summary>Counts the entries of this run per connection.</summary>
+    private readonly Dictionary<Guid, int> _historyVersion = [];
 
     /// <summary>Entries the history file did not take (locked for the moment): before the next one.</summary>
     private readonly Dictionary<Guid, List<SchemaHistoryEntry>> _unwritten = [];
@@ -302,7 +308,12 @@ public sealed class SinceLastVisitService(
             lock (_lock)
             {
                 Keep(before with { CheckedAt = at, Stamps = stamps });
-                ForgetOwn(profile.Id, began, unitsOnly: false);
+                _own.Compared(profile.Id, began, unitsOnly: false);
+            }
+
+            if (HasUnwritten(profile.Id))
+            {
+                await KeepAsync(profile, entry.Source, null, entry.Now); // it waited for the next change (deep review 3.86.0 schema-objects, A11)
             }
 
             return;
@@ -349,7 +360,7 @@ public sealed class SinceLastVisitService(
                 {
                     save = !ReferenceEquals(taken, seen);
                     entry.Baseline = taken;
-                    entry.Report = found is null && entry.Report.Seen ? entry.Report : ReportOf(entry, changes, now);
+                    entry.Report = entry.Report is { Seen: true, Changes.Count: > 0 } && changes.Count == 0 ? entry.Report : ReportOf(entry, changes, now); // looked at, it stays until something is new (A4)
                     Keep(now);
                     done = true;
                 }
@@ -373,12 +384,16 @@ public sealed class SinceLastVisitService(
     }
 
     /// <summary>What the user saw, with what is no news taken over: changes of <paramref name="found"/> made here, and what is valid again. The same object if there is nothing.</summary>
-    private static SeenState SeenNow(SeenState seen, SchemaHistoryEntry? found, LastReadState before, LastReadState now) =>
-        SinceLastVisit.WithRecovered(
+    private static SeenState SeenNow(SeenState seen, SchemaHistoryEntry? found, LastReadState before, LastReadState now)
+    {
+        var (snapshot, units) = SinceLastVisit.InSameSight(seen.Snapshot, seen.PlSqlObjects, now.Snapshot, now.PlSqlObjects);
+        seen = ReferenceEquals(snapshot, seen.Snapshot) ? seen : seen with { Snapshot = snapshot, PlSqlObjects = units };
+        return SinceLastVisit.WithRecovered(
             found is not null && (found.Objects.Any(o => o.Own) || found.Units.Any(u => u.Own))
                 ? OwnChanges.TakeOver(seen, found, before.Snapshot, now.Snapshot, before.PlSqlObjects, now.PlSqlObjects)
                 : seen,
             now.Snapshot, now.PlSqlObjects);
+    }
 
     private static SchemaChanges ChangesOf(SeenState seen, LastReadState now, IReadOnlyList<ModelIssue>? model) =>
         new(seen.SeenAt, SinceLastVisit.ObjectChanges(seen.Snapshot, now.Snapshot), SinceLastVisit.PlSqlChanges(seen.PlSqlObjects, now.PlSqlObjects),
@@ -388,22 +403,12 @@ public sealed class SinceLastVisitService(
     private static SinceLastVisitReport ReportOf(Entry entry, SchemaChanges changes, LastReadState now) =>
         new(entry.ConnectionId, entry.Schema, changes, Seen: false) { Read = now };
 
-    /// <summary>DDL that ran before a check began is in what it found; only DDL that came later stays. Inside the lock.</summary>
-    /// <param name="unitsOnly">The structure was not looked at: what is noted of tables and views stays, too.</param>
-    private void ForgetOwn(Guid connection, long began, bool unitsOnly)
-    {
-        if (_own.TryGetValue(connection, out var noted))
-        {
-            noted.RemoveAll(n => n.At < began && (!unitsOnly || n.Ddl.Kind == OwnDdlKind.Unit));
-        }
-    }
-
     /// <summary>Per connection, not per connect: a VPN that drops every few minutes would read a busy schema each time (review WP-120, K3).</summary>
     private bool MayRead(Guid connection)
     {
         lock (_lock)
         {
-            return !_structureRead.TryGetValue(connection, out var read) || _time.GetElapsedTime(read) >= BetweenReads;
+            return !_structureRead.TryGetValue(connection, out var read) || _time.GetElapsedTime(read.At) >= BetweenReads * (1 << Math.Min(read.TooSlow, 4));
         }
     }
 
@@ -411,7 +416,16 @@ public sealed class SinceLastVisitService(
     {
         lock (_lock)
         {
-            _structureRead[connection] = _time.GetTimestamp();
+            _structureRead[connection] = (_time.GetTimestamp(), _structureRead.GetValueOrDefault(connection).TooSlow);
+        }
+    }
+
+    private void NoteReadEnded(Guid connection, bool tooSlow)
+    {
+        lock (_lock)
+        {
+            var read = _structureRead.GetValueOrDefault(connection);
+            _structureRead[connection] = read with { TooSlow = tooSlow ? read.TooSlow + 1 : 0 };
         }
     }
 
@@ -463,10 +477,13 @@ public sealed class SinceLastVisitService(
         }
     }
 
-    /// <summary>DDL ran here, on the schema path (WP-22): what it changed is the user's own, no news.</summary>
-    public void NoteOwnDdl(Guid connectionId, string statement)
+    /// <summary>
+    /// DDL ran here, on the schema path (WP-22): what it changed is the user's own, no news. Also while the setting is off: switched on again,
+    /// the next check found it as somebody else's (deep review 3.86.0 schema-objects, A10).
+    /// </summary>
+    public void NoteOwnDdl(ConnectionProfile on, string statement)
     {
-        if (!IsOn || OwnDdl.Of(statement) is not { Count: > 0 } changed)
+        if (OwnDdl.Of(statement) is not { Count: > 0 } changed)
         {
             return;
         }
@@ -474,12 +491,7 @@ public sealed class SinceLastVisitService(
         var at = _time.GetTimestamp();
         lock (_lock)
         {
-            if (!_own.TryGetValue(connectionId, out var own))
-            {
-                _own[connectionId] = own = [];
-            }
-
-            own.AddRange(changed.Select(c => (c, at)));
+            _own.Note(on, changed, at);
         }
     }
 
@@ -496,31 +508,51 @@ public sealed class SinceLastVisitService(
         SchemaHistoryEntry? found = null;
         if (before is not null)
         {
+            var (snapshot, unitsBefore) = SinceLastVisit.InSameSight(before.Snapshot, before.PlSqlObjects, now.Snapshot, now.PlSqlObjects);
+            before = ReferenceEquals(snapshot, before.Snapshot) ? before : before with { Snapshot = snapshot, PlSqlObjects = unitsBefore };
             var objects = ReferenceEquals(before.Snapshot, now.Snapshot) ? [] : SinceLastVisitRows.Of(SinceLastVisit.ObjectChanges(before.Snapshot, now.Snapshot), now.Owner);
             var units = SinceLastVisitRows.Of(SinceLastVisit.PlSqlChanges(before.PlSqlObjects, now.PlSqlObjects));
             if (objects.Count + units.Count > 0)
             {
-                List<OwnDdl> own;
+                IReadOnlyList<OwnDdl> own;
                 lock (_lock)
                 {
-                    own = _own.TryGetValue(profile.Id, out var noted) ? [.. noted.Select(n => n.Ddl)] : [];
+                    own = _own.For(profile);
                 }
 
-                found = OwnChanges.Mark(new(now.Owner, source, before.CheckedAt, at, objects, units), own, OracleIdentifier.Normalize(profile.User), before.Snapshot, now.Snapshot, before.PlSqlObjects);
+                found = OwnChanges.Mark(new(now.Owner, source, before.CheckedAt, at, objects, units) { Partial = now.Snapshot.Partial }, own,
+                    before.Snapshot, now.Snapshot, before.PlSqlObjects);
             }
         }
 
         lock (_lock)
         {
-            ForgetOwn(profile.Id, began, unitsOnly: !structureChecked);
+            _own.Compared(profile.Id, began, unitsOnly: !structureChecked);
         }
 
-        if (await WriteHistoryAsync(profile, found) && !await store.SaveLastAsync(profile.Id, now, source, CancellationToken.None))
+        // Taken over from the connect before and nothing found: the file holds it. A VPN dropped for a moment wrote the structures of all
+        // connections anew, dozens of megabytes (deep review 3.86.0 schema-objects, A19).
+        await KeepAsync(profile, source, found, found is null && !structureChecked && !HasUnwritten(profile.Id) ? null : now);
+        return found;
+    }
+
+    /// <summary>The entry into the history, then the state to compare with next; also what an earlier check could not write.</summary>
+    /// <param name="now">Null: the file holds it, unless the history still has something to take.</param>
+    private async Task KeepAsync(ConnectionProfile profile, string source, SchemaHistoryEntry? found, LastReadState? now)
+    {
+        if (await WriteHistoryAsync(profile, found) && now is not null && !await store.SaveLastAsync(profile.Id, now, source, CancellationToken.None))
         {
             logger.LogWarning("The structure of {Connection} read last could not be saved", profile.Name);
         }
+    }
 
-        return found;
+    /// <summary>Whether the history file did not take an entry yet; the state read last waits for it, too.</summary>
+    private bool HasUnwritten(Guid connection)
+    {
+        lock (_lock)
+        {
+            return _unwritten.GetValueOrDefault(connection) is { Count: > 0 };
+        }
     }
 
     /// <summary>Adds the entry behind those the file did not take before; false if one of them is still not in it.</summary>
@@ -548,9 +580,22 @@ public sealed class SinceLastVisitService(
         lock (_lock)
         {
             _unwritten[profile.Id] = waiting[written..];
+            if (entry is not null)
+            {
+                _historyVersion[profile.Id] = _historyVersion.GetValueOrDefault(profile.Id) + 1;
+            }
         }
 
         return written == waiting.Count;
+    }
+
+    /// <summary>Another one since the history was read: there is a new entry. <see cref="Changed"/> comes for every connection and every look.</summary>
+    public int HistoryVersion(Guid connectionId)
+    {
+        lock (_lock)
+        {
+            return _historyVersion.GetValueOrDefault(connectionId);
+        }
     }
 
     /// <summary>The history of the connection, newest first, with what its file did not take yet.</summary>
@@ -631,6 +676,11 @@ public sealed class SinceLastVisitService(
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
+                if (limit.IsCancellationRequested)
+                {
+                    NoteReadEnded(profile.Id, tooSlow: true);
+                }
+
                 logger.LogInformation("Changes since the last visit of {Connection} not checked: {Reason} after {Ms} ms", profile.Name,
                     limit.IsCancellationRequested ? "reading the structure took too long" : "disconnected",
                     (long)_time.GetElapsedTime(started).TotalMilliseconds);
@@ -642,6 +692,7 @@ public sealed class SinceLastVisitService(
             }
         }
 
+        NoteReadEnded(profile.Id, tooSlow: false);
         if (side.Snapshot is not { } now || !string.Equals(now.Owner, owner, StringComparison.Ordinal))
         {
             logger.LogInformation("Changes since the last visit of {Connection} not checked: {Error}", profile.Name, side.Error?.LogText(profile.MasksValues) ?? "other schema");
@@ -725,12 +776,13 @@ public sealed class SinceLastVisitService(
         bool unseen;
         lock (_lock)
         {
-            if (!_entries.TryGetValue(connectionId, out entry) || entry.Report.Seen && (!dismissed || entry.Report.Dismissed))
+            if (!_entries.TryGetValue(connectionId, out entry) || entry.Report.Seen && (!dismissed || entry.Report.Dismissed)
+                || shown is not null && !ReferenceEquals(shown.Schema, entry.Schema)) // of a connect before: nothing of this one was looked at (A24)
             {
                 return;
             }
 
-            if (shown?.Read is { } looked && ReferenceEquals(shown.Schema, entry.Schema) && !ReferenceEquals(looked, entry.Report.Read))
+            if (shown?.Read is { } looked && !ReferenceEquals(looked, entry.Report.Read))
             {
                 // A check found more since: that is still new.
                 unseen = true;
@@ -789,14 +841,17 @@ public sealed class SinceLastVisitService(
         }
     }
 
-    /// <summary>The model's entries count once a mapping is there; the model may load long after the schema.</summary>
+    /// <summary>
+    /// The model's entries count once a mapping is there; the model may load long after the schema, and again after each build: listened to only
+    /// once, what the user had mended counted until the next connect (deep review 3.86.0 schema-objects, A4).
+    /// </summary>
     private void WatchModel(Entry entry)
     {
+        ClrModelMapping? taken = null;
         void OnModelChanged()
         {
-            if (entry.Models.State is { Phase: not ClrModelPhase.Loading, Mapping: { } mapping })
+            if (entry.Models.State is { Phase: not ClrModelPhase.Loading, Mapping: { } mapping } && !ReferenceEquals(Interlocked.Exchange(ref taken, mapping), mapping))
             {
-                entry.StopWatchingModel();
                 ModelTaken = TakeAsync(entry, mapping);
             }
         }
@@ -824,9 +879,10 @@ public sealed class SinceLastVisitService(
         var save = false;
         lock (_lock)
         {
-            if (!_entries.TryGetValue(entry.ConnectionId, out var current) || !ReferenceEquals(current, entry))
+            if (!_entries.TryGetValue(entry.ConnectionId, out var current) || !ReferenceEquals(current, entry)
+                || entry.Models.State.Mapping is { } latest && !ReferenceEquals(latest, mapping))
             {
-                return;
+                return; // of a connect that is over, or of a model read again meanwhile
             }
 
             entry.ModelNow = issues;
@@ -836,12 +892,26 @@ public sealed class SinceLastVisitService(
                 entry.Baseline = entry.Baseline with { ModelIssues = issues.Select(i => i.Key).ToList() };
                 save = true;
             }
-            else if (!entry.Report.Seen)
+            else
             {
-                entry.Report = entry.Report with
+                // Mended is no news, but the same entry coming back is: it goes from what was seen.
+                var there = issues.Select(i => i.Key).ToHashSet(StringComparer.Ordinal);
+                if (entry.Baseline.ModelIssues.Any(k => !there.Contains(k)))
                 {
-                    Changes = entry.Report.Changes with { ModelIssues = SinceLastVisit.NewModelIssues(entry.Baseline.ModelIssues, issues) },
-                };
+                    entry.Baseline = entry.Baseline with { ModelIssues = [.. entry.Baseline.ModelIssues.Where(there.Contains)] };
+                    save = true;
+                }
+
+                var added = SinceLastVisit.NewModelIssues(entry.Baseline.ModelIssues, issues);
+                if (!entry.Report.Seen)
+                {
+                    entry.Report = entry.Report with { Changes = entry.Report.Changes with { ModelIssues = added } };
+                }
+                else if (added.Count > 0)
+                {
+                    // Looked at before the model was there: only its entries are new now (A4).
+                    entry.Report = ReportOf(entry, ChangesOf(entry.Baseline, entry.Now, issues), entry.Now);
+                }
             }
         }
 
@@ -869,13 +939,15 @@ public sealed class SinceLastVisitService(
         try
         {
             SeenState seen;
+            string source;
             lock (_lock)
             {
-                seen = (_entries.TryGetValue(entry.ConnectionId, out var current) ? current : entry).Baseline;
+                var current = _entries.GetValueOrDefault(entry.ConnectionId) ?? entry;
+                (seen, source) = (current.Baseline, current.Source); // of one and the same: the connection may point elsewhere by now
             }
 
             // Off the UI thread (the dialog marks seen from there): the snapshot is serialized, a few megabytes (review WP-47).
-            if (!await Task.Run(() => store.SaveSeenAsync(entry.ConnectionId, seen, entry.Source, CancellationToken.None)))
+            if (!await Task.Run(() => store.SaveSeenAsync(entry.ConnectionId, seen, source, CancellationToken.None)))
             {
                 logger.LogWarning("What was seen of {Connection} could not be saved", entry.Profile.Name);
             }

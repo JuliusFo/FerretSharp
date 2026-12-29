@@ -1,3 +1,4 @@
+using FerretSharp.Core;
 using FerretSharp.Core.Compare;
 using FerretSharp.Core.Connections;
 using FerretSharp.Core.Oracle;
@@ -107,5 +108,31 @@ public sealed class ObjectStampTests(OracleContainerFixture oracle)
         // A trigger goes with its table (review, M2): the list has to know which.
         await RunAsync("CREATE TRIGGER OS_T BEFORE INSERT ON OS_B BEGIN NULL; END;");
         Assert.Equal(new TableRef(owner, "OS_B"), (await reader.GetPlSqlObjectsAsync(owner, Ct)).Single(u => u.Name == "OS_T").TriggerOn);
+
+        // What Oracle changes in a child when the key of its parent is renamed or disabled is the user's own, too (deep review 3.86.0 schema-objects, A3).
+        await RunAsync("ALTER TABLE OS_B ADD CONSTRAINT OS_FK FOREIGN KEY (A_ID) REFERENCES OS_A (ID)");
+        foreach (var sql in new[] { "ALTER TABLE OS_A RENAME COLUMN ID TO NR", "ALTER TABLE OS_A DISABLE PRIMARY KEY CASCADE" })
+        {
+            var then = await reader.ReadSnapshotAsync(owner, null, Ct);
+            await RunAsync(sql);
+            var now = await reader.ReadSnapshotAsync(owner, null, Ct);
+            var found = new SchemaHistoryEntry(owner, "", then.ReadAt, now.ReadAt, SinceLastVisitRows.Of(SinceLastVisit.ObjectChanges(then, now), owner), []);
+            var marked = OwnChanges.Mark(found, [.. OwnDdl.Of(sql).Select(o => o.On(owner))], then, now, []);
+            Assert.Equal(["OS_A", "OS_B"], marked.Objects.Where(o => o.Own).Select(o => o.Name));
+        }
+
+        // Dropped while the structure is read, a table is gone, not one that lost all of its columns (A18).
+        var steps = 0;
+        var dropped = await reader.ReadSnapshotAsync(owner, new SyncProgress<string>(_ =>
+        {
+            if (++steps == 2)
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "DROP TABLE OS_B";
+                command.ExecuteNonQuery();
+            }
+        }), Ct);
+        Assert.True(steps > 2);
+        Assert.DoesNotContain(dropped.Objects, o => o.Name == "OS_B");
     }
 }
