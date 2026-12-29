@@ -13,7 +13,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-connection-sessions.
 ## Geprüft
 - **Gegenprobe:** jeden Fix einzeln zurückgenommen und die Brüche mit Testlücke wiederholt, 55 Fälle. Jeder wird jetzt gefangen, bis auf einen: dass ein Profil zwischen der Prüfung und dem Öffnen geändert wird (`SinceLastVisitService.ReadAsync`, die zweite Prüfung) – ein Fenster von Mikrosekunden.
 - **Gemessen (Oracle 23.26):** A3 hinter einem Proxy, der verstummt: ohne den Fix ist der Rollback eines gesperrten Workspaces nicht als hängend zu sehen, mit ihm sofort.
-- **An der laufenden App (eigene Instanz, eigener Container):** Ohne freie Session endet die Datenqualität sofort mit Meldung, die Zahlen davor bleiben, der nächste Lauf geht. Mit eingefrorenem Container (`docker pause`) kam das Banner nach 221 s ohne einen Klick: Ping, Aufgeben, fünf Versuche.
+- **An der laufenden App (eigene Instanz, eigener Container):** Ohne freie Session endet die Datenqualität sofort mit Meldung, die Zahlen davor bleiben, der nächste Lauf geht. Mit eingefrorenem Container (`docker pause`) kam das Banner nach 221 s ohne einen Klick: Ping, Aufgeben, fünf Versuche. Auf dem Endstand mit offener Tabelle nach 166 s, „Neu verbinden“ brachte sie mit allen Zeilen zurück.
 - **Nicht mit echter Maus geprüft:** Windows nahm keine Eingabe an (Bildschirm gesperrt), bedient per CDP.
 - **Nur im Test:** Trennen mit einem Datenordner, der nicht antwortet; Beenden mit der Serverlast in einem zweiten Fenster; die Pause der Serverlast über Stunden.
 
