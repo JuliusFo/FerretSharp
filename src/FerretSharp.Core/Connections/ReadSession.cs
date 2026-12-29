@@ -140,7 +140,15 @@ public sealed class ReadSession(
         var ping = Task.Run(() => session.Result.PingIfIdleAsync(idleFor, cancellationToken), CancellationToken.None);
         try
         {
-            await ping.WaitAsync(cancellationToken);
+            try
+            {
+                await ping.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                await ping.WaitAsync(SessionWaits.CancelGrace, _time); // a loss told now is one, too
+            }
+
             return null;
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost)
@@ -148,12 +156,12 @@ public sealed class ReadSession(
             DropLost(lease);
             return ex;
         }
-        catch (OperationCanceledException) when (!ping.IsCompleted)
+        catch (TimeoutException) when (!ping.IsCompleted)
         {
-            _ = GiveUpUnlessAnsweredAsync(lease, ping);
+            GiveUp(lease, ping);
             return null;
         }
-        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException or TimeoutException)
         {
             return null; // cancelled, closed meanwhile or another error: not a lost session
         }
@@ -553,18 +561,24 @@ public sealed class ReadSession(
         }
         catch (TimeoutException) when (!reading.IsCompleted)
         {
-            lock (_lock)
-            {
-                lease.GivenUp = true;
-            }
-
-            Drop(lease);
-            _ = reading.ContinueWith(ended => _ = ended.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            GiveUp(lease, reading);
         }
         catch (Exception)
         {
             // It ended; its caller has been told already.
         }
+    }
+
+    /// <summary>The session does not answer: the next read opens another, what is <paramref name="left"/> behind is observed.</summary>
+    private void GiveUp(Lease lease, Task left)
+    {
+        lock (_lock)
+        {
+            lease.GivenUp = true;
+        }
+
+        Drop(lease);
+        _ = left.ContinueWith(ended => _ = ended.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     private void Ended(Lease lease)

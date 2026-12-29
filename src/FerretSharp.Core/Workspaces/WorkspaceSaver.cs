@@ -61,13 +61,14 @@ internal sealed class WorkspaceSaver(
     /// Writes all dirty workspaces now and waits at most <paramref name="limit"/>: a share behind a silent VPN does not fail, it does not
     /// answer.
     /// </summary>
-    public async Task SaveWithinAsync(TimeSpan limit)
+    /// <returns>Whether the files answered in time, also with an error.</returns>
+    public async Task<bool> SaveWithinAsync(TimeSpan limit)
     {
         var run = new Run();
         var flush = Task.Run(() => SaveAsync(run));
         if (await Task.WhenAny(flush, Task.Delay(limit, time)) == flush)
         {
-            return;
+            return true;
         }
 
         List<Guid> waiting;
@@ -75,7 +76,7 @@ internal sealed class WorkspaceSaver(
         {
             if (run.Ended)
             {
-                return; // just now
+                return true; // just now
             }
 
             _unanswered = run;
@@ -84,20 +85,21 @@ internal sealed class WorkspaceSaver(
 
         if (current(waiting) is not [var first, ..]) // outside the lock: the manager's comes first
         {
-            return;
+            return false;
         }
 
         lock (_lock)
         {
             if (_unanswered != run)
             {
-                return;
+                return true;
             }
 
             Error = TextFormat.Format(WorkspaceText.SaveFailed, first.Name, CoreText.FileNotAnswering);
         }
 
         errorChanged();
+        return false;
     }
 
     /// <summary>Saves the dirty workspaces after <see cref="WorkspaceManager.SaveDelay"/>; changes until then go along.</summary>

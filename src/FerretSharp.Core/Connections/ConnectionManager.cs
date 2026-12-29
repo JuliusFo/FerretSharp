@@ -145,16 +145,20 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     }
 
     /// <summary>
-    /// Answers to a login that pass by themselves: another session may open. Any other one counts as a refusal, also a code nobody thought
-    /// of – listed were only four, and ORA-01005 or ORA-28040 let every grid block log in again (deep review 3.86.0 connection-sessions,
-    /// A7). Proposal (not confirmed) – which codes pass.
+    /// Answers to a login that pass by themselves and say nothing about the account: another session may open. Any other one counts as a
+    /// refusal, also a code nobody thought of – listed were only four, and ORA-01005 or ORA-28040 let every grid block log in again (deep
+    /// review 3.86.0 connection-sessions, A7). Proposal (not confirmed) – which codes pass; from Oracle's error messages, not measured.
     /// </summary>
-    private static readonly HashSet<string> PassingLimits =
+    private static readonly HashSet<string> PassingErrors =
     [
         "ORA-00018", "ORA-00020", // sessions or processes of the instance used up
         "ORA-00257", // the archiver is stuck
+        "ORA-00604", "ORA-04021", "ORA-04068", // around an error of a logon trigger: a package compiled anew, a lock on it
+        "ORA-01035", "ORA-01109", // maintenance: restricted, not open
+        "ORA-02002", "ORA-09817", // the audit trail cannot be written
         "ORA-02391", // SESSIONS_PER_USER
-        "ORA-04031", // out of shared memory
+        "ORA-04030", "ORA-04031", // out of memory
+        "ORA-28547", // Oracle Net
     ];
 
     /// <summary>
@@ -164,10 +168,10 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (OracleAddress Address, string User, DatabaseException Error)> _refusedLogins = new();
 
-    /// <summary>The database refused the login itself, now or before: neither the network nor a limit that passes (<see cref="PassingLimits"/>).</summary>
+    /// <summary>The database refused the login itself, now or before: neither the network nor what passes (<see cref="PassingErrors"/>).</summary>
     /// <param name="error">What opening a session failed with.</param>
     public static bool IsLoginRefusal(DatabaseException error) =>
-        error?.ErrorCode is { } code && !PassingLimits.Contains(code) && !ReconnectPolicy.IsUnreachable(error);
+        error?.ErrorCode is { } code && !PassingErrors.Contains(code) && !ReconnectPolicy.IsUnreachable(error);
 
     /// <summary>
     /// A login with <paramref name="password"/> failed: remembers <paramref name="error"/> if it refuses the login

@@ -225,6 +225,8 @@ public sealed class FerretMcpServer(AgentToolbox toolbox, AgentCallLog log, ILog
     {
         DatabaseException { ErrorCode: { } code } when ReconnectPolicy.IsNetworkError(code) =>
             $"{code}: {Unreachable}",
+        DatabaseException { ErrorCode: { } code } when ReconnectPolicy.IsOfNetworkLayer(code) =>
+            $"{code}: the login failed.", // the driver's text may name a wallet's path
         SessionOpenTimeoutException or DatabaseException { IsConnectionLost: true }
             or DatabaseException { InnerException: SessionOpenTimeoutException or DatabaseException { IsConnectionLost: true } } => // the latter: only its own session
             Unreachable,

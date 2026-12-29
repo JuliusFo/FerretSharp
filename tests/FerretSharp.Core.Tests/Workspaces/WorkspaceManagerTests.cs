@@ -994,15 +994,14 @@ public sealed class WorkspaceManagerTests
         _store.OnSave = _ => new TaskCompletionSource().Task;
         _manager.UpdateTabs(id, [Tab("KUNDEN")], 0);
 
+        var waits = _time.DueTimes.Count(d => d == WorkspaceManager.SaveWait); // attaching saved, too
+
         var leaving = workspaceOnly ? _manager.CloseAsync(id) : _manager.DetachAsync();
 
         await Wait.UntilAsync(() => session.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync)), "the session to close");
-        await Wait.UntilAsync(() =>
-        {
-            _time.Advance(WorkspaceManager.SaveWait);
-            return leaving.IsCompleted;
-        }, "leaving to end");
-        await leaving;
+        await Wait.UntilAsync(() => _time.DueTimes.Count(d => d == WorkspaceManager.SaveWait) > waits, "the wait for the file");
+        _time.Advance(WorkspaceManager.SaveWait); // once: a second save behind the first waited as long again (code review R37, 7)
+        await leaving.WaitAsync(Wait.Limit, Ct);
         Assert.Contains(id, _manager.Unsaved.Select(w => w.Id));
     }
 }

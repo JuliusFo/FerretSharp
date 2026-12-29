@@ -80,7 +80,13 @@ public sealed class SessionGateTests
         var releases = 0;
         var gate = Gate(released: () => Interlocked.Increment(ref releases));
         var hangs = new TaskCompletionSource<int>();
-        var caller = gate.RunAsync(() => hangs.Task, CancellationToken.None);
+        var started = new TaskCompletionSource();
+        var caller = gate.RunAsync(() =>
+        {
+            started.SetResult();
+            return hangs.Task;
+        }, CancellationToken.None);
+        await started.Task.WaitAsync(Wait.Limit, Ct);
 
         await gate.BeginCloseAsync();
 
@@ -109,7 +115,13 @@ public sealed class SessionGateTests
         var time = new FakeTimeProvider();
         var gate = Gate();
         var work = new TaskCompletionSource<int>();
-        var caller = gate.RunAsync(() => work.Task, CancellationToken.None);
+        var started = new TaskCompletionSource();
+        var caller = gate.RunAsync(() =>
+        {
+            started.SetResult();
+            return work.Task;
+        }, CancellationToken.None);
+        await started.Task.WaitAsync(Wait.Limit, Ct);
         var closeStarted = new TaskCompletionSource();
         var close = new TaskCompletionSource();
         var cancelled = false;
@@ -176,7 +188,13 @@ public sealed class SessionGateTests
     {
         var time = new FakeTimeProvider();
         var gate = Gate();
-        var caller = gate.RunAsync(() => new TaskCompletionSource<int>().Task, CancellationToken.None);
+        var started = new TaskCompletionSource();
+        var caller = gate.RunAsync(() =>
+        {
+            started.SetResult();
+            return new TaskCompletionSource<int>().Task;
+        }, CancellationToken.None);
+        await started.Task.WaitAsync(Wait.Limit, Ct);
         var under = new TaskCompletionSource();
         var closing = gate.CloseAsync(TimeSpan.FromSeconds(10), time, () => { }, () => throw new InvalidOperationException(), () => { under.TrySetResult(); return Task.CompletedTask; });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => caller.WaitAsync(Wait.Limit, Ct));
@@ -211,5 +229,25 @@ public sealed class SessionGateTests
         {
             release.Set();
         }
+    }
+
+    /// <summary>Code review R37, 3: the caller heard "closed", and what it had asked for – also DDL – ran after that.</summary>
+    [Fact]
+    public async Task Work_does_not_start_once_the_close_began()
+    {
+        var late = 0;
+        for (var i = 0; i < 500; i++)
+        {
+            var gate = Gate();
+            var caller = gate.RunAsync(() =>
+            {
+                late += gate.IsClosed ? 1 : 0;
+                return Task.FromResult(1);
+            }, Ct);
+            await gate.CloseAsync(TimeSpan.FromSeconds(10), TimeProvider.System, () => { }, () => Task.CompletedTask, () => Task.CompletedTask);
+            await Record.ExceptionAsync(() => caller);
+        }
+
+        Assert.InRange(late, 0, 100); // without the look about every second; the close may still begin between the look and the work
     }
 }

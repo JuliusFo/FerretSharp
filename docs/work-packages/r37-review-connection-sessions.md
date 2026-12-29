@@ -23,10 +23,24 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-connection-sessions.
 - **A14:** Statt der Workspace-Sessions wird die Explorer-Session ersetzt und gefragt; so braucht es keinen zweiten Weg.
 
 ## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
-- **A7:** welche Codes vorübergehen: ORA-00018, 00020, 00257, 02391, 04031. Alternative: eine Liste der Ablehnungen wie bisher, nur länger.
+- **A7:** welche Codes vorübergehen (`ConnectionManager.PassingErrors`, aus Oracles Fehlertexten, nicht gemessen). Bei jedem anderen hilft erst Trennen und Verbinden oder ein neues Passwort, auch wenn er gar nicht das Konto betraf. Alternative: eine Liste der Ablehnungen wie bisher, nur länger, oder ein „Noch einmal versuchen“ ohne Trennen.
 - **A1:** Der Lauf endet beim ersten gescheiterten Öffnen, auch wenn der Explorer noch antwortet. Alternative: einen zweiten Versuch je Lauf.
 - **A5:** 3 s wie beim Verlassen. Alternative: länger, dann hängt das Trennen entsprechend länger.
 - **A12:** pingen statt schließen, damit die Details eines Statements in der Pause gehen.
 
 ## Offen (siehe Review)
 A9 Gedächtnis je Konto · A15 Ruhezustand in der Frist des automatischen Neuverbindens · TCP-Keepalive aus A6. Einträge in `docs/backlog/connections.md`.
+
+## Nachtrag: Code-Review (2026-12-29)
+Ein eigener Reviewer am Stand `b687ccd9`: 0 S, 2 M, 9 K. Alle behoben (Auto-Modus).
+- **1, M:** Ging nach dem Aufgeben keine neue Explorer-Session auf (Listener weg), galt die ganze Verbindung als verloren, obwohl die Workspaces lebten; „Neu verbinden“ hätte eine lebende Transaktion verworfen. Jetzt fragt `ActiveConnection.OnlyNewSessionsFailAsync` sie vorher.
+- **2, M:** Ein vorübergehender Fehler beim Login (Logon-Trigger, Speicher, Wartung) sperrte alle weiteren Sessions. Die Liste ist länger; was nicht darin steht, sperrt weiter (siehe oben).
+- **3, K:** `SessionGate` startete Arbeit noch, nachdem das Schließen begonnen hatte; ein DDL wäre nach „abgebrochen“ gelaufen.
+- **4, K:** Einen Verlust in der Gnadenfrist eines Pings überhörte die Lese-Session.
+- **5, K:** Nach einem gemeldeten Verlust öffnete jede Runde des Keep-alive wieder.
+- **6, K:** Anmeldefehler des Treibers (A20) kamen mit ihrem Text beim Agenten an, der einen Pfad nennen kann. Er bekommt nur den Code.
+- **7, K:** Trennen wartete hinter einer toten Freigabe zweimal 3 s.
+- **8, K:** Changelog zur Serverlast und Regel zu ORA-01555 berichtigt; die Logzeile war es schon.
+- **9, K:** „Vorzeitig beendet“ hat einen Test der Seite.
+
+Vorher schon da, im Backlog (`docs/backlog/connections.md`): Anlegen und Wiederöffnen eines Workspaces warten ohne Grenze auf die Datei; hängt der Ping eines Workspaces, bleiben die Neben-Sessions in dieser Runde ungepingt; ein gescheitertes Öffnen lässt jeden wartenden Explorer-Aufruf noch einmal 43 s öffnen.

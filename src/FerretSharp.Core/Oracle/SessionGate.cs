@@ -54,8 +54,9 @@ internal sealed class SessionGate(Func<Exception, Exception?> translate, Action?
             }
 
             // On the thread pool: over a silent line ODP.NET sometimes blocks in the call itself. Neither closing nor a limit of the
-            // caller was looked at then (deep review 3.86.0 connection-sessions, A4).
-            running = Task.Run(work, CancellationToken.None);
+            // caller was looked at then (deep review 3.86.0 connection-sessions, A4). Not started once the close began: the caller hears
+            // "closed", and the statement ran all the same (code review R37, 3).
+            running = Task.Run(() => _closed ? throw Closed() : work(), CancellationToken.None);
             return await running.WaitAsync(_closing.Token);
         }
         catch (OperationCanceledException) when (running is { IsCompleted: false } && _closing.IsCancellationRequested)

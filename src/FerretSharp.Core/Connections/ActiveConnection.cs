@@ -470,17 +470,35 @@ public sealed class ActiveConnection(
             return null;
         }
 
-        // The explorer session replaces itself if it does not answer; the others are pinged all the same (review WP-101, 3).
-        Func<Task<bool>>[] pings =
-        [
-            () => held.PingIfIdleAsync(idleFor, cancellationToken),
-            .. workspaces.OpenSessions().Select(session => (Func<Task<bool>>)(() => session.PingIfIdleAsync(idleFor, cancellationToken))),
-        ];
-        foreach (var ping in pings)
+        // The explorer session replaces itself if it does not answer – not once the loss is told: each round logged in again behind the
+        // banner. The others are pinged all the same (review WP-101, 3).
+        if (Lost is null || held.Current is not null)
         {
             try
             {
-                if (await ping())
+                if (await held.PingIfIdleAsync(idleFor, cancellationToken))
+                {
+                    Answered(life);
+                }
+            }
+            catch (DatabaseException ex) when (ex.IsConnectionLost)
+            {
+                if (!await OnlyNewSessionsFailAsync(held))
+                {
+                    return ex;
+                }
+            }
+            catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
+            {
+                // As below.
+            }
+        }
+
+        foreach (var session in workspaces.OpenSessions())
+        {
+            try
+            {
+                if (await session.PingIfIdleAsync(idleFor, cancellationToken))
                 {
                     Answered(life);
                 }
@@ -504,6 +522,40 @@ public sealed class ActiveConnection(
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The explorer session was given up and no other opens (the listener is down) – but a workspace's session still answers or is in use:
+    /// nothing is lost. Said as lost, the banner called its transaction gone, and connecting again rolled it back (code review R37, 1).
+    /// </summary>
+    private async Task<bool> OnlyNewSessionsFailAsync(ExplorerSession explorer)
+    {
+        if (explorer.Current is not null)
+        {
+            return false; // that session itself was found gone
+        }
+
+        using var limit = new CancellationTokenSource(SessionWaits.CancelGrace, time ?? TimeProvider.System);
+        var token = limit.Token;
+        var answers = await Task.WhenAll(workspaces.OpenSessions().Select(async session =>
+        {
+            var ping = Task.Run(() => session.PingIfIdleAsync(TimeSpan.Zero, token), CancellationToken.None);
+            try
+            {
+                await ping.WaitAsync(token);
+                return true;
+            }
+            catch (DatabaseException ex)
+            {
+                return !ex.IsConnectionLost;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+            {
+                _ = ping.ContinueWith(left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                return false;
+            }
+        }));
+        return answers.Contains(true);
     }
 
     /// <summary>
@@ -538,7 +590,7 @@ public sealed class ActiveConnection(
         }
         catch (DatabaseException ex) when (ex.IsConnectionLost && ReferenceEquals(_explorer, explorer))
         {
-            return ex;
+            return await OnlyNewSessionsFailAsync(explorer) ? null : ex;
         }
         catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
         {
@@ -569,7 +621,8 @@ public sealed class ActiveConnection(
         catch (Exception ex) when (ex is DatabaseException or OperationCanceledException or ObjectDisposedException)
         {
             _ = ping.ContinueWith(left => _ = left.Exception, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-            return ReferenceEquals(_explorer, explorer); // connected again meanwhile: nothing to say about the new sessions
+            return ReferenceEquals(_explorer, explorer) // connected again meanwhile: nothing to say about the new sessions
+                && !await OnlyNewSessionsFailAsync(explorer);
         }
     }
 

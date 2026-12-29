@@ -26,7 +26,7 @@
 
 ### Nachtrag R37 (2026-12-29, Vorschlag, nicht bestätigt)
 
-- **Auch ein Ping gibt auf:** Beantwortet er seinen Abbruch in `CancelGrace` nicht, wird die Session aufgegeben wie unter einem Aufruf, und die nächste geht gleich auf – ohne dass jemand klickt. Öffnet keine, meldet der Keep-alive den Verlust. Ein Versuch je Aufgeben, nach einer abgelehnten Anmeldung keiner.
+- **Auch ein Ping gibt auf:** Beantwortet er seinen Abbruch in `CancelGrace` nicht, wird die Session aufgegeben wie unter einem Aufruf, und die nächste geht gleich auf – ohne dass jemand klickt. Öffnet keine und antwortet auch kein Workspace mehr, meldet der Keep-alive den Verlust. Leben die Workspaces (Listener weg), versucht es die nächste Runde wieder; nach einem gemeldeten Verlust oder einer abgelehnten Anmeldung niemand.
 
 ## Folgen
 
