@@ -45,8 +45,8 @@ public sealed class ConnectActivityLog : IDisposable
 
     /// <summary>WP-101: a call of the explorer session did not answer its cancel – over a silent VPN, or a server that hangs.</summary>
     private void OnExplorerGivenUp(bool byLimit) =>
-        _logger.LogWarning("{Connection}: a read of the explorer session did not answer its cancel ({Cause}) within {Grace} s; the session was given up, the next read opens a new one",
-            _connection, byLimit ? $"limit of {(int)SessionWaits.ExplorerCallLimit.TotalSeconds} s" : "cancelled", (int)SessionWaits.CancelGrace.TotalSeconds);
+        _logger.LogWarning("{Connection}: a call or ping of the explorer session did not answer its cancel ({Cause}) within {Grace} s; the session was given up, the next one opens a new one",
+            _connection, byLimit ? "at its limit" : "cancelled", (int)SessionWaits.CancelGrace.TotalSeconds);
 
     /// <summary>On the thread pool: tells a hanging open from a UI thread that holds up the next step.</summary>
     private void OnSessionOpenEnded(SessionOpenOutcome outcome)
