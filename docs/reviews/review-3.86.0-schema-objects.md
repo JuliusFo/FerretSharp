@@ -167,6 +167,8 @@ SV=`SinceLastVisitService`. „–“ = kein Test. Zeilen vom Stand `568e1536`.
 
 ## Offen – braucht eine Entscheidung
 
+Entschieden am 2026-12-29: beide wie vorgeschlagen (Protokoll [R38](../work-packages/r38-review-schema-objects.md)).
+
 1. **Grenzen, Invarianten und Blickwinkel** des Ablaufs in `flows.md` sind weiter ein Vorschlag. Sie haben sich in zwei Reviews bewährt; Vorschlag: bestätigen.
 2. **A14, gelöschter Package-Body:** Entschieden ist „neue, entfernte und ungültig gewordene Einheiten“. Ein gelöschter Body ist keins davon, und eine neue Art im Verlauf könnte eine ältere FerretSharp-Version nicht lesen. Vorschlag: als „ungültig geworden“ melden, denn aufrufbar ist das Package nicht mehr. Alternative: so lassen.
 

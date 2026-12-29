@@ -6,7 +6,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-connection-sessions.
 - **`SessionGate` startet die Arbeit auf dem Pool (A4):** eine Stelle statt dreier `Task.Run`; jeder Aufruf an ODP.NET läuft durch das Gate.
 - **Abbruch vermerkt der ganze Aufruf, nicht das Kommando (A3):** `OracleSession.ExclusiveAsync`, sobald er das Gate hat. Vorher blieb der Rollback des alten Snapshots unsichtbar.
 - **Speichern neben dem Schließen (A5):** `WorkspaceManager.SaveWait` (3 s) gilt für Verbinden, Trennen, Workspace schließen und Beenden. Was bis dahin nicht auf der Platte ist, zählt wie bisher als ungespeichert.
-- **Abgelehnte Anmeldung (A7, A8):** Jede Antwort auf den Login zählt, außer Netz und vorübergehenden Grenzen (`ConnectionManager.PassingLimits`). Gemerkt wird sie am einzelnen Versuch (`OwnSession.LogInAsync`), auch wenn niemand mehr wartet – und nur, wenn das Passwort noch dasselbe ist.
+- **Abgelehnte Anmeldung (A7, A8):** Jede Antwort auf den Login zählt, außer Netz und vorübergehenden Grenzen (`ConnectionManager.PassingErrors`). Gemerkt wird sie am einzelnen Versuch (`OwnSession.LogInAsync`), auch wenn niemand mehr wartet – und nur, wenn das Passwort noch dasselbe ist.
 - **Datenqualität (A1, A6, A16, A18):** Ein Lauf endet, wenn keine Session aufgeht (`QualityService.Stopped`, am Kopf der Seite) oder die Verbindung verloren ist, auch mitten im Schritt. Minutenlange Scans (`QuerySpec.LongScan`) laufen nach ORA-01555 nicht noch einmal.
 - **Serverlast (A12, A13):** Pausiert pingt sie ihre Session. Zeigen, Verlassen und Minimieren laufen der Reihe nach auf dem Pool.
 
@@ -24,14 +24,18 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-connection-sessions.
 - **A7:** Die Serverlast behält ihre strengere Regel: Sie hält auch bei ORA-02391 an, bis der Nutzer sie anstößt.
 - **A14:** Zuerst wird die Explorer-Session ersetzt; nur wenn keine neue aufgeht, zählt, ob ein Workspace noch antwortet.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Im Auto-Modus gebaut, vom Nutzer bestätigt (2026-12-29)
 - **A7:** welche Codes vorübergehen (`ConnectionManager.PassingErrors`, aus Oracles Fehlertexten, nicht gemessen). Bei jedem anderen hilft erst Trennen und Verbinden oder ein neues Passwort, auch wenn er gar nicht das Konto betraf. Alternative: eine Liste der Ablehnungen wie bisher, nur länger, oder ein „Noch einmal versuchen“ ohne Trennen.
 - **A1:** Der Lauf endet beim ersten gescheiterten Öffnen, auch wenn der Explorer noch antwortet. Alternative: einen zweiten Versuch je Lauf.
 - **A5:** 3 s wie beim Verlassen. Alternative: länger, dann hängt das Trennen entsprechend länger.
 - **A12:** pingen statt schließen, damit die Details eines Statements in der Pause gehen.
 
-## Offen (siehe Review)
-A9 Gedächtnis je Konto · A15 Ruhezustand in der Frist des automatischen Neuverbindens · TCP-Keepalive aus A6. Einträge in `docs/backlog/connections.md`.
+## Noch zu bauen (Entscheidungen des Nutzers, 2026-12-29)
+- **A9:** Die abgelehnte Anmeldung gilt je Konto (Adresse und User), gesperrt nur für dasselbe Passwort. Ersetzt „je Verbindung“ aus R13.
+- **A15:** Beim Aufwachen beginnt die Frist des automatischen Neuverbindens neu.
+- **A6, TCP-Keepalive:** erst über das VPN ausprobieren, dann entscheiden.
+
+Einträge in `docs/backlog/connections.md`.
 
 ## Nachtrag: Code-Review (2026-12-29)
 Ein eigener Reviewer am Stand `b687ccd9`: 0 S, 2 M, 9 K. Alle behoben (Auto-Modus).

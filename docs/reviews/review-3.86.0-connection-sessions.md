@@ -202,6 +202,8 @@ Bekannte Lücken aus dem Review 3.86.0 (C9), die dieser Ablauf berührt, sind we
 
 ## Offen – braucht eine Entscheidung
 
+Entschieden am 2026-12-29: 1 und 2 wie vorgeschlagen, 3 erst über das VPN ausprobieren (Protokoll [R37](../work-packages/r37-review-connection-sessions.md)).
+
 1. **A9, Gedächtnis je Konto:** Deine Entscheidung aus R13 heißt „alle Sessions der Verbindung“. Vorschlag: Schlüssel (Adresse, User), gesperrt nur bei demselben Passwort. Alternative: so lassen.
 2. **A15, Ruhezustand:** „10 min nach dem Verlust“ ist entschieden, der Schlaf darin war nicht besprochen. Vorschlag: Beim Aufwachen beginnt die Frist neu. Alternative: so lassen, dann heißt es am Morgen „Neu verbinden“ von Hand.
 3. **A6, TCP-Keepalive:** ODP.NET kann es je Verbindung (`OracleConnection.KeepAlive`, `KeepAliveTime`, `KeepAliveInterval`). Es fände eine still gefallene Leitung auch unter einem laufenden Scan, hielte aber Sessions auch dann offen, wenn das Keep-alive der App ausgeschaltet ist. Hinter dem Proxy der Tests nicht messbar. Vorschlag: über das VPN ausprobieren, dann einschalten.

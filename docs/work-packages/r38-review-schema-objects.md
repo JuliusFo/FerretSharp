@@ -27,14 +27,15 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-schema-objects.md`),
 - **A22:** Der Abstand wächst nur nach der Zeitgrenze, nicht nach einem Fehler: Der Verlust einer Verbindung sagt nichts über ihre Geschwindigkeit.
 - **A5:** Der PL/SQL-Tab liest nach einem DDL aus seinen eigenen Ansichten zweimal; das erste Lesen bricht ab.
 
-## Ohne den Nutzer entschieden – Vorschlag, nicht bestätigt
+## Im Auto-Modus gebaut, vom Nutzer bestätigt (2026-12-29)
 - **A6:** die vier Grenzen. Alternative: Zeilen erst beim Aufklappen eines Objekts zeichnen.
 - **A1:** Beim Wechsel der Sicht gehen Objekte, die nur einmal sichtbar waren, ohne Meldung in den Stand über. Alternative: ein eigener Eintrag „Sicht geändert“.
 - **A2:** Eigenes DDL gilt bis zum Beenden der App, höchstens 10.000 Einträge. Eine Verbindung, die erst danach wieder prüft, zeigt es als fremdes.
 - **A4:** Was das Modell über eine Tabelle meldet, die der Nutzer eben hier geändert hat, zählt nicht. Ein behobener und wiedergekommener Eintrag des Modells zählt erneut.
 
-## Offen (siehe Review)
-A14: Ein gelöschter Package-Body wird nicht gemeldet. Grenzen, Invarianten und Blickwinkel in `flows.md` sind nicht bestätigt.
+## Entscheidungen des Nutzers (2026-12-29)
+- **A14, noch zu bauen:** Ein gelöschter Package-Body wird als „ungültig geworden“ gemeldet. Eintrag in `docs/backlog/compare-designer-audit.md`.
+- Grenzen, Invarianten und Blickwinkel des Ablaufs in `flows.md` sind bestätigt.
 
 ## Nachtrag: Code-Review (2026-12-29)
 Ein eigener Reviewer am Stand `85b31a1f`: 0 S, 4 M, 10 K. Alle behoben (Auto-Modus).
