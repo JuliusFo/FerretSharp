@@ -79,10 +79,11 @@ public sealed record RowHistory(
     ];
 
     /// <summary>
-    /// Kept from the DDL: a time maps to an SCN up to about three seconds before it, and a point within about a second after the DDL is
-    /// refused as well (<c>.claude/rules/flashback.md</c>).
+    /// Kept from the DDL: its time counts whole seconds, a time maps to an SCN some seconds before it, and a point right after the DDL is refused
+    /// as well (<c>.claude/rules/flashback.md</c>). Measured in Oracle 23.26: readable from 1 to 6 s after it, depending on where the DDL falls
+    /// between two entries of that mapping; with 5 s the history began with an ORA-01466 now and then (CI of R37).
     /// </summary>
-    internal static readonly TimeSpan AfterDdl = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan AfterDdl = TimeSpan.FromSeconds(8);
 
     /// <summary>
     /// Whether <paramref name="entry"/> is an update without a version before it: the row had another primary key until then, its earlier

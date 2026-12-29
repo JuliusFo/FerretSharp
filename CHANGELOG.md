@@ -31,7 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Escape and Tab no longer leave a dialog when the button just pressed goes away.
 - *New since …* names nested and generic classes as the report does.
 - The labels of inserted rows, unique keys and synonyms are easier to read in the light theme.
-- The history of a row of a wide table reads in two round trips instead of dozens.
+- The history of a row of a wide table reads in two round trips instead of dozens. After DDL on the table it more often reaches back to that DDL instead of a shorter period.
 
 ### Internal
 - The compiler checks every reference in documentation comments. A later .NET SDK that reports .NET 8 as out of support no longer breaks the build.

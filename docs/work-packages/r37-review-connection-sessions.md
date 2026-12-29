@@ -17,6 +17,8 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-connection-sessions.
 - **Nicht mit echter Maus geprüft:** Windows nahm keine Eingabe an (Bildschirm gesperrt), bedient per CDP.
 - **Nur im Test:** Trennen mit einem Datenordner, der nicht antwortet; Beenden mit der Serverlast in einem zweiten Fenster; die Pause der Serverlast über Stunden.
 
+- **Nebenbei, in der CI gefunden:** `RowHistory.AfterDdl` (WP-124) hielt 5 s Abstand zu einem DDL. Gemessen ist ein Punkt danach erst nach 1 bis 6 s lesbar, je nachdem, wohin das DDL in der Zuordnung von Zeit zu SCN fällt. Jetzt 8 s.
+
 ## Abweichungen vom Review
 - **A4:** nur im Gate, nicht zusätzlich an den drei Stellen.
 - **A7:** Die Serverlast behält ihre strengere Regel: Sie hält auch bei ORA-02391 an, bis der Nutzer sie anstößt.
