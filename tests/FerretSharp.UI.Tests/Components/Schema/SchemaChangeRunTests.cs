@@ -50,6 +50,16 @@ public sealed class SchemaChangeRunTests : ComponentTest
         return view;
     }
 
+    private async Task<IRenderedComponent<GrantListView>> GrantsAsync()
+    {
+        var scope = await App.OpenAsync(TestApp.Profile("Test"));
+        var tab = App.Shell.OpenGrantList()!;
+        var view = Render<GrantListView>(p => p
+            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle).Add(c => c.Tab, tab));
+        await view.WaitForAssertionAsync(() => Assert.Equal(["U1", "U2"], view.FindComponents<GrantRow>().Select(r => r.Instance.Grant.Grantee)));
+        return view;
+    }
+
     /// <summary>Opens the row's change, confirms it and returns once its statement is at the database, where it is held.</summary>
     private async Task<Task> RunFirstRowAsync<T>(IRenderedComponent<T> view, string rowButton) where T : Microsoft.AspNetCore.Components.IComponent
     {
@@ -101,11 +111,7 @@ public sealed class SchemaChangeRunTests : ComponentTest
     [Fact]
     public async Task No_other_revoke_opens_until_the_one_running_is_over()
     {
-        var scope = await App.OpenAsync(TestApp.Profile("Test"));
-        var tab = App.Shell.OpenGrantList()!;
-        var view = Render<GrantListView>(p => p
-            .AddCascadingValue(scope.Active).AddCascadingValue(scope.Workspaces).AddCascadingValue(App.Shell).AddCascadingValue(App.Lifecycle).Add(c => c.Tab, tab));
-        await view.WaitForAssertionAsync(() => Assert.Equal(["U1", "U2"], view.FindComponents<GrantRow>().Select(r => r.Instance.Grant.Grantee)));
+        var view = await GrantsAsync();
 
         var run = await RunFirstRowAsync(view, "tbody .link-btn[title*='U1']");
 
@@ -196,36 +202,55 @@ public sealed class SchemaChangeRunTests : ComponentTest
     /// Deep review 3.86.0 schema-objects, A5: the lists of a schema follow it like the objects' tabs – once for a change of their own, not twice (all grants of a schema are the
     /// dearest read over the VPN).
     /// </summary>
-    [Fact]
-    public async Task The_lists_of_a_schema_follow_it_and_read_once_after_their_own_change()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_lists_of_a_schema_follow_it_and_read_once_after_their_own_change(bool grants)
     {
         var reads = 0;
-        App.Dictionary += reader => reader.GetSchemaSynonymsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        App.Dictionary += reader =>
+        {
+            var (synonyms, objects) = (reader.GetSchemaSynonymsAsync("", Ct).Result, reader.GetSchemaGrantsAsync("", Ct).Result);
+            reader.GetSchemaSynonymsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Counted(synonyms));
+            reader.GetSchemaGrantsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Counted(objects));
+        };
+        T Counted<T>(T answer)
         {
             Interlocked.Increment(ref reads);
-            return [new SchemaSynonym("APP_USER", "A", "ERP", "WEG", null, null, SynonymTargetState.Missing), new SchemaSynonym("APP_USER", "B", "ERP", "WEG", null, null, SynonymTargetState.Missing)];
-        });
-        var view = await SynonymsAsync();
-        var scope = App.Window.Shown;
-        async Task ReadAsync(int times)
-        {
-            await Wait.UntilAsync(() => Volatile.Read(ref reads) >= times, "the list is read");
-            await view.InvokeAsync(() => Task.CompletedTask);
-            Assert.Equal(times, Volatile.Read(ref reads));
+            return answer;
         }
 
-        await ReadAsync(1);
-        view.Render();
-        await ReadAsync(1);
-        await App.Lifecycle.RefreshSchemaAsync(scope);
-        view.Render();
-        await ReadAsync(2);
+        async Task FollowAsync<T>(IRenderedComponent<T> view, string rowButton) where T : Microsoft.AspNetCore.Components.IComponent
+        {
+            async Task ReadAsync(int times)
+            {
+                await Wait.UntilAsync(() => Volatile.Read(ref reads) >= times, "the list is read");
+                await Task.Delay(100, Ct); // one more would be on its way
+                Assert.Equal(times, Volatile.Read(ref reads));
+            }
 
-        var run = await RunFirstRowAsync(view, "tbody .link-btn");
-        _held.SetResult();
-        await run;
-        view.Render();
-        await ReadAsync(3);
+            App.Shell.Changed += () => _ = view.InvokeAsync(() => view.Render()); // as the shell does with every change, also while the statement runs
+            await ReadAsync(1);
+            view.Render();
+            await ReadAsync(1);
+            await App.Lifecycle.RefreshSchemaAsync(App.Window.Shown);
+            await ReadAsync(2);
+
+            var run = await RunFirstRowAsync(view, rowButton);
+            _held.SetResult();
+            await run;
+            view.Render();
+            await ReadAsync(3);
+        }
+
+        if (grants)
+        {
+            await FollowAsync(await GrantsAsync(), "tbody .link-btn[title*='U1']");
+        }
+        else
+        {
+            await FollowAsync(await SynonymsAsync(), "tbody .link-btn");
+        }
     }
 
     /// <summary>Deep review 3.86.0 schema-objects, A21: a login with a synonym on each of 5,000 tables had all of them drawn with every edit in any tab.</summary>

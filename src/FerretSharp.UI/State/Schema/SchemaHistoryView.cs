@@ -23,7 +23,7 @@ public static class SchemaHistoryView
 
         var objects = SinceLastVisitRows.Of(shown.Objects, owner ?? "").Select(SchemaHistoryEntry.Limited).ToDictionary(o => o.Name, StringComparer.Ordinal);
         var units = SinceLastVisitRows.Of(shown.PlSql).ToHashSet();
-        var above = entries.Where(e => e.To > shown.Since && e.Owner == owner && e.Source == source && e.IsComplete
+        var above = entries.Where(e => e.To > shown.Since && e.Owner == owner && e.Source == source && e.More == 0
             && e.Objects.All(StandsAbove) && e.Units.All(units.Contains)).ToHashSet();
 
         // What happened twice (invalid, valid, invalid again) stands above once: all of it is told below (deep review 3.86.0 schema-objects, A15).
@@ -35,7 +35,7 @@ public static class SchemaHistoryView
 
         // With all it says: a column that came and went in between, or was changed twice, is not above (review WP-120, K4). An own change never is.
         bool StandsAbove(VisitObjectRow row) =>
-            !row.Own && objects.GetValueOrDefault(row.Name) is { } now && now.Change == row.Change && row.Lines.All(now.Lines.Contains);
+            !row.Own && objects.GetValueOrDefault(row.Name) is { } now && now.Change == row.Change && row.MoreLines <= now.MoreLines && row.Lines.All(now.Lines.Contains);
     }
 
     /// <summary>Only the changes whose object, with its parts, the search finds (<see cref="TextSearch"/>); entries without one are left out.</summary>

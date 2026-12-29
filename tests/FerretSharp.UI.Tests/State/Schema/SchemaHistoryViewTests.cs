@@ -33,7 +33,7 @@ public class SchemaHistoryViewTests
 
         // Review, K4: a column that came and went is not above, nor that the user made the change.
         var row = entries[0].Objects[0];
-        foreach (var other in new[] { row with { Lines = [.. row.Lines, Added("WEG")] }, row with { Own = true }, row with { Change = VisitChange.Added, Lines = [] } })
+        foreach (var other in new[] { row with { Lines = [.. row.Lines, Added("WEG")] }, row with { Own = true }, row with { Change = VisitChange.Added, Lines = [] }, row with { MoreLines = 1 } })
         {
             Assert.Single(SchemaHistoryView.Older([entries[0] with { Objects = [other] }], Shown("NEU"), "APP", "APP@db"));
         }

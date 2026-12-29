@@ -301,7 +301,8 @@ public sealed class SinceLastVisitStatusTests : ComponentTest
         await visits.CheckAsync(scope, scope.Active.Schema!, Ct);
         await FindAsync(visits, scope, 2);
         var dialog = Dialog(scope); // marks the report as looked at: a change that is no entry
-        await dialog.WaitForAssertionAsync(() => Assert.Contains("T002", dialog.Markup, StringComparison.Ordinal));
+        await FireAsync(dialog, ".visit-tools input", i => i.InputAsync("t002"));
+        await dialog.WaitForAssertionAsync(() => Assert.Single(dialog.FindAll(".visit-entry"))); // the file is read; the changes above are there before
         await HistoryStore.TryAddAsync(scope.Id, Entry(scope, 0, [Kunden(VisitChange.Changed)]), Ct); // in the file only: seen if it is read again
 
         await visits.DismissAsync(scope.Id);
