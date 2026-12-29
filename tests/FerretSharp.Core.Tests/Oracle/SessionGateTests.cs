@@ -135,25 +135,22 @@ public sealed class SessionGateTests
         await Wait.UntilAsync(() => !gate.IsBusy, "the gate released after the close");
     }
 
+    /// <summary>
+    /// Review 3.44.0, C7. The work ends with an error as the close begins, not after it: later the caller is gone already, and the test said nothing
+    /// (deep review 3.86.0 connection-sessions, C9). Both end first now and then, so more than once.
+    /// </summary>
     [Fact]
     public async Task An_error_while_closing_is_the_closing_not_a_failure()
     {
-        var gate = Gate(ex => new InvalidDataException("would look like a lost connection", ex));
-        var started = new TaskCompletionSource();
-        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var caller = gate.RunAsync<int>(async () =>
+        for (var i = 0; i < 100; i++)
         {
-            started.SetResult();
-            // After the close began – not after a fixed wait, which a loaded CI runner could outlast (review 3.44.0, C7).
-            await closing.Task;
-            throw new IOException("connection closed under the command");
-        }, Ct);
-        await started.Task;
-
-        await gate.BeginCloseAsync();
-        closing.SetResult();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => caller);
+            var gate = Gate(ex => ex is OperationCanceledException ? null : new InvalidDataException("would look like a lost connection", ex));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gate.RunAsync<int>(() =>
+            {
+                _ = gate.BeginCloseAsync();
+                return Task.FromException<int>(new IOException("connection closed under the command"));
+            }, Ct));
+        }
     }
 
     [Fact]
@@ -171,5 +168,48 @@ public sealed class SessionGateTests
         hold.SetResult(1);
         Assert.Equal(1, await running);
         Assert.Equal(3, await gate.RunAsync(() => Task.FromResult(3), Ct));
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C9.</summary>
+    [Fact]
+    public async Task Work_that_never_ends_is_closed_under()
+    {
+        var time = new FakeTimeProvider();
+        var gate = Gate();
+        var caller = gate.RunAsync(() => new TaskCompletionSource<int>().Task, CancellationToken.None);
+        var under = new TaskCompletionSource();
+        var closing = gate.CloseAsync(TimeSpan.FromSeconds(10), time, () => { }, () => throw new InvalidOperationException(), () => { under.TrySetResult(); return Task.CompletedTask; });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => caller.WaitAsync(Wait.Limit, Ct));
+        time.Advance(TimeSpan.FromSeconds(10));
+        await closing.WaitAsync(Wait.Limit, Ct);
+        await under.Task.WaitAsync(Wait.Limit, Ct);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A4: over a silent line ODP.NET sometimes blocks in the call itself instead of returning a task. Then
+    /// closing let nobody go, and a caller's limit never began.
+    /// </summary>
+    [Fact]
+    public async Task Work_that_blocks_in_the_call_itself_holds_neither_the_caller_nor_the_close()
+    {
+        var gate = Gate();
+        using var release = new ManualResetEventSlim();
+        try
+        {
+            var calling = Task.Run(() => gate.RunAsync(() =>
+            {
+                release.Wait(Wait.Limit);
+                return Task.FromResult(1);
+            }, Ct), Ct);
+            await Wait.UntilAsync(() => gate.IsBusy, "the work");
+
+            await gate.BeginCloseAsync();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => calling.WaitAsync(TimeSpan.FromSeconds(5), Ct));
+        }
+        finally
+        {
+            release.Set();
+        }
     }
 }

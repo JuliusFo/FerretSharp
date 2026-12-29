@@ -49,4 +49,33 @@ public sealed class SilentPathReadTests(OracleContainerFixture oracle)
         proxy.Silent = false;
         await closing.WaitAsync(Limit, Ct);
     }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A3: in a locked session (Prod by default) the first round trip of a first page is the rollback of the
+    /// snapshot before. No cancel reaches it, and nothing said that the session hangs: "Disconnect session" was never offered.
+    /// </summary>
+    [Fact]
+    public async Task A_cancel_during_the_rollback_of_a_locked_session_marks_it_too()
+    {
+        var (profile, password) = oracle.RequireProfile();
+        var address = (HostPortAddress)profile.Address;
+        await using var proxy = new BreakProxy(address.Host, address.Port, UrgentData.Lost);
+        var throughProxy = profile with { Address = address with { Host = "127.0.0.1", Port = proxy.Port } };
+        await using var session = await OracleSession.OpenAsync(
+            OracleConnectionStringFactory.Create(throughProxy, password), new SessionContext("FerretSharp", "Silent rollback"), Ct);
+        await session.UseReadOnlySnapshotsAsync(Ct);
+        using var cancel = new CancellationTokenSource();
+        proxy.Silent = true;
+        var refreshing = Task.Run(() => session.RefreshSnapshotAsync(cancel.Token), Ct);
+        await Task.Delay(TimeSpan.FromMilliseconds(500), Ct);
+        Assert.False(refreshing.IsCompleted);
+
+        await cancel.CancelAsync();
+
+        Assert.NotNull(session.CancelUnansweredSince);
+        var closing = Task.Run(async () => await session.DisposeAsync(), Ct); // "Disconnect session"
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refreshing.WaitAsync(Limit, Ct));
+        proxy.Silent = false;
+        await closing.WaitAsync(Limit, Ct);
+    }
 }

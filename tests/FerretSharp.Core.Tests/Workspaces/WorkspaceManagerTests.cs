@@ -976,4 +976,33 @@ public sealed class WorkspaceManagerTests
 
         public Task<IReadOnlyList<string>> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken) => inner.DeleteForConnectionAsync(connectionId, cancellationToken);
     }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A5: the sessions – and the locks of an open transaction – waited for the workspace files, without a
+    /// limit: on a share behind the same silent VPN disconnecting never ended.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sessions_close_beside_a_save_that_does_not_answer(bool workspaceOnly)
+    {
+        await _manager.AttachAsync(_profile, Ct);
+        var id = _manager.Active!.Id;
+        await _manager.CreateAsync("B");
+        await _manager.GetDataAsync(id, Ct);
+        var session = Assert.Single(_opened).Connection;
+        _store.OnSave = _ => new TaskCompletionSource().Task;
+        _manager.UpdateTabs(id, [Tab("KUNDEN")], 0);
+
+        var leaving = workspaceOnly ? _manager.CloseAsync(id) : _manager.DetachAsync();
+
+        await Wait.UntilAsync(() => session.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync)), "the session to close");
+        await Wait.UntilAsync(() =>
+        {
+            _time.Advance(WorkspaceManager.SaveWait);
+            return leaving.IsCompleted;
+        }, "leaving to end");
+        await leaving;
+        Assert.Contains(id, _manager.Unsaved.Select(w => w.Id));
+    }
 }

@@ -145,10 +145,17 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     }
 
     /// <summary>
-    /// The answers that refuse the login itself: wrong password, locked account, expired password, no CREATE SESSION. Proposal
-    /// (not confirmed) – which codes count. Any other answer (too many sessions, ORA-02391) passes and may be tried again.
+    /// Answers to a login that pass by themselves: another session may open. Any other one counts as a refusal, also a code nobody thought
+    /// of – listed were only four, and ORA-01005 or ORA-28040 let every grid block log in again (deep review 3.86.0 connection-sessions,
+    /// A7). Proposal (not confirmed) – which codes pass.
     /// </summary>
-    private static readonly HashSet<string> LoginRefusals = [WrongPasswordCode, "ORA-28000", "ORA-28001", "ORA-01045"];
+    private static readonly HashSet<string> PassingLimits =
+    [
+        "ORA-00018", "ORA-00020", // sessions or processes of the instance used up
+        "ORA-00257", // the archiver is stuck
+        "ORA-02391", // SESSIONS_PER_USER
+        "ORA-04031", // out of shared memory
+    ];
 
     /// <summary>
     /// Logins the database refused, one per connection (R13 B1). Every session of a connection opens with the same password: tried
@@ -157,17 +164,29 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (OracleAddress Address, string User, DatabaseException Error)> _refusedLogins = new();
 
-    /// <summary>The database refused the login itself, now or before (<see cref="LoginRefusals"/>).</summary>
-    public static bool IsLoginRefusal(DatabaseException error) => error?.ErrorCode is { } code && LoginRefusals.Contains(code);
+    /// <summary>The database refused the login itself, now or before: neither the network nor a limit that passes (<see cref="PassingLimits"/>).</summary>
+    /// <param name="error">What opening a session failed with.</param>
+    public static bool IsLoginRefusal(DatabaseException error) =>
+        error?.ErrorCode is { } code && !PassingLimits.Contains(code) && !ReconnectPolicy.IsUnreachable(error);
 
-    /// <summary>Remembers <paramref name="error"/> if it refuses the login (<see cref="LoginRefusals"/>); anything else is left alone.</summary>
-    public void LoginRefused(ConnectionProfile profile, DatabaseException error)
+    /// <summary>
+    /// A login with <paramref name="password"/> failed: remembers <paramref name="error"/> if it refuses the login
+    /// (<see cref="IsLoginRefusal"/>), and forgets a wrong password entered for this run, so it is asked for again. Not if another password
+    /// was entered meanwhile: a late answer says nothing about that one.
+    /// </summary>
+    public void LoginRefused(ConnectionProfile profile, string password, DatabaseException error)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(error);
-        if (error is not LoginRefusedBeforeException && IsLoginRefusal(error))
+        if (!IsLoginRefusal(error) || GetPassword(profile.Id) is { } now && !string.Equals(now, password, StringComparison.Ordinal))
         {
-            _refusedLogins[profile.Id] = (profile.Address, profile.User, error);
+            return;
+        }
+
+        _refusedLogins[profile.Id] = (profile.Address, profile.User, error);
+        if (error.ErrorCode == WrongPasswordCode)
+        {
+            ForgetSessionPassword(profile.Id);
         }
     }
 

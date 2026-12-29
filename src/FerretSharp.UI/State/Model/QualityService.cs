@@ -175,6 +175,12 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         return _errors.GetValueOrDefault(ItemOf(column));
     }
 
+    /// <summary>
+    /// Why the last run ended before its end: no session opened for it. No error of the entry it was at, nor of any after it – each one tried
+    /// again, 43 s apiece over a silent VPN, and hid its numbers of before (deep review 3.86.0 connection-sessions, A1).
+    /// </summary>
+    public string? Stopped { get; private set; }
+
     public string? SequencesError => _errors.GetValueOrDefault(SequencesItem);
 
     /// <summary>Relationships with orphans, enum columns with unknown values and sequences behind, among what is there to check now.</summary>
@@ -255,7 +261,7 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         _counted.Clear();
         _enumResults.Clear();
         _errors.Clear();
-        (Sequences, Took) = (null, null);
+        (Sequences, Took, Stopped) = (null, null, null);
         var state = await store.ReadAsync(connection, of.Source, of.Owner, CancellationToken.None);
         if (_disposed || _loadedFor != of)
         {
@@ -380,16 +386,17 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
 
         using var run = _run = new CancellationTokenSource();
         using var hold = active.CheckReads.Hold(); // open for the whole run, closed with it
-        (Step, Steps, StartedAt, Took) = (0, items.Count, _time.GetUtcNow(), null);
+        (Step, Steps, StartedAt, Took, Stopped) = (0, items.Count, _time.GetUtcNow(), null, null);
         _waiting.UnionWith(items.Select(i => i.Item));
         var saved = _time.GetTimestamp();
         var complete = true;
+        active.Changed += EndIfGone;
         try
         {
             await LoadCoreAsync(); // the numbers before are part of what a run shows
             foreach (var (item, name, check) in items)
             {
-                if (run.IsCancellationRequested || Gone() || active.Lost is not null)
+                if (run.IsCancellationRequested || Gone())
                 {
                     complete = false;
                     break;
@@ -404,8 +411,14 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
                 _step = null;
                 if (error is not null && Gone())
                 {
-                    // Refused while the connection is opened again: no error of this entry, nor of any after it (review 3.86.0, A1).
+                    // Lost, or refused while the connection is opened again: no error of this entry, nor of any after it (review 3.86.0, A1).
                     complete = false;
+                    break;
+                }
+
+                if (error is { Length: > 0 } && active.CheckReads.OpenFailed)
+                {
+                    (complete, Stopped) = (false, error);
                     break;
                 }
 
@@ -433,6 +446,7 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         }
         finally
         {
+            active.Changed -= EndIfGone;
             Took = complete ? _time.GetUtcNow() - StartedAt : null;
             (_run, _step, _current, CurrentName, StartedAt, StepStartedAt) = (null, null, null, null, null, null);
             _waiting.Clear();
@@ -441,14 +455,33 @@ public sealed class QualityService(ActiveConnection active, ClrModelManager mode
         }
 
         // Connecting again: the schema stays until every session is closed, the reads are refused at once.
-        bool Gone() => !active.IsConnected || !ReferenceEquals(active.Schema, schema);
+        bool Gone() => !active.IsConnected || active.Lost is not null || !ReferenceEquals(active.Schema, schema);
+
+        // A scan on a line dropped without a word waits for an answer that never comes, and the keep-alive skips a session in use: what
+        // it finds out on the others ends the step, too (deep review 3.86.0 connection-sessions, A6). On any thread.
+        void EndIfGone()
+        {
+            if (Gone())
+            {
+                CancelOffThread.Run(run);
+            }
+        }
     }
 
     /// <summary>Ends the run; what it found until then stays.</summary>
     public void Cancel() => CancelOffThread.Run(_run);
 
-    /// <summary>Leaves the entry it is at and goes on with the next.</summary>
-    public void Skip() => CancelOffThread.Run(_step);
+    /// <summary>
+    /// Leaves entry <paramref name="step"/> (<see cref="Step"/> as it was shown) and goes on with the next. Not the one after it: a double
+    /// click skipped two (deep review 3.86.0 connection-sessions, A18).
+    /// </summary>
+    public void Skip(int step)
+    {
+        if (step == Step)
+        {
+            CancelOffThread.Run(_step);
+        }
+    }
 
     /// <summary>The run's work: what it is about, its name, and the check – null if it has a result, the error to show, or an empty text if it was cancelled.</summary>
     private List<(object Item, string Name, Func<ShellState, CancellationToken, Task<string?>> Check)> Items()

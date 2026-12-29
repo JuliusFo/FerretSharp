@@ -816,4 +816,85 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         await ParkedAsync(3);
         Assert.Equal(ServerLoadStatus.Watching, view.Status);
     }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C8.</summary>
+    [Fact]
+    public async Task The_last_visible_page_gone_the_minimized_one_rests()
+    {
+        var (one, two) = (new object(), new object());
+        await _service.ShowAsync(_profile, one);
+        await _service.ShowAsync(_profile, two);
+        await _service.SetMinimizedAsync(_profile.Id, one, true);
+        await _service.HideAsync(_profile.Id, two);
+        Assert.True(_service.For(_profile.Id).Unseen);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C8: otherwise it logs in with every look.</summary>
+    [Fact]
+    public async Task Restored_it_keeps_its_session()
+    {
+        var page = new object();
+        await _service.ShowAsync(_profile, page);
+        await ParkedAsync();
+        await _service.SetMinimizedAsync(_profile.Id, page, true);
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(2);
+        await _service.SetMinimizedAsync(_profile.Id, page, false);
+        await ParkedAsync(3);
+        for (var i = 4; i < 4 + ServerLoadService.CloseUnseenAfter / ServerLoadService.Interval + 2; i++)
+        {
+            _time.Advance(ServerLoadService.Interval);
+            await ParkedAsync(i);
+        }
+
+        await _connector.Received(1).OpenAsync(Arg.Any<ConnectionProfile>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A12: paused in sight, nobody pinged its session; a firewall dropped it, and the first look after
+    /// hours hung for minutes. One that does not answer is closed quietly.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Paused_it_pings_its_session_and_closes_one_that_does_not_answer(bool gone)
+    {
+        await _service.ShowAsync(_profile);
+        await ParkedAsync();
+        _service.SetPaused(_profile.Id, true);
+        _connection.PingIfIdleAsync(default, TestContext.Current.CancellationToken).ReturnsForAnyArgs(
+            _ => gone ? Task.FromException<bool>(new DatabaseException("gone", "ORA-03113")) : Task.FromResult(true));
+
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(2);
+        _time.Advance(ServerLoadService.Interval);
+        await ParkedAsync(3);
+
+        var view = _service.For(_profile.Id);
+        Assert.Equal((1, ServerLoadStatus.Watching, null), (Looks, view.Status, view.Error));
+        Assert.Equal(gone ? 1 : 2, _connection.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IDatabaseConnection.PingIfIdleAsync)));
+        Assert.Equal(gone, view.Connection is null);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A13: the page of a second window goes on the UI thread as the app ends, and the exit blocks that
+    /// thread waiting for the service – which waited for the page's turn until the limit of the exit.
+    /// </summary>
+    [Fact]
+    public async Task Ending_on_the_ui_thread_does_not_wait_for_a_page_that_leaves_there()
+    {
+        using var ui = new UiThread();
+        var service = new ServerLoadService(_connections, _connector, NullLogger<ServerLoadService>.Instance, _time);
+        await service.ShowAsync(_profile);
+        await ParkedAsync();
+        _connection.DisposeAsync().Returns(_ => new ValueTask(Task.Delay(50))); // the page's way goes on after an await
+
+        var ended = await ui.RunAsync(() =>
+        {
+            _ = service.HideAsync(_profile.Id);
+            return Task.FromResult(Task.Run(() => service.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(3)));
+        }).WaitAsync(Wait.Limit, TestContext.Current.CancellationToken);
+
+        Assert.True(ended);
+    }
 }

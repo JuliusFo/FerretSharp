@@ -246,7 +246,14 @@ public sealed class ConnectionKeepAliveTests : IDisposable
         _time.Advance(ConnectionKeepAlive.ResumeDelay);
 
         await Wait.UntilAsync(() => Pings > 0, "the ping");
-        Assert.Equal(1, Pings);
+        var woken = 0;
+        await Wait.UntilAsync(async () =>
+        {
+            woken = Pings;
+            await _keepAlive.TickAsync(); // skipped while a round runs or follows: counted before that, a second one went unnoticed
+            return Pings > woken;
+        }, "a round after those of the waking");
+        Assert.Equal(1, woken);
     }
 
     [Fact]

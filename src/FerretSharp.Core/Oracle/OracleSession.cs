@@ -52,7 +52,7 @@ public sealed partial class OracleSession : IAsyncDisposable
     private long _cancelledAt;
 
     /// <summary>
-    /// Since when a cancelled command still holds the session: normally milliseconds, over a path gone silent until TCP gives up
+    /// Since when a cancelled call still holds the session: normally milliseconds, over a path gone silent until TCP gives up
     /// – and every other call waits behind it (review 3.83.0, A5). Null if none does.
     /// </summary>
     public DateTimeOffset? CancelUnansweredSince =>
@@ -223,6 +223,7 @@ public sealed partial class OracleSession : IAsyncDisposable
     /// the undo does not reach back or the table was rewritten – repeated, the whole diff ran up to four times on Prod
     /// (review of WP-44).
     /// </param>
+    /// <param name="longScan">See <see cref="QuerySpec.LongScan"/>.</param>
     internal async Task<T> ExecuteReaderAsync<T>(
         string sql,
         IReadOnlyList<QueryParameter> parameters,
@@ -230,14 +231,15 @@ public sealed partial class OracleSession : IAsyncDisposable
         int lobPrefetch,
         CancellationToken cancellationToken,
         Action? entered = null,
-        bool repeatInNewSnapshot = true)
+        bool repeatInNewSnapshot = true,
+        bool longScan = false)
     {
         GuardReadOnly(sql);
         return await ReadInSnapshotAsync(_ =>
         {
             entered?.Invoke();
             return ReadCoreAsync(sql, parameters, read, cancellationToken, lobPrefetch);
-        }, cancellationToken, repeatInNewSnapshot);
+        }, cancellationToken, repeatInNewSnapshot, longScan);
     }
 
     /// <summary>
@@ -258,7 +260,7 @@ public sealed partial class OracleSession : IAsyncDisposable
     /// (<see cref="ShouldRetry"/>). <paramref name="read"/> gets the <see cref="NestedReader"/> of its attempt – the plain
     /// reader ignores it. One loop for both readers (review 3.44.0, B2).
     /// </summary>
-    private Task<T> ReadInSnapshotAsync<T>(Func<NestedReader, Task<T>> read, CancellationToken cancellationToken, bool repeat = true) =>
+    private Task<T> ReadInSnapshotAsync<T>(Func<NestedReader, Task<T>> read, CancellationToken cancellationToken, bool repeat = true, bool longScan = false) =>
         ExclusiveAsync(async () =>
         {
             if (_readOnlySnapshots && _open is null)
@@ -274,7 +276,7 @@ public sealed partial class OracleSession : IAsyncDisposable
                 {
                     return await read(nested);
                 }
-                catch (OracleStatementException ex) when (repeat && ShouldRetry(_readOnlySnapshots, nested.HandedOn, attempt, ex.Oracle?.Number))
+                catch (OracleStatementException ex) when (repeat && ShouldRetry(_readOnlySnapshots, nested.HandedOn, attempt, ex.Oracle?.Number, longScan))
                 {
                     // A snapshot taken within about a second of the DDL is still too old for it (ORA-01466).
                     if (ex.Oracle!.Number == OracleErrorCodes.DefinitionChanged)
@@ -294,10 +296,12 @@ public sealed partial class OracleSession : IAsyncDisposable
     /// <summary>
     /// Whether a read that failed with <paramref name="oracleError"/> runs again in a new snapshot: only in a locked session,
     /// only for the errors of an unusable snapshot, at most <see cref="MaxSnapshotRetries"/> times – and never once rows were
-    /// handed on (<paramref name="handedOn"/>): an export would write them a second time (review 3.44.0, C4).
+    /// handed on (<paramref name="handedOn"/>): an export would write them a second time (review 3.44.0, C4). Nor a
+    /// <paramref name="longScan"/> whose own snapshot grew too old: the next one takes as long.
     /// </summary>
-    internal static bool ShouldRetry(bool readOnlySnapshots, bool handedOn, int attempt, int? oracleError) =>
-        readOnlySnapshots && !handedOn && attempt <= MaxSnapshotRetries && oracleError is { } number && OracleErrorCodes.SnapshotUnusable.Contains(number);
+    internal static bool ShouldRetry(bool readOnlySnapshots, bool handedOn, int attempt, int? oracleError, bool longScan = false) =>
+        readOnlySnapshots && !handedOn && attempt <= MaxSnapshotRetries && oracleError is { } number && OracleErrorCodes.SnapshotUnusable.Contains(number)
+        && !(longScan && number == OracleErrorCodes.SnapshotTooOld);
 
     /// <summary>
     /// Rolls back an open transaction first: nothing uncommitted may survive by accident. A running command (grid page,
@@ -351,7 +355,7 @@ public sealed partial class OracleSession : IAsyncDisposable
         var measure = DbMeasure.Current;
         if (measure is null && !_gate.IsBusy)
         {
-            return _gate.RunAsync(body, cancellationToken);
+            return _gate.RunAsync(HoldingAsync, cancellationToken);
         }
 
         var waitStarted = Stopwatch.GetTimestamp();
@@ -361,13 +365,21 @@ public sealed partial class OracleSession : IAsyncDisposable
             _heldFor = measure?.Action;
             try
             {
-                return await body();
+                return await HoldingAsync();
             }
             finally
             {
                 _heldFor = null;
             }
         }, cancellationToken);
+
+        // The whole call, not only its commands: in a locked session the first round trip is the rollback of the snapshot before, which
+        // no cancel reaches – nothing offered to give the session up while it hung (deep review 3.86.0 connection-sessions, A3).
+        async Task<T> HoldingAsync()
+        {
+            await using var cancelled = cancellationToken.Register(() => Interlocked.CompareExchange(ref _cancelledAt, DateTimeOffset.UtcNow.Ticks, 0));
+            return await body();
+        }
     }
 
     private DbAction? _heldFor;
@@ -398,11 +410,7 @@ public sealed partial class OracleSession : IAsyncDisposable
         // is cancelled on a pool thread – its own registrations (async calls) included.
         using var background = new CancellationTokenSource();
         var trace = StartTrace(command);
-        await using var forward = cancellationToken.Register(() =>
-        {
-            Interlocked.CompareExchange(ref _cancelledAt, DateTimeOffset.UtcNow.Ticks, 0);
-            CancelInBackground(background);
-        });
+        await using var forward = cancellationToken.Register(() => CancelInBackground(background));
         var cancelRegistration = background.Token.Register(static t => ((CommandTrace)t!).Cancel(), trace);
         var ended = "with an error";
         try

@@ -33,8 +33,51 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
     /// <summary>The session calls go to now; null while one given up has not been replaced yet (the next call opens one).</summary>
     public IDatabaseConnection? Current => Volatile.Read(ref _current)?.Session;
 
-    /// <summary>A session is there and no call runs on it or waits for it: work in the background keeps nobody waiting (WP-120).</summary>
-    public bool IsIdle => Volatile.Read(ref _current) is { } held && Volatile.Read(ref held.Calls) == 0;
+    /// <summary>
+    /// No call runs on the session or waits for it: work in the background keeps nobody waiting (WP-120). Also when one given up was not
+    /// replaced yet and none is opening: a look then opens the next one – left out, the check of the schema rested on that connection until
+    /// somebody used the explorer (deep review 3.86.0 connection-sessions, A14).
+    /// </summary>
+    public bool IsIdle => Volatile.Read(ref _current) is { } held ? Volatile.Read(ref held.Calls) == 0 : !Disposed && _opening.CurrentCount > 0;
+
+    /// <summary>
+    /// Pings a session idle for at least <paramref name="idleFor"/>. One that does not answer the cancel within its grace is given up like
+    /// under any other call – a ping left behind held the session, and each click waited its whole limit behind it (deep review 3.86.0
+    /// connection-sessions, A2) –, and one given up is replaced: opening the next one tells whether the line is gone. So this may take longer
+    /// than <paramref name="cancellationToken"/>; whoever has a limit stops waiting, and what it opens stays.
+    /// </summary>
+    /// <returns>Whether the database answered; false for a session in use, or once closed.</returns>
+    /// <exception cref="DatabaseException">The ping failed, or no new session opens (<see cref="DatabaseException.IsConnectionLost"/> for a network error).</exception>
+    public async Task<bool> PingIfIdleAsync(TimeSpan idleFor, CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _current) is { } held)
+        {
+            var ping = Task.Run(() => held.Session.PingIfIdleAsync(idleFor, cancellationToken), CancellationToken.None);
+            try
+            {
+                return await ping.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !ping.IsCompleted)
+            {
+                try
+                {
+                    return await ping.WaitAsync(SessionWaits.CancelGrace, time);
+                }
+                catch (TimeoutException) when (!ping.IsCompleted)
+                {
+                    GiveUp(held, ping, byLimit: true);
+                }
+            }
+        }
+
+        if (Disposed)
+        {
+            return false;
+        }
+
+        await SessionAsync(CancellationToken.None); // ends with the explorer session's life
+        return true;
+    }
 
     /// <summary>How often a session was given up; tests and the log tell a replaced session by it.</summary>
     public int Replaced => Volatile.Read(ref _generation);
@@ -200,7 +243,7 @@ public sealed class ExplorerSession(IDatabaseConnection first, Func<Cancellation
                 ThrowIfClosed();
                 throw;
             }
-            catch (DatabaseException ex) when (ex is SessionOpenTimeoutException || ReconnectPolicy.IsNetworkError(ex.ErrorCode))
+            catch (DatabaseException ex) when (ReconnectPolicy.IsUnreachable(ex))
             {
                 // The network does not answer a new session either: the connection is lost (banner, reconnecting). A refused login
                 // or a passing limit (too many sessions) is an error, not a loss (review WP-101, 7; second review, C).

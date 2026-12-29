@@ -147,7 +147,7 @@ public sealed class QualityServiceTests : IAsyncLifetime
         {
             if (query.Sql.Contains("\"AUFTRAG\" t", StringComparison.Ordinal))
             {
-                quality.Skip();
+                quality.Skip(quality.Step);
                 await Task.Delay(Timeout.Infinite, ct);
             }
         };
@@ -431,6 +431,7 @@ public sealed class QualityServiceTests : IAsyncLifetime
         Assert.Single(_asked);
         Assert.Equal((2, "7, 9"), (quality.ResultOf(column)!.Unknown, string.Join(", ", quality.ResultOf(column)!.Values!.Shown)));
         Assert.Equal((0, 1, 0), quality.Findings);
+        Assert.False(scope.Active.Reads.HasSession); // never behind a data diff
         var kept = await _app.Services.GetRequiredService<QualityStore>().ReadAsync(scope.Id, SchemaStateStore.SourceOf(scope.Active.Profile!), Owner, Ct);
         Assert.Equal(("AUFTRAG", "ART", 2), (Assert.Single(kept.Enums).Table.Name, kept.Enums[0].Column, kept.Enums[0].Unknown));
     }
@@ -496,5 +497,119 @@ public sealed class QualityServiceTests : IAsyncLifetime
 
         Assert.NotNull(QualityRows.Enable(Of(quality, "FK_AUFTRAG"), none));
         Assert.Null(QualityRows.Enable(Of(quality, "FK_VIEW"), none));
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C12.</summary>
+    [Fact]
+    public async Task The_session_closes_with_the_look()
+    {
+        var (scope, quality) = await BehindAsync();
+        await quality.RecheckAsync(_app.Shell, "SEQ_A");
+        Assert.False(scope.Active.CheckReads.HasSession);
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C3.</summary>
+    [Fact]
+    public async Task Cancelling_does_not_block_the_caller()
+    {
+        var (_, quality) = await OpenAsync();
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _on = async (_, ct) =>
+        {
+            ct.Register(() => release.Wait(TimeSpan.FromSeconds(3)));
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+        var run = quality.StartAsync(_app.Shell);
+        await entered.Task.WaitAsync(Wait.Limit, Ct);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        quality.Cancel();
+        var took = watch.Elapsed;
+        release.Set();
+        await run.WaitAsync(Wait.Limit, Ct);
+        Assert.True(took < TimeSpan.FromSeconds(1), $"blocked {took}");
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, C4.</summary>
+    [Fact]
+    public async Task Another_schema_of_the_same_login_starts_anew()
+    {
+        var (scope, quality) = await BehindAsync();
+        await scope.Active.ConnectAsync(scope.Active.Profile! with { DefaultSchema = "OTHER" }, Ct);
+        await quality.LoadAsync();
+        Assert.Null(quality.Sequences);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A1: when no session opened, every entry left tried again – 43 s apiece over a silent VPN – and stood
+    /// as failed, its numbers of before hidden, with a duration at the end as after a complete run.
+    /// </summary>
+    [Fact]
+    public async Task A_session_that_does_not_open_ends_the_run_and_the_numbers_before_stay()
+    {
+        var (_, quality) = await OpenAsync();
+        (_orphans["AUFTRAG"], _orphans["BELEG"]) = (5, 7);
+        await quality.StartAsync(_app.Shell);
+        _app.FailOpen = () => new DatabaseException("too many sessions", "ORA-02391");
+        var before = _app.OpenAttempts;
+
+        await quality.StartAsync(_app.Shell).WaitAsync(Wait.Limit, Ct);
+
+        Assert.Equal(1, _app.OpenAttempts - before);
+        Assert.Contains("ORA-02391", quality.Stopped, StringComparison.Ordinal);
+        Assert.Null(quality.Took);
+        Assert.All(quality.Relations.All, r => Assert.Null(quality.ErrorOf(r)));
+        Assert.Equal((5L, 7L), (quality.ResultOf(Of(quality, "FK_AUFTRAG"))!.Rows, quality.ResultOf(Of(quality, "FK_BELEG"))!.Rows));
+
+        _app.FailOpen = null;
+        await quality.StartAsync(_app.Shell);
+        Assert.Null(quality.Stopped);
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A6: a scan on a line dropped without a word waited on, although the keep-alive had found the
+    /// connection gone – the loss was only asked for between two entries.
+    /// </summary>
+    [Fact]
+    public async Task A_loss_found_elsewhere_ends_the_step_that_runs()
+    {
+        var (scope, quality) = await OpenAsync();
+        _on = async (_, ct) =>
+        {
+            scope.Active.ReportLost(TestApp.LostError());
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+
+        await quality.StartAsync(_app.Shell).WaitAsync(Wait.Limit, Ct);
+
+        Assert.Single(_asked);
+        Assert.Null(quality.Took);
+        Assert.All(quality.Relations.All, r => Assert.Null(quality.ErrorOf(r)));
+    }
+
+    /// <summary>Deep review 3.86.0 connection-sessions, A18: the second click of a double click met the next entry.</summary>
+    [Fact]
+    public async Task Skipping_the_same_entry_twice_leaves_the_next_alone()
+    {
+        var (_, quality) = await OpenAsync();
+        var shown = 0;
+        _on = async (_, ct) =>
+        {
+            if (shown == 0)
+            {
+                shown = quality.Step;
+                quality.Skip(shown);
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+
+            quality.Skip(shown);
+            await Task.Delay(50, ct); // time for a wrong cancel to arrive
+        };
+
+        await quality.StartAsync(_app.Shell).WaitAsync(Wait.Limit, Ct);
+
+        Assert.Null(quality.ResultOf(Of(quality, "FK_AUFTRAG")));
+        Assert.NotNull(quality.ResultOf(Of(quality, "FK_BELEG")));
     }
 }

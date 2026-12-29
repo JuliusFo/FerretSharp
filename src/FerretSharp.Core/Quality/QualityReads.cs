@@ -37,7 +37,7 @@ public static class QualityReads
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(relation);
-        var page = await data.ReadSqlAsync(QueryBuilder.BuildOrphans(relation, MaxExamples), 0, MaxExamples, cancellationToken);
+        var page = await data.ReadSqlAsync(QueryBuilder.BuildOrphans(relation, MaxExamples) with { LongScan = true }, 0, MaxExamples, cancellationToken);
         var width = relation.FromColumns.Count;
         return page.Rows.Count == 0
             ? new(0, 0, [])
@@ -51,7 +51,7 @@ public static class QualityReads
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(column);
         ArgumentNullException.ThrowIfNull(values);
-        var page = await data.ReadSqlAsync(QueryBuilder.BuildDistinct(table, column.Name), 0, MaxEnumValues, cancellationToken);
+        var page = await data.ReadSqlAsync(QueryBuilder.BuildDistinct(table, column.Name) with { LongScan = true }, 0, MaxEnumValues, cancellationToken);
         var unknown = page.Rows.Select(row => row[0]).OfType<object>().Where(value => values.Present(value).Unknown).ToList();
         return new(
             [.. unknown.Select(value => FkNavigation.FilterValue(column, value)).OfType<string>()],

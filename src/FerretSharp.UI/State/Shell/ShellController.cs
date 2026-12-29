@@ -86,7 +86,11 @@ public sealed class ShellController : IDisposable
         Editing = new WorkspaceEditing(state, hub, settings, loggers.CreateLogger<WorkspaceEditing>(), time, window);
         Lifecycle = new WorkspaceLifecycle(
             state, hub, window, connections, sqlHistory, conditionHistory, recentObjects, Editing, loggers.CreateLogger<WorkspaceLifecycle>(), time,
-            schemaStates, schemaRunRunning, quality, schemaHistory) { DdlRan = sinceLastVisit is null ? null : sinceLastVisit.NoteOwnDdl };
+            schemaStates, schemaRunRunning, quality, schemaHistory)
+        {
+            DdlRan = sinceLastVisit is null ? null : sinceLastVisit.NoteOwnDdl,
+            ConnectionDeleted = sinceLastVisit is null ? null : sinceLastVisit.Forget,
+        };
         _afterConnect = sinceLastVisit is null ? null : new SchemaAfterConnect(Lifecycle, sinceLastVisit);
         Reconnect = new AutoReconnect(state, hub, Editing, settings, Lifecycle.ReconnectByItselfAsync, host.Run, loggers.CreateLogger<AutoReconnect>(), time, Lifecycle.IsTypingInAsync);
     }

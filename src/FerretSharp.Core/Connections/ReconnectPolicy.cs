@@ -42,10 +42,13 @@ public static class ReconnectPolicy
     public static bool IsNetworkError(string? code) =>
         code is not null && (DatabaseException.IsConnectionLostCode(code) || Unavailable.Contains(code) || IsNetworkRange(code));
 
+    /// <summary>A session did not open because nothing answered in time, or the network, the listener or the instance is away.</summary>
+    public static bool IsUnreachable(DatabaseException error) => error is SessionOpenTimeoutException || IsNetworkError(error?.ErrorCode);
+
     /// <summary>
-    /// Within the TNS range, but no matter of the network: native authentication and encryption refused (review 3.83.0, A18) –
-    /// tried again they fail the same way, the server load every 30 s. Proposal (not confirmed) – which codes; from Oracle's
-    /// error messages, not measured.
+    /// Within the TNS range or among the driver's own errors, but no matter of the network: native authentication and encryption refused (review 3.83.0, A18) –
+    /// tried again they fail the same way, the server load every 30 s. Proposal (not confirmed) – which codes; from the messages of
+    /// Oracle and the driver, not measured.
     /// </summary>
     private static readonly HashSet<int> Authentication =
     [
@@ -53,6 +56,9 @@ public static class ReconnectPolicy
         12638, // credential retrieval failed
         12649, 12650, // no common encryption or data integrity algorithm
         12660, // encryption or crypto-checksumming parameters incompatible
+        50109, 50127, // configuration of a login token, credentials of the wallet
+        50210, 50211, // Kerberos handshake failed
+        50215, // invalid status of native authentication
     ];
 
     /// <summary>

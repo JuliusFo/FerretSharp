@@ -42,6 +42,9 @@ public sealed class ReconnectPolicyTests
     [InlineData("ORA-28001")] // password expired
     [InlineData("ORA-01045")] // no CREATE SESSION
     [InlineData("ORA-12899")] // not TNS, whatever it is
+    [InlineData("ORA-50109")] // the driver's own, but a login token (deep review 3.86.0 connection-sessions, A20)
+    [InlineData("ORA-50210")] // Kerberos
+    [InlineData("ORA-50215")] // native authentication
     [InlineData(null)] // no password saved, bad configuration, anything else
     public void Stops_on_everything_else(string? code) =>
         Assert.False(ReconnectPolicy.IsWorthRetrying(new ConnectionError("refused", code)));
