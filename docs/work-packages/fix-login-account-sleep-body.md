@@ -27,3 +27,7 @@ Ein eigener Reviewer am Stand `153b8919`: 0 S, 2 M, 8 K, dazu ein älterer Fehle
 - **9, K – behoben:** ADR 0005 und 0067 nannten noch „je Verbindung“.
 - **10, K – Kommentar eingeschränkt:** Ein Package nur aus Konstanten und Typen braucht keinen Body.
 - **11, vorher schon da – behoben:** Gelang ein später Login mit dem alten Passwort, wurde das inzwischen eingetippte, nie geprüfte gespeichert.
+
+Durchgang 2 am Stand `4ff6d46d`: 0 S, 1 M (nur ein Test), 1 K. Entscheidung des Nutzers: „Beheben und mergen“. Diese letzten Fixes hat niemand unabhängig geprüft.
+- **12, M – behoben:** Der Test zu 2 war unter Last wacklig: Er spulte wiederholt vor, und auf derselben Uhr lief die Grenze des ersten Öffnungsversuchs ab.
+- **13, K – behoben:** Rückten mehrere nacheinander vor, stand der Schritt des Wartens mehrfach in der Anzeige.
