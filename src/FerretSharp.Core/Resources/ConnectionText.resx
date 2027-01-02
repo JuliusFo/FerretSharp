@@ -127,6 +127,10 @@
   <data name="Step_OpeningSession" xml:space="preserve">
     <value>Opening the session</value>
   </data>
+  <data name="Step_WaitingForLogin" xml:space="preserve">
+    <value>Waiting for the login of another connection to this account</value>
+    <comment>Connect step: connecting again by itself, one connection of an account goes ahead</comment>
+  </data>
   <data name="Step_OpeningSessionAgain" xml:space="preserve">
     <value>Opening the session (attempt {0} of {1})</value>
     <comment>Connect step after an attempt ran past its limit; {0} = number of this attempt, {1} = number of attempts</comment>

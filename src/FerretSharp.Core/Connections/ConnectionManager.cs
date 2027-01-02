@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using FerretSharp.Core.Oracle;
@@ -125,9 +126,10 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         ArgumentNullException.ThrowIfNull(profile);
         AllowLogin(profile, worked);
         var profileId = profile.Id;
-        if (!_saveWhenConnected.TryRemove(profileId, out _) || !_sessionPasswords.TryGetValue(profileId, out var password))
+        if (!_sessionPasswords.TryGetValue(profileId, out var password) || !string.Equals(password, worked, StringComparison.Ordinal)
+            || !_saveWhenConnected.TryRemove(profileId, out _))
         {
-            return true;
+            return true; // another one entered meanwhile waits for a login of its own (code review of the login per account, 11)
         }
 
         try
@@ -146,11 +148,13 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// <summary>"Invalid username/password": a password entered for this run is forgotten then, so it is asked for again.</summary>
     public const string WrongPasswordCode = "ORA-01017";
 
-    /// <summary>Drops a password entered for this run only; a saved one stays (it is changed under "Edit").</summary>
-    public void ForgetSessionPassword(Guid profileId)
+    /// <summary>Drops a password entered for this run only, if it is still <paramref name="refused"/>; a saved one stays (it is changed under "Edit").</summary>
+    private void ForgetSessionPassword(Guid profileId, string refused)
     {
-        _sessionPasswords.TryRemove(profileId, out _);
-        _saveWhenConnected.TryRemove(profileId, out _);
+        if (_sessionPasswords.TryRemove(KeyValuePair.Create(profileId, refused)))
+        {
+            _saveWhenConnected.TryRemove(profileId, out _);
+        }
     }
 
     /// <summary>
@@ -178,17 +182,23 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Login, DatabaseException> _refusedLogins = new();
 
-    /// <summary>Connects that began by themselves and whose answer the others to the same account wait for (<see cref="FirstLoginAsync"/>).</summary>
-    private readonly Dictionary<Login, TaskCompletionSource> _firstLogins = [];
+    /// <summary>Logins whose answer the others to the same account wait for (<see cref="LogInInTurnAsync"/>).</summary>
+    private readonly Dictionary<Login, TaskCompletionSource<FirstLogin>> _firstLogins = [];
+
+    /// <summary>How the login that went ahead ended. Neither: refused, cancelled or for a passing reason – the next one goes ahead.</summary>
+    private readonly record struct FirstLogin(bool Worked, DatabaseException? Unreachable);
 
     /// <summary>What Oracle counts failed logins for, with the password tried – as a hash of this run, not the password itself.</summary>
     private readonly record struct Login(string Address, string User, string Password);
 
     private readonly byte[] _hashKey = RandomNumberGenerator.GetBytes(32);
 
-    /// <summary>The same address by <see cref="OracleAddress.SameAs"/>, so a TNS alias and its host are two; the user as Oracle reads it.</summary>
+    /// <summary>
+    /// The same address by <see cref="OracleAddress.SameAs"/>, so a TNS alias and its host are two – and so is an alias from two
+    /// <c>tnsnames.ora</c>, which can mean two databases; the user as Oracle reads it.
+    /// </summary>
     private Login LoginOf(ConnectionProfile profile, string password) => new(
-        profile.Address.Identity.ToUpperInvariant(), OracleIdentifier.Normalize(profile.User),
+        $"{profile.Address.Identity}\n{(profile.Address as TnsAliasAddress)?.TnsAdminPath?.Trim()}".ToUpperInvariant(), OracleIdentifier.Normalize(profile.User),
         Convert.ToHexString(HMACSHA256.HashData(_hashKey, Encoding.UTF8.GetBytes(password))));
 
     /// <summary>The database refused the login itself, now or before: neither the network nor what passes (<see cref="PassingErrors"/>).</summary>
@@ -211,9 +221,9 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         }
 
         _refusedLogins[LoginOf(profile, password)] = error;
-        if (error.ErrorCode == WrongPasswordCode && string.Equals(GetPassword(profile.Id), password, StringComparison.Ordinal))
+        if (error.ErrorCode == WrongPasswordCode)
         {
-            ForgetSessionPassword(profile.Id);
+            ForgetSessionPassword(profile.Id, password);
         }
     }
 
@@ -228,6 +238,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         ArgumentNullException.ThrowIfNull(profile);
         if (_refusedLogins.TryGetValue(LoginOf(profile, password), out var refused))
         {
+            if (refused.ErrorCode == WrongPasswordCode)
+            {
+                ForgetSessionPassword(profile.Id, password); // typed here, too: asked for instead of sent once more by the user's next "Connect"
+            }
+
             throw new LoginRefusedBeforeException(refused);
         }
     }
@@ -240,42 +255,87 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     }
 
     /// <summary>
-    /// For connecting by itself: after a loss all connections to an account start in the same moment, each with a login of its own before the
-    /// first was refused. One goes ahead, the others wait until its login ended, however it did, and then go side by side; whether it was
-    /// refused tells <see cref="RequireLoginAllowed"/>. Proposal, not confirmed.
+    /// A login nobody asked for – connecting by itself, or a new explorer session in place of a silent one: after a loss all connections to an
+    /// account start in the same moment, each with a login of its own before the first was refused. So one goes ahead and the others wait for it
+    /// (decision of the user, 2027-01-02). If it worked they go side by side; if nothing answered they fail alike, without waiting for the same
+    /// silence once more – each of them would try the old password as soon as the VPN is up; otherwise the next one goes ahead.
     /// </summary>
-    /// <returns>For the one that goes ahead: to be disposed when its login ended. Null for one that waited.</returns>
-    public async Task<IDisposable?> FirstLoginAsync(ConnectionProfile profile, string password, CancellationToken cancellationToken)
+    /// <param name="current">The profile and password to log in with, read anew after each wait: both may have changed meanwhile.</param>
+    /// <param name="open">Opens the session, in attempts of its own.</param>
+    /// <param name="waiting">Called when it begins to wait for another one.</param>
+    /// <returns>The session, with what it was opened with.</returns>
+    /// <exception cref="LoginRefusedBeforeException">The login was refused before, also while it waited; no login was tried.</exception>
+    public async Task<(IDatabaseConnection Session, ConnectionProfile Profile, string Password)> LogInInTurnAsync(
+        Func<(ConnectionProfile Profile, string Password)> current, Func<ConnectionProfile, string, Task<IDatabaseConnection>> open, Action? waiting,
+        CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-        var login = LoginOf(profile, password);
-        Task ahead;
-        lock (_firstLogins)
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(open);
+        Login? worked = null;
+        while (true)
         {
-            if (!_firstLogins.TryGetValue(login, out var running))
+            var (profile, password) = current();
+            var login = LoginOf(profile, password);
+            if (worked == login)
             {
-                _firstLogins[login] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                return new FirstLogin(this, login);
+                RequireLoginAllowed(profile, password);
+                return (await open(profile, password), profile, password);
             }
 
-            ahead = running.Task;
-        }
+            TaskCompletionSource<FirstLogin>? mine = null;
+            Task<FirstLogin>? ahead = null;
+            lock (_firstLogins)
+            {
+                if (_firstLogins.TryGetValue(login, out var running))
+                {
+                    ahead = running.Task;
+                }
+                else
+                {
+                    _firstLogins[login] = mine = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+            }
 
-        await ahead.WaitAsync(cancellationToken);
-        return null;
+            if (mine is not null)
+            {
+                return (await GoAheadAsync(login, mine, profile, password, open), profile, password);
+            }
+
+            waiting?.Invoke();
+            var first = await ahead!.WaitAsync(cancellationToken);
+            if (first.Unreachable is { } error)
+            {
+                ExceptionDispatchInfo.Throw(error);
+            }
+
+            worked = first.Worked ? login : null;
+        }
     }
 
-    private sealed class FirstLogin(ConnectionManager connections, Login login) : IDisposable
+    private async Task<IDatabaseConnection> GoAheadAsync(
+        Login login, TaskCompletionSource<FirstLogin> mine, ConnectionProfile profile, string password, Func<ConnectionProfile, string, Task<IDatabaseConnection>> open)
     {
-        public void Dispose()
+        var ended = default(FirstLogin);
+        try
         {
-            TaskCompletionSource? ended;
-            lock (connections._firstLogins)
+            RequireLoginAllowed(profile, password); // not before it is its turn: the one before may have been refused just now
+            var session = await open(profile, password);
+            ended = new(Worked: true, null);
+            return session;
+        }
+        catch (DatabaseException ex) when (ReconnectPolicy.IsUnreachable(ex))
+        {
+            ended = new(Worked: false, ex);
+            throw;
+        }
+        finally
+        {
+            lock (_firstLogins)
             {
-                connections._firstLogins.Remove(login, out ended);
+                _firstLogins.Remove(login);
             }
 
-            ended?.TrySetResult();
+            mine.TrySetResult(ended);
         }
     }
 

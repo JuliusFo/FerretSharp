@@ -108,6 +108,9 @@
   <data name="Step_OpeningSession" xml:space="preserve">
     <value>Öffne die Session</value>
   </data>
+  <data name="Step_WaitingForLogin" xml:space="preserve">
+    <value>Warte auf die Anmeldung einer anderen Verbindung mit diesem Konto</value>
+  </data>
   <data name="Step_OpeningSessionAgain" xml:space="preserve">
     <value>Öffne die Session (Versuch {0} von {1})</value>
   </data>

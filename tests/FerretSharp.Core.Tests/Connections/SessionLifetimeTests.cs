@@ -631,12 +631,13 @@ public sealed class SessionLifetimeTests : IDisposable
 
     /// <summary>
     /// Deep review 3.86.0 connection-sessions, A9: after a loss every connection to an account connects again in the same moment. With the password
-    /// changed meanwhile one login is refused, not one each; if it was the network or it worked, the others try, too. The user's own connect waits
-    /// for none.
+    /// changed meanwhile one login is refused, not one each; if it worked, the others go side by side. If nothing answered they fail alike – let go all
+    /// at once, each tried the old password as the VPN came up (code review, 1) –, and the next round is refused once again. The user's own connect
+    /// waits for none.
     /// </summary>
     [Theory]
     [InlineData("ORA-01017", 1)]
-    [InlineData("ORA-12541", 3)]
+    [InlineData("ORA-12541", 1)]
     [InlineData(null, 3)]
     public async Task Connecting_by_itself_one_connection_of_an_account_goes_ahead(string? error, int logins)
     {
@@ -673,26 +674,160 @@ public sealed class SessionLifetimeTests : IDisposable
 
         Assert.Equal(logins + 1, asked);
         Assert.All(active, a => Assert.Equal((error is null, error), (a.IsConnected, a.Error?.ErrorCode)));
+        if (error == "ORA-12541")
+        {
+            error = "ORA-01017";
+            await Task.WhenAll(profiles.Select((p, i) => active[i].ConnectAsync(p, Ct, byUser: false))).WaitAsync(Limit, Ct);
+            Assert.Equal(logins + 2, asked);
+            Assert.All(active, a => Assert.Equal(error, a.Error?.ErrorCode));
+        }
     }
 
-    /// <summary>A connect that waits for another one's login ends at once when it is cancelled, and one cancelled ahead lets the next go.</summary>
+    /// <summary>
+    /// Code review, 2: the keep-alive replaces the silent explorer sessions of all connections in the same moment, also with reconnecting by itself
+    /// switched off – each with a login of its own, past the turn.
+    /// </summary>
     [Fact]
-    public async Task Waiting_for_the_first_login_can_be_cancelled()
+    public async Task Explorer_sessions_replaced_at_once_log_in_one_after_the_other()
     {
-        var first = await _connections.FirstLoginAsync(_profile, "pw", Ct);
-        Assert.NotNull(first);
-        using var cancel = new CancellationTokenSource();
-        var cancelled = _connections.FirstLoginAsync(_profile, "pw", cancel.Token);
-        var waiting = _connections.FirstLoginAsync(_profile, "pw", Ct);
-        Assert.NotNull(await _connections.FirstLoginAsync(_profile, "another", Ct));
+        var (asked, silent) = (0, false);
+        var answer = new TaskCompletionSource();
+        var connector = Substitute.For<IDatabaseConnector>();
+        connector.OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(async _ =>
+        {
+            if (silent)
+            {
+                Interlocked.Increment(ref asked);
+                await answer.Task;
+                throw new DatabaseException("no", "ORA-01017");
+            }
 
-        await cancel.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.WaitAsync(Limit, Ct));
-        Assert.False(waiting.IsCompleted);
+            var session = FakeDatabase.Connection(_reader);
+            session.PingIfIdleAsync(default, Ct).ReturnsForAnyArgs(new TaskCompletionSource<bool>().Task);
+            return session;
+        });
+        var active = new List<ActiveConnection>();
+        for (var i = 0; i < 3; i++)
+        {
+            var profile = _profile with { Id = Guid.NewGuid(), Name = $"C{i}" };
+            _secrets.SetPassword(profile.Id, "pw");
+            active.Add(new(_connections, connector, new RecentConnections(_folder.Combine($"recent-{i}.json")),
+                new WorkspaceManager(new InMemoryWorkspaceStore(), _connections, connector), _time));
+            await active[i].ConnectAsync(profile, Ct);
+            Assert.True(active[i].IsConnected);
+        }
 
-        first.Dispose();
-        Assert.Null(await waiting.WaitAsync(Limit, Ct));
-        Assert.NotNull(await _connections.FirstLoginAsync(_profile, "pw", Ct));
+        silent = true;
+        var explorers = active.Select(a => a.Explorer!).ToList();
+        using var limit = new CancellationTokenSource();
+        var pings = explorers.Select(e => e.PingIfIdleAsync(TimeSpan.Zero, limit.Token)).ToList();
+        await limit.CancelAsync();
+        await Wait.UntilAsync(() => { _time.Advance(SessionWaits.CancelGrace); return explorers.TrueForAll(e => e.Current is null) && Volatile.Read(ref asked) > 0; }, "given up");
+        answer.SetResult();
+
+        foreach (var ping in pings)
+        {
+            Assert.Equal("ORA-01017", (await Assert.ThrowsAnyAsync<DatabaseException>(() => ping.WaitAsync(Limit, Ct))).ErrorCode);
+        }
+
+        Assert.Equal(1, asked);
+    }
+
+    /// <summary>One that waits for its turn, and the login that goes ahead: <see cref="ConnectionManager.LogInInTurnAsync"/>.</summary>
+    private sealed class Turn
+    {
+        public TaskCompletionSource<IDatabaseConnection> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<string> Opened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Waited { get; private set; }
+
+        public Task<(IDatabaseConnection Session, ConnectionProfile Profile, string Password)> Task { get; }
+
+        public Turn(ConnectionManager connections, ConnectionProfile profile, CancellationToken cancellationToken) =>
+            Task = connections.LogInInTurnAsync(() => (profile, connections.GetPassword(profile.Id) ?? throw new MissingPasswordException(profile)), (_, password) =>
+            {
+                Opened.TrySetResult(password);
+                return Answer.Task.WaitAsync(cancellationToken);
+            }, () => Waited = true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Code review, 1 and 5: waiting ends at once when it is cancelled, one cancelled ahead lets one other go – not all –, and who waited logs in with the
+    /// password as it is then.
+    /// </summary>
+    [Fact]
+    public async Task Cancelled_ahead_the_next_one_goes_with_the_password_of_now()
+    {
+        using var ahead = new CancellationTokenSource();
+        using var impatient = new CancellationTokenSource();
+        var first = new Turn(_connections, _profile, ahead.Token);
+        Assert.Equal("pw", await first.Opened.Task.WaitAsync(Limit, Ct));
+        var cancelled = new Turn(_connections, _profile, impatient.Token);
+        Turn[] waiting = [new(_connections, _profile, Ct), new(_connections, _profile, Ct)];
+        Assert.True(!first.Waited && cancelled.Waited && waiting[0].Waited && waiting[1].Waited);
+
+        await impatient.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.Task.WaitAsync(Limit, Ct));
+        Assert.DoesNotContain(waiting, w => w.Opened.Task.IsCompleted);
+
+        _secrets.SetPassword(_profile.Id, "new");
+        await ahead.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.Task.WaitAsync(Limit, Ct));
+        await Wait.UntilAsync(() => waiting.Any(w => w.Opened.Task.IsCompleted), "the next one");
+        var (next, last) = waiting[0].Opened.Task.IsCompleted ? (waiting[0], waiting[1]) : (waiting[1], waiting[0]);
+        Assert.Equal("new", await next.Opened.Task);
+        Assert.False(last.Opened.Task.IsCompleted);
+
+        next.Answer.SetResult(FakeDatabase.Connection());
+        Assert.Equal("new", (await next.Task.WaitAsync(Limit, Ct)).Password);
+        await last.Opened.Task.WaitAsync(Limit, Ct);
+        last.Answer.SetResult(FakeDatabase.Connection());
+        await last.Task.WaitAsync(Limit, Ct);
+    }
+
+    /// <summary>Code review, 3: the same alias from two <c>tnsnames.ora</c> can mean two databases.</summary>
+    [Fact]
+    public void An_alias_of_another_tnsnames_is_another_account()
+    {
+        var test = _profile with { Address = new TnsAliasAddress("ERP", @"C:\tns\test") };
+        _connections.LoginRefused(test, "pw", new DatabaseException("invalid credential", "ORA-01017"));
+
+        Assert.Throws<LoginRefusedBeforeException>(() => _connections.RequireLoginAllowed(test with { Address = new TnsAliasAddress("erp", @"c:\TNS\test ") }, "pw"));
+        _connections.RequireLoginAllowed(test with { Address = new TnsAliasAddress("ERP", @"C:\tns\prod") }, "pw");
+    }
+
+    /// <summary>
+    /// Code review, 4: typed for two connections, the wrong password stayed with the one that was only told of the refusal; the user's next "Connect" sent
+    /// it again instead of asking. Another one typed stays, and so does one the database refused for another reason.
+    /// </summary>
+    [Theory]
+    [InlineData("ORA-01017", "typed", null)]
+    [InlineData("ORA-01017", "another", "another")]
+    [InlineData("ORA-28000", "typed", "typed")]
+    public void A_wrong_password_typed_for_another_connection_is_asked_for_again(string code, string typed, string? kept)
+    {
+        var other = _profile with { Id = Guid.NewGuid() };
+        _connections.SetPassword(other.Id, typed, remember: true);
+        _connections.LoginRefused(_profile, "typed", new DatabaseException("refused", code));
+
+        Assert.Throws<LoginRefusedBeforeException>(() => _connections.RequireLoginAllowed(other, "typed"));
+
+        Assert.Equal(kept, _connections.GetPassword(other.Id));
+    }
+
+    /// <summary>Code review, 11: a login with the old password that ends late must not save the one typed meanwhile, which nobody tried.</summary>
+    [Fact]
+    public void Only_the_password_that_worked_is_saved()
+    {
+        var profile = _profile with { Id = Guid.NewGuid() };
+        _connections.SetPassword(profile.Id, "new", remember: true);
+
+        Assert.True(_connections.PasswordWorked(profile, "old"));
+        Assert.Null(_secrets.GetPassword(profile.Id));
+
+        Assert.True(_connections.PasswordWorked(profile, "new"));
+        Assert.Equal("new", _secrets.GetPassword(profile.Id));
     }
 
     /// <summary>Review 3.83.0, A1: reconnecting by itself asks the memory, "Connect" of the user tries once more.</summary>
