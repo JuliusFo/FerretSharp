@@ -23,4 +23,4 @@ Workspaces (WP-05) sind Arbeitskontexte auf einer Verbindung. Ab v2 hält jeder 
 
 ## Nachtrag (R13, 2026-12-22)
 
-„Ein fehlgeschlagenes Öffnen wird nicht gecacht“ gilt für Netzfehler und vorübergehende Grenzen. Eine **abgelehnte Anmeldung** merkt sich der `ConnectionManager` für alle Sessions der Verbindung, bis der Nutzer ein anderes Passwort eingibt oder ausdrücklich verbindet (Entscheidung des Nutzers, Review 3.83.0, A1): Jeder Zugriff eines Workspaces war sonst eine weitere Anmeldung, zehn sperren das Konto.
+„Ein fehlgeschlagenes Öffnen wird nicht gecacht“ gilt für Netzfehler und vorübergehende Grenzen. Eine **abgelehnte Anmeldung** merkt sich der `ConnectionManager` für alle Sessions der Verbindung, bis der Nutzer ein anderes Passwort eingibt oder ausdrücklich verbindet (Entscheidung des Nutzers, Review 3.83.0, A1): Jeder Zugriff eines Workspaces war sonst eine weitere Anmeldung, zehn sperren das Konto. Seit 2026-12-29 (Entscheidung des Nutzers) gilt die Ablehnung nicht mehr je Verbindung, sondern je Konto und Passwort (`docs/work-packages/fix-login-account-sleep-body.md`).
