@@ -215,6 +215,51 @@ public sealed class AutoReconnectTests : IAsyncDisposable
         Assert.Equal(TextFormat.Format(ShellText.AutoReconnect_GaveUp, "Test"), _app.Shell.Notice?.Text);
     }
 
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A15 (decision of the user, 2026-12-29): the time asleep does not count. In the morning there was one
+    /// attempt, often before the VPN was up. Asleep between two attempts or during one, the ten minutes and the short pauses begin anew.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task After_the_computer_slept_the_ten_minutes_begin_anew(bool duringAnAttempt)
+    {
+        await SwitchOnAsync();
+        var test = await _app.OpenAsync(TestApp.Profile("Test"));
+        _app.FailOpen = NoListener;
+        await LoseAsync(test);
+        await AdvanceAsync(ReconnectPolicy.Pauses[0]);
+        await AdvanceAsync(ReconnectPolicy.Pauses[1]);
+        void Sleep() => _app.Time.AdjustTime(_app.Time.GetUtcNow() + TimeSpan.FromHours(8));
+        var before = _app.OpenAttempts;
+        if (duringAnAttempt)
+        {
+            _app.FailOpen = () =>
+            {
+                _app.FailOpen = NoListener;
+                Sleep();
+                return NoListener();
+            };
+        }
+        else
+        {
+            Sleep();
+        }
+
+        await AdvanceAsync(ReconnectPolicy.Pauses[2]);
+
+        Assert.Equal(1, _app.OpenAttempts - before);
+        Assert.Equal((ReconnectPhase.Waiting, _app.Time.GetUtcNow() + ReconnectPolicy.Pauses[0]), (_reconnect.RunOf(test)!.Phase, _reconnect.RunOf(test)!.NextAt));
+        var woke = _app.Time.GetUtcNow();
+        while (_reconnect.RunOf(test) is { Phase: ReconnectPhase.Waiting, NextAt: { } next })
+        {
+            await AdvanceAsync(next - _app.Time.GetUtcNow());
+        }
+
+        Assert.InRange(_app.Time.GetUtcNow() - woke, ReconnectPolicy.GiveUpAfter - TimeSpan.FromMinutes(1), ReconnectPolicy.GiveUpAfter);
+        Assert.Equal(TextFormat.Format(ShellText.AutoReconnect_GaveUp, "Test"), _app.Shell.Notice?.Text);
+    }
+
     /// <summary>Another wrong password counts towards FAILED_LOGIN_ATTEMPTS and can lock the account.</summary>
     [Fact]
     public async Task A_refused_login_is_not_tried_again()

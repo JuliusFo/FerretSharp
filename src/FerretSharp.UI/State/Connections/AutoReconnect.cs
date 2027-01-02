@@ -23,9 +23,16 @@ public enum ReconnectPhase
 /// <summary>A lost connection being connected again by itself (<see cref="AutoReconnect"/>).</summary>
 public sealed class ReconnectRun
 {
-    internal ReconnectRun(DateTimeOffset lostAt, IReadOnlyList<string> unlocked) => (LostAt, Unlocked) = (lostAt, unlocked);
+    internal ReconnectRun(DateTimeOffset lostAt, IReadOnlyList<string> unlocked) => (Since, DueBy, Unlocked) = (lostAt, lostAt, unlocked);
 
-    public DateTimeOffset LostAt { get; }
+    /// <summary>From when on <see cref="ReconnectPolicy.GiveUpAfter"/> counts: the loss, or the computer waking up since.</summary>
+    internal DateTimeOffset Since { get; set; }
+
+    /// <summary>Attempts since <see cref="Since"/>: the pauses grow with them.</summary>
+    internal int Tries { get; set; }
+
+    /// <summary>When it should go on at the latest: long past it, the computer slept (<see cref="AutoReconnect.SleptAfter"/>).</summary>
+    internal DateTimeOffset DueBy { get; set; }
 
     public ReconnectPhase Phase { get; internal set; }
 
@@ -78,6 +85,12 @@ public sealed class AutoReconnect(
 {
     /// <summary>While a write, commit or export holds a session, how often it looks again.</summary>
     public static readonly TimeSpan HoldRecheck = TimeSpan.FromSeconds(2);
+
+    /// <summary>So much later than planned means that the computer slept: neither a timer nor an attempt takes that long otherwise.</summary>
+    public static readonly TimeSpan SleptAfter = TimeSpan.FromMinutes(1);
+
+    /// <summary>Longer than an attempt takes: opening gives up after 43 s, as does the login of another connection it may wait for, closing the sessions before after a few more.</summary>
+    private static readonly TimeSpan LongestAttempt = TimeSpan.FromMinutes(2);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly Dictionary<ConnectionScope, ReconnectRun> _runs = [];
@@ -154,6 +167,8 @@ public sealed class AutoReconnect(
             return; // "Try now" just as the pause ran: one attempt is enough
         }
 
+        StartAnewAfterSleep(scope, run);
+
         // Before the first attempt the loss is still there; later ones follow a failed attempt. Anything else means the user
         // connected, reconnected or disconnected meanwhile – or switched it off. A failure must still be one of the network: the
         // user may have connected by hand during the pause and been refused (review 3.83.0, A10 – one more login for the account).
@@ -215,6 +230,8 @@ public sealed class AutoReconnect(
         run.Phase = ReconnectPhase.Connecting;
         run.NextAt = null;
         run.Attempts++;
+        run.Tries++;
+        run.DueBy = _time.GetUtcNow() + LongestAttempt;
         shell.NotifyChanged();
         logger.LogInformation("{Connection}: reconnect attempt {Attempt}", NameOf(scope), run.Attempts);
         await reconnect(scope);
@@ -224,9 +241,27 @@ public sealed class AutoReconnect(
         }
     }
 
+    /// <summary>
+    /// The time asleep does not count (deep review 3.86.0 connection-sessions, A15; decision of the user, 2026-12-29): in the morning there was one
+    /// attempt, often before the VPN was up. Told by the clock and not by the event of waking up, which can come after the first attempt has
+    /// failed.
+    /// </summary>
+    private void StartAnewAfterSleep(ConnectionScope scope, ReconnectRun run)
+    {
+        var now = _time.GetUtcNow();
+        if (now - run.DueBy < SleptAfter)
+        {
+            return;
+        }
+
+        logger.LogInformation("{Connection}: the computer slept, reconnecting for another {Minutes} min", NameOf(scope), (int)ReconnectPolicy.GiveUpAfter.TotalMinutes);
+        (run.Since, run.Tries, run.DueBy) = (now, 0, now);
+    }
+
     /// <summary>What comes after an attempt has ended: connected, another one after a pause, or no more.</summary>
     private void Attempted(ConnectionScope scope, ReconnectRun run)
     {
+        StartAnewAfterSleep(scope, run);
         var now = _time.GetUtcNow();
         if (scope.Active is { Status: ConnectionStatus.Failed, Error: { } failed })
         {
@@ -245,7 +280,7 @@ public sealed class AutoReconnect(
 
         var error = scope.Active.Error;
         if (scope.Active.Status == ConnectionStatus.Failed && ReconnectPolicy.IsWorthRetrying(error)
-            && ReconnectPolicy.PauseAfter(run.Attempts, now - run.LostAt) is { } pause)
+            && ReconnectPolicy.PauseAfter(run.Tries, now - run.Since) is { } pause)
         {
             run.Phase = ReconnectPhase.Waiting;
             run.NextAt = now + pause;
@@ -272,6 +307,7 @@ public sealed class AutoReconnect(
     private void Schedule(ConnectionScope scope, ReconnectRun run, TimeSpan after)
     {
         run.Timer?.Dispose();
+        run.DueBy = _time.GetUtcNow() + after;
         run.Timer = _time.CreateTimer(_ => post(() => AttemptAsync(scope, run)), null, after, Timeout.InfiniteTimeSpan);
     }
 
