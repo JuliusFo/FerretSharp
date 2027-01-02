@@ -16,8 +16,8 @@ public sealed class LoginRefusedBeforeException(DatabaseException refusal)
 /// <summary>
 /// Opens a session of its own beside the connection's main one – the read session (diff, time travel), a workspace's
 /// session, the server load, the schema compare (review 3.70.0, B1: five copies that drifted apart). The open runs in
-/// attempts (<see cref="SessionOpening"/>); a refused login is never tried again by it, nor by any other session of the
-/// connection (<see cref="ConnectionManager.RequireLoginAllowed"/>).
+/// attempts (<see cref="SessionOpening"/>); a refused login is never tried again by it, nor by any other session to the
+/// account (<see cref="ConnectionManager.RequireLoginAllowed"/>).
 /// </summary>
 public static class OwnSession
 {
@@ -35,10 +35,10 @@ public static class OwnSession
         CancellationToken cancellationToken)
     {
         var password = connections.GetPassword(profile.Id) ?? throw new MissingPasswordException(profile);
-        connections.RequireLoginAllowed(profile);
+        connections.RequireLoginAllowed(profile, password);
         var connection = await SessionOpening.OpenAsync(
             (_, token) => LogInAsync(connector, connections, profile, password, action, token), time, retrying: null, cancellationToken);
-        connections.PasswordWorked(profile.Id); // a password entered with "save" is saved once it worked (A11)
+        connections.PasswordWorked(profile, password); // a password entered with "save" is saved once it worked (A11)
         if (!readOnlySnapshots)
         {
             return connection;

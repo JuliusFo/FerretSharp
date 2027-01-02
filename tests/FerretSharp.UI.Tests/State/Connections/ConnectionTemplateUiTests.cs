@@ -119,7 +119,7 @@ public sealed class ConnectionTemplateUiTests : IAsyncDisposable
         // Kept for this run; saved only once a connection worked with it, and only if wanted (WP-35).
         Assert.Equal("secret", _app.Connections.GetPassword(profile.Id));
         Assert.Null(_app.Secrets.GetPassword(profile.Id));
-        _app.Connections.PasswordWorked(profile.Id);
+        _app.Connections.PasswordWorked(profile, "secret");
         Assert.Equal(remember ? "secret" : null, _app.Secrets.GetPassword(profile.Id));
     }
 

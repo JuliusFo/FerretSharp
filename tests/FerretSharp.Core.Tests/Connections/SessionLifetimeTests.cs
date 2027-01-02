@@ -590,28 +590,109 @@ public sealed class SessionLifetimeTests : IDisposable
     }
 
     /// <summary>
-    /// Review 3.83.0, A1 (decision of the user, 2026-12-22): one refusal counts for every session of the connection, until a
-    /// password is entered, the user connects – or it is another login altogether. Too many sessions passes.
+    /// Review 3.83.0, A1, and deep review 3.86.0 connection-sessions, A9 (decisions of the user, 2026-12-22 and 2026-12-29): one refusal counts for
+    /// every session of every connection to the account, until the password is entered once more, works, or the user connects – or it is another
+    /// login altogether. Too many sessions passes.
     /// </summary>
-    [Fact]
-    public void A_refused_login_blocks_every_session_until_the_password_changes_or_the_user_connects()
+    [Theory]
+    [InlineData("entered")]
+    [InlineData("saved")]
+    [InlineData("worked")]
+    [InlineData("connected")]
+    public async Task A_refused_login_blocks_the_account_until_the_password_is_entered_or_works_or_the_user_connects(string freed)
     {
-        void Refuse() => _connections.LoginRefused(_profile, _connections.GetPassword(_profile.Id)!, new DatabaseException("invalid credential", "ORA-01017"));
+        await _connections.SaveAsync(_profile, null, Ct);
+        var other = _profile with { Id = Guid.NewGuid(), Name = "Same account", DefaultSchema = "LAGER", User = " APP_USER", Address = new HostPortAddress("DB01.example.com", 1521, "orclpdb", null) };
+        bool Blocked(ConnectionProfile profile, string password = "pw") =>
+            Record.Exception(() => _connections.RequireLoginAllowed(profile, password)) is LoginRefusedBeforeException { ErrorCode: "ORA-01017" };
 
-        _connections.LoginRefused(_profile, _connections.GetPassword(_profile.Id)!, new DatabaseException("too many sessions", "ORA-02391"));
-        _connections.RequireLoginAllowed(_profile);
+        _connections.LoginRefused(_profile, "pw", new DatabaseException("too many sessions", "ORA-02391"));
+        Assert.False(Blocked(_profile));
 
-        Refuse();
-        var refused = Assert.Throws<LoginRefusedBeforeException>(() => _connections.RequireLoginAllowed(_profile));
-        Assert.Equal("ORA-01017", refused.ErrorCode);
-        _connections.RequireLoginAllowed(_profile with { User = "other" });
+        _connections.LoginRefused(_profile, "pw", new DatabaseException("invalid credential", "ORA-01017"));
+        Assert.Equal((true, true), (Blocked(_profile), Blocked(other)));
+        Assert.False(Blocked(other, "PW"));
+        Assert.False(Blocked(_profile with { User = "other" }));
+        Assert.False(Blocked(_profile with { User = "\"app_user\"" }));
+        Assert.False(Blocked(_profile with { Address = new HostPortAddress("db02.example.com", 1521, "ORCLPDB", null) }));
 
-        _connections.SetPassword(_profile.Id, "new", remember: false);
-        _connections.RequireLoginAllowed(_profile);
+        _connections.SetPassword(_profile.Id, "another", remember: false);
+        Assert.True(Blocked(other)); // still wrong for who has it saved
+        switch (freed)
+        {
+            case "entered": _connections.SetPassword(_profile.Id, "pw", remember: false); break;
+            case "saved": await _connections.SaveAsync(_profile, "pw", Ct); break;
+            case "worked": _connections.PasswordWorked(other, "pw"); break;
+            default: _connections.AllowLogin(other, "pw"); break;
+        }
 
-        Refuse();
-        _connections.AllowLogin(_profile.Id);
-        _connections.RequireLoginAllowed(_profile);
+        Assert.Equal((false, false), (Blocked(_profile), Blocked(other)));
+    }
+
+    /// <summary>
+    /// Deep review 3.86.0 connection-sessions, A9: after a loss every connection to an account connects again in the same moment. With the password
+    /// changed meanwhile one login is refused, not one each; if it was the network or it worked, the others try, too. The user's own connect waits
+    /// for none.
+    /// </summary>
+    [Theory]
+    [InlineData("ORA-01017", 1)]
+    [InlineData("ORA-12541", 3)]
+    [InlineData(null, 3)]
+    public async Task Connecting_by_itself_one_connection_of_an_account_goes_ahead(string? error, int logins)
+    {
+        var (asked, gone) = (0, new TaskCompletionSource());
+        var answer = new TaskCompletionSource();
+        var connector = Substitute.For<IDatabaseConnector>();
+        connector.OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(async call =>
+        {
+            if (call.ArgAt<string>(2) != ActiveConnection.ExplorerAction)
+            {
+                return FakeDatabase.Connection(_reader);
+            }
+
+            Interlocked.Increment(ref asked);
+            gone.TrySetResult();
+            await answer.Task;
+            return error is null ? FakeDatabase.Connection(_reader) : throw new DatabaseException("no", error);
+        });
+        var profiles = Enumerable.Range(1, 3).Select(i => _profile with { Id = Guid.NewGuid(), Name = $"C{i}" }).ToList();
+        profiles.ForEach(p => _secrets.SetPassword(p.Id, "pw"));
+        ActiveConnection Of() => new(_connections, connector, new RecentConnections(_folder.Combine($"recent-{Guid.NewGuid():N}.json")),
+            new WorkspaceManager(new InMemoryWorkspaceStore(), _connections, connector), _time);
+        var active = profiles.Select(_ => Of()).ToList();
+
+        var connecting = profiles.Select((p, i) => active[i].ConnectAsync(p, Ct, byUser: false)).ToList();
+        await gone.Task.WaitAsync(Limit, Ct);
+        Assert.Equal(1, Volatile.Read(ref asked));
+
+        var user = Of();
+        var byUser = user.ConnectAsync(_profile, Ct);
+        await Wait.UntilAsync(() => Volatile.Read(ref asked) == 2, "the user's own connect");
+        answer.SetResult();
+        await Task.WhenAll([.. connecting, byUser]).WaitAsync(Limit, Ct);
+
+        Assert.Equal(logins + 1, asked);
+        Assert.All(active, a => Assert.Equal((error is null, error), (a.IsConnected, a.Error?.ErrorCode)));
+    }
+
+    /// <summary>A connect that waits for another one's login ends at once when it is cancelled, and one cancelled ahead lets the next go.</summary>
+    [Fact]
+    public async Task Waiting_for_the_first_login_can_be_cancelled()
+    {
+        var first = await _connections.FirstLoginAsync(_profile, "pw", Ct);
+        Assert.NotNull(first);
+        using var cancel = new CancellationTokenSource();
+        var cancelled = _connections.FirstLoginAsync(_profile, "pw", cancel.Token);
+        var waiting = _connections.FirstLoginAsync(_profile, "pw", Ct);
+        Assert.NotNull(await _connections.FirstLoginAsync(_profile, "another", Ct));
+
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.WaitAsync(Limit, Ct));
+        Assert.False(waiting.IsCompleted);
+
+        first.Dispose();
+        Assert.Null(await waiting.WaitAsync(Limit, Ct));
+        Assert.NotNull(await _connections.FirstLoginAsync(_profile, "pw", Ct));
     }
 
     /// <summary>Review 3.83.0, A1: reconnecting by itself asks the memory, "Connect" of the user tries once more.</summary>
@@ -957,7 +1038,7 @@ public sealed class SessionLifetimeTests : IDisposable
     {
         _connections.LoginRefused(_profile, "pw", new DatabaseException("refused", code));
 
-        Assert.Equal(blocks, Record.Exception(() => _connections.RequireLoginAllowed(_profile)) is LoginRefusedBeforeException);
+        Assert.Equal(blocks, Record.Exception(() => _connections.RequireLoginAllowed(_profile, "pw")) is LoginRefusedBeforeException);
     }
 
     /// <summary>
@@ -994,12 +1075,12 @@ public sealed class SessionLifetimeTests : IDisposable
         if (changed)
         {
             await Task.Yield();
-            _connections.RequireLoginAllowed(_profile);
+            _connections.RequireLoginAllowed(_profile, "right");
             Assert.Equal("right", _connections.GetPassword(_profile.Id));
             return;
         }
 
-        await Wait.UntilAsync(() => Record.Exception(() => _connections.RequireLoginAllowed(_profile)) is not null, "the refusal to count");
+        await Wait.UntilAsync(() => Record.Exception(() => _connections.RequireLoginAllowed(_profile, "typed")) is not null, "the refusal to count");
         await Wait.UntilAsync(() => _connections.GetPassword(_profile.Id) is null, "the typed password to be forgotten");
     }
 

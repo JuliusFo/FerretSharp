@@ -257,17 +257,22 @@ public sealed class ActiveConnection(
 
             if (byUser)
             {
-                connections.AllowLogin(profile.Id);
+                connections.AllowLogin(profile, password);
             }
 
-            connections.RequireLoginAllowed(profile);
             StartStep(ConnectionText.Step_OpeningSession);
-            var first = await SessionOpening.OpenAsync(
-                (attempt, token) => OpenAsync(attempt, profile, password, token),
-                time ?? TimeProvider.System,
-                attempt => StartStep(TextFormat.Format(ConnectionText.Step_OpeningSessionAgain, attempt, SessionOpening.AttemptLimits.Count)),
-                cts.Token);
-            connections.PasswordWorked(profile.Id); // a password entered with "save" is saved only now (A11)
+            IDatabaseConnection first;
+            using (byUser ? null : await connections.FirstLoginAsync(profile, password, cts.Token))
+            {
+                connections.RequireLoginAllowed(profile, password);
+                first = await SessionOpening.OpenAsync(
+                    (attempt, token) => OpenAsync(attempt, profile, password, token),
+                    time ?? TimeProvider.System,
+                    attempt => StartStep(TextFormat.Format(ConnectionText.Step_OpeningSessionAgain, attempt, SessionOpening.AttemptLimits.Count)),
+                    cts.Token);
+            }
+
+            connections.PasswordWorked(profile, password); // a password entered with "save" is saved only now (A11)
             var clock = time ?? TimeProvider.System;
             _explorer = new ExplorerSession(
                 first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock, WorkspaceAnswersAsync);

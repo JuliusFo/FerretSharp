@@ -275,7 +275,7 @@ public sealed class ServerLoadServiceTests : IAsyncDisposable
         Assert.Null(view.StoppedHint); // the refusal remembered names the way out itself
         await _connector.Received(1).OpenAsync(_profile, "secret", ServerLoadService.SessionAction, Arg.Any<CancellationToken>());
 
-        _connections.AllowLogin(_profile.Id); // the user connected again
+        _connections.AllowLogin(_profile, "secret"); // the user connected again
         await _service.RefreshAsync(_profile);
         await Wait.UntilAsync(() => _connector.ReceivedCalls().Count() == 2, "the second attempt");
     }
