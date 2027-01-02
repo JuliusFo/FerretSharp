@@ -43,7 +43,7 @@ public sealed record SchemaHistoryEntry(
 
     /// <summary>
     /// The changes with their lines: only the objects were counted, and a schema imported anew each night, all constraints gone and back, made a
-    /// file of a hundred megabytes (deep review 3.86.0 schema-objects, A6). Proposal, not confirmed, as <see cref="MaxLines"/>.
+    /// file of a hundred megabytes (deep review 3.86.0 schema-objects, A6). Decision of the user (2026-12-29), as <see cref="MaxLines"/>.
     /// </summary>
     public const int MaxRows = 4000;
 
@@ -93,7 +93,7 @@ public sealed class SchemaHistoryStore(string directory) : HistoryFileStore<Sche
 {
     public const int MaxEntries = 500;
 
-    /// <summary>All entries together with their lines (<see cref="SchemaHistoryEntry.Rows"/>), about ten megabytes: the file is written anew with each. Proposal, not confirmed.</summary>
+    /// <summary>All entries together with their lines (<see cref="SchemaHistoryEntry.Rows"/>), about ten megabytes: the file is written anew with each. Decision of the user (2026-12-29).</summary>
     public const int MaxRows = 40_000;
 
     private const int FileVersion = 1;

@@ -121,6 +121,41 @@ public class SinceLastVisitTests
         Assert.Single(SinceLastVisit.PlSqlChanges(taken.PlSqlObjects, [Package("INVALID")]));
     }
 
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, A14 (decision of the user, 2026-12-29): a package without its body counts as invalid, although Oracle leaves
+    /// specification and callers valid. Not one that was broken before, and not if the body may only be out of sight.
+    /// </summary>
+    [Theory]
+    [InlineData("VALID", null, false, true)]
+    [InlineData("VALID", null, true, false)]
+    [InlineData("VALID", "INVALID", true, true)]
+    [InlineData("INVALID", null, false, false)]
+    [InlineData(null, "VALID", false, false)]
+    [InlineData(null, null, false, false)]
+    public void A_package_that_lost_its_body_became_invalid(string? before, string? after, bool partial, bool counts)
+    {
+        PlSqlObjectSummary Package(string? body) => new(Owner, "PK", PlSqlKind.Package, "VALID", body);
+
+        var changes = SinceLastVisit.PlSqlChanges([Package(before)], [Package(after)], partial);
+
+        Assert.Equal(counts ? [PlSqlChangeKind.NowInvalid] : [], changes.Select(c => c.Kind));
+    }
+
+    /// <summary>A14: the body is back – no news, but taken over: dropped once more it is told again.</summary>
+    [Fact]
+    public void A_body_that_is_back_is_taken_over()
+    {
+        PlSqlObjectSummary Package(string? body) => new(Owner, "PK", PlSqlKind.Package, "VALID", body);
+        var seen = new SeenState(Owner, DateTimeOffset.UnixEpoch, Snapshot(Owner), [Package(null)], null);
+
+        var taken = SinceLastVisit.WithRecovered(seen, seen.Snapshot, [Package("VALID")]);
+
+        Assert.Equal([Package("VALID")], taken.PlSqlObjects);
+        Assert.Single(SinceLastVisit.PlSqlChanges(taken.PlSqlObjects, [Package(null)]));
+        Assert.Same(taken, SinceLastVisit.WithRecovered(taken, seen.Snapshot, [Package("VALID")]));
+        Assert.Same(seen, SinceLastVisit.WithRecovered(seen, seen.Snapshot, [Package(null)]));
+    }
+
     /// <summary>Deep review 3.86.0 schema-objects, part C: a trigger whose status can no longer be seen is not valid again.</summary>
     [Fact]
     public void A_hidden_status_is_not_valid_again()
