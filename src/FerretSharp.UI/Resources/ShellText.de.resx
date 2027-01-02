@@ -979,7 +979,7 @@
     <value>Versuch {0} ist gescheitert. Nächster Versuch in {1}.</value>
   </data>
   <data name="Reconnect_GivesUp" xml:space="preserve">
-    <value>Versucht es bis {0} min nach dem Verlust weiter.</value>
+    <value>Versucht es bis {0} min nach dem Verlust oder dem Aufwachen des Rechners weiter.</value>
   </data>
   <data name="Reconnect_TryNow" xml:space="preserve">
     <value>Jetzt versuchen</value>

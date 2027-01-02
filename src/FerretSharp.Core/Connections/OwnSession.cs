@@ -16,12 +16,15 @@ public sealed class LoginRefusedBeforeException(DatabaseException refusal)
 /// <summary>
 /// Opens a session of its own beside the connection's main one – the read session (diff, time travel), a workspace's
 /// session, the server load, the schema compare (review 3.70.0, B1: five copies that drifted apart). The open runs in
-/// attempts (<see cref="SessionOpening"/>); a refused login is never tried again by it, nor by any other session of the
-/// connection (<see cref="ConnectionManager.RequireLoginAllowed"/>).
+/// attempts (<see cref="SessionOpening"/>); a refused login is never tried again by it, nor by any other session to the
+/// account (<see cref="ConnectionManager.RequireLoginAllowed"/>).
 /// </summary>
 public static class OwnSession
 {
     /// <param name="readOnlySnapshots">A read-only profile (Prod by default): Oracle itself rejects DML in the session.</param>
+    /// <param name="inTurn">
+    /// Opened by itself on every connection in the same moment: one of an account goes ahead (<see cref="ConnectionManager.LogInInTurnAsync"/>).
+    /// </param>
     /// <exception cref="MissingPasswordException">No password for the connection.</exception>
     /// <exception cref="LoginRefusedBeforeException">The login was refused before; no login was tried.</exception>
     /// <exception cref="DatabaseException">Refused, unreachable or every attempt past its limit (<see cref="SessionOpenTimeoutException"/>).</exception>
@@ -32,13 +35,27 @@ public static class OwnSession
         string action,
         TimeProvider time,
         bool readOnlySnapshots,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool inTurn = false)
     {
-        var password = connections.GetPassword(profile.Id) ?? throw new MissingPasswordException(profile);
-        connections.RequireLoginAllowed(profile);
-        var connection = await SessionOpening.OpenAsync(
-            (_, token) => LogInAsync(connector, connections, profile, password, action, token), time, retrying: null, cancellationToken);
-        connections.PasswordWorked(profile.Id); // a password entered with "save" is saved once it worked (A11)
+        (ConnectionProfile Profile, string Password) Current() => (profile, connections.GetPassword(profile.Id) ?? throw new MissingPasswordException(profile));
+        Task<IDatabaseConnection> OpenWithAsync(ConnectionProfile to, string with) => SessionOpening.OpenAsync(
+            (_, token) => LogInAsync(connector, connections, to, with, action, token), time, retrying: null, cancellationToken);
+
+        IDatabaseConnection connection;
+        string password;
+        if (inTurn)
+        {
+            (connection, _, password) = await connections.LogInInTurnAsync(Current, OpenWithAsync, waiting: null, cancellationToken);
+        }
+        else
+        {
+            (_, password) = Current();
+            connections.RequireLoginAllowed(profile, password);
+            connection = await OpenWithAsync(profile, password);
+        }
+
+        connections.PasswordWorked(profile, password); // a password entered with "save" is saved once it worked (A11)
         if (!readOnlySnapshots)
         {
             return connection;

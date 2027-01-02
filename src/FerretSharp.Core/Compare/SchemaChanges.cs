@@ -9,7 +9,7 @@ public enum PlSqlChangeKind
     Added,
     Removed,
 
-    /// <summary>Valid then, invalid now (specification or body).</summary>
+    /// <summary>Valid then, invalid now (specification or body), or a package whose body is gone.</summary>
     NowInvalid,
 }
 
@@ -61,8 +61,14 @@ public static class SinceLastVisit
         child.Kind == CompareKind.Status
         && (row.Kind == CompareKind.MaterializedView || child.Cells is [{ Object.Invalid: true }, { Object.Invalid: false }]);
 
-    /// <summary>Units only in one of the lists, and units valid in <paramref name="seen"/> and invalid in <paramref name="now"/>.</summary>
-    public static IReadOnlyList<PlSqlChange> PlSqlChanges(IReadOnlyList<PlSqlObjectSummary> seen, IReadOnlyList<PlSqlObjectSummary> now)
+    /// <summary>
+    /// Units only in one of the lists, and units valid in <paramref name="seen"/> and invalid in <paramref name="now"/>. A package that lost its
+    /// body counts as invalid: no procedure or function in it can be called any more, but Oracle leaves specification and callers valid (one of
+    /// constants and types alone needs no body and is told all the same; deep review 3.86.0
+    /// schema-objects, A14; decision of the user, 2026-12-29). A kind of its own could not be read by an older version.
+    /// </summary>
+    /// <param name="partial">The login sees only a part of the schema: a body out of sight can be a right it lost, so it is not told.</param>
+    public static IReadOnlyList<PlSqlChange> PlSqlChanges(IReadOnlyList<PlSqlObjectSummary> seen, IReadOnlyList<PlSqlObjectSummary> now, bool partial = false)
     {
         ArgumentNullException.ThrowIfNull(seen);
         ArgumentNullException.ThrowIfNull(now);
@@ -75,7 +81,7 @@ public static class SinceLastVisit
             {
                 changes.Add(new(unit, PlSqlChangeKind.Added));
             }
-            else if (unit.IsInvalid && !old.IsInvalid)
+            else if (!old.IsInvalid && (unit.IsInvalid || !partial && old.BodyStatus is not null && unit.BodyStatus is null))
             {
                 changes.Add(new(unit, PlSqlChangeKind.NowInvalid));
             }
@@ -89,8 +95,8 @@ public static class SinceLastVisit
     }
 
     /// <summary>
-    /// What the user saw, with the units and views valid now that were invalid then: becoming valid is no news, but becoming invalid once more
-    /// is – against the old state it was not (review WP-120, M1). The same object if there is none.
+    /// What the user saw, with the units and views valid now that were invalid then, and the bodies that are back: becoming valid is no news, but
+    /// becoming invalid once more is – against the old state it was not (review WP-120, M1). The same object if there is none.
     /// </summary>
     public static SeenState WithRecovered(SeenState seen, SchemaSnapshot now, IReadOnlyList<PlSqlObjectSummary> units)
     {
@@ -99,7 +105,7 @@ public static class SinceLastVisit
         ArgumentNullException.ThrowIfNull(units);
         var valid = units.Where(u => !u.IsInvalid && !u.StatusHidden).GroupBy(u => u.Ref).ToDictionary(g => g.Key, g => g.First());
         var views = now.Objects.Where(o => o is { Kind: TableKind.View, Invalid: false }).ToDictionary(o => o.Name, StringComparer.Ordinal);
-        bool Back(PlSqlObjectSummary unit) => unit.IsInvalid && valid.ContainsKey(unit.Ref);
+        bool Back(PlSqlObjectSummary unit) => valid.TryGetValue(unit.Ref, out var current) && (unit.IsInvalid || unit.BodyStatus is null && current.BodyStatus is not null);
         bool ViewBack(ObjectSnapshot view) => view is { Kind: TableKind.View, Invalid: true } && views.ContainsKey(view.Name);
         return !seen.PlSqlObjects.Any(Back) && !seen.Snapshot.Objects.Any(ViewBack)
             ? seen

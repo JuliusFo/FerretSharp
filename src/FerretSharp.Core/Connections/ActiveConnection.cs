@@ -252,25 +252,40 @@ public sealed class ActiveConnection(
 
             await CloseAsync();
 
-            var password = connections.GetPassword(profile.Id)
-                ?? throw new DatabaseException(ConnectionText.NoPasswordSaved);
-
-            if (byUser)
+            (ConnectionProfile Profile, string Password) Current()
             {
-                connections.AllowLogin(profile.Id);
+                var saved = connections.Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? profile;
+                return (saved, connections.GetPassword(saved.Id) ?? throw new DatabaseException(ConnectionText.NoPasswordSaved));
             }
 
-            connections.RequireLoginAllowed(profile);
-            StartStep(ConnectionText.Step_OpeningSession);
-            var first = await SessionOpening.OpenAsync(
-                (attempt, token) => OpenAsync(attempt, profile, password, token),
-                time ?? TimeProvider.System,
-                attempt => StartStep(TextFormat.Format(ConnectionText.Step_OpeningSessionAgain, attempt, SessionOpening.AttemptLimits.Count)),
-                cts.Token);
-            connections.PasswordWorked(profile.Id); // a password entered with "save" is saved only now (A11)
+            Task<IDatabaseConnection> OpenFirstAsync(ConnectionProfile to, string password)
+            {
+                StartStep(ConnectionText.Step_OpeningSession);
+                return SessionOpening.OpenAsync(
+                    (attempt, token) => OpenAsync(attempt, to, password, token),
+                    time ?? TimeProvider.System,
+                    attempt => StartStep(TextFormat.Format(ConnectionText.Step_OpeningSessionAgain, attempt, SessionOpening.AttemptLimits.Count)),
+                    cts.Token);
+            }
+
+            IDatabaseConnection first;
+            string password;
+            if (byUser)
+            {
+                (profile, password) = Current();
+                connections.AllowLogin(profile, password);
+                first = await OpenFirstAsync(profile, password);
+            }
+            else
+            {
+                (first, profile, password) = await connections.LogInInTurnAsync(
+                    Current, OpenFirstAsync, () => StartStep(ConnectionText.Step_WaitingForLogin), cts.Token);
+            }
+
+            connections.PasswordWorked(profile, password); // a password entered with "save" is saved only now (A11)
             var clock = time ?? TimeProvider.System;
             _explorer = new ExplorerSession(
-                first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token), clock, WorkspaceAnswersAsync);
+                first, token => OwnSession.OpenAsync(connector, connections, profile, ExplorerAction, clock, readOnlySnapshots: false, token, inTurn: true), clock, WorkspaceAnswersAsync);
             _explorer.GivenUp += byLimit => ExplorerGivenUp?.Invoke(byLimit);
 
             // WP-86: the password works, so the active workspace's session opens beside the schema – not after it, in front

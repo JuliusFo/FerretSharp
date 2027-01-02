@@ -14,7 +14,7 @@ public static class ReconnectPolicy
 
     public static readonly TimeSpan LaterPause = TimeSpan.FromMinutes(1);
 
-    /// <summary>No attempt starts later than this after the connection was lost.</summary>
+    /// <summary>No attempt starts later than this after the connection was lost, or after the computer woke up since.</summary>
     public static readonly TimeSpan GiveUpAfter = TimeSpan.FromMinutes(10);
 
     /// <summary>Errors that say the database is not reachable or not open yet; everything else ends the attempts.</summary>

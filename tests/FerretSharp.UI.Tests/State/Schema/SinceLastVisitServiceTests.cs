@@ -979,6 +979,42 @@ public sealed class SinceLastVisitServiceTests : IAsyncDisposable
         Assert.Equal(["P", "P"], await EntriesAsync());
     }
 
+    /// <summary>
+    /// Deep review 3.86.0 schema-objects, A14: a dropped package body is told, in the history and in the status bar; dropped here it is no news, and a
+    /// login that sees only a part of the schema cannot tell it from a right it lost.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_dropped_package_body_is_told(bool here, bool partial)
+    {
+        void Is(string? body)
+        {
+            _app.PlSqlObjects = [new("APP_USER", "PK", PlSqlKind.Package, "VALID", body)];
+            ObjectStamp[] stamps = [new("KUNDEN", "TABLE", "VALID", DateTime.UnixEpoch), new("PK", "PACKAGE", "VALID", DateTime.UnixEpoch)];
+            _app.Stamps = body is null ? stamps : [.. stamps, new("PK", "PACKAGE BODY", body, DateTime.UnixEpoch)];
+        }
+
+        Is("VALID");
+        _partial = partial;
+        var service = await ServiceAsync();
+        var scope = await _app.OpenAsync(_profile);
+        var schema = scope.Active.Schema!;
+        await service.CheckAsync(scope, schema, Ct);
+        if (here)
+        {
+            service.NoteOwnDdl(_profile, "DROP PACKAGE BODY pk");
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Is(null);
+        await service.CheckAgainAsync(scope, schema, Ct);
+
+        Assert.Equal(partial ? [] : here ? ["PK*"] : ["PK"], await EntriesAsync());
+        Assert.Equal(here || partial ? [] : [PlSqlChangeKind.NowInvalid], service.ReportOf(_profile.Id, schema)!.Changes.PlSql.Select(c => c.Kind));
+    }
+
     /// <summary>Review, K1: the check after connecting failed; the one that makes up for it later must not take the units listed back then.</summary>
     [Fact]
     public async Task A_check_that_makes_up_for_a_failed_one_reads_the_units_anew()

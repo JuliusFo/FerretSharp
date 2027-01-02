@@ -23,7 +23,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - An idle session whose line a firewall had dropped was not replaced: every click in the explorer waited 60 seconds, time travel and data diff without end. The keep-alive now opens a new one.
 - *Disconnect session …* is offered for read-only workspaces, too, when their session no longer answers.
 - Disconnecting, closing a workspace and quitting no longer wait for workspace files on a share that does not answer; the sessions close at once.
-- After a refused login no session tries again by itself, whatever the reason the database gives, except those that pass by themselves – and also when the answer comes after you left the view. Only a few codes counted, so an account could be locked.
+- After a refused login no session of any connection to that account tries again by itself with the same password, whatever the reason the database gives, except those that pass by themselves – and also when the answer comes after you left the view. Only a few codes counted, and each connection on its own, so an account could be locked. Connecting again by itself, one connection of an account goes ahead of the others.
+- Connecting again by itself goes on for ten minutes after the computer woke up; after a night asleep there was one attempt, often before the VPN was up.
+- Schema history and *Changes since your last visit*: a package whose body was dropped is told as invalid; it was never reported.
 - A data quality check ends when no session can be opened or the connection is lost, and keeps the numbers of before; it went on for hours with every entry failed. A double click on *Skip* no longer skips two entries.
 - On a read-only connection, a check that takes longer than the database's undo reaches is reported at once instead of running up to four times.
 - *Server load*: after a long pause the first look no longer hangs, and one connection that does not answer no longer holds up the pages of the others without end.

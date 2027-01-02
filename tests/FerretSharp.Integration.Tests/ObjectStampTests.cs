@@ -68,6 +68,18 @@ public sealed class ObjectStampTests(OracleContainerFixture oracle)
             await command.ExecuteNonQueryAsync(Ct);
         }
 
+        // LAST_DDL_TIME counts seconds: not in the second of the DDL before, whose object would count as moved anyway.
+        async Task<IReadOnlyList<ObjectStamp>> SettledStampsAsync()
+        {
+            IReadOnlyList<ObjectStamp> settled;
+            while ((settled = await reader.GetObjectStampsAsync(owner, Ct)).Any(s => s.Changed is null))
+            {
+                await Task.Delay(100, Ct);
+            }
+
+            return settled;
+        }
+
         foreach (var sql in new[]
         {
             "CREATE TABLE OS_A (ID NUMBER(10) PRIMARY KEY, X VARCHAR2(20), Y NUMBER)", "CREATE TABLE OS_B (ID NUMBER(10) PRIMARY KEY, A_ID NUMBER(10))",
@@ -82,11 +94,7 @@ public sealed class ObjectStampTests(OracleContainerFixture oracle)
         var structure = await reader.ReadSnapshotAsync(owner, null, Ct);
         foreach (var (sql, changes) in Steps)
         {
-            // LAST_DDL_TIME counts seconds: not in the second of the DDL before, whose object would count as moved anyway.
-            while ((stamps = await reader.GetObjectStampsAsync(owner, Ct)).Any(s => s.Changed is null))
-            {
-                await Task.Delay(100, Ct);
-            }
+            stamps = await SettledStampsAsync();
 
             await RunAsync(sql);
 
@@ -120,6 +128,16 @@ public sealed class ObjectStampTests(OracleContainerFixture oracle)
             var marked = OwnChanges.Mark(found, [.. OwnDdl.Of(sql).Select(o => o.On(owner))], then, now, []);
             Assert.Equal(["OS_A", "OS_B"], marked.Objects.Where(o => o.Own).Select(o => o.Name));
         }
+
+        // Dropping a package body leaves everything else valid: it is told by the body that is missing (deep review 3.86.0 schema-objects, A14).
+        await RunAsync("CREATE PACKAGE OS_PK AS PROCEDURE P; END;");
+        await RunAsync("CREATE PACKAGE BODY OS_PK AS PROCEDURE P IS BEGIN NULL; END; END;");
+        await RunAsync("CREATE PROCEDURE OS_CALLS AS BEGIN OS_PK.P; END;");
+        var (units, withBody) = (await reader.GetPlSqlObjectsAsync(owner, Ct), await SettledStampsAsync());
+        await RunAsync("DROP PACKAGE BODY OS_PK");
+        Assert.Equal(new StampMove(true, false, true), ObjectStamps.Compare(withBody, await reader.GetObjectStampsAsync(owner, Ct)));
+        var lost = Assert.Single(SinceLastVisit.PlSqlChanges(units, await reader.GetPlSqlObjectsAsync(owner, Ct)));
+        Assert.Equal(("OS_PK", PlSqlChangeKind.NowInvalid), (lost.Unit.Name, lost.Kind));
 
         // Dropped while the structure is read, a table is gone, not one that lost all of its columns (A18).
         var steps = 0;

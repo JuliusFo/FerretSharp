@@ -127,6 +127,10 @@
   <data name="Step_OpeningSession" xml:space="preserve">
     <value>Opening the session</value>
   </data>
+  <data name="Step_WaitingForLogin" xml:space="preserve">
+    <value>Waiting for the login of another connection to this account</value>
+    <comment>Connect step: connecting again by itself, one connection of an account goes ahead</comment>
+  </data>
   <data name="Step_OpeningSessionAgain" xml:space="preserve">
     <value>Opening the session (attempt {0} of {1})</value>
     <comment>Connect step after an attempt ran past its limit; {0} = number of this attempt, {1} = number of attempts</comment>
@@ -215,7 +219,7 @@
     <comment>{0}: seconds</comment>
   </data>
   <data name="LoginRefusedBefore" xml:space="preserve">
-    <value>The database refused this login before ({0}). So that the account is not locked, no session of the connection logs in again: change the password under “Edit”, or disconnect and connect again.</value>
+    <value>The database refused this login before ({0}). So that the account is not locked, no connection logs in to it again with this password: change the password under “Edit”, or disconnect and connect again.</value>
     <comment>{0} = the database's error</comment>
   </data>
   <data name="IdTwice" xml:space="preserve">

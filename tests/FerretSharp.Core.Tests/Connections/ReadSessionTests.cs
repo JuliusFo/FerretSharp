@@ -122,7 +122,7 @@ public sealed class ReadSessionTests
         Assert.Equal(1, attempts);
 
         _connector.Opens(_ => FakeDatabase.Connection());
-        _connections.AllowLogin(_profile.Id); // the user connected again
+        _connections.AllowLogin(_profile, _connections.GetPassword(_profile.Id)!); // the user connected again
         await _reads.ReadAsync((_, _) => Task.FromResult(0), Ct);
         Assert.Equal(1, attempts); // the new connector counts no more
     }

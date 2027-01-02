@@ -403,7 +403,7 @@ public sealed class SinceLastVisitService(
     }
 
     private static SchemaChanges ChangesOf(SeenState seen, LastReadState now, IReadOnlyList<ModelIssue>? model) =>
-        new(seen.SeenAt, SinceLastVisit.ObjectChanges(seen.Snapshot, now.Snapshot), SinceLastVisit.PlSqlChanges(seen.PlSqlObjects, now.PlSqlObjects),
+        new(seen.SeenAt, SinceLastVisit.ObjectChanges(seen.Snapshot, now.Snapshot), SinceLastVisit.PlSqlChanges(seen.PlSqlObjects, now.PlSqlObjects, now.Snapshot.Partial),
             model is null ? [] : SinceLastVisit.NewModelIssues(seen.ModelIssues, model));
 
     /// <summary>Not seen, also without a change: entries of a C# model that loads later belong into it.</summary>
@@ -520,7 +520,7 @@ public sealed class SinceLastVisitService(
             var (snapshot, unitsBefore) = SinceLastVisit.InSameSight(before.Snapshot, before.PlSqlObjects, now.Snapshot, now.PlSqlObjects);
             before = ReferenceEquals(snapshot, before.Snapshot) ? before : before with { Snapshot = snapshot, PlSqlObjects = unitsBefore };
             var objects = ReferenceEquals(before.Snapshot, now.Snapshot) ? [] : SinceLastVisitRows.Of(SinceLastVisit.ObjectChanges(before.Snapshot, now.Snapshot), now.Owner);
-            var units = SinceLastVisitRows.Of(SinceLastVisit.PlSqlChanges(before.PlSqlObjects, now.PlSqlObjects));
+            var units = SinceLastVisitRows.Of(SinceLastVisit.PlSqlChanges(before.PlSqlObjects, now.PlSqlObjects, now.Snapshot.Partial));
             if (objects.Count + units.Count > 0)
             {
                 IReadOnlyList<OwnDdl> own;

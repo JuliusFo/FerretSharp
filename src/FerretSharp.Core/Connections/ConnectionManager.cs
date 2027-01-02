@@ -1,3 +1,7 @@
+using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
+using System.Text;
+using FerretSharp.Core.Oracle;
 using FerretSharp.Core.Resources;
 
 namespace FerretSharp.Core.Connections;
@@ -98,7 +102,11 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     public void SetPassword(Guid profileId, string password, bool remember)
     {
         _sessionPasswords[profileId] = password;
-        AllowLogin(profileId);
+        if (_profiles.FirstOrDefault(p => p.Id == profileId) is { } profile)
+        {
+            AllowLogin(profile, password); // typed once more, the same one may be tried again
+        }
+
         if (remember)
         {
             _saveWhenConnected[profileId] = true;
@@ -113,12 +121,15 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// A connection with the password worked: one entered with "save" goes into the secret store now. If that fails (a
     /// policy of the Credential Manager), it stays for this run and false says so.
     /// </summary>
-    public bool PasswordWorked(Guid profileId)
+    public bool PasswordWorked(ConnectionProfile profile, string worked)
     {
-        AllowLogin(profileId);
-        if (!_saveWhenConnected.TryRemove(profileId, out _) || !_sessionPasswords.TryGetValue(profileId, out var password))
+        ArgumentNullException.ThrowIfNull(profile);
+        AllowLogin(profile, worked);
+        var profileId = profile.Id;
+        if (!_sessionPasswords.TryGetValue(profileId, out var password) || !string.Equals(password, worked, StringComparison.Ordinal)
+            || !_saveWhenConnected.TryRemove(profileId, out _))
         {
-            return true;
+            return true; // another one entered meanwhile waits for a login of its own (code review of the login per account, 11)
         }
 
         try
@@ -137,17 +148,19 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// <summary>"Invalid username/password": a password entered for this run is forgotten then, so it is asked for again.</summary>
     public const string WrongPasswordCode = "ORA-01017";
 
-    /// <summary>Drops a password entered for this run only; a saved one stays (it is changed under "Edit").</summary>
-    public void ForgetSessionPassword(Guid profileId)
+    /// <summary>Drops a password entered for this run only, if it is still <paramref name="refused"/>; a saved one stays (it is changed under "Edit").</summary>
+    private void ForgetSessionPassword(Guid profileId, string refused)
     {
-        _sessionPasswords.TryRemove(profileId, out _);
-        _saveWhenConnected.TryRemove(profileId, out _);
+        if (_sessionPasswords.TryRemove(KeyValuePair.Create(profileId, refused)))
+        {
+            _saveWhenConnected.TryRemove(profileId, out _);
+        }
     }
 
     /// <summary>
     /// Answers to a login that pass by themselves and say nothing about the account: another session may open. Any other one counts as a
     /// refusal, also a code nobody thought of – listed were only four, and ORA-01005 or ORA-28040 let every grid block log in again (deep
-    /// review 3.86.0 connection-sessions, A7). Proposal (not confirmed) – which codes pass; from Oracle's error messages, not measured.
+    /// review 3.86.0 connection-sessions, A7; decision of the user, 2026-12-29). Which codes pass is from Oracle's error messages, not measured.
     /// </summary>
     private static readonly HashSet<string> PassingErrors =
     [
@@ -162,11 +175,31 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     ];
 
     /// <summary>
-    /// Logins the database refused, one per connection (R13 B1). Every session of a connection opens with the same password: tried
-    /// again by each of them – a workspace on every grid block, the read sessions, the server load –, the refusals added up to
-    /// <c>FAILED_LOGIN_ATTEMPTS</c> and locked the account (review 3.83.0, A1).
+    /// Logins the database refused (R13 B1), per account and password: tried again by every session – a workspace on every grid block, the
+    /// read sessions, the server load –, the refusals added up to <c>FAILED_LOGIN_ATTEMPTS</c> and locked the account (review 3.83.0, A1).
+    /// Not per connection: several to one account, with another default schema each, tried a password changed meanwhile once each (deep
+    /// review 3.86.0 connection-sessions, A9; decision of the user, 2026-12-29).
     /// </summary>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (OracleAddress Address, string User, DatabaseException Error)> _refusedLogins = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Login, DatabaseException> _refusedLogins = new();
+
+    /// <summary>Logins whose answer the others to the same account wait for (<see cref="LogInInTurnAsync"/>).</summary>
+    private readonly Dictionary<Login, TaskCompletionSource<FirstLogin>> _firstLogins = [];
+
+    /// <summary>How the login that went ahead ended. Neither: refused, cancelled or for a passing reason – the next one goes ahead.</summary>
+    private readonly record struct FirstLogin(bool Worked, DatabaseException? Unreachable);
+
+    /// <summary>What Oracle counts failed logins for, with the password tried – as a hash of this run, not the password itself.</summary>
+    private readonly record struct Login(string Address, string User, string Password);
+
+    private readonly byte[] _hashKey = RandomNumberGenerator.GetBytes(32);
+
+    /// <summary>
+    /// The same address by <see cref="OracleAddress.SameAs"/>, so a TNS alias and its host are two – and so is an alias from two
+    /// <c>tnsnames.ora</c>, which can mean two databases; the user as Oracle reads it.
+    /// </summary>
+    private Login LoginOf(ConnectionProfile profile, string password) => new(
+        $"{profile.Address.Identity}\n{(profile.Address as TnsAliasAddress)?.TnsAdminPath?.Trim()}".ToUpperInvariant(), OracleIdentifier.Normalize(profile.User),
+        Convert.ToHexString(HMACSHA256.HashData(_hashKey, Encoding.UTF8.GetBytes(password))));
 
     /// <summary>The database refused the login itself, now or before: neither the network nor what passes (<see cref="PassingErrors"/>).</summary>
     /// <param name="error">What opening a session failed with.</param>
@@ -175,43 +208,137 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
 
     /// <summary>
     /// A login with <paramref name="password"/> failed: remembers <paramref name="error"/> if it refuses the login
-    /// (<see cref="IsLoginRefusal"/>), and forgets a wrong password entered for this run, so it is asked for again. Not if another password
-    /// was entered meanwhile: a late answer says nothing about that one.
+    /// (<see cref="IsLoginRefusal"/>), and forgets a wrong password entered for this run, so it is asked for again. Another password entered
+    /// meanwhile is left alone: a late answer says nothing about that one.
     /// </summary>
     public void LoginRefused(ConnectionProfile profile, string password, DatabaseException error)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(error);
-        if (!IsLoginRefusal(error) || GetPassword(profile.Id) is { } now && !string.Equals(now, password, StringComparison.Ordinal))
+        if (!IsLoginRefusal(error))
         {
             return;
         }
 
-        _refusedLogins[profile.Id] = (profile.Address, profile.User, error);
+        _refusedLogins[LoginOf(profile, password)] = error;
         if (error.ErrorCode == WrongPasswordCode)
         {
-            ForgetSessionPassword(profile.Id);
+            ForgetSessionPassword(profile.Id, password);
         }
     }
 
     /// <summary>
-    /// Asked before every login that is not the user's own "Connect" (decision of the user, 2026-12-22): once refused, no
-    /// session of the connection logs in again until a password is entered or saved, a login works or the user connects
-    /// (<see cref="AllowLogin"/>). Another address or user is another login.
+    /// Asked before every login that is not the user's own "Connect" (decisions of the user, 2026-12-22 and 2026-12-29): once refused, no
+    /// session of any connection logs in to the account with this password again until it is entered or saved once more, a login with it
+    /// works or the user connects (<see cref="AllowLogin"/>). Another address, user or password is another login.
     /// </summary>
     /// <exception cref="LoginRefusedBeforeException">The database refused this login before.</exception>
-    public void RequireLoginAllowed(ConnectionProfile profile)
+    public void RequireLoginAllowed(ConnectionProfile profile, string password)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        if (_refusedLogins.TryGetValue(profile.Id, out var refused) && refused.Address == profile.Address
-            && string.Equals(refused.User, profile.User, StringComparison.Ordinal))
+        if (_refusedLogins.TryGetValue(LoginOf(profile, password), out var refused))
         {
-            throw new LoginRefusedBeforeException(refused.Error);
+            if (refused.ErrorCode == WrongPasswordCode)
+            {
+                ForgetSessionPassword(profile.Id, password); // typed here, too: asked for instead of sent once more by the user's next "Connect"
+            }
+
+            throw new LoginRefusedBeforeException(refused);
         }
     }
 
-    /// <summary>The user connects, or the password changed: the next login may be tried.</summary>
-    public void AllowLogin(Guid profileId) => _refusedLogins.TryRemove(profileId, out _);
+    /// <summary>The user connects, or entered the password: the next login with it may be tried.</summary>
+    public void AllowLogin(ConnectionProfile profile, string password)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _refusedLogins.TryRemove(LoginOf(profile, password), out _);
+    }
+
+    /// <summary>
+    /// A login nobody asked for – connecting by itself, or a new explorer session in place of a silent one: after a loss all connections to an
+    /// account start in the same moment, each with a login of its own before the first was refused. So one goes ahead and the others wait for it
+    /// (decision of the user, 2027-01-02). If it worked they go side by side; if nothing answered they fail alike, without waiting for the same
+    /// silence once more – each of them would try the old password as soon as the VPN is up; otherwise the next one goes ahead.
+    /// </summary>
+    /// <param name="current">The profile and password to log in with, read anew after each wait: both may have changed meanwhile.</param>
+    /// <param name="open">Opens the session, in attempts of its own.</param>
+    /// <param name="waiting">Called once, when it begins to wait for others.</param>
+    /// <returns>The session, with what it was opened with.</returns>
+    /// <exception cref="LoginRefusedBeforeException">The login was refused before, also while it waited; no login was tried.</exception>
+    public async Task<(IDatabaseConnection Session, ConnectionProfile Profile, string Password)> LogInInTurnAsync(
+        Func<(ConnectionProfile Profile, string Password)> current, Func<ConnectionProfile, string, Task<IDatabaseConnection>> open, Action? waiting,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(open);
+        Login? worked = null;
+        while (true)
+        {
+            var (profile, password) = current();
+            var login = LoginOf(profile, password);
+            if (worked == login)
+            {
+                RequireLoginAllowed(profile, password);
+                return (await open(profile, password), profile, password);
+            }
+
+            TaskCompletionSource<FirstLogin>? mine = null;
+            Task<FirstLogin>? ahead = null;
+            lock (_firstLogins)
+            {
+                if (_firstLogins.TryGetValue(login, out var running))
+                {
+                    ahead = running.Task;
+                }
+                else
+                {
+                    _firstLogins[login] = mine = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+            }
+
+            if (mine is not null)
+            {
+                return (await GoAheadAsync(login, mine, profile, password, open), profile, password);
+            }
+
+            waiting?.Invoke();
+            waiting = null; // once, however often others go first
+            var first = await ahead!.WaitAsync(cancellationToken);
+            if (first.Unreachable is { } error)
+            {
+                ExceptionDispatchInfo.Throw(error);
+            }
+
+            worked = first.Worked ? login : null;
+        }
+    }
+
+    private async Task<IDatabaseConnection> GoAheadAsync(
+        Login login, TaskCompletionSource<FirstLogin> mine, ConnectionProfile profile, string password, Func<ConnectionProfile, string, Task<IDatabaseConnection>> open)
+    {
+        var ended = default(FirstLogin);
+        try
+        {
+            RequireLoginAllowed(profile, password); // not before it is its turn: the one before may have been refused just now
+            var session = await open(profile, password);
+            ended = new(Worked: true, null);
+            return session;
+        }
+        catch (DatabaseException ex) when (ReconnectPolicy.IsUnreachable(ex))
+        {
+            ended = new(Worked: false, ex);
+            throw;
+        }
+        finally
+        {
+            lock (_firstLogins)
+            {
+                _firstLogins.Remove(login);
+            }
+
+            mine.TrySetResult(ended);
+        }
+    }
 
     /// <summary>
     /// Adds or replaces several profiles in one write (WP-35, import): one <see cref="Changed"/>, and nothing is saved if one
@@ -453,7 +580,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
         {
             secrets.SetPassword(profile.Id, newPassword);
             _sessionPasswords.TryRemove(profile.Id, out _);
-            AllowLogin(profile.Id);
+            AllowLogin(profile, newPassword);
         }
 
         _profiles = Sort(updated);
@@ -515,7 +642,6 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             await SaveFileAsync(updated, _environments, _templates, cancellationToken);
             secrets.DeletePassword(profileId);
             _sessionPasswords.TryRemove(profileId, out _);
-            AllowLogin(profileId);
 
             _profiles = updated;
         }, cancellationToken);

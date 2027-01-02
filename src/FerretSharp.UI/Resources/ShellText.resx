@@ -1205,7 +1205,7 @@
     <comment>{0} = number of the attempt, {1} = time until the next one (e.g. 0:12)</comment>
   </data>
   <data name="Reconnect_GivesUp" xml:space="preserve">
-    <value>Tries again for up to {0} min after the loss.</value>
+    <value>Tries again for up to {0} min after the loss, or after the computer woke up.</value>
     <comment>{0} = minutes</comment>
   </data>
   <data name="Reconnect_TryNow" xml:space="preserve">
