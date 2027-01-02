@@ -262,7 +262,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
     /// </summary>
     /// <param name="current">The profile and password to log in with, read anew after each wait: both may have changed meanwhile.</param>
     /// <param name="open">Opens the session, in attempts of its own.</param>
-    /// <param name="waiting">Called when it begins to wait for another one.</param>
+    /// <param name="waiting">Called once, when it begins to wait for others.</param>
     /// <returns>The session, with what it was opened with.</returns>
     /// <exception cref="LoginRefusedBeforeException">The login was refused before, also while it waited; no login was tried.</exception>
     public async Task<(IDatabaseConnection Session, ConnectionProfile Profile, string Password)> LogInInTurnAsync(
@@ -302,6 +302,7 @@ public sealed class ConnectionManager(IConnectionStore store, ISecretStore secre
             }
 
             waiting?.Invoke();
+            waiting = null; // once, however often others go first
             var first = await ahead!.WaitAsync(cancellationToken);
             if (first.Unreachable is { } error)
             {

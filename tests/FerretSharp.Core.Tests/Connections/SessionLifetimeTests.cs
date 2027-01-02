@@ -690,12 +690,19 @@ public sealed class SessionLifetimeTests : IDisposable
     [Fact]
     public async Task Explorer_sessions_replaced_at_once_log_in_one_after_the_other()
     {
-        var (asked, silent) = (0, false);
+        var (asked, arrived, silent) = (0, 0, false);
         var answer = new TaskCompletionSource();
-        var connector = Substitute.For<IDatabaseConnector>();
-        connector.OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(async _ =>
+        var secrets = Substitute.For<ISecretStore>();
+        secrets.GetPassword(Arg.Any<Guid>()).Returns(_ =>
         {
-            if (silent)
+            Interlocked.Add(ref arrived, silent ? 1 : 0); // read on the way to each login
+            return "pw";
+        });
+        var connections = new ConnectionManager(Substitute.For<IConnectionStore>(), secrets);
+        var connector = Substitute.For<IDatabaseConnector>();
+        connector.OpenAsync(default!, default!, default!, Ct).ReturnsForAnyArgs(async call =>
+        {
+            if (silent && call.ArgAt<string>(2) == ActiveConnection.ExplorerAction)
             {
                 Interlocked.Increment(ref asked);
                 await answer.Task;
@@ -710,9 +717,8 @@ public sealed class SessionLifetimeTests : IDisposable
         for (var i = 0; i < 3; i++)
         {
             var profile = _profile with { Id = Guid.NewGuid(), Name = $"C{i}" };
-            _secrets.SetPassword(profile.Id, "pw");
-            active.Add(new(_connections, connector, new RecentConnections(_folder.Combine($"recent-{i}.json")),
-                new WorkspaceManager(new InMemoryWorkspaceStore(), _connections, connector), _time));
+            active.Add(new(connections, connector, new RecentConnections(_folder.Combine($"recent-{i}.json")),
+                new WorkspaceManager(new InMemoryWorkspaceStore(), connections, connector), _time));
             await active[i].ConnectAsync(profile, Ct);
             Assert.True(active[i].IsConnected);
         }
@@ -721,8 +727,14 @@ public sealed class SessionLifetimeTests : IDisposable
         var explorers = active.Select(a => a.Explorer!).ToList();
         using var limit = new CancellationTokenSource();
         var pings = explorers.Select(e => e.PingIfIdleAsync(TimeSpan.Zero, limit.Token)).ToList();
+        var timers = _time.Timers;
         await limit.CancelAsync();
-        await Wait.UntilAsync(() => { _time.Advance(SessionWaits.CancelGrace); return explorers.TrueForAll(e => e.Current is null) && Volatile.Read(ref asked) > 0; }, "given up");
+
+        // Once, with the grace of all three running: once more, and the limit of the first login's attempt passes, which starts another.
+        await Wait.UntilAsync(() => _time.Timers >= timers + 3, "the grace of each ping");
+        _time.Advance(SessionWaits.CancelGrace);
+        await Wait.UntilAsync(() => Volatile.Read(ref arrived) >= 3 && Volatile.Read(ref asked) > 0, "all on the way to their login");
+        Assert.All(explorers, e => Assert.Null(e.Current));
         answer.SetResult();
 
         foreach (var ping in pings)
@@ -740,7 +752,7 @@ public sealed class SessionLifetimeTests : IDisposable
 
         public TaskCompletionSource<string> Opened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public bool Waited { get; private set; }
+        public int Waits { get; private set; }
 
         public Task<(IDatabaseConnection Session, ConnectionProfile Profile, string Password)> Task { get; }
 
@@ -749,7 +761,7 @@ public sealed class SessionLifetimeTests : IDisposable
             {
                 Opened.TrySetResult(password);
                 return Answer.Task.WaitAsync(cancellationToken);
-            }, () => Waited = true, cancellationToken);
+            }, () => Waits++, cancellationToken);
     }
 
     /// <summary>
@@ -765,7 +777,7 @@ public sealed class SessionLifetimeTests : IDisposable
         Assert.Equal("pw", await first.Opened.Task.WaitAsync(Limit, Ct));
         var cancelled = new Turn(_connections, _profile, impatient.Token);
         Turn[] waiting = [new(_connections, _profile, Ct), new(_connections, _profile, Ct)];
-        Assert.True(!first.Waited && cancelled.Waited && waiting[0].Waited && waiting[1].Waited);
+        Assert.Equal((0, 1, 1, 1), (first.Waits, cancelled.Waits, waiting[0].Waits, waiting[1].Waits));
 
         await impatient.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.Task.WaitAsync(Limit, Ct));
@@ -784,6 +796,7 @@ public sealed class SessionLifetimeTests : IDisposable
         await last.Opened.Task.WaitAsync(Limit, Ct);
         last.Answer.SetResult(FakeDatabase.Connection());
         await last.Task.WaitAsync(Limit, Ct);
+        Assert.Equal(1, last.Waits); // for two others, told once (second pass, 13)
     }
 
     /// <summary>Code review, 3: the same alias from two <c>tnsnames.ora</c> can mean two databases.</summary>
