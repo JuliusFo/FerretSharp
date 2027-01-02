@@ -63,7 +63,8 @@ public static class SinceLastVisit
 
     /// <summary>
     /// Units only in one of the lists, and units valid in <paramref name="seen"/> and invalid in <paramref name="now"/>. A package that lost its
-    /// body counts as invalid: nothing in it can be called any more, but Oracle leaves specification and callers valid (deep review 3.86.0
+    /// body counts as invalid: no procedure or function in it can be called any more, but Oracle leaves specification and callers valid (one of
+    /// constants and types alone needs no body and is told all the same; deep review 3.86.0
     /// schema-objects, A14; decision of the user, 2026-12-29). A kind of its own could not be read by an older version.
     /// </summary>
     /// <param name="partial">The login sees only a part of the schema: a body out of sight can be a right it lost, so it is not told.</param>

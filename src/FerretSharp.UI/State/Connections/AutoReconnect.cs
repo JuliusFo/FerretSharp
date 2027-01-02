@@ -86,10 +86,13 @@ public sealed class AutoReconnect(
     /// <summary>While a write, commit or export holds a session, how often it looks again.</summary>
     public static readonly TimeSpan HoldRecheck = TimeSpan.FromSeconds(2);
 
-    /// <summary>So much later than planned means that the computer slept: neither a timer nor an attempt takes that long otherwise.</summary>
+    /// <summary>So much later than planned means that the computer slept; a timer is never that late otherwise.</summary>
     public static readonly TimeSpan SleptAfter = TimeSpan.FromMinutes(1);
 
-    /// <summary>Longer than an attempt takes: opening gives up after 43 s, as does the login of another connection it may wait for, closing the sessions before after a few more.</summary>
+    /// <summary>
+    /// Longer than opening takes: it gives up after 43 s, as does the login of another connection it may wait for. Reading a large schema without a
+    /// cache can take longer; if the network goes then, it counts as sleep, too, which only means some more attempts.
+    /// </summary>
     private static readonly TimeSpan LongestAttempt = TimeSpan.FromMinutes(2);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
@@ -254,7 +257,7 @@ public sealed class AutoReconnect(
             return;
         }
 
-        logger.LogInformation("{Connection}: the computer slept, reconnecting for another {Minutes} min", NameOf(scope), (int)ReconnectPolicy.GiveUpAfter.TotalMinutes);
+        logger.LogInformation("{Connection}: much later than planned, the computer probably slept; reconnecting for another {Minutes} min", NameOf(scope), (int)ReconnectPolicy.GiveUpAfter.TotalMinutes);
         (run.Since, run.Tries, run.DueBy) = (now, 0, now);
     }
 
