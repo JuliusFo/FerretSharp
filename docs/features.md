@@ -54,9 +54,9 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   a template keeps them.
 - **Connection groups** to rename, merge, order and fold – drag a connection into another group – and a shortcut of your
   own per connection. A connection the VPN dropped can come back by itself (a setting, off by default): only when no
-  uncommitted work or draft would be lost, with pauses between the attempts and never after a refused login. *Reconnect*
-  by hand names what would be lost and asks first. A refused login is not tried again by any session of the connection, so
-  an outdated password does not lock the account.
+  uncommitted work or draft would be lost, with pauses between the attempts – for ten minutes, anew after the computer slept – and never after a refused login. *Reconnect*
+  by hand names what would be lost and asks first. A refused login is not tried again by any session of any connection to
+  that account, so an outdated password does not lock it.
 - **When the VPN goes silent** – nothing arrives any more, and a cancel never gets an answer – nothing waits until the
   network gives up: the explorer's own session gives up a dictionary read that takes over a minute and reads once more on
   a new session. Where a session holds your work (a statement, writing, commit, an export or another read in the
@@ -110,7 +110,7 @@ Everything FerretSharp does, by area. For the short tour, see the [README](../RE
   being read again") and checks it against the database in the background – tables, filters and foreign-key jumps work
   at once; DDL waits until the check is done. *Settings › Connection* switches it off.
 - **Changes since your last visit**: the status bar says "3 changes since 1 Dec, 09:00" when tables, views, columns, keys,
-  indexes or view queries changed, views or PL/SQL units became invalid, PL/SQL units came or went, or the C# model report has
+  indexes or view queries changed, views or PL/SQL units became invalid (also a package that lost its body), PL/SQL units came or went, or the C# model report has
   new entries. A click lists them – each name opens the table or unit –, ✕ dismisses them; until you do either they keep
   counting, also across restarts. Once looked at, they stay in the status bar, muted, until you hide them. DDL you ran in
   FerretSharp does not count, but what became invalid by it does. Off in *Settings › Connection*.

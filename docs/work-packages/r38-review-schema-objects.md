@@ -34,7 +34,7 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-schema-objects.md`),
 - **A4:** Was das Modell über eine Tabelle meldet, die der Nutzer eben hier geändert hat, zählt nicht. Ein behobener und wiedergekommener Eintrag des Modells zählt erneut.
 
 ## Entscheidungen des Nutzers (2026-12-29)
-- **A14, noch zu bauen:** Ein gelöschter Package-Body wird als „ungültig geworden“ gemeldet. Eintrag in `docs/backlog/compare-designer-audit.md`.
+- **A14:** Ein gelöschter Package-Body wird als „ungültig geworden“ gemeldet. Gebaut: [fix-login-account-sleep-body](fix-login-account-sleep-body.md).
 - Grenzen, Invarianten und Blickwinkel des Ablaufs in `flows.md` sind bestätigt.
 
 ## Nachtrag: Code-Review (2026-12-29)

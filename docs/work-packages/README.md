@@ -291,6 +291,7 @@ Reihenfolge wie die Releases. Kleinere Releases ohne eigenes Paket (Fixes, Komfo
 | [R36](r36-review-3.86.md) | Fehler, Struktur, Tests, Doku nach dem Gesamt-Review 3.86.0 | Core `SqlRedaction`, `ModelConstraintOffers`, `OwnDdl`; ModelHost `FilterMembers`; UI `QualityService`, `SqlView.Scripts`, `keyboard.js keepFocus`, `TimeText.Short` | – | – |
 | [R37](r37-review-connection-sessions.md) | Fehler und Tests nach dem zweiten Tiefen-Review der Sessions | Core `ExplorerSession`, `SessionGate`, `ConnectionManager`, `OwnSession`, `WorkspaceManager`; UI `QualityService`, `ServerLoadService` | – | (0067) |
 | [R38](r38-review-schema-objects.md) | Fehler und Tests nach dem zweiten Tiefen-Review der Schemaobjekte | Core `OwnDdl`, `SchemaHistory`, `SinceLastVisitRows`; UI `SinceLastVisitService`, `OwnDdlNotes`, `SchemaFollower`, `SchemaHistoryDialog` | – | (0078) |
+| [Fixes](fix-login-account-sleep-body.md) | Abgelehnte Anmeldung je Konto, Neuverbinden nach dem Ruhezustand, gelöschter Package-Body | Core `ConnectionManager.FirstLoginAsync`, `SinceLastVisit.PlSqlChanges`; UI `AutoReconnect` | – | (0067, 0078) |
 
 ## Neues Protokoll
 

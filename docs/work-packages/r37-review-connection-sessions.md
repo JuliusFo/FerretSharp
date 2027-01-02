@@ -30,12 +30,13 @@ Die Befunde des Tiefen-Reviews (`docs/reviews/review-3.86.0-connection-sessions.
 - **A5:** 3 s wie beim Verlassen. Alternative: länger, dann hängt das Trennen entsprechend länger.
 - **A12:** pingen statt schließen, damit die Details eines Statements in der Pause gehen.
 
-## Noch zu bauen (Entscheidungen des Nutzers, 2026-12-29)
+## Entscheidungen des Nutzers (2026-12-29)
+A9 und A15 sind gebaut: [fix-login-account-sleep-body](fix-login-account-sleep-body.md).
 - **A9:** Die abgelehnte Anmeldung gilt je Konto (Adresse und User), gesperrt nur für dasselbe Passwort. Ersetzt „je Verbindung“ aus R13.
 - **A15:** Beim Aufwachen beginnt die Frist des automatischen Neuverbindens neu.
 - **A6, TCP-Keepalive:** erst über das VPN ausprobieren, dann entscheiden.
 
-Einträge in `docs/backlog/connections.md`.
+Das TCP-Keepalive steht in `docs/backlog/connections.md`.
 
 ## Nachtrag: Code-Review (2026-12-29)
 Ein eigener Reviewer am Stand `b687ccd9`: 0 S, 2 M, 9 K. Alle behoben (Auto-Modus).
